@@ -172,6 +172,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [sessionGradesMap, setSessionGradesMap] = useState<Record<string, string>>({});
   const [sessionMaxScore, setSessionMaxScore] = useState<number>(10);
   const [laptopStatus, setLaptopStatus] = useState<LaptopStorageStatus | null>(null);
+  const [sessionSyncStatus, setSessionSyncStatus] = useState<'idle' | 'unsaved' | 'saving' | 'saved' | 'error'>('idle');
+  const sessionDirtyRef = useRef<boolean>(false);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestSessionRef = useRef<{
+    group: Group | null;
+    date: string;
+    trainees: Trainee[];
+    attendanceMap: Record<string, AttendanceStatus>;
+    attendanceDetails: Record<string, { status: AttendanceStatus; notes: string; time?: string }>;
+    sessionGradesMap: Record<string, string>;
+    sessionMaxScore: number;
+    activeBranchId: string;
+  }>({
+    group: null,
+    date: selectedDate,
+    trainees: [],
+    attendanceMap: {},
+    attendanceDetails: {},
+    sessionGradesMap: {},
+    sessionMaxScore: 10,
+    activeBranchId
+  });
+  const prevGroupDateKeyRef = useRef<string>('');
 
   // Custom Points + Custom Reason Modal State & Lightweight Per-Card Flash Badge
   const [customPointsTarget, setCustomPointsTarget] = useState<Trainee | null>(null);
@@ -200,7 +223,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (st) setLaptopStatus(st);
   }, []);
 
-  // Load Initial Data (Only fetches if context is not yet populated; always loads devices & lab schedules)
+  // Load Initial Data (Always refreshes trainees & lab devices so newly registered or lab-logged-in students appear immediately)
   const loadData = useCallback(async () => {
     try {
       if (!ctxGroups || ctxGroups.length === 0) {
@@ -215,6 +238,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         if (Array.isArray(groupsData) && groupsData.length > 0) setGroups(groupsData);
         if (Array.isArray(coursesData) && coursesData.length > 0) setCourses(coursesData);
         if (Array.isArray(traineesData) && traineesData.length > 0) setTrainees(traineesData);
+      } else {
+        // Silently refresh trainees list so newly added trainees appear immediately in Lab & Sessions
+        api.getTrainees().then((freshTrainees) => {
+          if (Array.isArray(freshTrainees) && freshTrainees.length > 0) {
+            setTrainees(freshTrainees);
+          }
+        }).catch(() => {});
       }
       const [schedRes] = await Promise.all([
         api.getLabSchedules().catch(() => []),
@@ -270,18 +300,36 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   useEffect(() => {
     loadData();
     fetchActiveLabState();
-    
+
     const handleFocus = () => {
       if (!document.hidden) {
+        loadDevices();
         fetchActiveLabState();
       }
     };
+
+    const handleTraineeMutated = () => {
+      api.getTrainees().then((fresh) => {
+        if (Array.isArray(fresh) && fresh.length > 0) setTrainees(fresh);
+      }).catch(() => {});
+      loadDevices();
+    };
+
+    // Lightweight zero-quota local RAM poll every 8s while visible so students logging into Lab PCs appear live
+    const labPollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadDevices();
+    }, 8000);
+
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
 
     return () => {
+      clearInterval(labPollTimer);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('nagah_trainee_mutated', handleTraineeMutated);
     };
-  }, [loadData, fetchActiveLabState, refreshKey]);
+  }, [loadData, loadDevices, fetchActiveLabState, refreshKey]);
 
   // Available groups for active branch
   const branchGroups = useMemo(() => {
@@ -328,7 +376,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     [onlineDeviceByTraineeId]
   );
 
-  // Trainees of active group strictly filtered by actual registered enrollment
+  const onlineLabDevices = useMemo(() => {
+    return (devices || []).filter(
+      (d: any) => d && d.isOnline && (d.currentTraineeId || d.currentTraineeCode || d.currentTraineeName)
+    );
+  }, [devices]);
+
+  // Trainees of active group + any student actively logged in on a Lab PC right now (so online lab students are never hidden)
   const currentGroupTrainees = useMemo(() => {
     if (selectedGroupId === 'all_branch') {
       return trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId);
@@ -336,11 +390,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (!effectiveGroup) {
       return trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId);
     }
-    return trainees.filter(t => {
+    const matched = trainees.filter(t => {
       const gId = t.groupId || (t as any).currentGroupId;
-      return gId === effectiveGroup.id || (Array.isArray(effectiveGroup.traineeIds) && effectiveGroup.traineeIds.includes(t.id));
+      const inGroup = gId === effectiveGroup.id || (Array.isArray(effectiveGroup.traineeIds) && effectiveGroup.traineeIds.includes(t.id));
+      const isOnlineInLab = Boolean(getOnlineDeviceForTrainee(t));
+      return inGroup || isOnlineInLab;
     });
-  }, [trainees, effectiveGroup, selectedGroupId, activeBranchId]);
+    return matched;
+  }, [trainees, effectiveGroup, selectedGroupId, activeBranchId, getOnlineDeviceForTrainee]);
 
   // Attendance map and database records initialization (plus local session grades)
   const loadGroupAttendanceRecords = useCallback(async (groupId: string, dateStr: string) => {
@@ -391,16 +448,171 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       setAttendanceDetails(newDetailed);
       setAttendanceMap(newSimple);
       setSessionGradesMap(gradesObj);
+      sessionDirtyRef.current = false;
+      setSessionSyncStatus('idle');
     } catch (e) {
       console.warn('Error loading attendance & session grades:', e);
     }
   }, []);
 
-  useEffect(() => {
-    if (effectiveGroup?.id) {
-      loadGroupAttendanceRecords(effectiveGroup.id, selectedDate);
+  // Keep live snapshot ref synchronized ONLY for the active group/date so switching groups flushes the PREVIOUS group cleanly
+  const currentGroupDateKey = `${effectiveGroup?.id || ''}_${selectedDate}`;
+  if (!prevGroupDateKeyRef.current || prevGroupDateKeyRef.current === currentGroupDateKey) {
+    latestSessionRef.current = {
+      group: effectiveGroup || null,
+      date: selectedDate,
+      trainees: currentGroupTrainees,
+      attendanceMap,
+      attendanceDetails,
+      sessionGradesMap,
+      sessionMaxScore,
+      activeBranchId
+    };
+  }
+
+  const flushSessionChangesSilently = useCallback(async (opts?: {
+    keepalive?: boolean;
+    forceFlushServer?: boolean;
+    snapshotOverride?: typeof latestSessionRef.current;
+  }) => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
     }
-  }, [effectiveGroup?.id, selectedDate, loadGroupAttendanceRecords]);
+    const snap = opts?.snapshotOverride || latestSessionRef.current;
+    const isDirty = sessionDirtyRef.current;
+
+    if (isDirty && snap.group?.id && snap.trainees.length > 0) {
+      sessionDirtyRef.current = false;
+      if (!opts?.keepalive) setSessionSyncStatus('saving');
+
+      const records = snap.trainees.map(t => ({
+        traineeId: t.id,
+        status: snap.attendanceMap[t.id] || 'present',
+        notes: snap.attendanceDetails[t.id]?.notes || ''
+      }));
+      const gradeRecords = snap.trainees.map(t => ({
+        traineeId: t.id,
+        score: snap.sessionGradesMap[t.id] ?? '',
+        maxScore: snap.sessionMaxScore,
+        note: snap.attendanceDetails[t.id]?.notes || ''
+      }));
+
+      try {
+        await Promise.all([
+          api.saveAttendanceBatch(
+            {
+              groupId: snap.group.id,
+              date: snap.date,
+              branchId: snap.group.branchId || snap.activeBranchId,
+              courseId: snap.group.courseId,
+              trainerId: snap.group.trainerId,
+              records
+            },
+            { keepalive: opts?.keepalive }
+          ),
+          api.saveSessionGradesBatch(
+            {
+              groupId: snap.group.id,
+              date: snap.date,
+              maxScore: snap.sessionMaxScore,
+              records: gradeRecords
+            },
+            { keepalive: opts?.keepalive }
+          )
+        ]);
+        if (!opts?.keepalive) {
+          saveLocalSessionData({
+            groupId: snap.group.id,
+            groupName: snap.group.name,
+            date: snap.date,
+            attendance: records,
+            grades: gradeRecords.filter(g => g.score !== '')
+          }).catch(() => {});
+          setSessionSyncStatus('saved');
+          window.dispatchEvent(new CustomEvent('nagah_attendance_updated'));
+        }
+      } catch {
+        // Re-mark dirty so next trigger retries automatically
+        sessionDirtyRef.current = true;
+        if (!opts?.keepalive) setSessionSyncStatus('error');
+      }
+    }
+
+    if (opts?.forceFlushServer) {
+      await api.flushPendingSync(Boolean(opts?.keepalive)).catch(() => {});
+    }
+  }, []);
+
+  const scheduleSmartSessionAutoSave = useCallback(() => {
+    sessionDirtyRef.current = true;
+    setSessionSyncStatus('unsaved');
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    // Coalesce rapid typing/edits for 3.5 seconds into ONE single batch save + ONE Firestore delta write!
+    autoSaveTimerRef.current = setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      flushSessionChangesSilently({ forceFlushServer: false }).catch(() => {});
+    }, 3500);
+  }, [flushSessionChangesSilently]);
+
+  // Flush previous group/date automatically BEFORE switching to another group or date
+  useEffect(() => {
+    const nextKey = `${effectiveGroup?.id || ''}_${selectedDate}`;
+    const prevKey = prevGroupDateKeyRef.current;
+    const syncRefToNewGroup = () => {
+      prevGroupDateKeyRef.current = nextKey;
+      latestSessionRef.current = {
+        group: effectiveGroup || null,
+        date: selectedDate,
+        trainees: currentGroupTrainees,
+        attendanceMap: {},
+        attendanceDetails: {},
+        sessionGradesMap: {},
+        sessionMaxScore,
+        activeBranchId
+      };
+      if (effectiveGroup?.id) {
+        loadGroupAttendanceRecords(effectiveGroup.id, selectedDate);
+      }
+    };
+
+    if (prevKey && prevKey !== nextKey && sessionDirtyRef.current) {
+      const prevSnap = { ...latestSessionRef.current };
+      flushSessionChangesSilently({ snapshotOverride: prevSnap, forceFlushServer: true })
+        .finally(syncRefToNewGroup);
+    } else {
+      syncRefToNewGroup();
+    }
+  }, [effectiveGroup?.id, selectedDate, loadGroupAttendanceRecords, flushSessionChangesSilently]);
+
+  // Auto-flush on tab leave (unmount), browser/mobile backgrounding (visibilitychange), or page exit (pagehide)
+  useEffect(() => {
+    const onPageHide = () => {
+      if (sessionDirtyRef.current) {
+        flushSessionChangesSilently({ keepalive: true, forceFlushServer: true }).catch(() => {});
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && sessionDirtyRef.current) {
+        flushSessionChangesSilently({ keepalive: true, forceFlushServer: true }).catch(() => {});
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      if (sessionDirtyRef.current) {
+        flushSessionChangesSilently({ keepalive: true, forceFlushServer: true }).catch(() => {});
+      }
+    };
+  }, [flushSessionChangesSilently]);
 
   // Sync default attendance for newly selected trainees
   useEffect(() => {
@@ -422,28 +634,39 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const handleStatusChange = (traineeId: string, status: AttendanceStatus) => {
     setAttendanceMap(prev => {
       const next = { ...prev, [traineeId]: status };
+      latestSessionRef.current.attendanceMap = next;
       const savedKey = `nagah_lab_attendance_${effectiveGroup?.id || 'default'}_${selectedDate}`;
       try { localStorage.setItem(savedKey, JSON.stringify(next)); } catch {}
       return next;
     });
 
-    setAttendanceDetails(prev => ({
-      ...prev,
-      [traineeId]: {
-        ...(prev[traineeId] || { notes: '' }),
-        status
-      }
-    }));
+    setAttendanceDetails(prev => {
+      const next = {
+        ...prev,
+        [traineeId]: {
+          ...(prev[traineeId] || { notes: '' }),
+          status
+        }
+      };
+      latestSessionRef.current.attendanceDetails = next;
+      return next;
+    });
+    scheduleSmartSessionAutoSave();
   };
 
   const handleNotesChange = (traineeId: string, notes: string) => {
-    setAttendanceDetails(prev => ({
-      ...prev,
-      [traineeId]: {
-        ...(prev[traineeId] || { status: attendanceMap[traineeId] || 'present' }),
-        notes
-      }
-    }));
+    setAttendanceDetails(prev => {
+      const next = {
+        ...prev,
+        [traineeId]: {
+          ...(prev[traineeId] || { status: attendanceMap[traineeId] || 'present' }),
+          notes
+        }
+      };
+      latestSessionRef.current.attendanceDetails = next;
+      return next;
+    });
+    scheduleSmartSessionAutoSave();
   };
 
   const handleMarkAllPresent = () => {
@@ -455,14 +678,30 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     });
     setAttendanceMap(nextMap);
     setAttendanceDetails(nextDetails);
-    showToast('تم تحديد جميع المتدربين كـ "حاضر" بنجاح ✅', 'info');
+    latestSessionRef.current.attendanceMap = nextMap;
+    latestSessionRef.current.attendanceDetails = nextDetails;
+    scheduleSmartSessionAutoSave();
+    showToast('تم تحديد جميع المتدربين كـ "حاضر" وجاري المزامنة ✅', 'info');
   };
 
   const handleSessionGradeChange = (traineeId: string, value: string) => {
-    setSessionGradesMap(prev => ({
-      ...prev,
-      [traineeId]: value
-    }));
+    setSessionGradesMap(prev => {
+      const next = {
+        ...prev,
+        [traineeId]: value
+      };
+      latestSessionRef.current.sessionGradesMap = next;
+      return next;
+    });
+    scheduleSmartSessionAutoSave();
+  };
+
+  const handleEndSessionAndCeremony = async () => {
+    // Guarantee every typed grade, attendance edit, and pending change from the lecture is synced to Firestore BEFORE ceremony!
+    await flushSessionChangesSilently({ forceFlushServer: true });
+    audioService.playClapping(3);
+    showToast('🏆 تم حفظ ومزامنة بيانات الجلسة وافتتاح حفل تتويج النجوم!', 'success');
+    setIsCeremonyModalOpen(true);
   };
 
   const handleSelectLaptopFolderInline = async () => {
@@ -552,6 +791,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }).catch(() => ({ savedToIndexedDb: false, savedToFolder: false }));
       await refreshLaptopStatus();
 
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      sessionDirtyRef.current = false;
+      setSessionSyncStatus('saved');
+
+      // Also flush any other pending server changes silently
+      api.flushPendingSync().catch(() => {});
+
       window.dispatchEvent(new CustomEvent('nagah_attendance_updated'));
       if (refreshCoreData) {
         refreshCoreData();
@@ -560,11 +809,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       audioService.playStarSuccess();
       showToast(
         localSaveRes.savedToFolder
-          ? `تم حفظ الحضور والدرجات محلياً على اللاب وفي مجلد (${localSaveRes.folderName || 'النسخ'}) للمجموعة (${effectiveGroup.name}) دون استهلاك كوتا السحابة`
-          : `تم حفظ كشف الحضور ودرجات الحصة محلياً للمجموعة (${effectiveGroup.name}) بنجاح`,
+          ? `تم حفظ ومزامنة الحضور والدرجات محلياً وسحابياً وفي مجلد (${localSaveRes.folderName || 'النسخ'}) للمجموعة (${effectiveGroup.name}) ✓`
+          : `تم حفظ ومزامنة الحضور ودرجات الحصة محلياً وسحابياً للمجموعة (${effectiveGroup.name}) ✓`,
         'success'
       );
     } catch (err: any) {
+      setSessionSyncStatus('error');
       showToast(err.message || 'فشل حفظ كشف الحضور والدرجات', 'error');
     } finally {
       setIsSavingAttendance(false);
@@ -1040,14 +1290,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } catch (e) {}
   };
 
-  // Reset Lab Session
+  // Reset Lab Session (Flush any unsaved grades/attendance to cloud BEFORE clearing!)
   const handleResetLab = async () => {
     try {
+      await flushSessionChangesSilently({ forceFlushServer: true });
       localStorage.removeItem(`nagah_lab_attendance_${effectiveGroup?.id || 'default'}`);
       setAttendanceMap({});
       await handleClearExternalBroadcast();
       await handleClearQuestion();
-      showToast('تم تفريغ المعمل وإعادة الضبط بنجاح لبدء الجروب الجديد 🔄✨', 'success');
+      showToast('تم مزامنة الجلسة وتفريغ المعمل بنجاح لبدء الجروب الجديد 🔄✨', 'success');
     } catch (e) {
       showToast('فشل إعادة ضبط المعمل', 'error');
     }
@@ -1142,13 +1393,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
           {/* End Session & Launch Celebration Ceremony */}
           <button
-            onClick={() => {
-              audioService.playClapping(3);
-              showToast('🏆 جاري إنهاء الجلسة وافتتاح حفل تتويج نجوم وأبطال الحصة!', 'success');
-              setIsCeremonyModalOpen(true);
-            }}
+            onClick={handleEndSessionAndCeremony}
             className="px-4 py-2.5 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black text-xs sm:text-sm rounded-2xl shadow-lg shadow-amber-500/25 flex items-center gap-2 transition-all active:scale-95 cursor-pointer border border-amber-300"
-            title="إنهاء الجلسة وافتتاح حفل منصة التتويج للأبطال وتكريم النجوم"
+            title="مزامنة وحفظ بيانات الجلسة ثم افتتاح حفل منصة التتويج للأبطال وتكريم النجوم"
           >
             <Trophy className="w-4 h-4 text-slate-950 fill-current" />
             <span>إنهاء الجلسة وتتويج النجوم 🏆</span>
@@ -1267,9 +1514,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             </button>
 
             <button
-              onClick={() => setIsCeremonyModalOpen(true)}
+              onClick={handleEndSessionAndCeremony}
               className="px-3.5 py-2 bg-gradient-to-r from-amber-100 to-amber-200 hover:from-amber-200 hover:to-amber-300 dark:from-amber-500/20 dark:to-amber-500/30 text-amber-950 dark:text-amber-200 font-black text-xs rounded-xl flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer border border-amber-300 dark:border-amber-500/40"
-              title="فتح منصة التتويج وتكريم نجوم المجموعة المحددة حالياً"
+              title="حفظ ومزامنة الجلسة ثم فتح منصة التتويج وتكريم نجوم المجموعة المحددة حالياً"
             >
               <Crown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
               <span>منصة التتويج 👑</span>
@@ -1914,7 +2161,30 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <span>تجديد التخزين</span>
                   </button>
 
-                  {/* Save Batch (Attendance + Grades Locally) */}
+                  {/* Compact Non-Intrusive Auto-Sync Indicator */}
+                  {sessionSyncStatus !== 'idle' && (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border ${
+                        sessionSyncStatus === 'saving'
+                          ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                          : sessionSyncStatus === 'saved'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                          : sessionSyncStatus === 'error'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                      }`}
+                    >
+                      {sessionSyncStatus === 'saving'
+                        ? 'جاري المزامنة السحابية...'
+                        : sessionSyncStatus === 'saved'
+                        ? 'محفوظ سحابياً ✓'
+                        : sessionSyncStatus === 'error'
+                        ? 'اضغط حفظ لإعادة المزامنة'
+                        : 'تعديلات قيد الحفظ التلقائي...'}
+                    </span>
+                  )}
+
+                  {/* Save Batch (Attendance + Grades Locally & Cloud) */}
                   <button
                     type="button"
                     onClick={handleSaveAttendance}
@@ -1926,21 +2196,58 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     ) : (
                       <Save className="w-4 h-4 text-white" />
                     )}
-                    <span>{isSavingAttendance ? 'جاري الحفظ...' : 'حفظ الحضور والدرجات محلياً 💾'}</span>
+                    <span>{isSavingAttendance ? 'جاري الحفظ...' : 'حفظ ومزامنة الحضور والدرجات 💾'}</span>
                   </button>
 
                   {/* Open Ceremony Modal */}
                   <button
                     type="button"
-                    onClick={() => setIsCeremonyModalOpen(true)}
+                    onClick={handleEndSessionAndCeremony}
                     className="px-4 py-1.5 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/25 transition-all active:scale-95 cursor-pointer border border-amber-300"
-                    title="تتويج نجوم المجموعة الحاليين على منصة الشرف والتكريم"
+                    title="حفظ ومزامنة الجلسة ثم تتويج نجوم المجموعة الحاليين على منصة الشرف والتكريم"
                   >
                     <Trophy className="w-4 h-4 text-slate-950 fill-current" />
                     <span>حفل ومنصة التتويج 🏆</span>
                   </button>
                 </div>
               </div>
+
+              {/* Live Online Lab Devices Strip (Zero Firestore Quota) */}
+              {onlineLabDevices.length > 0 && (
+                <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-black text-emerald-800 dark:text-emerald-300">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>متصل الآن على أجهزة المعمل ({onlineLabDevices.length} طالب)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => loadDevices()}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>تحديث الأجهزة</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {onlineLabDevices.map((dev: any) => (
+                      <span
+                        key={dev.id || dev.deviceId}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-xs"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                        <span>{dev.currentTraineeName || dev.assignedUser}</span>
+                        {dev.currentTraineeCode && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                            {dev.currentTraineeCode}
+                          </span>
+                        )}
+                        <span className="text-[10px] text-slate-400">({dev.name || dev.deviceId})</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Metrics & Filter Bar */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">

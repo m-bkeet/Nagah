@@ -572,17 +572,21 @@ export const api = {
     if (res && Array.isArray(res.attendance)) return res.attendance as AttendanceRecord[];
     return [] as AttendanceRecord[];
   },
-  saveAttendanceBatch: (data: {
-    records: { traineeId: string; status: string; notes?: string }[];
-    date: string;
-    groupId?: string;
-    branchId?: string;
-    courseId?: string;
-    trainerId?: string;
-  }) =>
-    request<{ success: boolean; count: number }>('/attendance/batch', {
+  saveAttendanceBatch: (
+    data: {
+      records: { traineeId: string; status: string; notes?: string }[];
+      date: string;
+      groupId?: string;
+      branchId?: string;
+      courseId?: string;
+      trainerId?: string;
+    },
+    options?: { keepalive?: boolean }
+  ) =>
+    request<{ success: boolean; count: number; updatedTrainees?: any[] }>('/attendance/batch', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      ...(options?.keepalive ? { keepalive: true } : {})
     }),
   markAttendance: (data: {
     traineeId: string;
@@ -1873,16 +1877,27 @@ export const api = {
     return request<any[]>(`/sessions/grades${qs ? `?${qs}` : ''}`);
   },
 
-  saveSessionGradesBatch: (data: {
-    groupId: string;
-    date: string;
-    maxScore?: number;
-    records: Array<{ traineeId: string; score: number | string; maxScore?: number; note?: string }>;
-    updatedBy?: string;
-  }) =>
-    request<{ success: boolean; count: number; grades: any[] }>('/sessions/grades/batch', {
+  saveSessionGradesBatch: (
+    data: {
+      groupId: string;
+      date: string;
+      maxScore?: number;
+      records: Array<{ traineeId: string; score: number | string; maxScore?: number; note?: string }>;
+      updatedBy?: string;
+    },
+    options?: { keepalive?: boolean }
+  ) =>
+    request<{ success: boolean; count: number; grades: any[]; cloudSynced?: boolean }>('/sessions/grades/batch', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      ...(options?.keepalive ? { keepalive: true } : {})
+    }),
+
+  flushPendingSync: (keepalive = false) =>
+    request<{ success: boolean; flushed: string[]; failed: string[]; totalWrites: number }>('/system/flush-pending-sync', {
+      method: 'POST',
+      body: '{}',
+      ...(keepalive ? { keepalive: true } : {})
     })
 };
 

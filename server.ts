@@ -139,15 +139,14 @@ app.use("/api", async (req, res, next) => {
   const urlPath = req.url || '';
   const isLocalOnlyRoute =
     urlPath.startsWith('/health') ||
-    urlPath.startsWith('/sessions/grades') ||
     urlPath.startsWith('/lab/') ||
+    urlPath.startsWith('/devices') ||
+    urlPath.startsWith('/kiosk/') ||
+    urlPath.startsWith('/agent/') ||
     urlPath.startsWith('/classroom/') ||
     urlPath.startsWith('/rtc/') ||
     urlPath.startsWith('/system/quota') ||
-    urlPath.startsWith('/audit-logs') ||
-    urlPath.startsWith('/attendance') ||
-    urlPath.startsWith('/homeworks') ||
-    urlPath.startsWith('/exams');
+    urlPath.startsWith('/audit-logs');
 
   if (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute)) {
     const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, KeyRound, X, Loader2 } from 'lucide-react';
+import { Lock, KeyRound, X, Loader2, Eye, EyeOff } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import { request } from '../services/api';
 
@@ -9,6 +9,11 @@ interface AdminPasscodeModalProps {
   onSuccess: () => void;
 }
 
+const normalizeArabicDigits = (value: string) =>
+  value
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+
 export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
   isOpen,
   onClose,
@@ -16,6 +21,7 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
 }) => {
   const { showToast } = useCenter();
   const [passcode, setPasscode] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -23,14 +29,15 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passcode.trim() || isVerifying) return;
+    const cleaned = normalizeArabicDigits(passcode).trim();
+    if (!cleaned || isVerifying) return;
     setIsVerifying(true);
     setError('');
 
     try {
       const res = await request<{ verified: boolean }>('/auth/verify-passcode', {
         method: 'POST',
-        body: JSON.stringify({ passcode: passcode.trim() })
+        body: JSON.stringify({ passcode: cleaned })
       });
 
       if (res?.verified) {
@@ -86,15 +93,25 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
             <div className="relative">
               <KeyRound className="w-5 h-5 text-amber-600 dark:text-amber-400 absolute right-3.5 top-3" />
               <input
-                type="password"
+                type={showPasscode ? 'text' : 'password'}
+                dir="ltr"
+                inputMode="numeric"
                 required
                 autoFocus
                 disabled={isVerifying}
                 value={passcode}
-                onChange={(e) => { setPasscode(e.target.value); setError(''); }}
+                onChange={(e) => { setPasscode(normalizeArabicDigits(e.target.value)); setError(''); }}
                 placeholder="أدخل الرقم السري..."
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-11 pl-4 py-3 text-slate-900 dark:text-slate-100 text-base font-mono focus:outline-none focus:border-amber-500 text-center tracking-widest disabled:opacity-60"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-11 pl-11 py-3 text-slate-900 dark:text-slate-100 text-base font-mono focus:outline-none focus:border-amber-500 text-center tracking-widest disabled:opacity-60"
               />
+              <button
+                type="button"
+                onClick={() => setShowPasscode((prev) => !prev)}
+                className="absolute left-3 top-2.5 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                aria-label={showPasscode ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+              >
+                {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 

@@ -31,12 +31,13 @@ service cloud.firestore {
       return docId is string &&
         docId.size() > 0 &&
         docId.size() <= 80 &&
-        docId.matches('^(trainees|payments|expenses|pointTransactions|sync_meta|branches|groups|courses|trainers|programs|settings|exams|questions|examResults|certificates|certificateTemplates|assignments|homeworkSubmissions|attendance|users|badges|pointRules|trainerSettlements|labSchedules|lectureRecaps|portalMessages|interactiveSessions|devices|ownerWithdrawals|secretFinancialArchives|live_deltas)(_p[1-9][0-9]?)?$');
+        docId.matches('^(trainees|payments|expenses|pointTransactions|sync_meta|branches|groups|courses|trainers|programs|settings|exams|questions|examResults|sessionGrades|certificates|certificateTemplates|trainerAttestations|assignments|homeworkSubmissions|attendance|users|badges|traineeBadges|traineeEvaluations|pointRules|trainerSettlements|schedules|labSchedules|lectureRecaps|portalMessages|interactiveSessions|devices|ownerWithdrawals|secretFinancialArchives|freedTraineeCodes|deletedTraineeIds|live_deltas|trainees_live_delta|payments_live_delta|trainee_points_delta|pt_live_delta|attendance_live_delta|grades_live_delta)(_p[1-9][0-9]?)?$');
     }
 
     function isValidNagahStorePayload(data) {
       return data.keys().hasOnly([
           'payload',
+          'isDelta',
           'itemCount',
           'isSplit',
           'totalParts',
@@ -47,6 +48,7 @@ service cloud.firestore {
           'version'
         ]) &&
         (!('payload' in data) || (data.payload is string && data.payload.size() <= 900000)) &&
+        (!('isDelta' in data) || data.isDelta is bool) &&
         (!('itemCount' in data) || data.itemCount is int) &&
         (!('isSplit' in data) || data.isSplit is bool) &&
         (!('totalParts' in data) || (data.totalParts is int && data.totalParts >= 1 && data.totalParts <= 50)) &&

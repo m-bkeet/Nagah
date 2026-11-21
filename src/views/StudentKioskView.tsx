@@ -58,9 +58,18 @@ export const StudentKioskView: React.FC = () => {
   // Master Lab Lock & Access Control State (Defaults to open and available)
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
 
+  const activeStudentCode = currentTrainee?.studentCode || currentTrainee?.code || currentTrainee?.id || '';
+
   const fetchKioskPulse = useCallback(async (studentCodeForSync?: string) => {
     try {
-      const res = await fetch('/api/kiosk/pulse');
+      const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
+      const codeKey = studentCodeForSync || currentTrainee?.studentCode || currentTrainee?.code || currentTrainee?.id || '';
+      const qs = new URLSearchParams();
+      if (devId) qs.set('deviceId', devId);
+      if (codeKey) qs.set('studentCode', String(codeKey));
+      const queryStr = qs.toString() ? `?${qs.toString()}` : '';
+
+      const res = await fetch(`/api/kiosk/pulse${queryStr}`);
       const json = await res.json();
       if (!json || !json.success) return;
 
@@ -70,7 +79,6 @@ export const StudentKioskView: React.FC = () => {
 
       if (json.quickQuestion) {
         setActiveQuestion(json.quickQuestion);
-        const codeKey = studentCodeForSync || currentTrainee?.studentCode || currentTrainee?.code || currentTrainee?.id;
         if (codeKey && json.quickQuestion.answers && json.quickQuestion.answers[codeKey]) {
           setSubmittedAnswer(json.quickQuestion.answers[codeKey].answer);
         }
@@ -100,17 +108,25 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
+    // Lightweight zero-quota in-memory pulse every 20s while visible (keeps PC online & receives live lab questions)
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchKioskPulse();
+    }, 20000);
+
     return () => {
+      clearInterval(timer);
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
   }, [fetchKioskPulse]);
 
-  const activeStudentCode = currentTrainee?.studentCode || currentTrainee?.code || currentTrainee?.id || '';
-
   const handleRefreshStats = useCallback(async () => {
     if (!activeStudentCode) return;
     try {
-      const refRes = await fetch(`/api/agent/student-refresh?code=${encodeURIComponent(activeStudentCode)}`);
+      const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
+      const refRes = await fetch(
+        `/api/agent/student-refresh?code=${encodeURIComponent(activeStudentCode)}${devId ? `&deviceId=${encodeURIComponent(devId)}` : ''}`
+      );
       const refJson = await refRes.json();
       if (refJson.success && refJson.trainee) {
         setCurrentTrainee(refJson.trainee);
@@ -167,7 +183,10 @@ export const StudentKioskView: React.FC = () => {
   // Handle Login & Auto Check-in synchronized with Lecture Schedule
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const code = studentCodeInput.trim();
+    const code = studentCodeInput
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim();
     if (!code) return;
     setIsLoggingIn(true);
     setLoginError('');
@@ -435,6 +454,16 @@ export const StudentKioskView: React.FC = () => {
             {/* Logout button */}
             <button
               onClick={() => {
+                const devId = localStorage.getItem('nagah_lab_device_id');
+                fetch('/api/agent/leave', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    deviceId: devId || undefined,
+                    studentCode: activeStudentCode || undefined,
+                    traineeId: currentTrainee?.id || undefined
+                  })
+                }).catch(() => {});
                 setCurrentTrainee(null);
                 setActiveQuestion(null);
                 setSubmittedAnswer(null);

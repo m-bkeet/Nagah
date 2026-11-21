@@ -1,8 +1,11 @@
 import { db } from '../db';
 import {
   syncTraineeDeltaToFirestore,
+  syncTraineesBaseSnapshotToFirestore,
   syncPaymentDeltaToFirestore,
-  syncPointsDeltaToFirestore
+  syncPointsDeltaToFirestore,
+  syncAttendanceDeltaToFirestore,
+  syncGradesDeltaToFirestore
 } from '../firestoreStorage';
 import {
   Trainee,
@@ -130,14 +133,25 @@ function createRepo<T extends { id: string }>(key: string) {
         // Immediate local persistence only
         await db.saveLocalOnly();
 
-        // Sync compact deltas ONLY for the 3 cloud-enabled actions (new trainee, payment, points)
+        // Sync compact deltas across all critical academic & financial collections
         try {
           if (key === 'trainees') {
-            await syncTraineeDeltaToFirestore(fullItem);
+            // Guaranteed immediate dual-write: compact delta + unified base snapshot (awaited before HTTP 200!)
+            await Promise.all([
+              syncTraineeDeltaToFirestore(fullItem),
+              syncTraineesBaseSnapshotToFirestore(memData.trainees)
+            ]);
           } else if (key === 'payments') {
             await syncPaymentDeltaToFirestore(fullItem);
           } else if (key === 'pointTransactions') {
             await syncPointsDeltaToFirestore([], [fullItem]);
+          } else if (key === 'attendance') {
+            await syncAttendanceDeltaToFirestore([fullItem]);
+          } else if (key === 'examResults') {
+            await syncGradesDeltaToFirestore({ examResults: [fullItem] });
+          } else {
+            // Smart coalesced dirty-collection cloud sync for all other core collections (courses, groups, exams, homeworks, etc.)
+            await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta create sync notice:`, fsErr);
@@ -164,15 +178,24 @@ function createRepo<T extends { id: string }>(key: string) {
 
         try {
           if (key === 'trainees') {
-            // Only push point or key trainee updates via tiny delta
+            // Only push point updates via tiny points delta; full profile edits sync BOTH delta + base snapshot immediately
             const onlyPointsKeys = Object.keys(updates || {}).every(k => ['totalPoints', 'points', 'updatedAt'].includes(k));
             if (onlyPointsKeys) {
               await syncPointsDeltaToFirestore([updatedItem], []);
             } else {
-              await syncTraineeDeltaToFirestore(updatedItem);
+              await Promise.all([
+                syncTraineeDeltaToFirestore(updatedItem),
+                syncTraineesBaseSnapshotToFirestore(memData.trainees)
+              ]);
             }
           } else if (key === 'payments') {
             await syncPaymentDeltaToFirestore(updatedItem);
+          } else if (key === 'attendance') {
+            await syncAttendanceDeltaToFirestore([updatedItem]);
+          } else if (key === 'examResults') {
+            await syncGradesDeltaToFirestore({ examResults: [updatedItem] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta update sync notice:`, fsErr);
@@ -194,6 +217,12 @@ function createRepo<T extends { id: string }>(key: string) {
         try {
           if (key === 'payments') {
             await syncPaymentDeltaToFirestore(undefined, id);
+          } else if (key === 'attendance') {
+            await syncAttendanceDeltaToFirestore([], [id]);
+          } else if (key === 'examResults') {
+            await syncGradesDeltaToFirestore({ deletedExamResultIds: [id] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta delete sync notice:`, fsErr);
@@ -260,6 +289,7 @@ export const SettingRepo = {
     const data = db.getData();
     data.settings = finalSettings;
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['settings']);
     return finalSettings;
   }
 };

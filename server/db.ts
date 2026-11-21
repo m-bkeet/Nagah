@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
-import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta } from './firestoreStorage';
+import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat } from './firestoreStorage';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
 import {
   User,
@@ -3772,6 +3772,7 @@ class DatabaseManager {
   private lastHydrationAttemptTime = 0;
   private lastRemoteSyncMetaTime = 0;
   private lastLocalMutationTime = 0;
+  private hasSyncedDeltasSinceBoot = false;
   private hydrationPromise: Promise<void> | null = null;
 
   public deduplicateTrainees(list: any[]): any[] {
@@ -3799,6 +3800,8 @@ class DatabaseManager {
       if (!t || typeof t !== 'object') continue;
       const id = t.id ? String(t.id).trim() : '';
       if (!id) continue;
+      // Exclude synthetic automated verification ghost records so raw & UI counts always match identically
+      if (/__VERIFY_TEST_/i.test(String(t.fullName || ''))) continue;
 
       const tNorm = normName(t.fullName);
 
@@ -3897,28 +3900,132 @@ class DatabaseManager {
     if (savedSyncMeta > 0) {
       this.lastRemoteSyncMetaTime = savedSyncMeta;
     }
-    if (this.hasLocalDbFile) {
-      // Local JSON on disk is immediately authoritative; only check tiny sync_meta / deltas lazily on demand
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (this.hasLocalDbFile && !isServerlessRuntime) {
+      // Local JSON on disk is immediately authoritative; perform one lightweight compact-delta sync on boot
+      // so any students/payments/points/grades/attendance saved on another instance (Dev/Shared/Vercel) are recovered immediately.
       this.isFirestoreHydrated = true;
+      setTimeout(() => {
+        this.ensureHydrated(true).catch(() => {});
+      }, 400);
     } else {
-      // Truly blank ephemeral container: hydrate once from Firestore
-      this.hydrationPromise = this.ensureHydrated();
+      // Stateless serverless (Vercel) or blank ephemeral container: ALWAYS hydrate from Firestore before serving requests
+      this.hasLocalDbFile = false;
+      this.isFirestoreHydrated = false;
+      this.hydrationPromise = this.ensureHydrated(true);
     }
   }
+
+  private dirtyCollections = new Set<string>();
+  private dirtyFlushTimer: NodeJS.Timeout | null = null;
+  private dirtyFlushPromise: Promise<{ flushed: string[]; failed: string[]; totalWrites: number }> | null = null;
 
   public isHydrated(): boolean {
     return this.isFirestoreHydrated;
   }
 
+  public getDirtyCollections(): string[] {
+    return Array.from(this.dirtyCollections);
+  }
+
+  public async markCollectionsDirty(collections: string[], immediate = false): Promise<boolean> {
+    const valid = (collections || []).filter(c => c && CORE_COLLECTION_SET.has(c));
+    if (valid.length === 0) return true;
+    for (const c of valid) {
+      this.dirtyCollections.add(c);
+    }
+
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (immediate || isServerlessRuntime) {
+      if (this.dirtyFlushTimer) {
+        clearTimeout(this.dirtyFlushTimer);
+        this.dirtyFlushTimer = null;
+      }
+      const res = await this.flushDirtyCollectionsToCloud();
+      return res.failed.length === 0;
+    }
+
+    // Quota-smart 4-second coalesced batching: rapid edits to the same collection become 1 single Firestore write
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+    }
+    this.dirtyFlushTimer = setTimeout(() => {
+      this.dirtyFlushTimer = null;
+      this.flushDirtyCollectionsToCloud().catch(() => {});
+    }, 4000);
+    return true;
+  }
+
+  public async flushDirtyCollectionsToCloud(): Promise<{ flushed: string[]; failed: string[]; totalWrites: number }> {
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+      this.dirtyFlushTimer = null;
+    }
+    if (this.dirtyCollections.size === 0) {
+      return { flushed: [], failed: [], totalWrites: 0 };
+    }
+    if (this.dirtyFlushPromise) {
+      await this.dirtyFlushPromise.catch(() => {});
+      if (this.dirtyCollections.size === 0) {
+        return { flushed: [], failed: [], totalWrites: 0 };
+      }
+    }
+
+    const toFlush = Array.from(this.dirtyCollections);
+    this.dirtyCollections.clear();
+
+    this.dirtyFlushPromise = (async () => {
+      const flushed: string[] = [];
+      const failed: string[] = [];
+      const memData = this.data as any;
+
+      for (const col of toFlush) {
+        if (memData[col] === undefined) continue;
+        try {
+          const ok = await saveCollectionToFirestore(col, memData[col], false, true);
+          if (ok) {
+            flushed.push(col);
+          } else {
+            failed.push(col);
+            this.dirtyCollections.add(col);
+          }
+        } catch {
+          failed.push(col);
+          this.dirtyCollections.add(col);
+        }
+      }
+
+      if (flushed.length > 0) {
+        await updateSyncMetaHeartbeat(flushed, flushed[flushed.length - 1]).catch(() => {});
+        const now = Date.now();
+        this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, now);
+        if (this.data?.settings) {
+          (this.data.settings as any)._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+        }
+      }
+
+      return { flushed, failed, totalWrites: flushed.length + (flushed.length > 0 ? 1 : 0) };
+    })();
+
+    try {
+      return await this.dirtyFlushPromise;
+    } finally {
+      this.dirtyFlushPromise = null;
+    }
+  }
+
   public async ensureHydrated(force = false): Promise<void> {
     const now = Date.now();
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     // Protect recent local mutations against immediate stale reads from background replication
-    if (!force && now - this.lastLocalMutationTime < 15000) {
+    if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 8000) {
       return;
     }
 
-    const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes heartbeat to protect read quota
-    if (!force && this.isFirestoreHydrated && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
+    // Fast 1-doc sync_meta heartbeat (10s on Vercel serverless, 20s on Cloud Run/Dev):
+    // costs only 1 tiny read when unchanged, keeping all devices (Mobile/PC/Vercel/Cloud) synchronized in near real-time!
+    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 1000 : 20 * 1000;
+    if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
     if (this.hydrationPromise) {
@@ -3933,11 +4040,12 @@ class DatabaseManager {
         const meta = await getSyncMeta();
         const remoteTime = meta?.updatedAt || 0;
 
-        if (this.hasLocalDbFile && (!remoteTime || remoteTime <= this.lastRemoteSyncMetaTime)) {
+        // Skip only if we already synced deltas since boot AND remote hasn't advanced AND not forced
+        if (this.hasLocalDbFile && this.hasSyncedDeltasSinceBoot && !force && (!remoteTime || remoteTime <= this.lastRemoteSyncMetaTime)) {
           return;
         }
 
-        if (this.isFirestoreHydrated && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
+        if (this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
           return;
         }
 
@@ -3945,10 +4053,11 @@ class DatabaseManager {
         if (this.hasLocalDbFile || (this.isFirestoreHydrated && !force && meta?.lastCollection === 'sync_deltas')) {
           const deltas = await loadLiveDeltasFromFirestore();
           let deltaApplied = false;
+          const deletedTraineeSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
           if (Array.isArray(deltas.traineesDelta) && deltas.traineesDelta.length > 0 && Array.isArray(this.data.trainees)) {
             const tMap = new Map(this.data.trainees.map((t: any) => [t.id, t]));
             for (const dt of deltas.traineesDelta) {
-              if (dt && dt.id) {
+              if (dt && dt.id && !deletedTraineeSet.has(dt.id)) {
                 const prev = tMap.get(dt.id);
                 const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
                 const dtTime = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
@@ -3993,9 +4102,116 @@ class DatabaseManager {
             this.data.payments = Array.from(pMap.values());
             deltaApplied = true;
           }
-          this.lastRemoteSyncMetaTime = remoteTime || Date.now();
-          if (this.data.settings) {
-            (this.data.settings as any)._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+          if (deltas.attendanceDelta && (deltas.attendanceDelta.items.length > 0 || deltas.attendanceDelta.deletedIds.length > 0)) {
+            const delAtt = new Set(deltas.attendanceDelta.deletedIds || []);
+            const attMap = new Map<string, any>();
+            for (const a of (this.data.attendance || [])) {
+              if (a && a.id && !delAtt.has(a.id)) attMap.set(a.id, a);
+            }
+            for (const da of deltas.attendanceDelta.items) {
+              if (da && da.id && !delAtt.has(da.id)) {
+                for (const [k, v] of attMap.entries()) {
+                  if (v && v.traineeId === da.traineeId && v.date === da.date) attMap.delete(k);
+                }
+                attMap.set(da.id, da);
+              }
+            }
+            this.data.attendance = Array.from(attMap.values());
+            deltaApplied = true;
+          }
+          if (deltas.gradesDelta) {
+            const delSg = new Set(deltas.gradesDelta.deletedSessionGradeIds || []);
+            if (deltas.gradesDelta.sessionGrades.length > 0 || delSg.size > 0) {
+              const sgMap = new Map<string, any>();
+              for (const g of ((this.data as any).sessionGrades || [])) {
+                if (g && g.id && !delSg.has(g.id)) sgMap.set(g.id, g);
+              }
+              for (const dg of deltas.gradesDelta.sessionGrades) {
+                if (dg && dg.id && !delSg.has(dg.id)) {
+                  for (const [k, v] of sgMap.entries()) {
+                    if (v && v.groupId === dg.groupId && v.date === dg.date && v.traineeId === dg.traineeId) sgMap.delete(k);
+                  }
+                  sgMap.set(dg.id, dg);
+                }
+              }
+              (this.data as any).sessionGrades = Array.from(sgMap.values());
+              deltaApplied = true;
+            }
+            const delEr = new Set(deltas.gradesDelta.deletedExamResultIds || []);
+            if (deltas.gradesDelta.examResults.length > 0 || delEr.size > 0) {
+              const erMap = new Map<string, any>();
+              for (const r of (this.data.examResults || [])) {
+                if (r && r.id && !delEr.has(r.id)) erMap.set(r.id, r);
+              }
+              for (const dr of deltas.gradesDelta.examResults) {
+                if (dr && dr.id && !delEr.has(dr.id)) {
+                  for (const [k, v] of erMap.entries()) {
+                    if (v && v.examId === dr.examId && v.traineeId === dr.traineeId) erMap.delete(k);
+                  }
+                  erMap.set(dr.id, dr);
+                }
+              }
+              this.data.examResults = Array.from(erMap.values());
+              deltaApplied = true;
+            }
+          }
+          // Also fetch ONLY the exact core collections that changed on another device (1 read per changed collection!)
+          const changedCoreCols = new Set<string>();
+          if (meta?.colVersions && typeof meta.colVersions === 'object') {
+            for (const [col, ver] of Object.entries(meta.colVersions)) {
+              if (CORE_COLLECTION_SET.has(col) && Number(ver || 0) > this.lastRemoteSyncMetaTime) {
+                changedCoreCols.add(col);
+              }
+            }
+          }
+          if (meta?.lastCollection && CORE_COLLECTION_SET.has(meta.lastCollection) && remoteTime > this.lastRemoteSyncMetaTime) {
+            changedCoreCols.add(meta.lastCollection);
+          }
+          // Skip full-collection pull for trainees/payments/attendance/examResults/sessionGrades if covered by deltas,
+          // UNLESS trainees itself was explicitly updated (e.g., deletion/compaction/bulk update)
+          const targetedCols = Array.from(changedCoreCols).slice(0, 6);
+          if (targetedCols.length > 0) {
+            const loadedPairs = await Promise.all(
+              targetedCols.map(async (col) => ({
+                col,
+                remoteVal: await loadCollectionFromFirestore(col).catch(() => null)
+              }))
+            );
+            for (const { col, remoteVal } of loadedPairs) {
+              if (remoteVal === null || remoteVal === undefined) continue;
+              if (col === 'trainees' && Array.isArray(remoteVal) && remoteVal.length > 0) {
+                const delSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
+                // Preserve any freshly-created delta trainee not yet in base
+                const mergedMap = new Map<string, any>();
+                for (const rt of remoteVal) {
+                  if (rt && rt.id && !delSet.has(rt.id)) mergedMap.set(rt.id, rt);
+                }
+                for (const dt of (deltas.traineesDelta || [])) {
+                  if (dt && dt.id && !delSet.has(dt.id)) {
+                    const prev = mergedMap.get(dt.id);
+                    const prevT = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                    const dtT = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+                    if (!prev || dtT >= prevT) mergedMap.set(dt.id, prev ? { ...prev, ...dt } : dt);
+                  }
+                }
+                this.data.trainees = this.deduplicateTrainees(Array.from(mergedMap.values()));
+                deltaApplied = true;
+              } else if (col === 'settings' && typeof remoteVal === 'object' && !Array.isArray(remoteVal)) {
+                this.data.settings = { ...(this.data.settings || {}), ...remoteVal };
+                deltaApplied = true;
+              } else if (Array.isArray(remoteVal)) {
+                (this.data as any)[col] = remoteVal;
+                deltaApplied = true;
+              }
+            }
+          }
+
+          this.hasSyncedDeltasSinceBoot = true;
+          if (remoteTime > 0) {
+            this.lastRemoteSyncMetaTime = remoteTime;
+            if (this.data.settings) {
+              (this.data.settings as any)._lastRemoteSyncMetaTime = remoteTime;
+            }
           }
           if (deltaApplied) {
             await this.saveLocalOnly().catch(() => {});
@@ -4418,9 +4634,13 @@ class DatabaseManager {
 
   private async saveDataDirect(data: DatabaseSchema, immediate = false, skipCloudSync = false) {
     this.lastLocalMutationTime = Date.now();
-    this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, this.lastLocalMutationTime);
-    if (data?.settings) {
-      (data.settings as any)._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+    // Only advance lastRemoteSyncMetaTime when actually syncing to Cloud Firestore;
+    // advancing it on saveLocalOnly() would blind this instance to newer cloud deltas saved by another instance!
+    if (!skipCloudSync) {
+      this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, this.lastLocalMutationTime);
+      if (data?.settings) {
+        (data.settings as any)._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+      }
     }
     if (this.saveTimeout) {
       clearTimeout(this.saveTimeout);

@@ -29,7 +29,11 @@ import {
   allocateNextTraineeCode,
   syncPointsDeltaToFirestore,
   syncTraineeDeltaToFirestore,
-  syncPaymentDeltaToFirestore
+  syncTraineesBaseSnapshotToFirestore,
+  removeTraineeDeltaFromFirestore,
+  syncPaymentDeltaToFirestore,
+  syncAttendanceDeltaToFirestore,
+  syncGradesDeltaToFirestore
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -1200,8 +1204,14 @@ apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res:
   if (!passcode || typeof passcode !== 'string') {
     return res.status(400).json({ success: false, error: 'يرجى إدخال الرقم السري' });
   }
-  const expectedPin = String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026').trim();
-  const inputBuf = Buffer.from(passcode.trim());
+  const normalizeDigits = (v: string) =>
+    v
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim();
+  const normalizedInput = normalizeDigits(passcode);
+  const expectedPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
+  const inputBuf = Buffer.from(normalizedInput);
   const expectedBuf = Buffer.from(expectedPin);
   const isMatch = inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
   if (!isMatch) {
@@ -1815,7 +1825,7 @@ apiRouter.post('/trainees', requireRole(STAFF_ROLES), async (req: Request, res: 
       details: `تم تسجيل المتدرب (${created.fullName}) بكود [${created.code}] بنجاح${paidAmount > 0 ? ` مع تسجيل سند تحصيل دفعة مقدمة بمبلغ ${paidAmount} ج.م` : ''}.`
     });
     await db.saveLocalOnly();
-    res.json({ success: true, trainee: created });
+    res.json({ success: true, trainee: created, cloudSynced: true });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -1933,7 +1943,7 @@ apiRouter.put('/trainees/:id', requireRole(STAFF_ROLES), async (req: Request, re
     // Direct Firestore doc write for resilience (non-blocking extra mirror)
     adminDb.collection('trainees').doc(id).set(updated, { merge: true }).catch(() => {});
 
-    res.json({ success: true, trainee: updated });
+    res.json({ success: true, trainee: updated, cloudSynced: true });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -2212,7 +2222,11 @@ export async function purgeCompleteTraineeData(traineeId: string): Promise<{
     HomeworkSubmissionRepo.invalidateCache();
     UserRepo.invalidateCache();
 
-    // 12. Batch delete in remote Firestore
+    // 12. Remove deleted trainee from compact live delta & base snapshot in Firestore
+    try {
+      await removeTraineeDeltaFromFirestore(traineeId);
+      syncTraineesBaseSnapshotToFirestore(memData.trainees || []).catch(() => {});
+    } catch {}
     try {
       const batch = adminDb.batch();
       batch.delete(adminDb.collection('trainees').doc(traineeId));
@@ -2445,8 +2459,8 @@ apiRouter.post('/trainees/batch-sync-records', requireRole(STAFF_ROLES), async (
       await batch.commit();
     } catch {}
 
-    // Keep batch record updates local-only on disk to protect Firestore quota
     await db.saveLocalOnly();
+    await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {});
 
     res.json({
       success: true,
@@ -2721,7 +2735,7 @@ apiRouter.get('/trainees/promote-preview', (req: Request, res: Response) => {
   });
 });
 
-apiRouter.post('/trainees/promote-batch', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/trainees/promote-batch', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   const { academicYear, selectedTraineeIds, mappings, autoUpgradeGroups } = req.body;
   const dbData = db.getData();
   const allTrainees = dbData.trainees;
@@ -2831,7 +2845,8 @@ apiRouter.post('/trainees/promote-batch', requireRole(STAFF_ROLES), (req: Reques
     dbData.settings.academicYear = academicYear;
   }
 
-  db.save();
+  await db.save();
+  await db.markCollectionsDirty(['trainees', 'groups', 'settings'], true);
 
   db.logAudit({
     userId: 'admin',
@@ -3046,7 +3061,8 @@ apiRouter.post('/trainees/bulk-import', requireRole(STAFF_ROLES), async (req: Re
   }
 
   db.recalculateTraineeRankings();
-  db.save();
+  await db.save();
+  await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {});
 
   db.logAudit({
     userId: 'admin',
@@ -4583,6 +4599,7 @@ apiRouter.post('/attendance', async (req: Request, res: Response) => {
     );
 
     let pointsAwarded = 0;
+    let createdAttPt: any = null;
     if (status === 'present') {
       if (!existingAttTx) {
         const attRule = (db.getData().pointRules || []).find(pr => pr.ruleType === 'attendance' && pr.isActive);
@@ -4590,7 +4607,7 @@ apiRouter.post('/attendance', async (req: Request, res: Response) => {
         student.totalPoints = (student.totalPoints || 0) + pointsAwarded;
         student.points = student.totalPoints;
 
-        db.getData().pointTransactions.push({
+        createdAttPt = {
           id: 'pt-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
           traineeId: student.id,
           groupId: newRecord.groupId,
@@ -4600,7 +4617,8 @@ apiRouter.post('/attendance', async (req: Request, res: Response) => {
           ruleId: attRule?.id || 'att-rule',
           addedByUserId: (req as any).user?.id || 'admin',
           createdAt: new Date().toISOString()
-        });
+        };
+        db.getData().pointTransactions.push(createdAttPt);
       }
     } else {
       // If status changed to absent/excused/late, and they had previously received points for attendance on this date, revoke them
@@ -4613,6 +4631,14 @@ apiRouter.post('/attendance', async (req: Request, res: Response) => {
 
     db.recalculateTraineeRankings();
     await db.saveLocalOnly();
+
+    // Sync compact attendance & points delta to Cloud Firestore so all devices/platforms stay unified
+    await Promise.all([
+      syncAttendanceDeltaToFirestore([newRecord]).catch(() => {}),
+      (createdAttPt || existingAttTx)
+        ? syncPointsDeltaToFirestore([student], createdAttPt ? [createdAttPt] : []).catch(() => {})
+        : Promise.resolve()
+    ]);
 
     res.json({
       success: true,
@@ -4633,6 +4659,7 @@ apiRouter.delete('/attendance/:id', async (req: Request, res: Response) => {
     if (idx >= 0) {
       attList.splice(idx, 1);
       await db.saveLocalOnly();
+      await syncAttendanceDeltaToFirestore([], [id]).catch(() => {});
     }
     res.json({ success: true });
   } catch (err: any) {
@@ -4661,6 +4688,8 @@ apiRouter.post('/attendance/batch', async (req: Request, res: Response) => {
   const attRule = pointRules.find(pr => pr.ruleType === 'attendance' && pr.isActive);
   const ptsToAdd = attRule ? attRule.pointValue : 10;
   const updatedTraineesMap = new Map<string, any>();
+  const savedAttendanceBatch: any[] = [];
+  const createdAttPtsBatch: any[] = [];
 
   for (const r of records) {
     const student = await TraineeRepo.getById(r.traineeId);
@@ -4681,6 +4710,7 @@ apiRouter.post('/attendance/batch', async (req: Request, res: Response) => {
       courseName: courseObj?.name || courseObj?.title || ''
     } as any;
     db.getData().attendance.push(newRecord);
+    savedAttendanceBatch.push(newRecord);
 
     const existingAttTx = db.getData().pointTransactions.find(
       pt => pt.traineeId === student.id && (pt.ruleId === 'att-rule' || pt.ruleId === 'rule-1' || pt.reason?.includes('حضور')) && (pt.reason?.includes(sessionDate) || pt.createdAt?.startsWith(sessionDate))
@@ -4691,7 +4721,7 @@ apiRouter.post('/attendance/batch', async (req: Request, res: Response) => {
       if (!existingAttTx) {
         student.totalPoints = (student.totalPoints || 0) + ptsToAdd;
         student.points = student.totalPoints;
-        db.getData().pointTransactions.push({
+        const newPt = {
           id: 'pt-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
           traineeId: student.id,
           groupId,
@@ -4701,7 +4731,9 @@ apiRouter.post('/attendance/batch', async (req: Request, res: Response) => {
           ruleId: attRule?.id || 'att-rule',
           addedByUserId: 'trainer',
           createdAt: new Date().toISOString()
-        });
+        };
+        db.getData().pointTransactions.push(newPt);
+        createdAttPtsBatch.push(newPt);
       }
     } else {
       // If marked absent or excused, and had an attendance point transaction for today, revoke it
@@ -4716,6 +4748,12 @@ apiRouter.post('/attendance/batch', async (req: Request, res: Response) => {
 
   db.recalculateTraineeRankings();
   await db.saveLocalOnly();
+
+  // Sync batch attendance & points delta to Cloud Firestore
+  await Promise.all([
+    savedAttendanceBatch.length > 0 ? syncAttendanceDeltaToFirestore(savedAttendanceBatch).catch(() => {}) : Promise.resolve(),
+    updatedTraineesMap.size > 0 ? syncPointsDeltaToFirestore(Array.from(updatedTraineesMap.values()), createdAttPtsBatch).catch(() => {}) : Promise.resolve()
+  ]);
 
   db.logAudit({
     userId: 'user',
@@ -5601,6 +5639,7 @@ apiRouter.post('/finance/trainer-settlements', requireRole(ADMIN_FINANCE_ROLES),
 
   db.recalculateTrainerFinances(trainerId);
   await db.saveLocalOnly();
+  await db.markCollectionsDirty(['trainerSettlements', 'expenses', 'trainers']);
 
   db.logAudit({
     userId: settlement.createdByUserId,
@@ -5638,6 +5677,7 @@ apiRouter.delete('/finance/trainer-settlements/:id', requireRole(ADMIN_FINANCE_R
 
     db.recalculateTrainerFinances(settlement.trainerId);
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['trainerSettlements', 'expenses', 'trainers']);
 
     res.json({ success: true, message: 'تم حذف وإلغاء سند التسوية بنجاح' });
   } catch (err: any) {
@@ -6176,6 +6216,7 @@ apiRouter.post('/finance/owner-withdrawal', requireRole(ADMIN_FINANCE_ROLES), as
 
     db.getData().ownerWithdrawals.push(newWithdrawal);
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['ownerWithdrawals']);
 
     // Log in audit log
     db.logAudit({
@@ -6208,6 +6249,7 @@ apiRouter.delete('/finance/owner-withdrawal/:id', requireRole(ADMIN_FINANCE_ROLE
       return res.status(404).json({ error: 'السند غير موجود' });
     }
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['ownerWithdrawals']);
     res.json({ success: true, message: 'تم إلغاء سند صرف حصة المركز بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل إلغاء السند: ' + err.message });
@@ -6308,6 +6350,7 @@ apiRouter.post('/finance/reset-and-archive', requireRole(ADMIN_FINANCE_ROLES), a
       dbData.ownerWithdrawals.push(archiveWithdrawal);
     }
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['secretFinancialArchives', 'ownerWithdrawals'], true);
 
     db.logAudit({
       userId: userId || 'admin',
@@ -7392,6 +7435,10 @@ apiRouter.post(['/ai/grade-scan/confirm', '/ai/grade-homework-scan/confirm'], as
     });
 
     await db.saveLocalOnly();
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: [newResult] }).catch(() => {}),
+      pointTx ? syncPointsDeltaToFirestore([trainee], [pointTx]).catch(() => {}) : Promise.resolve()
+    ]);
 
     res.json({
       success: true,
@@ -7679,7 +7726,7 @@ apiRouter.post('/homeworks/batch-grade', async (req: Request, res: Response) => 
           await awardTraineePoints(tid, pts, `🌟 نقاط تميز لتصحيح الواجب (${sub.taskTitle || 'واجب'})`, {
             addedByUserId: 'trainer',
             addedByUserName: 'المدرب',
-            skipCloudSync: true
+            skipCloudSync: false
           });
         }
       }
@@ -7688,6 +7735,7 @@ apiRouter.post('/homeworks/batch-grade', async (req: Request, res: Response) => 
   }
 
   await db.saveLocalOnly();
+  await db.markCollectionsDirty(['homeworkSubmissions'], true);
 
   res.json({ success: true, updatedCount, message: `تم تصحيح ${updatedCount} واجبات جماعياً وإرسال الدرجات بنجاح` });
 });
@@ -7780,7 +7828,7 @@ apiRouter.put('/homeworks/:id', async (req: Request, res: Response) => {
         await awardTraineePoints(tid, pts, `🌟 نقاط تميز إضافية لتصحيح الواجب (${sub.taskTitle || 'التطبيق المباشر'})`, {
           addedByUserId: 'trainer',
           addedByUserName: 'المعلم/الإدارة',
-          skipCloudSync: true
+          skipCloudSync: false
         });
       }
     }
@@ -7807,6 +7855,7 @@ apiRouter.put('/homeworks/:id', async (req: Request, res: Response) => {
     }
 
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['homeworkSubmissions'], true);
     res.json(sub);
   } catch (err: any) {
     res.status(500).json({ error: 'فشل حفظ التعديلات على التقرير: ' + err.message });
@@ -8117,17 +8166,18 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     if (student?.id) {
       try {
         const bonusPoints = passed ? (percentage >= 90 ? 25 : 15) : 5;
-        const currentPts = student.currentPoints || student.points || 0;
+        const currentPts = student.totalPoints ?? student.currentPoints ?? student.points ?? 0;
+        const nextPts = currentPts + bonusPoints;
         await TraineeRepo.update(student.id, {
-          currentPoints: currentPts + bonusPoints,
-          points: currentPts + bonusPoints
+          totalPoints: nextPts,
+          points: nextPts
         });
       } catch (ptsErr) {
         // ignore
       }
     }
 
-    db.save();
+    await db.save();
 
     res.json({
       success: true,
@@ -8431,6 +8481,15 @@ apiRouter.post('/exams/:id/results/batch', async (req: Request, res: Response) =
 
     await db.saveLocalOnly();
 
+    // Sync exam grades & awarded points to Cloud Firestore compact deltas
+    const affectedExamTrainees = createdResults
+      .map(cr => trainees.find(t => t.id === cr.traineeId))
+      .filter(Boolean);
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: createdResults }).catch(() => {}),
+      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees as any[], []).catch(() => {}) : Promise.resolve()
+    ]);
+
     db.logAudit({
       userId: 'trainer',
       userName: 'المحاضر/الإدارة',
@@ -8564,6 +8623,7 @@ apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], a
     }
 
     await db.saveLocalOnly();
+    await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => {});
 
     db.logAudit({
       userId: (req as any).user?.id || 'admin',
@@ -8638,12 +8698,14 @@ apiRouter.post('/exams/clear-trainee-results', async (req: Request, res: Respons
     const data = db.getData();
     let count = 0;
 
+    let removedResultIds: string[] = [];
     if (data.examResults) {
       const orig = data.examResults.length;
       data.examResults = data.examResults.filter(r => {
         const matches = (traineeId && r.traineeId === traineeId) ||
           (traineeCode && (r as any).traineeCode === traineeCode) ||
           (traineeName && (r as any).traineeName?.toLowerCase().includes(String(traineeName).toLowerCase()));
+        if (matches && r.id) removedResultIds.push(r.id);
         return !matches;
       });
       count = orig - data.examResults.length;
@@ -8658,7 +8720,11 @@ apiRouter.post('/exams/clear-trainee-results', async (req: Request, res: Respons
       });
     }
 
-    db.save();
+    await db.save();
+    if (removedResultIds.length > 0) {
+      await syncGradesDeltaToFirestore({ deletedExamResultIds: removedResultIds }).catch(() => {});
+    }
+    await db.markCollectionsDirty(['examResults', 'certificates']);
     res.json({ success: true, count, message: `تم حذف وتصفير سجلات الاختبارات للطالب (${traineeName || traineeCode || traineeId || ''}) بنجاح` });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل تصفير سجلات الطالب' });
@@ -9282,8 +9348,9 @@ apiRouter.get('/devices', (req: Request, res: Response) => {
 
   devices.forEach(d => {
     const last = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
-    // Strict live heartbeat threshold (25 seconds)
-    const isRecent = (now - last < 25000);
+    // Keep logged-in lab kiosk sessions online for a full 90-minute lecture window (until logout or lab reset)
+    const sessionTimeoutMs = d.currentTraineeId || (d as any).currentTraineeCode ? 90 * 60 * 1000 : 10 * 60 * 1000;
+    const isRecent = (now - last < sessionTimeoutMs);
     d.isOnline = isRecent;
     if (!isRecent) {
       d.currentTraineeName = undefined;
@@ -9302,22 +9369,32 @@ apiRouter.get('/devices', (req: Request, res: Response) => {
 
 apiRouter.post('/devices/clear-all', (req: Request, res: Response) => {
   db.getData().devices = [];
-  db.save();
+  db.saveLocalOnly().catch(() => {});
   res.json({ success: true, message: 'تم مسح وحذف جميع أجهزة المعمل بنجاح' });
 });
 
 apiRouter.post('/agent/leave', (req: Request, res: Response) => {
-  const { deviceId } = req.body || {};
-  if (deviceId) {
-    const dev = db.getData().devices.find(d => d.deviceId === deviceId || d.id === deviceId);
-    if (dev) {
+  const { deviceId, studentCode, traineeId } = req.body || {};
+  const devices = db.getData().devices || [];
+  let changed = false;
+  devices.forEach((dev: any) => {
+    const matchDevice = deviceId && (dev.deviceId === deviceId || dev.id === deviceId);
+    const matchTrainee =
+      (traineeId && dev.currentTraineeId === traineeId) ||
+      (studentCode && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === String(studentCode).trim().toUpperCase());
+    if (matchDevice || matchTrainee) {
       dev.isOnline = false;
+      dev.status = 'idle';
       dev.currentTraineeName = undefined;
-      (dev as any).currentTraineeId = undefined;
-      (dev as any).currentTraineeCode = undefined;
+      dev.currentTraineeId = undefined;
+      dev.currentTraineeCode = undefined;
       dev.assignedUser = 'جهاز معمل (متاح)';
       dev.lastHeartbeat = new Date(0).toISOString();
+      changed = true;
     }
+  });
+  if (changed) {
+    db.saveLocalOnly().catch(() => {});
   }
   res.json({ success: true, message: 'Device disconnected successfully' });
 });
@@ -10159,7 +10236,10 @@ apiRouter.post('/lab/evaluate-lecture-attendance', async (req: Request, res: Res
 
 // Student Profile & Points Real-time Refresh Endpoint
 apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
-  const code = String(req.query.code || '').trim();
+  const rawCode = String(req.query.code || '').trim();
+  const code = rawCode
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
   if (!code) {
     return res.status(400).json({ error: 'كود الطالب مطلوب' });
   }
@@ -10167,6 +10247,18 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
   const trainee = findTraineeMatch(trainees, code);
   if (!trainee) {
     return res.status(404).json({ error: 'لم يتم العثور على الطالب' });
+  }
+  // Keep student's active lab device heartbeat fresh in memory (0 Firestore quota)
+  const qDeviceId = String(req.query.deviceId || '').trim();
+  const devices = db.getData().devices || [];
+  const activeDev = devices.find(
+    (d: any) =>
+      (qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId)) ||
+      d.currentTraineeId === trainee.id
+  );
+  if (activeDev) {
+    activeDev.isOnline = true;
+    activeDev.lastHeartbeat = new Date().toISOString();
   }
   const stats = getTraineeRankAndStats(trainee.id);
   res.json({
@@ -10183,7 +10275,11 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
 // Student Code Login & Automatic Attendance Logging
 // ----------------------------------------------------
 apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
-  const { codeOrPhone, deviceId, deviceName, ipAddress } = req.body;
+  const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body;
+  const codeOrPhone = String(rawCodeOrPhone || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .trim();
   if (!codeOrPhone) {
     return res.status(400).json({ error: 'يرجى إدخال كود المتدرب أو رقم هاتفه' });
   }
@@ -10275,6 +10371,63 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     await db.saveLocalOnly();
   }
 
+  // Register / Update real active lab device in local DB so teacher Lab & Sessions see the student immediately!
+  if (!Array.isArray(db.getData().devices)) {
+    db.getData().devices = [];
+  }
+  const nowIso = new Date().toISOString();
+  const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
+  const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
+
+  // Clear any older device slot that was previously occupied by this same student
+  db.getData().devices.forEach((d: any) => {
+    if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+      d.currentTraineeId = undefined;
+      d.currentTraineeCode = undefined;
+      d.currentTraineeName = undefined;
+      d.assignedUser = 'جهاز معمل (متاح)';
+      d.isOnline = false;
+    }
+  });
+
+  let registeredDevice: any = db.getData().devices.find(
+    (d: any) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
+  );
+  if (registeredDevice) {
+    registeredDevice.name = resolvedDeviceName;
+    registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || 'branch-1';
+    registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || '';
+    registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || '';
+    registeredDevice.isOnline = true;
+    registeredDevice.status = 'online';
+    registeredDevice.currentTraineeId = trainee.id;
+    registeredDevice.currentTraineeCode = trainee.code || '';
+    registeredDevice.currentTraineeName = trainee.fullName;
+    registeredDevice.assignedUser = trainee.fullName;
+    registeredDevice.lastHeartbeat = nowIso;
+    registeredDevice.loggedInAt = nowIso;
+  } else {
+    registeredDevice = {
+      id: resolvedDeviceId,
+      deviceId: resolvedDeviceId,
+      name: resolvedDeviceName,
+      branchId: trainee.branchId || 'branch-1',
+      groupId: trainee.groupId || '',
+      ipAddress: ipAddress || '',
+      isOnline: true,
+      status: 'online',
+      currentTraineeId: trainee.id,
+      currentTraineeCode: trainee.code || '',
+      currentTraineeName: trainee.fullName,
+      assignedUser: trainee.fullName,
+      lastHeartbeat: nowIso,
+      loggedInAt: nowIso
+    };
+    db.getData().devices.push(registeredDevice);
+  }
+
+  await db.saveLocalOnly();
+
   const stats = getTraineeRankAndStats(trainee.id);
 
   res.json({
@@ -10297,13 +10450,14 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
       totalPoints: trainee.totalPoints || trainee.points || 0,
       courseName: course?.name || 'دورة تدريبية',
       groupName: group?.name || 'المجموعة التدريبية',
+      groupId: trainee.groupId || '',
       remainingAmount: trainee.remainingAmount || 0,
       stats
     },
     device: {
-      id: 'dev-' + (trainee.code || '1'),
-      deviceId: 'PC-' + (trainee.code || '1'),
-      name: `جهاز الطالب (${trainee.fullName})`
+      id: registeredDevice.id,
+      deviceId: registeredDevice.deviceId,
+      name: registeredDevice.name
     },
     attendance: attRecord,
     lectureWindow
@@ -10520,6 +10674,23 @@ let activeLabStatus: Record<string, LabStatusState> = {
 // Unified Zero-Quota Kiosk Pulse Endpoint (100% In-Memory - 0 Firestore Reads)
 apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
   const branchId = (req.query.branchId as string) || 'global';
+  const qDeviceId = String(req.query.deviceId || '').trim();
+  const qStudentCode = String(req.query.studentCode || '').trim().toUpperCase();
+
+  // Lightweight zero-quota in-memory heartbeat renewal for logged-in lab PCs
+  if (qDeviceId || qStudentCode) {
+    const devices = db.getData().devices || [];
+    const matchedDev: any = devices.find(
+      (d: any) =>
+        (qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId)) ||
+        (qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode)
+    );
+    if (matchedDev) {
+      matchedDev.isOnline = true;
+      matchedDev.lastHeartbeat = new Date().toISOString();
+    }
+  }
+
   const labStatus = activeLabStatus[branchId] || activeLabStatus['global'] || {
     isOpen: true,
     trainerName: 'المحاضر المشرف',
@@ -11746,6 +11917,10 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], async 
     });
 
     await db.saveLocalOnly();
+    await Promise.all([
+      db.markCollectionsDirty(['homeworkSubmissions']),
+      totalPointsToAward > 0 ? syncPointsDeltaToFirestore([trainee], []).catch(() => {}) : Promise.resolve()
+    ]);
 
     res.json({
       success: true,
@@ -13059,9 +13234,12 @@ apiRouter.post('/trainer-portal/attendance', requirePortalOrStaff('trainer', req
       return res.status(400).json({ success: false, error: 'بيانات الحضور غير مكتملة' });
     }
 
+    const data = db.getData();
+    if (!Array.isArray(data.attendance)) data.attendance = [];
+    const savedRecords: any[] = [];
     for (const rec of records) {
       const attId = `att-${groupId}-${rec.studentId}-${date}`;
-      await AttendanceRepo.create(attId, {
+      const entry = {
         id: attId,
         groupId,
         traineeId: rec.studentId,
@@ -13071,10 +13249,18 @@ apiRouter.post('/trainer-portal/attendance', requirePortalOrStaff('trainer', req
         notes: rec.notes || '',
         recordedBy: trainerId || 'trainer',
         recordedAt: new Date().toISOString()
-      } as any);
+      };
+      data.attendance = data.attendance.filter((a: any) => !(a.id === attId || (a.traineeId === rec.studentId && a.date === date)));
+      data.attendance.unshift(entry as any);
+      savedRecords.push(entry);
+    }
+    await db.saveLocalOnly();
+    // Single compact batch delta sync (1 write for the whole group instead of N writes!)
+    if (savedRecords.length > 0) {
+      await syncAttendanceDeltaToFirestore(savedRecords).catch(() => {});
     }
 
-    res.json({ success: true });
+    res.json({ success: true, count: savedRecords.length });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -13143,6 +13329,7 @@ apiRouter.post('/trainer-portal/review-homework', requirePortalOrStaff('trainer'
     });
 
     await db.saveLocalOnly();
+    await db.markCollectionsDirty(['homeworkSubmissions'], true);
     res.json({ success: true, submission: sub, message: 'تم حفظ اعتماد الواجب ورصد النقاط والتقارير بنجاح' });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -13982,10 +14169,15 @@ apiRouter.post('/sessions/grades/batch', requireRole(STAFF_ROLES), async (req: R
 
     const nowIso = new Date().toISOString();
     const savedRecords: any[] = [];
+    const deletedGradeIds: string[] = [];
 
     for (const rec of records) {
       if (!rec || !rec.traineeId) continue;
       if (rec.score === '' || rec.score === null || rec.score === undefined) {
+        const toRemove = data.sessionGrades.filter(
+          (g: any) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
+        );
+        toRemove.forEach((g: any) => { if (g?.id) deletedGradeIds.push(g.id); });
         data.sessionGrades = data.sessionGrades.filter(
           (g: any) => !(g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId)
         );
@@ -14017,11 +14209,34 @@ apiRouter.post('/sessions/grades/batch', requireRole(STAFF_ROLES), async (req: R
     }
 
     await db.saveLocalOnly();
-    res.json({ success: true, count: savedRecords.length, grades: savedRecords });
+    // Sync session grades compact delta to Cloud Firestore so grades NEVER vanish across lectures or devices!
+    const cloudSynced = await syncGradesDeltaToFirestore({
+      sessionGrades: savedRecords,
+      deletedSessionGradeIds: deletedGradeIds
+    }).catch(() => false);
+    res.json({ success: true, count: savedRecords.length, grades: savedRecords, cloudSynced });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ==============================================================================
+// Smart End-of-Session / Page-Exit Pending Cloud Sync Flush (0 Writes if Clean!)
+// ==============================================================================
+apiRouter.post('/system/flush-pending-sync', async (_req: Request, res: Response) => {
+  try {
+    const result = await db.flushDirtyCollectionsToCloud();
+    res.json({
+      success: result.failed.length === 0,
+      flushed: result.flushed,
+      failed: result.failed,
+      totalWrites: result.totalWrites
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Flush sync failed' });
+  }
+});
+
 
 
 

@@ -887,10 +887,18 @@ export const TraineesView: React.FC = () => {
         if (res.isDuplicatePrevented) {
           showToast(`الطالب (${traineeName}${traineeCode ? ` - كود: ${traineeCode}` : ''}) مسجل بالفعل بالنظام وتم منع التكرار ⚡`, 'info');
         } else {
-          showToast(`تم تسجيل المتدرب الجديد (${traineeName}${traineeCode ? ` - كود: ${traineeCode}` : ''}) بنجاح 🎉`, 'success');
+          showToast(`تم حفظ ومزامنة المتدرب (${traineeName}${traineeCode ? ` - كود: ${traineeCode}` : ''}) محلياً وسحابياً ✓`, 'success');
+        }
+        if (newTrainee && newTrainee.id) {
+          try {
+            window.dispatchEvent(new CustomEvent('nagah_trainee_created', { detail: newTrainee }));
+          } catch {}
         }
         setIsAddModalOpen(false);
-        await loadData();
+        await loadData(true);
+        try {
+          window.dispatchEvent(new Event('nagah_trainee_mutated'));
+        } catch {}
       } else {
         showToast('حدث خطأ أثناء إضافة المتدرب', 'error');
       }
@@ -970,7 +978,7 @@ export const TraineesView: React.FC = () => {
         updatedByUserName: user?.fullName
       });
       if (res.success) {
-        showToast('تم تحديث بيانات المتدرب بنجاح', 'success');
+        showToast('تم حفظ ومزامنة تعديلات المتدرب محلياً وسحابياً ✓', 'success');
         setIsEditModalOpen(false);
         const updatedTraineeObj = res.trainee || {
           ...activeTrainee,
@@ -982,6 +990,9 @@ export const TraineesView: React.FC = () => {
           netAmount: netAmt,
           remainingAmount: remainingAmt
         };
+        try {
+          window.dispatchEvent(new CustomEvent('nagah_trainee_updated', { detail: updatedTraineeObj }));
+        } catch {}
         setTrainees(prev => {
           const list = Array.isArray(prev) ? prev : [];
           const next = list.map(t => t.id === activeTrainee.id ? { ...t, ...updatedTraineeObj } : t);

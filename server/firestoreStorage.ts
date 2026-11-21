@@ -182,33 +182,103 @@ const AUTO_CLOUD_SYNC_COLLECTIONS = new Set([
   'payments'
 ]);
 
-// Live Compact Delta Document IDs in `nagah_store` (each typically 1–5 KB vs 170–493 KB full blobs)
+// Live Compact Delta Document IDs in `nagah_store` (each typically 1–20 KB vs 170–493 KB full blobs)
 const DELTA_DOC_TRAINEE_POINTS = 'trainee_points_delta';
 const DELTA_DOC_POINTS_TX = 'pt_live_delta';
 const DELTA_DOC_TRAINEES = 'trainees_live_delta';
 const DELTA_DOC_PAYMENTS = 'payments_live_delta';
+const DELTA_DOC_ATTENDANCE = 'attendance_live_delta';
+const DELTA_DOC_GRADES = 'grades_live_delta';
 
 let cachedTraineePointsDelta: Record<string, { totalPoints: number; points: number; updatedAt: string }> | null = null;
 let cachedPtDelta: any[] | null = null;
 let cachedTraineesDelta: any[] | null = null;
 let cachedPaymentsDelta: { items: any[]; deletedIds: string[] } | null = null;
+let cachedAttendanceDelta: { items: any[]; deletedIds: string[] } | null = null;
+let cachedGradesDelta: { sessionGrades: any[]; examResults: any[]; deletedSessionGradeIds: string[]; deletedExamResultIds: string[] } | null = null;
+
+type RestReadResult =
+  | { status: 'ok'; fields: Record<string, any> }
+  | { status: 'not_found' }
+  | { status: 'error'; error: any; httpStatus?: number };
+
+async function restReadDoc(docId: string, timeoutMs = 5000): Promise<RestReadResult> {
+  const projectId = firebaseConfig?.projectId || 'booming-list-379600';
+  const apiKey = firebaseConfig?.apiKey || '';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: 'GET', signal: controller.signal });
+    if (res.status === 404) {
+      recordFirestoreRead(1);
+      return { status: 'not_found' };
+    }
+    if (!res.ok) {
+      let errBody: any = null;
+      try { errBody = await res.json(); } catch {}
+      const msg = errBody?.error?.message || `HTTP_${res.status}`;
+      const status = errBody?.error?.status || '';
+      const err: any = new Error(msg);
+      err.code = (res.status === 429 || status === 'RESOURCE_EXHAUSTED') ? 'resource-exhausted' : res.status;
+      handleQuotaExceeded(err);
+      console.warn(`[FirestoreStorage] REST read failed for ${docId} (${res.status}): ${msg}`);
+      return { status: 'error', error: err, httpStatus: res.status };
+    }
+    recordFirestoreRead(1);
+    const body: any = await res.json();
+    return { status: 'ok', fields: body?.fields || {} };
+  } catch (err: any) {
+    handleQuotaExceeded(err);
+    return { status: 'error', error: err };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readDeltaDocSafe(docId: string): Promise<{ status: 'ok'; data: any } | { status: 'not_found' } | { status: 'error' }> {
+  if (isFirestoreBlocked()) return { status: 'error' };
+  const res = await restReadDoc(docId, 5000);
+  if (res.status === 'not_found') return { status: 'not_found' };
+  if (res.status === 'error') return { status: 'error' };
+  const rawPayload = res.fields?.payload?.stringValue;
+  if (!rawPayload) return { status: 'not_found' };
+  try {
+    return { status: 'ok', data: JSON.parse(rawPayload) };
+  } catch (parseErr) {
+    console.warn(`[FirestoreStorage] Corrupted delta JSON in ${docId}:`, parseErr);
+    return { status: 'error' };
+  }
+}
 
 async function readDeltaDoc(docId: string): Promise<any | null> {
-  if (isFirestoreBlocked()) return null;
-  const db = getDb();
-  if (!db) return null;
+  const res = await readDeltaDocSafe(docId);
+  return res.status === 'ok' ? res.data : null;
+}
+
+let cachedSyncMetaColVersions: Record<string, number> = {};
+
+export async function updateSyncMetaHeartbeat(collections: string[], labelOverride?: string): Promise<void> {
+  if (isFirestoreBlocked()) return;
+  const now = Date.now();
+  const validCols = (collections || []).filter(Boolean);
+  for (const c of validCols) {
+    cachedSyncMetaColVersions[c] = now;
+  }
+  const primaryLabel = labelOverride || validCols[validCols.length - 1] || 'sync_deltas';
   try {
-    const snap = await withTimeout(getDoc(doc(db, 'nagah_store', docId)), 5000);
-    recordFirestoreRead(1);
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    if (data?.payload) {
-      return JSON.parse(data.payload);
+    await restWriteDoc('sync_meta', {
+      lastUpdatedCollection: { stringValue: primaryLabel.slice(0, 80) },
+      lastCollection: { stringValue: primaryLabel.slice(0, 80) },
+      payload: { stringValue: JSON.stringify({ colVersions: cachedSyncMetaColVersions }) },
+      updatedAt: { integerValue: String(now) },
+      version: { integerValue: String(now) }
+    }, 4500);
+    recordFirestoreWrite(1);
+  } catch (metaErr: any) {
+    if (!handleQuotaExceeded(metaErr)) {
+      console.warn('[FirestoreStorage] sync_meta update failed:', metaErr?.message || metaErr);
     }
-    return null;
-  } catch (err) {
-    handleQuotaExceeded(err);
-    return null;
   }
 }
 
@@ -225,17 +295,13 @@ async function writeDeltaDoc(docId: string, payloadObj: any, collectionLabel: st
     recordFirestoreWrite(1);
 
     if (updateSyncMeta && !isFirestoreBlocked()) {
-      await restWriteDoc('sync_meta', {
-        lastUpdatedCollection: { stringValue: collectionLabel },
-        lastCollection: { stringValue: collectionLabel },
-        updatedAt: { integerValue: String(now) },
-        version: { integerValue: String(now) }
-      }, 4000).catch(metaErr => handleQuotaExceeded(metaErr));
-      recordFirestoreWrite(1);
+      await updateSyncMetaHeartbeat(['sync_deltas', docId], collectionLabel);
     }
     return true;
-  } catch (err) {
-    handleQuotaExceeded(err);
+  } catch (err: any) {
+    if (!handleQuotaExceeded(err)) {
+      console.error(`[FirestoreStorage] Delta write failed for ${docId}:`, err?.code || '', err?.message || err);
+    }
     return false;
   }
 }
@@ -250,10 +316,16 @@ export async function syncPointsDeltaToFirestore(
 ): Promise<boolean> {
   if (isFirestoreBlocked()) return false;
   try {
-    if (!cachedTraineePointsDelta) {
-      const remote = await readDeltaDoc(DELTA_DOC_TRAINEE_POINTS);
-      cachedTraineePointsDelta = (remote && typeof remote === 'object' && !Array.isArray(remote)) ? remote : {};
+    const remotePts = await readDeltaDocSafe(DELTA_DOC_TRAINEE_POINTS);
+    if (remotePts.status === 'ok' && remotePts.data && typeof remotePts.data === 'object' && !Array.isArray(remotePts.data)) {
+      cachedTraineePointsDelta = { ...(cachedTraineePointsDelta || {}), ...remotePts.data };
+    } else if (remotePts.status === 'not_found') {
+      cachedTraineePointsDelta = cachedTraineePointsDelta || {};
+    } else if (!cachedTraineePointsDelta) {
+      // Avoid clobbering existing remote points delta on a transient read error
+      return false;
     }
+
     for (const t of affectedTrainees) {
       if (!t || !t.id) continue;
       const pts = Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0));
@@ -269,22 +341,26 @@ export async function syncPointsDeltaToFirestore(
     ];
 
     if (Array.isArray(newTransactions) && newTransactions.length > 0) {
-      if (!cachedPtDelta) {
-        const remotePt = await readDeltaDoc(DELTA_DOC_POINTS_TX);
-        cachedPtDelta = Array.isArray(remotePt) ? remotePt : [];
+      const remotePtRes = await readDeltaDocSafe(DELTA_DOC_POINTS_TX);
+      if (remotePtRes.status === 'ok' && Array.isArray(remotePtRes.data)) {
+        cachedPtDelta = remotePtRes.data;
+      } else if (remotePtRes.status === 'not_found') {
+        cachedPtDelta = cachedPtDelta || [];
       }
-      const existingIds = new Set(cachedPtDelta.map((x: any) => x?.id).filter(Boolean));
-      for (const tx of newTransactions) {
-        if (tx && tx.id && !existingIds.has(tx.id)) {
-          cachedPtDelta.unshift(tx);
-          existingIds.add(tx.id);
+      if (Array.isArray(cachedPtDelta)) {
+        const existingIds = new Set(cachedPtDelta.map((x: any) => x?.id).filter(Boolean));
+        for (const tx of newTransactions) {
+          if (tx && tx.id && !existingIds.has(tx.id)) {
+            cachedPtDelta.unshift(tx);
+            existingIds.add(tx.id);
+          }
         }
+        // Cap live delta log to latest 120 transactions (~18 KB max, ~1-3 KB typical)
+        if (cachedPtDelta.length > 120) {
+          cachedPtDelta = cachedPtDelta.slice(0, 120);
+        }
+        writeTasks.push(writeDeltaDoc(DELTA_DOC_POINTS_TX, cachedPtDelta, 'sync_deltas', false));
       }
-      // Cap live delta log to latest 100 transactions (~15 KB max, ~1-3 KB typical)
-      if (cachedPtDelta.length > 100) {
-        cachedPtDelta = cachedPtDelta.slice(0, 100);
-      }
-      writeTasks.push(writeDeltaDoc(DELTA_DOC_POINTS_TX, cachedPtDelta, 'sync_deltas', false));
     }
 
     const res = await Promise.all(writeTasks);
@@ -308,25 +384,74 @@ export async function syncPointsDeltaToFirestore(
 
 /**
  * Ultra-lightweight Cloud sync for newly created or financially updated Trainee (~1–4 KB vs 170 KB!)
+ * Always performs a fast read-merge-write against Firestore so Dev & Shared instances never overwrite each other.
  */
 export async function syncTraineeDeltaToFirestore(trainee: any): Promise<boolean> {
   if (isFirestoreBlocked() || !trainee || !trainee.id) return false;
   try {
-    if (!cachedTraineesDelta) {
-      const remote = await readDeltaDoc(DELTA_DOC_TRAINEES);
-      cachedTraineesDelta = Array.isArray(remote) ? remote : [];
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    let baseList: any[] = [];
+    if (remoteRes.status === 'ok' && Array.isArray(remoteRes.data)) {
+      baseList = [...remoteRes.data];
+      // Preserve any locally cached entries not yet reflected in remote
+      if (Array.isArray(cachedTraineesDelta)) {
+        const remoteIds = new Set(baseList.map((x: any) => x?.id).filter(Boolean));
+        for (const localItem of cachedTraineesDelta) {
+          if (localItem && localItem.id && !remoteIds.has(localItem.id)) {
+            baseList.push(localItem);
+          }
+        }
+      }
+    } else if (remoteRes.status === 'not_found') {
+      baseList = Array.isArray(cachedTraineesDelta) ? [...cachedTraineesDelta] : [];
+    } else {
+      // Transient read error: only proceed if we already have a populated local cache; never wipe remote with a 1-item list
+      if (!Array.isArray(cachedTraineesDelta) || cachedTraineesDelta.length === 0) {
+        console.warn('[FirestoreStorage] Aborting trainee delta write because remote delta could not be read safely.');
+        return false;
+      }
+      baseList = [...cachedTraineesDelta];
     }
+
     const cleanList = sanitizeForFirestore('trainees', [trainee]);
     const cleanTrainee = Array.isArray(cleanList) && cleanList[0] ? cleanList[0] : trainee;
-    const idx = cachedTraineesDelta.findIndex((t: any) => t && t.id === cleanTrainee.id);
+    const stampedTrainee = { ...cleanTrainee, updatedAt: cleanTrainee.updatedAt || new Date().toISOString() };
+    const idx = baseList.findIndex((t: any) => t && t.id === stampedTrainee.id);
     if (idx >= 0) {
-      cachedTraineesDelta[idx] = { ...cachedTraineesDelta[idx], ...cleanTrainee, updatedAt: cleanTrainee.updatedAt || new Date().toISOString() };
+      baseList[idx] = { ...baseList[idx], ...stampedTrainee };
     } else {
-      cachedTraineesDelta.unshift({ ...cleanTrainee, updatedAt: cleanTrainee.updatedAt || new Date().toISOString() });
+      baseList.unshift(stampedTrainee);
     }
-    if (cachedTraineesDelta.length > 120) {
-      cachedTraineesDelta = cachedTraineesDelta.slice(0, 120);
+    if (baseList.length > 250) {
+      baseList = baseList.slice(0, 250);
     }
+    cachedTraineesDelta = baseList;
+    return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+/**
+ * Remove an intentionally deleted trainee from the live delta document so it does not resurface.
+ */
+export async function removeTraineeDeltaFromFirestore(traineeId: string): Promise<boolean> {
+  if (isFirestoreBlocked() || !traineeId) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    if (remoteRes.status !== 'ok' || !Array.isArray(remoteRes.data)) {
+      if (Array.isArray(cachedTraineesDelta)) {
+        cachedTraineesDelta = cachedTraineesDelta.filter((t: any) => t && t.id !== traineeId);
+      }
+      return true;
+    }
+    const filtered = remoteRes.data.filter((t: any) => t && t.id !== traineeId);
+    if (filtered.length === remoteRes.data.length) {
+      cachedTraineesDelta = filtered;
+      return true;
+    }
+    cachedTraineesDelta = filtered;
     return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, 'sync_deltas');
   } catch (err) {
     handleQuotaExceeded(err);
@@ -340,14 +465,16 @@ export async function syncTraineeDeltaToFirestore(trainee: any): Promise<boolean
 export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentId?: string): Promise<boolean> {
   if (isFirestoreBlocked()) return false;
   try {
-    if (!cachedPaymentsDelta) {
-      const remote = await readDeltaDoc(DELTA_DOC_PAYMENTS);
-      cachedPaymentsDelta = (remote && typeof remote === 'object')
-        ? {
-            items: Array.isArray(remote.items) ? remote.items : [],
-            deletedIds: Array.isArray(remote.deletedIds) ? remote.deletedIds : []
-          }
-        : { items: [], deletedIds: [] };
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_PAYMENTS);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedPaymentsDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === 'not_found') {
+      cachedPaymentsDelta = cachedPaymentsDelta || { items: [], deletedIds: [] };
+    } else if (!cachedPaymentsDelta) {
+      return false;
     }
 
     if (payment && payment.id) {
@@ -358,8 +485,8 @@ export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentI
         cachedPaymentsDelta.items.unshift(payment);
       }
       cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.filter(id => id !== payment.id);
-      if (cachedPaymentsDelta.items.length > 150) {
-        cachedPaymentsDelta.items = cachedPaymentsDelta.items.slice(0, 150);
+      if (cachedPaymentsDelta.items.length > 200) {
+        cachedPaymentsDelta.items = cachedPaymentsDelta.items.slice(0, 200);
       }
     }
 
@@ -367,8 +494,8 @@ export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentI
       cachedPaymentsDelta.items = cachedPaymentsDelta.items.filter((p: any) => p && p.id !== deletedPaymentId);
       if (!cachedPaymentsDelta.deletedIds.includes(deletedPaymentId)) {
         cachedPaymentsDelta.deletedIds.unshift(deletedPaymentId);
-        if (cachedPaymentsDelta.deletedIds.length > 200) {
-          cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.slice(0, 200);
+        if (cachedPaymentsDelta.deletedIds.length > 250) {
+          cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.slice(0, 250);
         }
       }
     }
@@ -380,20 +507,179 @@ export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentI
   }
 }
 
+/**
+ * Compact full trainees base snapshot on student create/delete so ALL platforms
+ * (Vercel, Cloud Run, Mobile, AI Studio) always see the exact same unified trainee list.
+ */
+export async function syncTraineesBaseSnapshotToFirestore(allTrainees: any[]): Promise<boolean> {
+  if (isFirestoreBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
+  try {
+    const cleanTrainees = allTrainees.filter(t => t && t.id && !/__VERIFY_TEST_/i.test(String(t.fullName || '')));
+    return await saveCollectionToFirestore('trainees', cleanTrainees, true, true);
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+/**
+ * Ultra-lightweight Cloud sync for Attendance records (latest 400 records, ~5-25 KB).
+ */
+export async function syncAttendanceDeltaToFirestore(records: any[] = [], deletedIds: string[] = []): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  if ((!records || records.length === 0) && (!deletedIds || deletedIds.length === 0)) return true;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedAttendanceDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === 'not_found') {
+      cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
+    } else if (!cachedAttendanceDelta) {
+      return false;
+    }
+
+    for (const delId of (deletedIds || [])) {
+      if (!delId) continue;
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter((a: any) => a && a.id !== delId);
+      if (!cachedAttendanceDelta.deletedIds.includes(delId)) {
+        cachedAttendanceDelta.deletedIds.unshift(delId);
+      }
+    }
+
+    for (const rec of (records || [])) {
+      if (!rec || !rec.id) continue;
+      // Replace existing record for same trainee & date or same ID
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter(
+        (a: any) => a && a.id !== rec.id && !(a.traineeId === rec.traineeId && a.date === rec.date)
+      );
+      cachedAttendanceDelta.items.unshift(rec);
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.filter(id => id !== rec.id);
+    }
+
+    if (cachedAttendanceDelta.items.length > 400) {
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 400);
+    }
+    if (cachedAttendanceDelta.deletedIds.length > 300) {
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 300);
+    }
+
+    return await writeDeltaDoc(DELTA_DOC_ATTENDANCE, cachedAttendanceDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+/**
+ * Ultra-lightweight Cloud sync for Session Grades & Exam Results (~5-30 KB).
+ */
+export async function syncGradesDeltaToFirestore(opts: {
+  sessionGrades?: any[];
+  examResults?: any[];
+  deletedSessionGradeIds?: string[];
+  deletedExamResultIds?: string[];
+}): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedGradesDelta = {
+        sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
+        examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
+        deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
+        deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
+      };
+    } else if (remoteRes.status === 'not_found') {
+      cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
+    } else if (!cachedGradesDelta) {
+      return false;
+    }
+
+    for (const delId of (opts.deletedSessionGradeIds || [])) {
+      if (!delId) continue;
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter((g: any) => g && g.id !== delId);
+      if (!cachedGradesDelta.deletedSessionGradeIds.includes(delId)) {
+        cachedGradesDelta.deletedSessionGradeIds.unshift(delId);
+      }
+    }
+
+    for (const sg of (opts.sessionGrades || [])) {
+      if (!sg || !sg.id) continue;
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter(
+        (g: any) => g && g.id !== sg.id && !(g.groupId === sg.groupId && g.date === sg.date && g.traineeId === sg.traineeId)
+      );
+      cachedGradesDelta.sessionGrades.unshift(sg);
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.filter(id => id !== sg.id);
+    }
+
+    for (const delId of (opts.deletedExamResultIds || [])) {
+      if (!delId) continue;
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter((r: any) => r && r.id !== delId);
+      if (!cachedGradesDelta.deletedExamResultIds.includes(delId)) {
+        cachedGradesDelta.deletedExamResultIds.unshift(delId);
+      }
+    }
+
+    for (const er of (opts.examResults || [])) {
+      if (!er || !er.id) continue;
+      // Strip any heavy base64 from exam results before delta sync
+      const cleanEr = { ...er };
+      if (typeof cleanEr.mediaUrl === 'string' && cleanEr.mediaUrl.startsWith('data:')) delete cleanEr.mediaUrl;
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter(
+        (r: any) => r && r.id !== cleanEr.id && !(r.examId === cleanEr.examId && r.traineeId === cleanEr.traineeId)
+      );
+      cachedGradesDelta.examResults.unshift(cleanEr);
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.filter(id => id !== cleanEr.id);
+    }
+
+    if (cachedGradesDelta.sessionGrades.length > 400) {
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 400);
+    }
+    if (cachedGradesDelta.examResults.length > 300) {
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 300);
+    }
+    if (cachedGradesDelta.deletedSessionGradeIds.length > 300) {
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 300);
+    }
+    if (cachedGradesDelta.deletedExamResultIds.length > 300) {
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 300);
+    }
+
+    return await writeDeltaDoc(DELTA_DOC_GRADES, cachedGradesDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
 export async function loadLiveDeltasFromFirestore(): Promise<{
   traineePointsOverrides: Record<string, { totalPoints: number; points: number; updatedAt: string }> | null;
   ptDelta: any[] | null;
   traineesDelta: any[] | null;
   paymentsDelta: { items: any[]; deletedIds: string[] } | null;
+  attendanceDelta: { items: any[]; deletedIds: string[] } | null;
+  gradesDelta: { sessionGrades: any[]; examResults: any[]; deletedSessionGradeIds: string[]; deletedExamResultIds: string[] } | null;
 }> {
   if (isFirestoreBlocked()) {
-    return { traineePointsOverrides: null, ptDelta: null, traineesDelta: null, paymentsDelta: null };
+    return {
+      traineePointsOverrides: null,
+      ptDelta: null,
+      traineesDelta: null,
+      paymentsDelta: null,
+      attendanceDelta: null,
+      gradesDelta: null
+    };
   }
-  const [tp, pt, tr, pay] = await Promise.all([
+  const [tp, pt, tr, pay, att, grd] = await Promise.all([
     readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null),
     readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null),
     readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null),
-    readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null)
+    readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null),
+    readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null),
+    readDeltaDoc(DELTA_DOC_GRADES).catch(() => null)
   ]);
 
   if (tp && typeof tp === 'object' && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
@@ -405,12 +691,28 @@ export async function loadLiveDeltasFromFirestore(): Promise<{
       deletedIds: Array.isArray(pay.deletedIds) ? pay.deletedIds : []
     };
   }
+  if (att && typeof att === 'object') {
+    cachedAttendanceDelta = {
+      items: Array.isArray(att.items) ? att.items : [],
+      deletedIds: Array.isArray(att.deletedIds) ? att.deletedIds : []
+    };
+  }
+  if (grd && typeof grd === 'object') {
+    cachedGradesDelta = {
+      sessionGrades: Array.isArray(grd.sessionGrades) ? grd.sessionGrades : [],
+      examResults: Array.isArray(grd.examResults) ? grd.examResults : [],
+      deletedSessionGradeIds: Array.isArray(grd.deletedSessionGradeIds) ? grd.deletedSessionGradeIds : [],
+      deletedExamResultIds: Array.isArray(grd.deletedExamResultIds) ? grd.deletedExamResultIds : []
+    };
+  }
 
   return {
     traineePointsOverrides: (tp && typeof tp === 'object' && !Array.isArray(tp)) ? tp : null,
     ptDelta: Array.isArray(pt) ? pt : null,
     traineesDelta: Array.isArray(tr) ? tr : null,
-    paymentsDelta: cachedPaymentsDelta
+    paymentsDelta: cachedPaymentsDelta,
+    attendanceDelta: cachedAttendanceDelta,
+    gradesDelta: cachedGradesDelta
   };
 }
 
@@ -597,17 +899,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
 
     // Update global sync heartbeat in Firestore so all instances (Cloud Run / Vercel) pick up changes
     if (updateSyncMeta && !isFirestoreBlocked()) {
-      try {
-        await restWriteDoc('sync_meta', {
-          lastUpdatedCollection: { stringValue: collectionName },
-          lastCollection: { stringValue: collectionName },
-          updatedAt: { integerValue: String(now) },
-          version: { integerValue: String(now) }
-        }, 5000);
-        recordFirestoreWrite(1);
-      } catch (metaErr) {
-        handleQuotaExceeded(metaErr);
-      }
+      await updateSyncMetaHeartbeat([collectionName], collectionName);
     }
 
     collectionHashes.set(collectionName, newHash);
@@ -681,15 +973,17 @@ export async function loadCollectionFromFirestore(collectionName: string): Promi
 let debouncedSyncTimer: NodeJS.Timeout | null = null;
 let pendingDbData: any = null;
 
-const CORE_COLLECTIONS = [
+export const CORE_COLLECTIONS = [
   'users', 'branches', 'trainees', 'trainers', 'courses', 'programs', 'groups',
   'attendance', 'payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals',
   'secretFinancialArchives', 'pointRules', 'pointTransactions', 'exams', 'questions',
-  'examResults', 'interactiveSessions', 'certificates', 'certificateTemplates',
+  'examResults', 'sessionGrades', 'interactiveSessions', 'certificates', 'certificateTemplates',
   'trainerAttestations', 'settings', 'assignments', 'homeworkSubmissions', 'badges',
   'traineeBadges', 'traineeEvaluations', 'portalMessages', 'schedules', 'labSchedules',
   'lectureRecaps', 'freedTraineeCodes', 'deletedTraineeIds'
 ];
+
+export const CORE_COLLECTION_SET = new Set<string>(CORE_COLLECTIONS);
 
 export async function saveFullDbToFirestore(dbData: any, immediate = false, forceManual = false): Promise<void> {
   // Never run automatic 34-collection Firestore storms unless explicitly requested manually
@@ -819,19 +1113,34 @@ export async function allocateNextTraineeCode(
   return candidate;
 }
 
-export async function getSyncMeta(): Promise<{ lastCollection?: string; updatedAt?: number; version?: number } | null> {
+export async function getSyncMeta(): Promise<{ lastCollection?: string; updatedAt?: number; version?: number; colVersions?: Record<string, number> } | null> {
   if (isFirestoreBlocked()) return null;
-  const db = getDb();
-  if (!db) return null;
-  try {
-    const metaRef = doc(db, 'nagah_store', 'sync_meta');
-    const snap = await withTimeout(getDoc(metaRef), 3000);
-    recordFirestoreRead(1);
-    if (snap.exists()) {
-      return snap.data() as any;
+  const res = await restReadDoc('sync_meta', 3500);
+  if (res.status === 'ok') {
+    const f = res.fields;
+    let colVersions: Record<string, number> | undefined;
+    const rawPayload = f.payload?.stringValue;
+    if (rawPayload) {
+      try {
+        const parsed = JSON.parse(rawPayload);
+        if (parsed && typeof parsed.colVersions === 'object') {
+          colVersions = parsed.colVersions;
+          // Keep local cache merged so we never erase versions written by another instance
+          for (const [k, v] of Object.entries(parsed.colVersions)) {
+            const num = Number(v || 0);
+            if (num > (cachedSyncMetaColVersions[k] || 0)) {
+              cachedSyncMetaColVersions[k] = num;
+            }
+          }
+        }
+      } catch {}
     }
-  } catch (e) {
-    handleQuotaExceeded(e);
+    return {
+      lastCollection: f.lastCollection?.stringValue || f.lastUpdatedCollection?.stringValue,
+      updatedAt: Number(f.updatedAt?.integerValue || f.updatedAt?.doubleValue || 0) || undefined,
+      version: Number(f.version?.integerValue || f.version?.doubleValue || 0) || undefined,
+      colVersions
+    };
   }
   return null;
 }
@@ -938,6 +1247,60 @@ export async function loadFullDbFromFirestore(): Promise<any> {
         }
       }
       result.payments = Array.from(payMap.values());
+      loadedCount++;
+    }
+
+    if (deltas.attendanceDelta) {
+      const baseAtt = Array.isArray(result.attendance) ? [...result.attendance] : [];
+      const deletedSet = new Set(deltas.attendanceDelta.deletedIds || []);
+      const attMap = new Map<string, any>();
+      for (const a of baseAtt) {
+        if (a && a.id && !deletedSet.has(a.id)) attMap.set(a.id, a);
+      }
+      for (const da of (deltas.attendanceDelta.items || [])) {
+        if (da && da.id && !deletedSet.has(da.id)) {
+          for (const [k, v] of attMap.entries()) {
+            if (v && v.traineeId === da.traineeId && v.date === da.date) attMap.delete(k);
+          }
+          attMap.set(da.id, da);
+        }
+      }
+      result.attendance = Array.from(attMap.values());
+      loadedCount++;
+    }
+
+    if (deltas.gradesDelta) {
+      const delSg = new Set(deltas.gradesDelta.deletedSessionGradeIds || []);
+      const baseSg = Array.isArray(result.sessionGrades) ? [...result.sessionGrades] : [];
+      const sgMap = new Map<string, any>();
+      for (const g of baseSg) {
+        if (g && g.id && !delSg.has(g.id)) sgMap.set(g.id, g);
+      }
+      for (const dg of (deltas.gradesDelta.sessionGrades || [])) {
+        if (dg && dg.id && !delSg.has(dg.id)) {
+          for (const [k, v] of sgMap.entries()) {
+            if (v && v.groupId === dg.groupId && v.date === dg.date && v.traineeId === dg.traineeId) sgMap.delete(k);
+          }
+          sgMap.set(dg.id, dg);
+        }
+      }
+      result.sessionGrades = Array.from(sgMap.values());
+
+      const delEr = new Set(deltas.gradesDelta.deletedExamResultIds || []);
+      const baseEr = Array.isArray(result.examResults) ? [...result.examResults] : [];
+      const erMap = new Map<string, any>();
+      for (const r of baseEr) {
+        if (r && r.id && !delEr.has(r.id)) erMap.set(r.id, r);
+      }
+      for (const dr of (deltas.gradesDelta.examResults || [])) {
+        if (dr && dr.id && !delEr.has(dr.id)) {
+          for (const [k, v] of erMap.entries()) {
+            if (v && v.examId === dr.examId && v.traineeId === dr.traineeId) erMap.delete(k);
+          }
+          erMap.set(dr.id, dr);
+        }
+      }
+      result.examResults = Array.from(erMap.values());
       loadedCount++;
     }
   } catch (deltaMergeErr) {

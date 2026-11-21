@@ -307,8 +307,51 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  // Ref tracking pending optimistic updates to avoid being overwritten by incoming listeners
+  // Ref tracking pending optimistic updates & recently created/updated trainees (30s guard against stale reads)
   const pendingUpdatesRef = useRef<Set<string>>(new Set());
+  const recentlyCreatedTraineesRef = useRef<Map<string, { trainee: Trainee; expiresAt: number }>>(new Map());
+  const recentlyUpdatedTraineesRef = useRef<Map<string, { trainee: Trainee; expiresAt: number }>>(new Map());
+
+  useEffect(() => {
+    const handleTraineeCreated = (e: Event) => {
+      const created = (e as CustomEvent)?.detail as Trainee | undefined;
+      if (created && created.id) {
+        recentlyCreatedTraineesRef.current.set(created.id, {
+          trainee: created,
+          expiresAt: Date.now() + 30000
+        });
+      }
+    };
+    const handleTraineeUpdated = (e: Event) => {
+      const updated = (e as CustomEvent)?.detail as Trainee | undefined;
+      if (updated && updated.id) {
+        recentlyUpdatedTraineesRef.current.set(updated.id, {
+          trainee: updated,
+          expiresAt: Date.now() + 30000
+        });
+      }
+    };
+    // Smart exit flush: pushes any pending server-side dirty collections to Firestore (0 writes if nothing changed!)
+    const handleBackgroundFlush = () => {
+      api.flushPendingSync(true).catch(() => {});
+    };
+    const handleVisibilityFlush = () => {
+      if (document.visibilityState === 'hidden') {
+        handleBackgroundFlush();
+      }
+    };
+
+    window.addEventListener('nagah_trainee_created', handleTraineeCreated);
+    window.addEventListener('nagah_trainee_updated', handleTraineeUpdated);
+    window.addEventListener('pagehide', handleBackgroundFlush);
+    document.addEventListener('visibilitychange', handleVisibilityFlush);
+    return () => {
+      window.removeEventListener('nagah_trainee_created', handleTraineeCreated);
+      window.removeEventListener('nagah_trainee_updated', handleTraineeUpdated);
+      window.removeEventListener('pagehide', handleBackgroundFlush);
+      document.removeEventListener('visibilitychange', handleVisibilityFlush);
+    };
+  }, []);
 
   // Toast notification helper (slim, non-stacking, auto-coalescing)
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -682,6 +725,31 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const idx = merged.findIndex(m => m.id === tId || m.code === tId);
             if (idx >= 0) merged[idx] = localT;
             else merged.unshift(localT);
+          });
+
+          // Preserve recently created/updated trainees (within 30s) in case refresh races with multi-instance sync
+          const nowTs = Date.now();
+          recentlyCreatedTraineesRef.current.forEach((entry, id) => {
+            if (entry.expiresAt < nowTs) {
+              recentlyCreatedTraineesRef.current.delete(id);
+              return;
+            }
+            const existsInMerged = merged.some(m => m.id === id);
+            if (!existsInMerged) {
+              merged.unshift(entry.trainee);
+            }
+          });
+          recentlyUpdatedTraineesRef.current.forEach((entry, id) => {
+            if (entry.expiresAt < nowTs) {
+              recentlyUpdatedTraineesRef.current.delete(id);
+              return;
+            }
+            const idx = merged.findIndex(m => m.id === id);
+            if (idx >= 0) {
+              merged[idx] = { ...merged[idx], ...entry.trainee };
+            } else {
+              merged.unshift(entry.trainee);
+            }
           });
 
           const deduped = deduplicateTraineeList(merged);
