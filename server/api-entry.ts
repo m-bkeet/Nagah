@@ -1,9 +1,13 @@
 import express from "express";
 import cors from "cors";
+import fs from "fs";
+import path from "path";
+import os from "os";
 import { versionRouter } from './versionRouter';
 import { secureDb } from './secureDbConnection';
 import { migrationManager } from './migrationManager';
 import { db } from './db';
+import { getSystemQuotaStatus } from './systemQuotaService';
 
 const app = express();
 
@@ -38,26 +42,23 @@ if (!isServerless) {
 }
 
 // Health check endpoints
-app.get(['/health', '/api/health'], async (req, res) => {
+app.get(['/health', '/api/health'], async (_req, res) => {
   let hasBundledData = false;
   let hasTmpData = false;
   let tmpDataSize = 0;
   let bundledDataSize = 0;
   let memDataKeys: string[] = [];
-  
+
   try {
-    const fs = await import('fs');
-    const path = await import('path');
     const bPath = path.join(process.cwd(), 'data', 'database.json');
-    const tPath = path.join(await import('os').then(os=>os.tmpdir()), 'nagah_data', 'database.json');
+    const tPath = path.join(os.tmpdir(), 'nagah_data', 'database.json');
     if (fs.existsSync(bPath)) { hasBundledData = true; bundledDataSize = fs.statSync(bPath).size; }
     if (fs.existsSync(tPath)) { hasTmpData = true; tmpDataSize = fs.statSync(tPath).size; }
-    
-    const { db } = await import('./db.js');
+
     if (db) {
       memDataKeys = Object.keys(db.getData() || {});
     }
-  } catch (e) {
+  } catch {
     // ignore
   }
 
@@ -80,7 +81,6 @@ app.get(['/health', '/api/health'], async (req, res) => {
 // Dedicated Quota & Cloud Health Endpoints for Vercel
 app.get(['/system/quota-status', '/api/system/quota-status'], async (req, res) => {
   try {
-    const { getSystemQuotaStatus } = await import('./systemQuotaService.js');
     const forceRefresh = req.query.forceRefresh === 'true' || req.query.fresh === 'true';
     const status = await getSystemQuotaStatus(forceRefresh);
     res.json(status);
@@ -89,9 +89,8 @@ app.get(['/system/quota-status', '/api/system/quota-status'], async (req, res) =
   }
 });
 
-app.post(['/system/quota-refresh', '/api/system/quota-refresh'], async (req, res) => {
+app.post(['/system/quota-refresh', '/api/system/quota-refresh'], async (_req, res) => {
   try {
-    const { getSystemQuotaStatus } = await import('./systemQuotaService.js');
     const status = await getSystemQuotaStatus(true);
     res.json({ success: true, status });
   } catch (err: any) {
@@ -101,21 +100,19 @@ app.post(['/system/quota-refresh', '/api/system/quota-refresh'], async (req, res
 
 app.post(['/system/quota-config', '/api/system/quota-config'], async (req, res) => {
   try {
-    const { getSystemQuotaStatus } = await import('./systemQuotaService.js');
-    const { db } = await import('./db.js');
     const { token, projectId, teamId } = req.body || {};
     const curDb = db.getData();
     if (!curDb.settings) curDb.settings = {} as any;
-    
+
     curDb.settings.vercelApiToken = (token || '').trim();
     if (projectId) curDb.settings.vercelProjectId = (projectId || '').trim();
     if (teamId !== undefined) curDb.settings.vercelTeamId = (teamId || '').trim();
-    
+
     const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
-      message: updatedStatus.vercel.connected 
-        ? 'تم ربط حساب Vercel بنجاح وقراءة الاستهلاك اللحظي!' 
+      message: updatedStatus.vercel.connected
+        ? 'تم ربط حساب Vercel بنجاح وقراءة الاستهلاك اللحظي!'
         : 'تم حفظ الإعدادات بنجاح.',
       vercel: updatedStatus.vercel,
       status: updatedStatus

@@ -20,7 +20,7 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-// Persistent HMAC session secret (survives restarts locally; uses env SESSION_SECRET in production)
+// Persistent HMAC session secret (survives restarts locally & stays identical across serverless containers)
 function loadOrCreateSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 24) {
     return process.env.SESSION_SECRET;
@@ -37,7 +37,31 @@ function loadOrCreateSessionSecret(): string {
       }
     } catch {}
   }
-  const generated = crypto.randomBytes(48).toString('hex');
+
+  // On serverless (Vercel / Lambda), NEVER generate a per-container random secret that fails across Lambdas!
+  const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+  let projectSeed = 'booming-list-379600:ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573';
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (cfg?.projectId && cfg?.firestoreDatabaseId) {
+        projectSeed = `${cfg.projectId}:${cfg.firestoreDatabaseId}:${cfg.appId || ''}`;
+      }
+    }
+  } catch {}
+
+  const generated = isServerlessRuntime
+    ? crypto
+        .createHmac('sha256', `nagah_serverless_hmac_v1:${process.env.ADMIN_PASSCODE || '2026'}`)
+        .update(projectSeed)
+        .digest('hex') +
+      crypto
+        .createHmac('sha256', projectSeed)
+        .update(`nagah_salt_v2:${process.env.VERCEL_PROJECT_ID || 'nagah'}`)
+        .digest('hex')
+    : crypto.randomBytes(48).toString('hex');
+
   for (const p of secretCandidates) {
     try {
       const dir = path.dirname(p);

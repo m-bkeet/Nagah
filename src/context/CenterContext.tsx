@@ -105,16 +105,11 @@ export function deduplicateTraineeList(list: Trainee[]): Trainee[] {
     }
 
     if (!existing && tNorm) {
-      const tTokens = tNorm.split(' ').filter(Boolean);
       for (const prev of result) {
         const prevNorm = normalizeArabicFull(prev.fullName);
         if (prevNorm === tNorm) {
-          existing = prev;
-          break;
-        }
-        if (tTokens.length >= 3) {
-          const prevTokens = prevNorm.split(' ').filter(Boolean);
-          if (prevTokens.length >= 3 && tTokens[0] === prevTokens[0] && tTokens[1] === prevTokens[1] && tTokens[2] === prevTokens[2]) {
+          const prevCode = prev.code ? String(prev.code).trim().toUpperCase() : '';
+          if (!cleanCode || !prevCode || prevCode === cleanCode) {
             existing = prev;
             break;
           }

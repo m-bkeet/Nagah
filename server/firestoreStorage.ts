@@ -366,14 +366,7 @@ export async function syncPointsDeltaToFirestore(
     const res = await Promise.all(writeTasks);
     const anyWritten = res.some(Boolean);
     if (anyWritten && !isFirestoreBlocked()) {
-      const now = Date.now();
-      await restWriteDoc('sync_meta', {
-        lastUpdatedCollection: { stringValue: 'sync_deltas' },
-        lastCollection: { stringValue: 'sync_deltas' },
-        updatedAt: { integerValue: String(now) },
-        version: { integerValue: String(now) }
-      }, 4000).catch(metaErr => handleQuotaExceeded(metaErr));
-      recordFirestoreWrite(1);
+      await updateSyncMetaHeartbeat(['sync_deltas', DELTA_DOC_TRAINEE_POINTS, DELTA_DOC_POINTS_TX], 'sync_deltas');
     }
     return anyWritten;
   } catch (err) {
@@ -936,30 +929,26 @@ export async function loadCollectionFromFirestore(collectionName: string): Promi
     return null;
   }
 
-  const db = getDb();
-  if (!db) return null;
-
   try {
-    const docRef = doc(db, 'nagah_store', collectionName);
-    const snap = await withTimeout(getDoc(docRef), 10000);
-    recordFirestoreRead(1);
-    if (!snap.exists()) return null;
+    const res = await restReadDoc(collectionName, 7000);
+    if (res.status !== 'ok') return null;
 
-    const data = snap.data();
-    if (data?.isSplit) {
-      const totalParts = data.totalParts || 2;
-      const partSnaps = await Promise.all(
-        Array.from({ length: totalParts }, (_, i) => withTimeout(getDoc(doc(db, 'nagah_store', `${collectionName}_p${i + 1}`)), 10000))
+    const f = res.fields;
+    const isSplit = Boolean(f?.isSplit?.booleanValue);
+    if (isSplit) {
+      const totalParts = Number(f?.totalParts?.integerValue || f?.totalParts?.doubleValue || 2) || 2;
+      const partResults = await Promise.all(
+        Array.from({ length: totalParts }, (_, i) => restReadDoc(`${collectionName}_p${i + 1}`, 7000))
       );
-      recordFirestoreRead(totalParts);
-      const fullStr = partSnaps.map(s => s.data()?.payload || '').join('');
+      const fullStr = partResults.map(pr => (pr.status === 'ok' ? (pr.fields?.payload?.stringValue || '') : '')).join('');
       const parsed = fullStr ? JSON.parse(fullStr) : null;
       if (parsed !== null) collectionHashes.set(collectionName, hashPayload(parsed));
       return parsed;
     }
 
-    if (data?.payload) {
-      const parsed = JSON.parse(data.payload);
+    const rawPayload = f?.payload?.stringValue;
+    if (rawPayload) {
+      const parsed = JSON.parse(rawPayload);
       collectionHashes.set(collectionName, hashPayload(parsed));
       return parsed;
     }

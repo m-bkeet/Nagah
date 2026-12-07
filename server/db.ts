@@ -3828,17 +3828,12 @@ class DatabaseManager {
       }
 
       if (!existing && tNorm) {
-        // Match by full name
-        const tTokens = tNorm.split(' ').filter(Boolean);
+        // Match ONLY on exact full normalized name when codes are missing or identical (never merge siblings by 3 tokens)
         for (const prev of result) {
           const prevNorm = normName(prev.fullName);
           if (prevNorm === tNorm) {
-            existing = prev;
-            break;
-          }
-          if (tTokens.length >= 3) {
-            const prevTokens = prevNorm.split(' ').filter(Boolean);
-            if (prevTokens.length >= 3 && tTokens[0] === prevTokens[0] && tTokens[1] === prevTokens[1] && tTokens[2] === prevTokens[2]) {
+            const prevCode = prev.code ? String(prev.code).trim().toUpperCase() : '';
+            if (!cleanCode || !prevCode || prevCode === cleanCode) {
               existing = prev;
               break;
             }
@@ -3908,8 +3903,12 @@ class DatabaseManager {
       setTimeout(() => {
         this.ensureHydrated(true).catch(() => {});
       }, 400);
+    } else if (this.hasLocalDbFile && isServerlessRuntime) {
+      // Serverless (Vercel) WITH bundled data/database.json: keep hasLocalDbFile = true so boot syncs compact deltas + changed collections (<400ms) instead of 35-doc timeouts!
+      this.isFirestoreHydrated = false;
+      this.hydrationPromise = this.ensureHydrated(true);
     } else {
-      // Stateless serverless (Vercel) or blank ephemeral container: ALWAYS hydrate from Firestore before serving requests
+      // Blank ephemeral container without bundled DB: hydrate full DB from Firestore once before serving requests
       this.hasLocalDbFile = false;
       this.isFirestoreHydrated = false;
       this.hydrationPromise = this.ensureHydrated(true);
@@ -4049,11 +4048,31 @@ class DatabaseManager {
           return;
         }
 
-        // Fast delta-only hydration when local disk already has the DB or remote changed via compact sync_deltas
+        // Fast delta-only hydration when local/bundled disk already has the DB or remote changed via compact sync_deltas
         if (this.hasLocalDbFile || (this.isFirestoreHydrated && !force && meta?.lastCollection === 'sync_deltas')) {
-          const deltas = await loadLiveDeltasFromFirestore();
+          const [deltas, remoteDeletedIds] = await Promise.all([
+            loadLiveDeltasFromFirestore(),
+            (!this.hasSyncedDeltasSinceBoot || Number(meta?.colVersions?.deletedTraineeIds || 0) > this.lastRemoteSyncMetaTime)
+              ? loadCollectionFromFirestore('deletedTraineeIds').catch(() => null)
+              : Promise.resolve(null)
+          ]);
           let deltaApplied = false;
-          const deletedTraineeSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
+          if (Array.isArray(remoteDeletedIds)) {
+            const combinedDel = Array.from(new Set([
+              ...(Array.isArray((this.data as any).deletedTraineeIds) ? (this.data as any).deletedTraineeIds : []),
+              ...remoteDeletedIds
+            ].filter(Boolean)));
+            if (combinedDel.length !== ((this.data as any).deletedTraineeIds || []).length) {
+              (this.data as any).deletedTraineeIds = combinedDel;
+              deltaApplied = true;
+            }
+          }
+          const deletedTraineeSet = new Set(Array.isArray((this.data as any).deletedTraineeIds) ? (this.data as any).deletedTraineeIds : []);
+          if (deletedTraineeSet.size > 0 && Array.isArray(this.data.trainees)) {
+            const beforeLen = this.data.trainees.length;
+            this.data.trainees = this.data.trainees.filter((t: any) => t && !deletedTraineeSet.has(t.id));
+            if (this.data.trainees.length !== beforeLen) deltaApplied = true;
+          }
           if (Array.isArray(deltas.traineesDelta) && deltas.traineesDelta.length > 0 && Array.isArray(this.data.trainees)) {
             const tMap = new Map(this.data.trainees.map((t: any) => [t.id, t]));
             for (const dt of deltas.traineesDelta) {
@@ -4062,7 +4081,12 @@ class DatabaseManager {
                 const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
                 const dtTime = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
                 if (!prev || dtTime >= prevTime) {
-                  tMap.set(dt.id, prev ? { ...prev, ...dt } : dt);
+                  const higherPaid = Math.max(Number(prev?.paidAmount || 0), Number(dt.paidAmount || 0));
+                  const locPts = Number(prev?.totalPoints !== undefined ? prev.totalPoints : (prev?.points || 0));
+                  const dtPts = Number(dt.totalPoints !== undefined ? dt.totalPoints : (dt.points || 0));
+                  // Do not let a stale trainee delta reduce points unless remote timestamp is strictly newer
+                  const bestPts = dtTime > prevTime ? dtPts : Math.max(locPts, dtPts);
+                  tMap.set(dt.id, prev ? { ...prev, ...dt, paidAmount: higherPaid, totalPoints: bestPts, points: bestPts } : dt);
                   deltaApplied = true;
                 }
               }
@@ -4075,9 +4099,11 @@ class DatabaseManager {
               if (!pDelta) return t;
               const remTime = new Date(pDelta.updatedAt || 0).getTime();
               const locTime = new Date(t.updatedAt || 0).getTime();
-              if (remTime >= locTime) {
+              const pPts = Number(pDelta.totalPoints !== undefined ? pDelta.totalPoints : (pDelta.points || 0));
+              const locPts = Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0));
+              if (remTime > locTime || (!this.hasSyncedDeltasSinceBoot && remTime === locTime && pPts !== locPts) || (remTime === locTime && pPts > locPts)) {
                 deltaApplied = true;
-                return { ...t, totalPoints: pDelta.totalPoints, points: pDelta.points, updatedAt: pDelta.updatedAt };
+                return { ...t, totalPoints: pPts, points: pPts, updatedAt: pDelta.updatedAt || t.updatedAt };
               }
               return t;
             });
@@ -4180,21 +4206,54 @@ class DatabaseManager {
             for (const { col, remoteVal } of loadedPairs) {
               if (remoteVal === null || remoteVal === undefined) continue;
               if (col === 'trainees' && Array.isArray(remoteVal) && remoteVal.length > 0) {
-                const delSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
-                // Preserve any freshly-created delta trainee not yet in base
+                const delSet = new Set(Array.isArray((this.data as any).deletedTraineeIds) ? (this.data as any).deletedTraineeIds : []);
+                // Preserve any newer local or delta trainee fields without letting stale remote base snapshots drop points/payments
+                const localMap = new Map((this.data.trainees || []).map((lt: any) => [lt.id, lt]));
                 const mergedMap = new Map<string, any>();
                 for (const rt of remoteVal) {
-                  if (rt && rt.id && !delSet.has(rt.id)) mergedMap.set(rt.id, rt);
+                  if (!rt || !rt.id || delSet.has(rt.id)) continue;
+                  const lt = localMap.get(rt.id);
+                  if (!lt) {
+                    mergedMap.set(rt.id, rt);
+                  } else {
+                    const rtTime = new Date(rt.updatedAt || rt.createdAt || 0).getTime();
+                    const ltTime = new Date(lt.updatedAt || lt.createdAt || 0).getTime();
+                    const base = ltTime >= rtTime ? lt : rt;
+                    const higherPaid = Math.max(Number(lt.paidAmount || 0), Number(rt.paidAmount || 0));
+                    const higherPts = Math.max(Number(lt.totalPoints ?? lt.points ?? 0), Number(rt.totalPoints ?? rt.points ?? 0));
+                    mergedMap.set(rt.id, { ...base, paidAmount: higherPaid, totalPoints: higherPts, points: higherPts });
+                  }
+                }
+                for (const lt of (this.data.trainees || [])) {
+                  if (lt && lt.id && !delSet.has(lt.id) && !mergedMap.has(lt.id)) {
+                    mergedMap.set(lt.id, lt);
+                  }
                 }
                 for (const dt of (deltas.traineesDelta || [])) {
                   if (dt && dt.id && !delSet.has(dt.id)) {
                     const prev = mergedMap.get(dt.id);
                     const prevT = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
                     const dtT = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
-                    if (!prev || dtT >= prevT) mergedMap.set(dt.id, prev ? { ...prev, ...dt } : dt);
+                    if (!prev || dtT >= prevT) {
+                      const higherPaid = Math.max(Number(prev?.paidAmount || 0), Number(dt.paidAmount || 0));
+                      mergedMap.set(dt.id, prev ? { ...prev, ...dt, paidAmount: higherPaid } : dt);
+                    }
                   }
                 }
-                this.data.trainees = this.deduplicateTrainees(Array.from(mergedMap.values()));
+                const tpOverrides = deltas.traineePointsOverrides || {};
+                const withPoints = Array.from(mergedMap.values()).map((t: any) => {
+                  const ov = t?.id ? tpOverrides[t.id] : undefined;
+                  if (!ov) return t;
+                  const ovT = new Date(ov.updatedAt || 0).getTime();
+                  const curT = new Date(t.updatedAt || 0).getTime();
+                  const ovPts = Number(ov.totalPoints ?? ov.points ?? 0);
+                  const curPts = Number(t.totalPoints ?? t.points ?? 0);
+                  if (ovT > curT || (ovT === curT && ovPts > curPts)) {
+                    return { ...t, totalPoints: ovPts, points: ovPts, updatedAt: ov.updatedAt || t.updatedAt };
+                  }
+                  return t;
+                });
+                this.data.trainees = this.deduplicateTrainees(withPoints);
                 deltaApplied = true;
               } else if (col === 'settings' && typeof remoteVal === 'object' && !Array.isArray(remoteVal)) {
                 this.data.settings = { ...(this.data.settings || {}), ...remoteVal };
@@ -4401,6 +4460,7 @@ class DatabaseManager {
 
           this.data = merged;
           this.isFirestoreHydrated = true;
+          this.hasSyncedDeltasSinceBoot = true;
           this.lastRemoteSyncMetaTime = remoteTime || Date.now();
 
           // Persist hydrated data to local disk file so disk stays 100% in sync with Firestore

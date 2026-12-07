@@ -6612,10 +6612,12 @@ export async function awardTraineePoints(
   }
   if (!student) return null;
 
+  const nowIso = new Date().toISOString();
   const currentPts = Number(student.totalPoints !== undefined ? student.totalPoints : (student.points || 0));
   const newTotal = Math.max(0, currentPts + pVal);
   student.totalPoints = newTotal;
   student.points = newTotal;
+  student.updatedAt = nowIso;
 
   // 1. Memory DB sync with deduplication guarantee
   if (Array.isArray(dbData.trainees)) {
@@ -6628,8 +6630,9 @@ export async function awardTraineePoints(
     if (memIdx >= 0) {
       dbData.trainees[memIdx].totalPoints = newTotal;
       dbData.trainees[memIdx].points = newTotal;
+      dbData.trainees[memIdx].updatedAt = nowIso;
     } else {
-      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal });
+      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, updatedAt: nowIso });
     }
     dbData.trainees = db.deduplicateTrainees(dbData.trainees);
   }

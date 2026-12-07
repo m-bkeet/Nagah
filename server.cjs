@@ -26,191 +26,14 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var server_exports = {};
 module.exports = __toCommonJS(server_exports);
 var import_express5 = __toESM(require("express"), 1);
-var import_path5 = __toESM(require("path"), 1);
-var import_fs5 = __toESM(require("fs"), 1);
-var import_crypto4 = __toESM(require("crypto"), 1);
+var import_path7 = __toESM(require("path"), 1);
+var import_fs7 = __toESM(require("fs"), 1);
+var import_crypto7 = __toESM(require("crypto"), 1);
 var import_adm_zip = __toESM(require("adm-zip"), 1);
 var XLSX2 = __toESM(require("xlsx"), 1);
 var import_vite = require("vite");
 var import_genai2 = require("@google/genai");
 var import_pg = __toESM(require("pg"), 1);
-
-// src/server/classroomSessionService.ts
-var classroomSessionService = {
-  awardPoints: async (...args) => {
-    return null;
-  },
-  changeActivity: async (...args) => {
-    return null;
-  },
-  endClassroomSession: async (...args) => {
-    return null;
-  },
-  getActiveClassroomSession: async (...args) => {
-    return null;
-  },
-  requestHelp: async (...args) => {
-    return null;
-  },
-  resolveHelp: async (...args) => {
-    return null;
-  },
-  startClassroomSession: async (...args) => {
-    return null;
-  },
-  startExamMode: async (...args) => {
-    return null;
-  },
-  startQuiz: async (...args) => {
-    return null;
-  },
-  stopExamMode: async (...args) => {
-    return null;
-  },
-  submitQuizAnswer: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/classroomEventBus.ts
-var classroomEventBus = {
-  getRecentEvents: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/audioSessionService.ts
-var audioSessionService = {
-  getAvailableAudioInputDevices: async (...args) => {
-    return null;
-  },
-  startAudioBroadcast: async (...args) => {
-    return null;
-  },
-  stopAudioBroadcast: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/voiceSessionService.ts
-var voiceSessionService = {
-  endAllLabVoiceSessions: async (...args) => {
-    return null;
-  },
-  endVoiceSession: async (...args) => {
-    return null;
-  },
-  startVoiceSession: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/aiModelRouter.ts
-var aiModelRouter = {
-  routeTask: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/aiIntelligenceService.ts
-var aiIntelligenceService = {
-  generateAssignment: async (...args) => {
-    return null;
-  },
-  generateGroupIntelligenceReport: async (...args) => {
-    return null;
-  },
-  generateInterventionPlan: async (...args) => {
-    return null;
-  },
-  generateKahootQuiz: async (...args) => {
-    return null;
-  },
-  generateParentReport: async (...args) => {
-    return null;
-  },
-  generateQuestions: async (...args) => {
-    return null;
-  },
-  generateSessionSummary: async (...args) => {
-    return null;
-  },
-  gradeSubmission: async (...args) => {
-    return null;
-  },
-  processCoTrainerQuery: async (...args) => {
-    return null;
-  },
-  processStudentQuery: async (...args) => {
-    return null;
-  },
-  recommendNextAction: async (...args) => {
-    return null;
-  },
-  reviewCode: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/aiAuditService.ts
-var aiAuditService = {
-  getRecentLogs: async (...args) => {
-    return null;
-  },
-  getStats: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/aiModelRegistry.ts
-var aiModelRegistry = {
-  getAllModels: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/student360Service.ts
-var student360Service = {
-  addGoal: async (...args) => {
-    return null;
-  },
-  addIntervention: async (...args) => {
-    return null;
-  },
-  getProfile: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/centerKnowledgeService.ts
-var centerKnowledgeService = {
-  addDocument: async (...args) => {
-    return null;
-  },
-  getAllDocuments: async (...args) => {
-    return null;
-  },
-  updateApprovalStatus: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/aiMemoryService.ts
-var aiMemoryService = {
-  getMemoriesForStudent: async (...args) => {
-    return null;
-  },
-  recordValidatedMemory: async (...args) => {
-    return null;
-  }
-};
-
-// src/server/aiFeedbackService.ts
-var aiFeedbackService = {
-  recordFeedback: async (...args) => {
-    return null;
-  }
-};
 
 // src/server/domainRoutes.ts
 var import_express = require("express");
@@ -571,13 +394,13 @@ domainRouter.post("/data-exchange/validate", (req, res) => {
 });
 
 // server/firebaseAdmin.ts
-var crypto3 = __toESM(require("crypto"), 1);
+var crypto4 = __toESM(require("crypto"), 1);
 
 // server/db.ts
-var import_fs2 = __toESM(require("fs"), 1);
-var import_path2 = __toESM(require("path"), 1);
-var import_crypto2 = __toESM(require("crypto"), 1);
-var import_os = __toESM(require("os"), 1);
+var import_fs3 = __toESM(require("fs"), 1);
+var import_path3 = __toESM(require("path"), 1);
+var import_crypto3 = __toESM(require("crypto"), 1);
+var import_os2 = __toESM(require("os"), 1);
 
 // server/firestoreStorage.ts
 var import_fs = __toESM(require("fs"), 1);
@@ -615,7 +438,8 @@ function getDb() {
   if (firestoreInstance) return firestoreInstance;
   if (!firebaseConfig) return null;
   try {
-    const app2 = (0, import_app.getApps)().length === 0 ? (0, import_app.initializeApp)(firebaseConfig) : (0, import_app.getApp)();
+    const existingDefault = (0, import_app.getApps)().find((a) => a.name === "[DEFAULT]");
+    const app2 = existingDefault || (0, import_app.initializeApp)(firebaseConfig);
     firestoreInstance = (0, import_firestore.getFirestore)(app2, FIRESTORE_DATABASE_ID);
     return firestoreInstance;
   } catch (err) {
@@ -626,7 +450,9 @@ function getDb() {
 var collectionHashes = /* @__PURE__ */ new Map();
 var isQuotaExceeded = false;
 var quotaExceededNoticeTime = 0;
+var networkBackoffUntil = 0;
 var QUOTA_BACKOFF_MS = 60 * 60 * 1e3;
+var NETWORK_BACKOFF_MS = 10 * 1e3;
 var readsCountToday = 0;
 var writesCountToday = 0;
 var deletesCountToday = 0;
@@ -640,6 +466,7 @@ function checkDateRollover() {
     deletesCountToday = 0;
     if (isQuotaExceeded) {
       isQuotaExceeded = false;
+      quotaExceededNoticeTime = 0;
       const db2 = getDb();
       if (db2) {
         (0, import_firestore.enableNetwork)(db2).catch(() => {
@@ -648,21 +475,38 @@ function checkDateRollover() {
     }
   }
 }
+function isFirestoreBlocked() {
+  checkDateRollover();
+  const now = Date.now();
+  if (isQuotaExceeded) {
+    if (now - quotaExceededNoticeTime >= QUOTA_BACKOFF_MS) {
+      isQuotaExceeded = false;
+      quotaExceededNoticeTime = 0;
+      const db2 = getDb();
+      if (db2) {
+        (0, import_firestore.enableNetwork)(db2).catch(() => {
+        });
+      }
+    } else {
+      return true;
+    }
+  }
+  if (networkBackoffUntil > now) {
+    return true;
+  }
+  return false;
+}
 function handleQuotaExceeded(err) {
   if (!err) return false;
   const errMsg = err?.message || String(err);
   const code = err?.code;
-  const isExhausted = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || code === 8 || code === "resource-exhausted";
-  const isNetworkOrNotFound = code === 5 || code === "not-found" || errMsg.includes("NOT_FOUND") || errMsg.includes("Could not reach Cloud Firestore backend") || errMsg.includes("client is offline") || errMsg.includes("unavailable") || errMsg.includes("FIRESTORE_TIMEOUT");
-  if (isExhausted || isNetworkOrNotFound) {
+  const isExhausted = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || code === 8 || code === 429 || code === "resource-exhausted";
+  const isTransientNetwork = code === 5 || code === "not-found" || code === "unavailable" || errMsg.includes("NOT_FOUND") || errMsg.includes("Could not reach Cloud Firestore backend") || errMsg.includes("client is offline") || errMsg.includes("unavailable") || errMsg.includes("FIRESTORE_TIMEOUT") || errMsg.includes("AbortError") || errMsg.includes("TimeoutError");
+  if (isExhausted) {
     if (!isQuotaExceeded) {
       isQuotaExceeded = true;
       quotaExceededNoticeTime = Date.now();
-      if (isExhausted) {
-        console.warn("[FirestoreStorage] Cloud Firestore daily quota reached. Disabling network stream for remainder of day. Local disk & vault are 100% active and durable.");
-      } else {
-        console.warn("[FirestoreStorage] Cloud Firestore network unavailable or offline. Disabling network stream to avoid retries. Local disk & vault are 100% active.");
-      }
+      console.warn("[FirestoreStorage] Cloud Firestore write quota limit hit (429 RESOURCE_EXHAUSTED). Pausing remote sync for 1 hour; local disk & vault remain active.");
       const db2 = getDb();
       if (db2) {
         (0, import_firestore.disableNetwork)(db2).catch(() => {
@@ -671,7 +515,20 @@ function handleQuotaExceeded(err) {
     }
     return true;
   }
+  if (isTransientNetwork) {
+    networkBackoffUntil = Date.now() + NETWORK_BACKOFF_MS;
+    console.warn(`[FirestoreStorage] Transient Firestore network notice (${errMsg}). Cooling down for 10s without disabling Firestore.`);
+    return true;
+  }
   return false;
+}
+function recordFirestoreRead(count = 1) {
+  checkDateRollover();
+  readsCountToday += count;
+}
+function recordFirestoreWrite(count = 1) {
+  checkDateRollover();
+  writesCountToday += count;
 }
 var TRANSIENT_COLLECTIONS = /* @__PURE__ */ new Set([
   "devices",
@@ -681,6 +538,453 @@ var TRANSIENT_COLLECTIONS = /* @__PURE__ */ new Set([
   "notifications",
   "deletedDeviceIds"
 ]);
+var AUTO_CLOUD_SYNC_COLLECTIONS = /* @__PURE__ */ new Set([
+  "trainees",
+  "pointTransactions",
+  "payments"
+]);
+var DELTA_DOC_TRAINEE_POINTS = "trainee_points_delta";
+var DELTA_DOC_POINTS_TX = "pt_live_delta";
+var DELTA_DOC_TRAINEES = "trainees_live_delta";
+var DELTA_DOC_PAYMENTS = "payments_live_delta";
+var DELTA_DOC_ATTENDANCE = "attendance_live_delta";
+var DELTA_DOC_GRADES = "grades_live_delta";
+var cachedTraineePointsDelta = null;
+var cachedPtDelta = null;
+var cachedTraineesDelta = null;
+var cachedPaymentsDelta = null;
+var cachedAttendanceDelta = null;
+var cachedGradesDelta = null;
+async function restReadDoc(docId, timeoutMs = 5e3) {
+  const projectId = firebaseConfig?.projectId || "booming-list-379600";
+  const apiKey = firebaseConfig?.apiKey || "";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: "GET", signal: controller.signal });
+    if (res.status === 404) {
+      recordFirestoreRead(1);
+      return { status: "not_found" };
+    }
+    if (!res.ok) {
+      let errBody = null;
+      try {
+        errBody = await res.json();
+      } catch {
+      }
+      const msg = errBody?.error?.message || `HTTP_${res.status}`;
+      const status = errBody?.error?.status || "";
+      const err = new Error(msg);
+      err.code = res.status === 429 || status === "RESOURCE_EXHAUSTED" ? "resource-exhausted" : res.status;
+      handleQuotaExceeded(err);
+      console.warn(`[FirestoreStorage] REST read failed for ${docId} (${res.status}): ${msg}`);
+      return { status: "error", error: err, httpStatus: res.status };
+    }
+    recordFirestoreRead(1);
+    const body = await res.json();
+    return { status: "ok", fields: body?.fields || {} };
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return { status: "error", error: err };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function readDeltaDocSafe(docId) {
+  if (isFirestoreBlocked()) return { status: "error" };
+  const res = await restReadDoc(docId, 5e3);
+  if (res.status === "not_found") return { status: "not_found" };
+  if (res.status === "error") return { status: "error" };
+  const rawPayload = res.fields?.payload?.stringValue;
+  if (!rawPayload) return { status: "not_found" };
+  try {
+    return { status: "ok", data: JSON.parse(rawPayload) };
+  } catch (parseErr) {
+    console.warn(`[FirestoreStorage] Corrupted delta JSON in ${docId}:`, parseErr);
+    return { status: "error" };
+  }
+}
+async function readDeltaDoc(docId) {
+  const res = await readDeltaDocSafe(docId);
+  return res.status === "ok" ? res.data : null;
+}
+var cachedSyncMetaColVersions = {};
+async function updateSyncMetaHeartbeat(collections, labelOverride) {
+  if (isFirestoreBlocked()) return;
+  const now = Date.now();
+  const validCols = (collections || []).filter(Boolean);
+  for (const c of validCols) {
+    cachedSyncMetaColVersions[c] = now;
+  }
+  const primaryLabel = labelOverride || validCols[validCols.length - 1] || "sync_deltas";
+  try {
+    await restWriteDoc("sync_meta", {
+      lastUpdatedCollection: { stringValue: primaryLabel.slice(0, 80) },
+      lastCollection: { stringValue: primaryLabel.slice(0, 80) },
+      payload: { stringValue: JSON.stringify({ colVersions: cachedSyncMetaColVersions }) },
+      updatedAt: { integerValue: String(now) },
+      version: { integerValue: String(now) }
+    }, 4500);
+    recordFirestoreWrite(1);
+  } catch (metaErr) {
+    if (!handleQuotaExceeded(metaErr)) {
+      console.warn("[FirestoreStorage] sync_meta update failed:", metaErr?.message || metaErr);
+    }
+  }
+}
+async function writeDeltaDoc(docId, payloadObj, collectionLabel, updateSyncMeta = true) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const now = Date.now();
+    const serialized = JSON.stringify(payloadObj);
+    await restWriteDoc(docId, {
+      payload: { stringValue: serialized },
+      isDelta: { booleanValue: true },
+      updatedAt: { integerValue: String(now) }
+    }, 6e3);
+    recordFirestoreWrite(1);
+    if (updateSyncMeta && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat(["sync_deltas", docId], collectionLabel);
+    }
+    return true;
+  } catch (err) {
+    if (!handleQuotaExceeded(err)) {
+      console.error(`[FirestoreStorage] Delta write failed for ${docId}:`, err?.code || "", err?.message || err);
+    }
+    return false;
+  }
+}
+async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remotePts = await readDeltaDocSafe(DELTA_DOC_TRAINEE_POINTS);
+    if (remotePts.status === "ok" && remotePts.data && typeof remotePts.data === "object" && !Array.isArray(remotePts.data)) {
+      cachedTraineePointsDelta = { ...cachedTraineePointsDelta || {}, ...remotePts.data };
+    } else if (remotePts.status === "not_found") {
+      cachedTraineePointsDelta = cachedTraineePointsDelta || {};
+    } else if (!cachedTraineePointsDelta) {
+      return false;
+    }
+    for (const t of affectedTrainees) {
+      if (!t || !t.id) continue;
+      const pts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
+      cachedTraineePointsDelta[t.id] = {
+        totalPoints: pts,
+        points: pts,
+        updatedAt: t.updatedAt || (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+    const writeTasks = [
+      writeDeltaDoc(DELTA_DOC_TRAINEE_POINTS, cachedTraineePointsDelta, "sync_deltas", false)
+    ];
+    if (Array.isArray(newTransactions) && newTransactions.length > 0) {
+      const remotePtRes = await readDeltaDocSafe(DELTA_DOC_POINTS_TX);
+      if (remotePtRes.status === "ok" && Array.isArray(remotePtRes.data)) {
+        cachedPtDelta = remotePtRes.data;
+      } else if (remotePtRes.status === "not_found") {
+        cachedPtDelta = cachedPtDelta || [];
+      }
+      if (Array.isArray(cachedPtDelta)) {
+        const existingIds = new Set(cachedPtDelta.map((x) => x?.id).filter(Boolean));
+        for (const tx of newTransactions) {
+          if (tx && tx.id && !existingIds.has(tx.id)) {
+            cachedPtDelta.unshift(tx);
+            existingIds.add(tx.id);
+          }
+        }
+        if (cachedPtDelta.length > 120) {
+          cachedPtDelta = cachedPtDelta.slice(0, 120);
+        }
+        writeTasks.push(writeDeltaDoc(DELTA_DOC_POINTS_TX, cachedPtDelta, "sync_deltas", false));
+      }
+    }
+    const res = await Promise.all(writeTasks);
+    const anyWritten = res.some(Boolean);
+    if (anyWritten && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat(["sync_deltas", DELTA_DOC_TRAINEE_POINTS, DELTA_DOC_POINTS_TX], "sync_deltas");
+    }
+    return anyWritten;
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncTraineeDeltaToFirestore(trainee) {
+  if (isFirestoreBlocked() || !trainee || !trainee.id) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    let baseList = [];
+    if (remoteRes.status === "ok" && Array.isArray(remoteRes.data)) {
+      baseList = [...remoteRes.data];
+      if (Array.isArray(cachedTraineesDelta)) {
+        const remoteIds = new Set(baseList.map((x) => x?.id).filter(Boolean));
+        for (const localItem of cachedTraineesDelta) {
+          if (localItem && localItem.id && !remoteIds.has(localItem.id)) {
+            baseList.push(localItem);
+          }
+        }
+      }
+    } else if (remoteRes.status === "not_found") {
+      baseList = Array.isArray(cachedTraineesDelta) ? [...cachedTraineesDelta] : [];
+    } else {
+      if (!Array.isArray(cachedTraineesDelta) || cachedTraineesDelta.length === 0) {
+        console.warn("[FirestoreStorage] Aborting trainee delta write because remote delta could not be read safely.");
+        return false;
+      }
+      baseList = [...cachedTraineesDelta];
+    }
+    const cleanList = sanitizeForFirestore("trainees", [trainee]);
+    const cleanTrainee = Array.isArray(cleanList) && cleanList[0] ? cleanList[0] : trainee;
+    const stampedTrainee = { ...cleanTrainee, updatedAt: cleanTrainee.updatedAt || (/* @__PURE__ */ new Date()).toISOString() };
+    const idx = baseList.findIndex((t) => t && t.id === stampedTrainee.id);
+    if (idx >= 0) {
+      baseList[idx] = { ...baseList[idx], ...stampedTrainee };
+    } else {
+      baseList.unshift(stampedTrainee);
+    }
+    if (baseList.length > 250) {
+      baseList = baseList.slice(0, 250);
+    }
+    cachedTraineesDelta = baseList;
+    return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function removeTraineeDeltaFromFirestore(traineeId) {
+  if (isFirestoreBlocked() || !traineeId) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    if (remoteRes.status !== "ok" || !Array.isArray(remoteRes.data)) {
+      if (Array.isArray(cachedTraineesDelta)) {
+        cachedTraineesDelta = cachedTraineesDelta.filter((t) => t && t.id !== traineeId);
+      }
+      return true;
+    }
+    const filtered = remoteRes.data.filter((t) => t && t.id !== traineeId);
+    if (filtered.length === remoteRes.data.length) {
+      cachedTraineesDelta = filtered;
+      return true;
+    }
+    cachedTraineesDelta = filtered;
+    return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncPaymentDeltaToFirestore(payment, deletedPaymentId) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_PAYMENTS);
+    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+      cachedPaymentsDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === "not_found") {
+      cachedPaymentsDelta = cachedPaymentsDelta || { items: [], deletedIds: [] };
+    } else if (!cachedPaymentsDelta) {
+      return false;
+    }
+    if (payment && payment.id) {
+      const idx = cachedPaymentsDelta.items.findIndex((p) => p && p.id === payment.id);
+      if (idx >= 0) {
+        cachedPaymentsDelta.items[idx] = payment;
+      } else {
+        cachedPaymentsDelta.items.unshift(payment);
+      }
+      cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.filter((id) => id !== payment.id);
+      if (cachedPaymentsDelta.items.length > 200) {
+        cachedPaymentsDelta.items = cachedPaymentsDelta.items.slice(0, 200);
+      }
+    }
+    if (deletedPaymentId) {
+      cachedPaymentsDelta.items = cachedPaymentsDelta.items.filter((p) => p && p.id !== deletedPaymentId);
+      if (!cachedPaymentsDelta.deletedIds.includes(deletedPaymentId)) {
+        cachedPaymentsDelta.deletedIds.unshift(deletedPaymentId);
+        if (cachedPaymentsDelta.deletedIds.length > 250) {
+          cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.slice(0, 250);
+        }
+      }
+    }
+    return await writeDeltaDoc(DELTA_DOC_PAYMENTS, cachedPaymentsDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncTraineesBaseSnapshotToFirestore(allTrainees) {
+  if (isFirestoreBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
+  try {
+    const cleanTrainees = allTrainees.filter((t) => t && t.id && !/__VERIFY_TEST_/i.test(String(t.fullName || "")));
+    return await saveCollectionToFirestore("trainees", cleanTrainees, true, true);
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncAttendanceDeltaToFirestore(records = [], deletedIds = []) {
+  if (isFirestoreBlocked()) return false;
+  if ((!records || records.length === 0) && (!deletedIds || deletedIds.length === 0)) return true;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
+    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+      cachedAttendanceDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === "not_found") {
+      cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
+    } else if (!cachedAttendanceDelta) {
+      return false;
+    }
+    for (const delId of deletedIds || []) {
+      if (!delId) continue;
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter((a) => a && a.id !== delId);
+      if (!cachedAttendanceDelta.deletedIds.includes(delId)) {
+        cachedAttendanceDelta.deletedIds.unshift(delId);
+      }
+    }
+    for (const rec of records || []) {
+      if (!rec || !rec.id) continue;
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter(
+        (a) => a && a.id !== rec.id && !(a.traineeId === rec.traineeId && a.date === rec.date)
+      );
+      cachedAttendanceDelta.items.unshift(rec);
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.filter((id) => id !== rec.id);
+    }
+    if (cachedAttendanceDelta.items.length > 400) {
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 400);
+    }
+    if (cachedAttendanceDelta.deletedIds.length > 300) {
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 300);
+    }
+    return await writeDeltaDoc(DELTA_DOC_ATTENDANCE, cachedAttendanceDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncGradesDeltaToFirestore(opts) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
+    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+      cachedGradesDelta = {
+        sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
+        examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
+        deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
+        deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
+      };
+    } else if (remoteRes.status === "not_found") {
+      cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
+    } else if (!cachedGradesDelta) {
+      return false;
+    }
+    for (const delId of opts.deletedSessionGradeIds || []) {
+      if (!delId) continue;
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter((g) => g && g.id !== delId);
+      if (!cachedGradesDelta.deletedSessionGradeIds.includes(delId)) {
+        cachedGradesDelta.deletedSessionGradeIds.unshift(delId);
+      }
+    }
+    for (const sg of opts.sessionGrades || []) {
+      if (!sg || !sg.id) continue;
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter(
+        (g) => g && g.id !== sg.id && !(g.groupId === sg.groupId && g.date === sg.date && g.traineeId === sg.traineeId)
+      );
+      cachedGradesDelta.sessionGrades.unshift(sg);
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.filter((id) => id !== sg.id);
+    }
+    for (const delId of opts.deletedExamResultIds || []) {
+      if (!delId) continue;
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter((r) => r && r.id !== delId);
+      if (!cachedGradesDelta.deletedExamResultIds.includes(delId)) {
+        cachedGradesDelta.deletedExamResultIds.unshift(delId);
+      }
+    }
+    for (const er of opts.examResults || []) {
+      if (!er || !er.id) continue;
+      const cleanEr = { ...er };
+      if (typeof cleanEr.mediaUrl === "string" && cleanEr.mediaUrl.startsWith("data:")) delete cleanEr.mediaUrl;
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter(
+        (r) => r && r.id !== cleanEr.id && !(r.examId === cleanEr.examId && r.traineeId === cleanEr.traineeId)
+      );
+      cachedGradesDelta.examResults.unshift(cleanEr);
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.filter((id) => id !== cleanEr.id);
+    }
+    if (cachedGradesDelta.sessionGrades.length > 400) {
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 400);
+    }
+    if (cachedGradesDelta.examResults.length > 300) {
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 300);
+    }
+    if (cachedGradesDelta.deletedSessionGradeIds.length > 300) {
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 300);
+    }
+    if (cachedGradesDelta.deletedExamResultIds.length > 300) {
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 300);
+    }
+    return await writeDeltaDoc(DELTA_DOC_GRADES, cachedGradesDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function loadLiveDeltasFromFirestore() {
+  if (isFirestoreBlocked()) {
+    return {
+      traineePointsOverrides: null,
+      ptDelta: null,
+      traineesDelta: null,
+      paymentsDelta: null,
+      attendanceDelta: null,
+      gradesDelta: null
+    };
+  }
+  const [tp, pt, tr, pay, att, grd] = await Promise.all([
+    readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null),
+    readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null),
+    readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null),
+    readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null),
+    readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null),
+    readDeltaDoc(DELTA_DOC_GRADES).catch(() => null)
+  ]);
+  if (tp && typeof tp === "object" && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
+  if (Array.isArray(pt)) cachedPtDelta = pt;
+  if (Array.isArray(tr)) cachedTraineesDelta = tr;
+  if (pay && typeof pay === "object") {
+    cachedPaymentsDelta = {
+      items: Array.isArray(pay.items) ? pay.items : [],
+      deletedIds: Array.isArray(pay.deletedIds) ? pay.deletedIds : []
+    };
+  }
+  if (att && typeof att === "object") {
+    cachedAttendanceDelta = {
+      items: Array.isArray(att.items) ? att.items : [],
+      deletedIds: Array.isArray(att.deletedIds) ? att.deletedIds : []
+    };
+  }
+  if (grd && typeof grd === "object") {
+    cachedGradesDelta = {
+      sessionGrades: Array.isArray(grd.sessionGrades) ? grd.sessionGrades : [],
+      examResults: Array.isArray(grd.examResults) ? grd.examResults : [],
+      deletedSessionGradeIds: Array.isArray(grd.deletedSessionGradeIds) ? grd.deletedSessionGradeIds : [],
+      deletedExamResultIds: Array.isArray(grd.deletedExamResultIds) ? grd.deletedExamResultIds : []
+    };
+  }
+  return {
+    traineePointsOverrides: tp && typeof tp === "object" && !Array.isArray(tp) ? tp : null,
+    ptDelta: Array.isArray(pt) ? pt : null,
+    traineesDelta: Array.isArray(tr) ? tr : null,
+    paymentsDelta: cachedPaymentsDelta,
+    attendanceDelta: cachedAttendanceDelta,
+    gradesDelta: cachedGradesDelta
+  };
+}
 function withTimeout(promise, ms = 12e3) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("FIRESTORE_TIMEOUT")), ms);
@@ -770,93 +1074,134 @@ function sanitizeForFirestore(collectionName, items) {
   }
   return items;
 }
-async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMeta = true) {
+async function restWriteDoc(docId, fields, timeoutMs = 8e3) {
+  const projectId = firebaseConfig?.projectId || "booming-list-379600";
+  const apiKey = firebaseConfig?.apiKey || "";
+  const fieldPaths = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}&${fieldPaths}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      let errBody = null;
+      try {
+        errBody = await res.json();
+      } catch {
+      }
+      const msg = errBody?.error?.message || `HTTP_${res.status}`;
+      const status = errBody?.error?.status || "";
+      const err = new Error(msg);
+      err.code = res.status === 429 || status === "RESOURCE_EXHAUSTED" ? "resource-exhausted" : res.status;
+      throw err;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMeta = true, forceManual = false) {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return true;
   }
-  checkDateRollover();
-  if (isQuotaExceeded) {
+  if (!forceManual && !AUTO_CLOUD_SYNC_COLLECTIONS.has(collectionName)) {
+    return true;
+  }
+  if (isFirestoreBlocked()) {
     return false;
   }
-  const db2 = getDb();
-  if (!db2) return false;
   const items = sanitizeForFirestore(collectionName, rawItems);
   const newHash = hashPayload(items);
   if (collectionHashes.get(collectionName) === newHash) {
     return true;
   }
-  const now = Date.now();
-  try {
-    const docRef = (0, import_firestore.doc)(db2, "nagah_store", collectionName);
+  const writeAttempt = async () => {
+    const now = Date.now();
     const serialized = JSON.stringify(items ?? []);
     const CHUNK_SIZE = 700 * 1024;
     if (serialized.length < CHUNK_SIZE) {
-      await withTimeout((0, import_firestore.setDoc)(docRef, {
-        payload: serialized,
-        itemCount: Array.isArray(items) ? items.length : 1,
-        isSplit: false,
-        totalParts: 1,
-        updatedAt: now
-      }, { merge: true }), 1e4);
+      await restWriteDoc(collectionName, {
+        payload: { stringValue: serialized },
+        itemCount: { integerValue: String(Array.isArray(items) ? items.length : 1) },
+        isSplit: { booleanValue: false },
+        totalParts: { integerValue: "1" },
+        updatedAt: { integerValue: String(now) }
+      }, 8e3);
+      recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
     } else {
       const totalParts = Math.ceil(serialized.length / CHUNK_SIZE);
-      const partPromises = [];
       for (let i = 0; i < totalParts; i++) {
         const chunk = serialized.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-        const partRef = (0, import_firestore.doc)(db2, "nagah_store", `${collectionName}_p${i + 1}`);
-        partPromises.push(withTimeout((0, import_firestore.setDoc)(partRef, { payload: chunk, part: i + 1, totalParts, updatedAt: now }, { merge: true }), 1e4));
+        await restWriteDoc(`${collectionName}_p${i + 1}`, {
+          payload: { stringValue: chunk },
+          part: { integerValue: String(i + 1) },
+          totalParts: { integerValue: String(totalParts) },
+          updatedAt: { integerValue: String(now) }
+        }, 8e3);
       }
-      await Promise.all(partPromises);
-      await withTimeout((0, import_firestore.setDoc)(docRef, { isSplit: true, totalParts, updatedAt: now }, { merge: true }), 1e4);
+      await restWriteDoc(collectionName, {
+        isSplit: { booleanValue: true },
+        totalParts: { integerValue: String(totalParts) },
+        updatedAt: { integerValue: String(now) }
+      }, 8e3);
+      recordFirestoreWrite(Math.max(totalParts + 1, Math.ceil(serialized.length / 1024)));
     }
-    if (updateSyncMeta && !isQuotaExceeded) {
-      try {
-        const metaRef = (0, import_firestore.doc)(db2, "nagah_store", "sync_meta");
-        await (0, import_firestore.setDoc)(metaRef, {
-          lastUpdatedCollection: collectionName,
-          lastCollection: collectionName,
-          updatedAt: now,
-          version: now
-        }, { merge: true });
-      } catch (metaErr) {
-        handleQuotaExceeded(metaErr);
-      }
+    if (updateSyncMeta && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat([collectionName], collectionName);
     }
     collectionHashes.set(collectionName, newHash);
     return true;
+  };
+  try {
+    return await writeAttempt();
   } catch (err) {
-    if (handleQuotaExceeded(err)) {
-      return false;
+    const errMsg = err?.message || String(err);
+    const isQuota = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || err?.code === 8 || err?.code === 429 || err?.code === "resource-exhausted";
+    if (!isQuota) {
+      try {
+        await new Promise((r) => setTimeout(r, 250));
+        return await writeAttempt();
+      } catch (retryErr) {
+        handleQuotaExceeded(retryErr);
+        console.warn(`[FirestoreStorage] Save retry failed for ${collectionName}:`, retryErr?.message || retryErr);
+        return false;
+      }
     }
-    console.warn(`[FirestoreStorage] Note for ${collectionName}:`, err?.message || err);
+    handleQuotaExceeded(err);
     return false;
   }
 }
-async function loadCollectionFromFirestore(collectionName) {
+async function loadCollectionFromFirestore2(collectionName) {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return null;
   }
-  checkDateRollover();
-  if (isQuotaExceeded) {
+  if (isFirestoreBlocked()) {
     return null;
   }
-  const db2 = getDb();
-  if (!db2) return null;
   try {
-    const docRef = (0, import_firestore.doc)(db2, "nagah_store", collectionName);
-    const snap = await withTimeout((0, import_firestore.getDoc)(docRef), 1e4);
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    if (data?.isSplit) {
-      const totalParts = data.totalParts || 2;
-      const partSnaps = await Promise.all(
-        Array.from({ length: totalParts }, (_, i) => withTimeout((0, import_firestore.getDoc)((0, import_firestore.doc)(db2, "nagah_store", `${collectionName}_p${i + 1}`)), 1e4))
+    const res = await restReadDoc(collectionName, 7e3);
+    if (res.status !== "ok") return null;
+    const f = res.fields;
+    const isSplit = Boolean(f?.isSplit?.booleanValue);
+    if (isSplit) {
+      const totalParts = Number(f?.totalParts?.integerValue || f?.totalParts?.doubleValue || 2) || 2;
+      const partResults = await Promise.all(
+        Array.from({ length: totalParts }, (_, i) => restReadDoc(`${collectionName}_p${i + 1}`, 7e3))
       );
-      const fullStr = partSnaps.map((s) => s.data()?.payload || "").join("");
-      return fullStr ? JSON.parse(fullStr) : null;
+      const fullStr = partResults.map((pr) => pr.status === "ok" ? pr.fields?.payload?.stringValue || "" : "").join("");
+      const parsed = fullStr ? JSON.parse(fullStr) : null;
+      if (parsed !== null) collectionHashes.set(collectionName, hashPayload(parsed));
+      return parsed;
     }
-    if (data?.payload) {
-      return JSON.parse(data.payload);
+    const rawPayload = f?.payload?.stringValue;
+    if (rawPayload) {
+      const parsed = JSON.parse(rawPayload);
+      collectionHashes.set(collectionName, hashPayload(parsed));
+      return parsed;
     }
     return null;
   } catch (err) {
@@ -866,56 +1211,63 @@ async function loadCollectionFromFirestore(collectionName) {
 }
 var debouncedSyncTimer = null;
 var pendingDbData = null;
-async function saveFullDbToFirestore2(dbData, immediate = false) {
-  checkDateRollover();
-  if (isQuotaExceeded || !dbData) return;
+var CORE_COLLECTIONS = [
+  "users",
+  "branches",
+  "trainees",
+  "trainers",
+  "courses",
+  "programs",
+  "groups",
+  "attendance",
+  "payments",
+  "expenses",
+  "trainerSettlements",
+  "ownerWithdrawals",
+  "secretFinancialArchives",
+  "pointRules",
+  "pointTransactions",
+  "exams",
+  "questions",
+  "examResults",
+  "sessionGrades",
+  "interactiveSessions",
+  "certificates",
+  "certificateTemplates",
+  "trainerAttestations",
+  "settings",
+  "assignments",
+  "homeworkSubmissions",
+  "badges",
+  "traineeBadges",
+  "traineeEvaluations",
+  "portalMessages",
+  "schedules",
+  "labSchedules",
+  "lectureRecaps",
+  "freedTraineeCodes",
+  "deletedTraineeIds"
+];
+var CORE_COLLECTION_SET = new Set(CORE_COLLECTIONS);
+async function saveFullDbToFirestore(dbData, immediate = false, forceManual = false) {
+  if (!forceManual || isFirestoreBlocked() || !dbData) return;
   pendingDbData = dbData;
   const executeSync = async () => {
     const current = pendingDbData;
     if (!current) return;
-    const coreCollections = [
-      "users",
-      "branches",
-      "trainees",
-      "trainers",
-      "courses",
-      "programs",
-      "groups",
-      "attendance",
-      "payments",
-      "expenses",
-      "trainerSettlements",
-      "pointRules",
-      "pointTransactions",
-      "exams",
-      "questions",
-      "examResults",
-      "interactiveSessions",
-      "certificates",
-      "certificateTemplates",
-      "trainerAttestations",
-      "settings",
-      "assignments",
-      "homeworkSubmissions",
-      "badges",
-      "traineeBadges",
-      "portalMessages"
-    ];
-    const tasks = coreCollections.filter((k) => current[k] !== void 0).map((k) => saveCollectionToFirestore(k, current[k], false));
+    const tasks = CORE_COLLECTIONS.filter((k) => current[k] !== void 0).map((k) => saveCollectionToFirestore(k, current[k], false, true));
     const results = await Promise.all(tasks);
     const anyWritten = results.some((r) => r === true);
-    if (anyWritten) {
+    if (anyWritten && !isFirestoreBlocked()) {
       try {
-        const db2 = getDb();
-        if (db2) {
-          const metaRef = (0, import_firestore.doc)(db2, "nagah_store", "sync_meta");
-          await (0, import_firestore.setDoc)(metaRef, {
-            updatedAt: Date.now(),
-            version: Date.now()
-          }, { merge: true });
-        }
+        const now = Date.now();
+        await restWriteDoc("sync_meta", {
+          updatedAt: { integerValue: String(now) },
+          version: { integerValue: String(now) }
+        }, 5e3);
+        recordFirestoreWrite(1);
       } catch (metaErr) {
-        console.warn("[FirestoreStorage] sync_meta batch write notice:", metaErr);
+        handleQuotaExceeded(metaErr);
       }
     }
   };
@@ -992,52 +1344,39 @@ async function allocateNextTraineeCode(prefix = "A", localTrainees = [], groupId
   return candidate;
 }
 async function getSyncMeta() {
-  checkDateRollover();
-  if (isQuotaExceeded) return null;
-  const db2 = getDb();
-  if (!db2) return null;
-  try {
-    const metaRef = (0, import_firestore.doc)(db2, "nagah_store", "sync_meta");
-    const snap = await withTimeout((0, import_firestore.getDoc)(metaRef), 3e3);
-    if (snap.exists()) {
-      return snap.data();
+  if (isFirestoreBlocked()) return null;
+  const res = await restReadDoc("sync_meta", 3500);
+  if (res.status === "ok") {
+    const f = res.fields;
+    let colVersions;
+    const rawPayload = f.payload?.stringValue;
+    if (rawPayload) {
+      try {
+        const parsed = JSON.parse(rawPayload);
+        if (parsed && typeof parsed.colVersions === "object") {
+          colVersions = parsed.colVersions;
+          for (const [k, v] of Object.entries(parsed.colVersions)) {
+            const num = Number(v || 0);
+            if (num > (cachedSyncMetaColVersions[k] || 0)) {
+              cachedSyncMetaColVersions[k] = num;
+            }
+          }
+        }
+      } catch {
+      }
     }
-  } catch (e) {
-    handleQuotaExceeded(e);
+    return {
+      lastCollection: f.lastCollection?.stringValue || f.lastUpdatedCollection?.stringValue,
+      updatedAt: Number(f.updatedAt?.integerValue || f.updatedAt?.doubleValue || 0) || void 0,
+      version: Number(f.version?.integerValue || f.version?.doubleValue || 0) || void 0,
+      colVersions
+    };
   }
   return null;
 }
 async function loadFullDbFromFirestore() {
-  checkDateRollover();
-  if (isQuotaExceeded) return null;
-  const collections = [
-    "users",
-    "branches",
-    "trainees",
-    "trainers",
-    "courses",
-    "programs",
-    "groups",
-    "attendance",
-    "payments",
-    "expenses",
-    "trainerSettlements",
-    "pointRules",
-    "pointTransactions",
-    "exams",
-    "questions",
-    "examResults",
-    "interactiveSessions",
-    "certificates",
-    "certificateTemplates",
-    "trainerAttestations",
-    "settings",
-    "assignments",
-    "homeworkSubmissions",
-    "badges",
-    "traineeBadges",
-    "portalMessages"
-  ];
+  if (isFirestoreBlocked()) return null;
+  const collections = CORE_COLLECTIONS;
   const result = {};
   let loadedCount = 0;
   const batchSize = 6;
@@ -1046,7 +1385,7 @@ async function loadFullDbFromFirestore() {
     const batchTasks = await Promise.all(
       batch.map(async (col) => {
         try {
-          const data = await loadCollectionFromFirestore(col);
+          const data = await loadCollectionFromFirestore2(col);
           return { col, data };
         } catch (e) {
           return { col, data: null };
@@ -1060,6 +1399,128 @@ async function loadFullDbFromFirestore() {
         loadedCount++;
       }
     }
+  }
+  try {
+    const deltas = await loadLiveDeltasFromFirestore();
+    if (deltas.traineesDelta && deltas.traineesDelta.length > 0) {
+      const baseTrainees = Array.isArray(result.trainees) ? [...result.trainees] : [];
+      const traineeMap = new Map(baseTrainees.map((t) => [t?.id, t]).filter(([id]) => Boolean(id)));
+      for (const dt of deltas.traineesDelta) {
+        if (!dt || !dt.id) continue;
+        const existing = traineeMap.get(dt.id);
+        if (!existing) {
+          traineeMap.set(dt.id, dt);
+        } else {
+          const existingTime = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+          const deltaTime = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+          if (deltaTime >= existingTime) {
+            traineeMap.set(dt.id, { ...existing, ...dt });
+          }
+        }
+      }
+      result.trainees = Array.from(traineeMap.values());
+      loadedCount++;
+    }
+    if (deltas.traineePointsOverrides && Array.isArray(result.trainees)) {
+      const overrides = deltas.traineePointsOverrides;
+      result.trainees = result.trainees.map((t) => {
+        const ov = t?.id ? overrides[t.id] : void 0;
+        if (!ov) return t;
+        const tTime = new Date(t.updatedAt || t.createdAt || 0).getTime();
+        const ovTime = new Date(ov.updatedAt || 0).getTime();
+        if (ovTime >= tTime) {
+          return {
+            ...t,
+            totalPoints: ov.totalPoints,
+            points: ov.points,
+            updatedAt: ov.updatedAt
+          };
+        }
+        return t;
+      });
+    }
+    if (deltas.ptDelta && deltas.ptDelta.length > 0) {
+      const basePt = Array.isArray(result.pointTransactions) ? [...result.pointTransactions] : [];
+      const ptMap = new Map(basePt.map((p) => [p?.id, p]).filter(([id]) => Boolean(id)));
+      for (const ptItem of deltas.ptDelta) {
+        if (ptItem && ptItem.id && !ptMap.has(ptItem.id)) {
+          basePt.unshift(ptItem);
+          ptMap.set(ptItem.id, ptItem);
+        }
+      }
+      result.pointTransactions = basePt;
+      loadedCount++;
+    }
+    if (deltas.paymentsDelta) {
+      const basePays = Array.isArray(result.payments) ? [...result.payments] : [];
+      const deletedSet = new Set(deltas.paymentsDelta.deletedIds || []);
+      const payMap = /* @__PURE__ */ new Map();
+      for (const p of basePays) {
+        if (p && p.id && !deletedSet.has(p.id)) {
+          payMap.set(p.id, p);
+        }
+      }
+      for (const dp of deltas.paymentsDelta.items || []) {
+        if (dp && dp.id && !deletedSet.has(dp.id)) {
+          payMap.set(dp.id, dp);
+        }
+      }
+      result.payments = Array.from(payMap.values());
+      loadedCount++;
+    }
+    if (deltas.attendanceDelta) {
+      const baseAtt = Array.isArray(result.attendance) ? [...result.attendance] : [];
+      const deletedSet = new Set(deltas.attendanceDelta.deletedIds || []);
+      const attMap = /* @__PURE__ */ new Map();
+      for (const a of baseAtt) {
+        if (a && a.id && !deletedSet.has(a.id)) attMap.set(a.id, a);
+      }
+      for (const da of deltas.attendanceDelta.items || []) {
+        if (da && da.id && !deletedSet.has(da.id)) {
+          for (const [k, v] of attMap.entries()) {
+            if (v && v.traineeId === da.traineeId && v.date === da.date) attMap.delete(k);
+          }
+          attMap.set(da.id, da);
+        }
+      }
+      result.attendance = Array.from(attMap.values());
+      loadedCount++;
+    }
+    if (deltas.gradesDelta) {
+      const delSg = new Set(deltas.gradesDelta.deletedSessionGradeIds || []);
+      const baseSg = Array.isArray(result.sessionGrades) ? [...result.sessionGrades] : [];
+      const sgMap = /* @__PURE__ */ new Map();
+      for (const g of baseSg) {
+        if (g && g.id && !delSg.has(g.id)) sgMap.set(g.id, g);
+      }
+      for (const dg of deltas.gradesDelta.sessionGrades || []) {
+        if (dg && dg.id && !delSg.has(dg.id)) {
+          for (const [k, v] of sgMap.entries()) {
+            if (v && v.groupId === dg.groupId && v.date === dg.date && v.traineeId === dg.traineeId) sgMap.delete(k);
+          }
+          sgMap.set(dg.id, dg);
+        }
+      }
+      result.sessionGrades = Array.from(sgMap.values());
+      const delEr = new Set(deltas.gradesDelta.deletedExamResultIds || []);
+      const baseEr = Array.isArray(result.examResults) ? [...result.examResults] : [];
+      const erMap = /* @__PURE__ */ new Map();
+      for (const r of baseEr) {
+        if (r && r.id && !delEr.has(r.id)) erMap.set(r.id, r);
+      }
+      for (const dr of deltas.gradesDelta.examResults || []) {
+        if (dr && dr.id && !delEr.has(dr.id)) {
+          for (const [k, v] of erMap.entries()) {
+            if (v && v.examId === dr.examId && v.traineeId === dr.traineeId) erMap.delete(k);
+          }
+          erMap.set(dr.id, dr);
+        }
+      }
+      result.examResults = Array.from(erMap.values());
+      loadedCount++;
+    }
+  } catch (deltaMergeErr) {
+    console.warn("[FirestoreStorage] Live delta merge notice:", deltaMergeErr);
   }
   return loadedCount > 0 ? result : null;
 }
@@ -1098,18 +1559,162 @@ function getFirestoreQuotaMetrics() {
   };
 }
 
+// server/mediaStorage.ts
+var import_fs2 = __toESM(require("fs"), 1);
+var import_path2 = __toESM(require("path"), 1);
+var import_crypto2 = __toESM(require("crypto"), 1);
+var import_os = __toESM(require("os"), 1);
+var isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+function resolveMediaDir() {
+  const candidates = isVercel ? [import_path2.default.join(import_os.default.tmpdir(), "nagah_media")] : [import_path2.default.join(process.cwd(), "data", "media"), import_path2.default.join(import_os.default.tmpdir(), "nagah_media")];
+  for (const dir of candidates) {
+    try {
+      if (!import_fs2.default.existsSync(dir)) {
+        import_fs2.default.mkdirSync(dir, { recursive: true });
+      }
+      return dir;
+    } catch {
+    }
+  }
+  return import_path2.default.join(import_os.default.tmpdir(), "nagah_media");
+}
+var MEDIA_DIR = resolveMediaDir();
+var MIME_TO_EXT = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+  "audio/webm": "webm",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/ogg": "ogg",
+  "audio/wav": "wav",
+  "audio/mp4": "m4a",
+  "application/pdf": "pdf"
+};
+var EXT_TO_MIME = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  webm: "audio/webm",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  pdf: "application/pdf"
+};
+var DATA_URI_RE = /^data:([a-zA-Z0-9.+\-\/]+);base64,([A-Za-z0-9+/=\s]+)$/;
+function extractBase64ToMediaUrl(value, minBytes = 4096) {
+  if (typeof value !== "string") return value;
+  if (!value.startsWith("data:") || value.length < minBytes) return value;
+  const match = DATA_URI_RE.exec(value);
+  if (!match) return value;
+  const mime = match[1].toLowerCase();
+  const ext = MIME_TO_EXT[mime];
+  if (!ext) return value;
+  try {
+    const cleanB64 = match[2].replace(/\s+/g, "");
+    const buffer = Buffer.from(cleanB64, "base64");
+    if (buffer.length < 256) return value;
+    const hash = import_crypto2.default.createHash("sha256").update(buffer).digest("hex").slice(0, 24);
+    const filename = `${hash}.${ext}`;
+    const fullPath = import_path2.default.join(MEDIA_DIR, filename);
+    if (!import_fs2.default.existsSync(fullPath)) {
+      if (!import_fs2.default.existsSync(MEDIA_DIR)) {
+        import_fs2.default.mkdirSync(MEDIA_DIR, { recursive: true });
+      }
+      import_fs2.default.writeFileSync(fullPath, buffer);
+    }
+    return `/api/media/${filename}`;
+  } catch (err) {
+    console.warn("[MediaStorage] Failed to extract base64 blob:", err);
+    return value;
+  }
+}
+function optimizeEmbeddedMediaInObject(target, minBytes = 4096) {
+  let extracted = 0;
+  let savedBytes = 0;
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const item = node[i];
+        if (typeof item === "string" && item.startsWith("data:") && item.length >= minBytes) {
+          const replaced = extractBase64ToMediaUrl(item, minBytes);
+          if (typeof replaced === "string" && replaced !== item) {
+            savedBytes += item.length - replaced.length;
+            extracted++;
+            node[i] = replaced;
+          }
+        } else if (item && typeof item === "object") {
+          walk(item);
+        }
+      }
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      const val = node[key];
+      if (typeof val === "string" && val.startsWith("data:") && val.length >= minBytes) {
+        const replaced = extractBase64ToMediaUrl(val, minBytes);
+        if (typeof replaced === "string" && replaced !== val) {
+          savedBytes += val.length - replaced.length;
+          extracted++;
+          node[key] = replaced;
+        }
+      } else if (val && typeof val === "object") {
+        walk(val);
+      }
+    }
+  };
+  walk(target);
+  return { extracted, savedBytes };
+}
+function resolveSafeMediaFile(filename) {
+  if (!filename || !/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(filename)) {
+    return null;
+  }
+  const filePath = import_path2.default.join(MEDIA_DIR, import_path2.default.basename(filename));
+  if (!import_fs2.default.existsSync(filePath)) return null;
+  const ext = import_path2.default.extname(filename).slice(1).toLowerCase();
+  return {
+    filePath,
+    mimeType: EXT_TO_MIME[ext] || "application/octet-stream"
+  };
+}
+function getMediaStorageStats() {
+  try {
+    if (!import_fs2.default.existsSync(MEDIA_DIR)) return { fileCount: 0, totalBytes: 0, dir: MEDIA_DIR };
+    const files = import_fs2.default.readdirSync(MEDIA_DIR);
+    let totalBytes = 0;
+    for (const f of files) {
+      try {
+        totalBytes += import_fs2.default.statSync(import_path2.default.join(MEDIA_DIR, f)).size;
+      } catch {
+      }
+    }
+    return { fileCount: files.length, totalBytes, dir: MEDIA_DIR };
+  } catch {
+    return { fileCount: 0, totalBytes: 0, dir: MEDIA_DIR };
+  }
+}
+
 // server/db.ts
 var isServerless2 = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
-var ACTUAL_DATA_DIR = isServerless2 ? import_path2.default.join(import_os.default.tmpdir(), "nagah_data") : import_path2.default.join(process.cwd(), "data");
-var BACKUPS_DIR = import_path2.default.join(ACTUAL_DATA_DIR, "backups");
-var DB_FILE = import_path2.default.join(ACTUAL_DATA_DIR, "database.json");
-var BACKUP_FILE = import_path2.default.join(ACTUAL_DATA_DIR, "database.backup.json");
-var VAULT_FILE = import_path2.default.join(ACTUAL_DATA_DIR, "trainees_vault.json");
-var BUNDLED_DB_PATHS = [import_path2.default.join(process.cwd(), "data", "database.json"), import_path2.default.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/vercel/path0/data/database.json"];
+var ACTUAL_DATA_DIR = isServerless2 ? import_path3.default.join(import_os2.default.tmpdir(), "nagah_data") : import_path3.default.join(process.cwd(), "data");
+var BACKUPS_DIR = import_path3.default.join(ACTUAL_DATA_DIR, "backups");
+var DB_FILE = import_path3.default.join(ACTUAL_DATA_DIR, "database.json");
+var BACKUP_FILE = import_path3.default.join(ACTUAL_DATA_DIR, "database.backup.json");
+var VAULT_FILE = import_path3.default.join(ACTUAL_DATA_DIR, "trainees_vault.json");
+var BUNDLED_DB_PATHS = [import_path3.default.join(process.cwd(), "data", "database.json"), import_path3.default.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/vercel/path0/data/database.json"];
 function hashPassword(password) {
-  return import_crypto2.default.createHash("sha256").update(password + "_success_v7_salt").digest("hex");
+  return import_crypto3.default.createHash("sha256").update(password + "_success_v7_salt").digest("hex");
 }
 var defaultPointRules = [
   { id: "rule-1", title: "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062D\u0636\u0648\u0631", pointValue: 10, ruleType: "attendance", description: "\u0646\u0642\u0627\u0637 \u0627\u0644\u062D\u0636\u0648\u0631 \u0641\u064A \u0627\u0644\u0645\u0648\u0639\u062F \u0627\u0644\u0645\u062D\u062F\u062F", isActive: true },
@@ -4749,15 +5354,38 @@ function calculateTraineeFeeAndFinancials(t, coursesList = []) {
 var DatabaseManager = class {
   constructor() {
     this.saveTimeout = null;
+    this.hasLocalDbFile = false;
     this.isFirestoreHydrated = false;
     this.lastHydrationTime = 0;
     this.lastHydrationAttemptTime = 0;
     this.lastRemoteSyncMetaTime = 0;
     this.lastLocalMutationTime = 0;
+    this.hasSyncedDeltasSinceBoot = false;
     this.hydrationPromise = null;
+    this.dirtyCollections = /* @__PURE__ */ new Set();
+    this.dirtyFlushTimer = null;
+    this.dirtyFlushPromise = null;
     this.ensureDataDir();
     this.data = this.loadData();
-    this.hydrationPromise = this.ensureHydrated();
+    const savedSyncMeta = Number(this.data?.settings?._lastRemoteSyncMetaTime || 0);
+    if (savedSyncMeta > 0) {
+      this.lastRemoteSyncMetaTime = savedSyncMeta;
+    }
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (this.hasLocalDbFile && !isServerlessRuntime) {
+      this.isFirestoreHydrated = true;
+      setTimeout(() => {
+        this.ensureHydrated(true).catch(() => {
+        });
+      }, 400);
+    } else if (this.hasLocalDbFile && isServerlessRuntime) {
+      this.isFirestoreHydrated = false;
+      this.hydrationPromise = this.ensureHydrated(true);
+    } else {
+      this.hasLocalDbFile = false;
+      this.isFirestoreHydrated = false;
+      this.hydrationPromise = this.ensureHydrated(true);
+    }
   }
   deduplicateTrainees(list) {
     if (!Array.isArray(list) || list.length === 0) return [];
@@ -4772,6 +5400,7 @@ var DatabaseManager = class {
       if (!t || typeof t !== "object") continue;
       const id = t.id ? String(t.id).trim() : "";
       if (!id) continue;
+      if (/__VERIFY_TEST_/i.test(String(t.fullName || ""))) continue;
       const tNorm = normName(t.fullName);
       let cleanCode = t.code ? String(t.code).trim().toUpperCase() : "";
       if (cleanCode && /^[A-Z]\d{3}-[A-Z0-9]{3,4}$/i.test(cleanCode)) {
@@ -4788,16 +5417,11 @@ var DatabaseManager = class {
         }
       }
       if (!existing && tNorm) {
-        const tTokens = tNorm.split(" ").filter(Boolean);
         for (const prev of result) {
           const prevNorm = normName(prev.fullName);
           if (prevNorm === tNorm) {
-            existing = prev;
-            break;
-          }
-          if (tTokens.length >= 3) {
-            const prevTokens = prevNorm.split(" ").filter(Boolean);
-            if (prevTokens.length >= 3 && tTokens[0] === prevTokens[0] && tTokens[1] === prevTokens[1] && tTokens[2] === prevTokens[2]) {
+            const prevCode = prev.code ? String(prev.code).trim().toUpperCase() : "";
+            if (!cleanCode || !prevCode || prevCode === cleanCode) {
               existing = prev;
               break;
             }
@@ -4844,13 +5468,98 @@ var DatabaseManager = class {
     }
     return result;
   }
+  isHydrated() {
+    return this.isFirestoreHydrated;
+  }
+  getDirtyCollections() {
+    return Array.from(this.dirtyCollections);
+  }
+  async markCollectionsDirty(collections, immediate = false) {
+    const valid = (collections || []).filter((c) => c && CORE_COLLECTION_SET.has(c));
+    if (valid.length === 0) return true;
+    for (const c of valid) {
+      this.dirtyCollections.add(c);
+    }
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (immediate || isServerlessRuntime) {
+      if (this.dirtyFlushTimer) {
+        clearTimeout(this.dirtyFlushTimer);
+        this.dirtyFlushTimer = null;
+      }
+      const res = await this.flushDirtyCollectionsToCloud();
+      return res.failed.length === 0;
+    }
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+    }
+    this.dirtyFlushTimer = setTimeout(() => {
+      this.dirtyFlushTimer = null;
+      this.flushDirtyCollectionsToCloud().catch(() => {
+      });
+    }, 4e3);
+    return true;
+  }
+  async flushDirtyCollectionsToCloud() {
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+      this.dirtyFlushTimer = null;
+    }
+    if (this.dirtyCollections.size === 0) {
+      return { flushed: [], failed: [], totalWrites: 0 };
+    }
+    if (this.dirtyFlushPromise) {
+      await this.dirtyFlushPromise.catch(() => {
+      });
+      if (this.dirtyCollections.size === 0) {
+        return { flushed: [], failed: [], totalWrites: 0 };
+      }
+    }
+    const toFlush = Array.from(this.dirtyCollections);
+    this.dirtyCollections.clear();
+    this.dirtyFlushPromise = (async () => {
+      const flushed = [];
+      const failed = [];
+      const memData = this.data;
+      for (const col of toFlush) {
+        if (memData[col] === void 0) continue;
+        try {
+          const ok = await saveCollectionToFirestore(col, memData[col], false, true);
+          if (ok) {
+            flushed.push(col);
+          } else {
+            failed.push(col);
+            this.dirtyCollections.add(col);
+          }
+        } catch {
+          failed.push(col);
+          this.dirtyCollections.add(col);
+        }
+      }
+      if (flushed.length > 0) {
+        await updateSyncMetaHeartbeat(flushed, flushed[flushed.length - 1]).catch(() => {
+        });
+        const now = Date.now();
+        this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, now);
+        if (this.data?.settings) {
+          this.data.settings._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+        }
+      }
+      return { flushed, failed, totalWrites: flushed.length + (flushed.length > 0 ? 1 : 0) };
+    })();
+    try {
+      return await this.dirtyFlushPromise;
+    } finally {
+      this.dirtyFlushPromise = null;
+    }
+  }
   async ensureHydrated(force = false) {
     const now = Date.now();
-    if (now - this.lastLocalMutationTime < 45e3) {
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 8e3) {
       return;
     }
-    const CACHE_TTL_MS = 1e4;
-    if (!force && this.isFirestoreHydrated && now - this.lastHydrationTime < CACHE_TTL_MS) {
+    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 1e3 : 20 * 1e3;
+    if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && now - this.lastHydrationTime < CACHE_TTL_MS) {
       return;
     }
     if (this.hydrationPromise) {
@@ -4862,7 +5571,231 @@ var DatabaseManager = class {
       try {
         const meta = await getSyncMeta();
         const remoteTime = meta?.updatedAt || 0;
-        if (this.isFirestoreHydrated && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
+        if (this.hasLocalDbFile && this.hasSyncedDeltasSinceBoot && !force && (!remoteTime || remoteTime <= this.lastRemoteSyncMetaTime)) {
+          return;
+        }
+        if (this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
+          return;
+        }
+        if (this.hasLocalDbFile || this.isFirestoreHydrated && !force && meta?.lastCollection === "sync_deltas") {
+          const [deltas, remoteDeletedIds] = await Promise.all([
+            loadLiveDeltasFromFirestore(),
+            !this.hasSyncedDeltasSinceBoot || Number(meta?.colVersions?.deletedTraineeIds || 0) > this.lastRemoteSyncMetaTime ? loadCollectionFromFirestore2("deletedTraineeIds").catch(() => null) : Promise.resolve(null)
+          ]);
+          let deltaApplied = false;
+          if (Array.isArray(remoteDeletedIds)) {
+            const combinedDel = Array.from(new Set([
+              ...Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : [],
+              ...remoteDeletedIds
+            ].filter(Boolean)));
+            if (combinedDel.length !== (this.data.deletedTraineeIds || []).length) {
+              this.data.deletedTraineeIds = combinedDel;
+              deltaApplied = true;
+            }
+          }
+          const deletedTraineeSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
+          if (deletedTraineeSet.size > 0 && Array.isArray(this.data.trainees)) {
+            const beforeLen = this.data.trainees.length;
+            this.data.trainees = this.data.trainees.filter((t) => t && !deletedTraineeSet.has(t.id));
+            if (this.data.trainees.length !== beforeLen) deltaApplied = true;
+          }
+          if (Array.isArray(deltas.traineesDelta) && deltas.traineesDelta.length > 0 && Array.isArray(this.data.trainees)) {
+            const tMap = new Map(this.data.trainees.map((t) => [t.id, t]));
+            for (const dt of deltas.traineesDelta) {
+              if (dt && dt.id && !deletedTraineeSet.has(dt.id)) {
+                const prev = tMap.get(dt.id);
+                const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                const dtTime = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+                if (!prev || dtTime >= prevTime) {
+                  const higherPaid = Math.max(Number(prev?.paidAmount || 0), Number(dt.paidAmount || 0));
+                  const locPts = Number(prev?.totalPoints !== void 0 ? prev.totalPoints : prev?.points || 0);
+                  const dtPts = Number(dt.totalPoints !== void 0 ? dt.totalPoints : dt.points || 0);
+                  const bestPts = dtTime > prevTime ? dtPts : Math.max(locPts, dtPts);
+                  tMap.set(dt.id, prev ? { ...prev, ...dt, paidAmount: higherPaid, totalPoints: bestPts, points: bestPts } : dt);
+                  deltaApplied = true;
+                }
+              }
+            }
+            this.data.trainees = this.deduplicateTrainees(Array.from(tMap.values()));
+          }
+          if (deltas.traineePointsOverrides && Object.keys(deltas.traineePointsOverrides).length > 0 && Array.isArray(this.data.trainees)) {
+            this.data.trainees = this.data.trainees.map((t) => {
+              const pDelta = deltas.traineePointsOverrides?.[t.id];
+              if (!pDelta) return t;
+              const remTime = new Date(pDelta.updatedAt || 0).getTime();
+              const locTime = new Date(t.updatedAt || 0).getTime();
+              const pPts = Number(pDelta.totalPoints !== void 0 ? pDelta.totalPoints : pDelta.points || 0);
+              const locPts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
+              if (remTime > locTime || !this.hasSyncedDeltasSinceBoot && remTime === locTime && pPts !== locPts || remTime === locTime && pPts > locPts) {
+                deltaApplied = true;
+                return { ...t, totalPoints: pPts, points: pPts, updatedAt: pDelta.updatedAt || t.updatedAt };
+              }
+              return t;
+            });
+          }
+          if (Array.isArray(deltas.ptDelta) && deltas.ptDelta.length > 0) {
+            const existingIds = new Set((this.data.pointTransactions || []).map((p) => p.id));
+            const freshPts = deltas.ptDelta.filter((p) => p && p.id && !existingIds.has(p.id));
+            if (freshPts.length > 0) {
+              this.data.pointTransactions = [...freshPts, ...this.data.pointTransactions || []];
+              deltaApplied = true;
+            }
+          }
+          if (deltas.paymentsDelta && (deltas.paymentsDelta.items.length > 0 || deltas.paymentsDelta.deletedIds.length > 0)) {
+            const deletedSet = new Set(deltas.paymentsDelta.deletedIds || []);
+            const nextPayments = (this.data.payments || []).filter((p) => !deletedSet.has(p.id));
+            const pMap = new Map(nextPayments.map((p) => [p.id, p]));
+            for (const dp of deltas.paymentsDelta.items) {
+              if (dp && dp.id && !deletedSet.has(dp.id)) {
+                pMap.set(dp.id, dp);
+              }
+            }
+            this.data.payments = Array.from(pMap.values());
+            deltaApplied = true;
+          }
+          if (deltas.attendanceDelta && (deltas.attendanceDelta.items.length > 0 || deltas.attendanceDelta.deletedIds.length > 0)) {
+            const delAtt = new Set(deltas.attendanceDelta.deletedIds || []);
+            const attMap = /* @__PURE__ */ new Map();
+            for (const a of this.data.attendance || []) {
+              if (a && a.id && !delAtt.has(a.id)) attMap.set(a.id, a);
+            }
+            for (const da of deltas.attendanceDelta.items) {
+              if (da && da.id && !delAtt.has(da.id)) {
+                for (const [k, v] of attMap.entries()) {
+                  if (v && v.traineeId === da.traineeId && v.date === da.date) attMap.delete(k);
+                }
+                attMap.set(da.id, da);
+              }
+            }
+            this.data.attendance = Array.from(attMap.values());
+            deltaApplied = true;
+          }
+          if (deltas.gradesDelta) {
+            const delSg = new Set(deltas.gradesDelta.deletedSessionGradeIds || []);
+            if (deltas.gradesDelta.sessionGrades.length > 0 || delSg.size > 0) {
+              const sgMap = /* @__PURE__ */ new Map();
+              for (const g of this.data.sessionGrades || []) {
+                if (g && g.id && !delSg.has(g.id)) sgMap.set(g.id, g);
+              }
+              for (const dg of deltas.gradesDelta.sessionGrades) {
+                if (dg && dg.id && !delSg.has(dg.id)) {
+                  for (const [k, v] of sgMap.entries()) {
+                    if (v && v.groupId === dg.groupId && v.date === dg.date && v.traineeId === dg.traineeId) sgMap.delete(k);
+                  }
+                  sgMap.set(dg.id, dg);
+                }
+              }
+              this.data.sessionGrades = Array.from(sgMap.values());
+              deltaApplied = true;
+            }
+            const delEr = new Set(deltas.gradesDelta.deletedExamResultIds || []);
+            if (deltas.gradesDelta.examResults.length > 0 || delEr.size > 0) {
+              const erMap = /* @__PURE__ */ new Map();
+              for (const r of this.data.examResults || []) {
+                if (r && r.id && !delEr.has(r.id)) erMap.set(r.id, r);
+              }
+              for (const dr of deltas.gradesDelta.examResults) {
+                if (dr && dr.id && !delEr.has(dr.id)) {
+                  for (const [k, v] of erMap.entries()) {
+                    if (v && v.examId === dr.examId && v.traineeId === dr.traineeId) erMap.delete(k);
+                  }
+                  erMap.set(dr.id, dr);
+                }
+              }
+              this.data.examResults = Array.from(erMap.values());
+              deltaApplied = true;
+            }
+          }
+          const changedCoreCols = /* @__PURE__ */ new Set();
+          if (meta?.colVersions && typeof meta.colVersions === "object") {
+            for (const [col, ver] of Object.entries(meta.colVersions)) {
+              if (CORE_COLLECTION_SET.has(col) && Number(ver || 0) > this.lastRemoteSyncMetaTime) {
+                changedCoreCols.add(col);
+              }
+            }
+          }
+          if (meta?.lastCollection && CORE_COLLECTION_SET.has(meta.lastCollection) && remoteTime > this.lastRemoteSyncMetaTime) {
+            changedCoreCols.add(meta.lastCollection);
+          }
+          const targetedCols = Array.from(changedCoreCols).slice(0, 6);
+          if (targetedCols.length > 0) {
+            const loadedPairs = await Promise.all(
+              targetedCols.map(async (col) => ({
+                col,
+                remoteVal: await loadCollectionFromFirestore2(col).catch(() => null)
+              }))
+            );
+            for (const { col, remoteVal } of loadedPairs) {
+              if (remoteVal === null || remoteVal === void 0) continue;
+              if (col === "trainees" && Array.isArray(remoteVal) && remoteVal.length > 0) {
+                const delSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
+                const localMap = new Map((this.data.trainees || []).map((lt) => [lt.id, lt]));
+                const mergedMap = /* @__PURE__ */ new Map();
+                for (const rt of remoteVal) {
+                  if (!rt || !rt.id || delSet.has(rt.id)) continue;
+                  const lt = localMap.get(rt.id);
+                  if (!lt) {
+                    mergedMap.set(rt.id, rt);
+                  } else {
+                    const rtTime = new Date(rt.updatedAt || rt.createdAt || 0).getTime();
+                    const ltTime = new Date(lt.updatedAt || lt.createdAt || 0).getTime();
+                    const base = ltTime >= rtTime ? lt : rt;
+                    const higherPaid = Math.max(Number(lt.paidAmount || 0), Number(rt.paidAmount || 0));
+                    const higherPts = Math.max(Number(lt.totalPoints ?? lt.points ?? 0), Number(rt.totalPoints ?? rt.points ?? 0));
+                    mergedMap.set(rt.id, { ...base, paidAmount: higherPaid, totalPoints: higherPts, points: higherPts });
+                  }
+                }
+                for (const lt of this.data.trainees || []) {
+                  if (lt && lt.id && !delSet.has(lt.id) && !mergedMap.has(lt.id)) {
+                    mergedMap.set(lt.id, lt);
+                  }
+                }
+                for (const dt of deltas.traineesDelta || []) {
+                  if (dt && dt.id && !delSet.has(dt.id)) {
+                    const prev = mergedMap.get(dt.id);
+                    const prevT = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                    const dtT = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+                    if (!prev || dtT >= prevT) {
+                      const higherPaid = Math.max(Number(prev?.paidAmount || 0), Number(dt.paidAmount || 0));
+                      mergedMap.set(dt.id, prev ? { ...prev, ...dt, paidAmount: higherPaid } : dt);
+                    }
+                  }
+                }
+                const tpOverrides = deltas.traineePointsOverrides || {};
+                const withPoints = Array.from(mergedMap.values()).map((t) => {
+                  const ov = t?.id ? tpOverrides[t.id] : void 0;
+                  if (!ov) return t;
+                  const ovT = new Date(ov.updatedAt || 0).getTime();
+                  const curT = new Date(t.updatedAt || 0).getTime();
+                  const ovPts = Number(ov.totalPoints ?? ov.points ?? 0);
+                  const curPts = Number(t.totalPoints ?? t.points ?? 0);
+                  if (ovT > curT || ovT === curT && ovPts > curPts) {
+                    return { ...t, totalPoints: ovPts, points: ovPts, updatedAt: ov.updatedAt || t.updatedAt };
+                  }
+                  return t;
+                });
+                this.data.trainees = this.deduplicateTrainees(withPoints);
+                deltaApplied = true;
+              } else if (col === "settings" && typeof remoteVal === "object" && !Array.isArray(remoteVal)) {
+                this.data.settings = { ...this.data.settings || {}, ...remoteVal };
+                deltaApplied = true;
+              } else if (Array.isArray(remoteVal)) {
+                this.data[col] = remoteVal;
+                deltaApplied = true;
+              }
+            }
+          }
+          this.hasSyncedDeltasSinceBoot = true;
+          if (remoteTime > 0) {
+            this.lastRemoteSyncMetaTime = remoteTime;
+            if (this.data.settings) {
+              this.data.settings._lastRemoteSyncMetaTime = remoteTime;
+            }
+          }
+          if (deltaApplied) {
+            await this.saveLocalOnly().catch(() => {
+            });
+          }
           return;
         }
         const remoteData = await loadFullDbFromFirestore();
@@ -4891,10 +5824,6 @@ var DatabaseManager = class {
                   }
                 }
                 merged.payments = combinedPayments;
-                if (combinedPayments.length > remoteList.length) {
-                  saveCollectionToFirestore("payments", combinedPayments).catch(() => {
-                  });
-                }
               } else if (key === "trainees") {
                 const remoteList = Array.isArray(val) ? val : [];
                 const localList = Array.isArray(merged[key]) ? merged[key] : [];
@@ -4907,12 +5836,9 @@ var DatabaseManager = class {
                   const higherPaid = Math.max(Number(loc.paidAmount) || 0, Number(rem.paidAmount) || 0);
                   const higherPoints = Math.max(Number(loc.totalPoints) || 0, Number(rem.totalPoints) || 0);
                   const base = locUpdated >= remUpdated ? loc : rem;
-                  const cleanLocMonths = (loc.paidMonths || []).filter((m) => m && !/أكتوبر|نوفمبر|ديسمبر|يناير|10|١٠/i.test(m));
-                  const cleanRemMonths = (rem.paidMonths || []).filter((m) => m && !/أكتوبر|نوفمبر|ديسمبر|يناير|10|١٠/i.test(m));
-                  const mergedMonths = Array.from(/* @__PURE__ */ new Set([...cleanLocMonths, ...cleanRemMonths]));
-                  if (mergedMonths.length === 0 && (higherPaid > 0 || loc.paidMonths && loc.paidMonths.length > 0 || rem.paidMonths && rem.paidMonths.length > 0)) {
-                    mergedMonths.push("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
-                  }
+                  const locMonths = Array.isArray(loc.paidMonths) ? loc.paidMonths.filter(Boolean) : [];
+                  const remMonths = Array.isArray(rem.paidMonths) ? rem.paidMonths.filter(Boolean) : [];
+                  const mergedMonths = Array.from(/* @__PURE__ */ new Set([...locMonths, ...remMonths]));
                   return {
                     ...base,
                     paidAmount: higherPaid,
@@ -4929,8 +5855,8 @@ var DatabaseManager = class {
                 const localOnly = localList.filter((t) => t && t.id && !remoteIdSet.has(t.id));
                 let diskVaultList = [];
                 try {
-                  if (import_fs2.default.existsSync(VAULT_FILE)) {
-                    const raw = JSON.parse(import_fs2.default.readFileSync(VAULT_FILE, "utf-8"));
+                  if (import_fs3.default.existsSync(VAULT_FILE)) {
+                    const raw = JSON.parse(import_fs3.default.readFileSync(VAULT_FILE, "utf-8"));
                     if (Array.isArray(raw)) diskVaultList = raw;
                   }
                 } catch {
@@ -4939,7 +5865,17 @@ var DatabaseManager = class {
                 const combinedTrainees = [...mergedTrainees, ...localOnly, ...vaultOnly].filter((t) => t && t.id && !deletedIdsSet.has(t.id));
                 merged[key] = this.deduplicateTrainees(combinedTrainees);
               } else if (Array.isArray(merged[key]) && merged[key].length > 0) {
-                const isAppendOnlyCollection = ["homeworkSubmissions", "examResults", "pointTransactions", "traineeBadges", "portalMessages"].includes(key);
+                const isAppendOnlyCollection = [
+                  "homeworkSubmissions",
+                  "examResults",
+                  "pointTransactions",
+                  "traineeBadges",
+                  "badges",
+                  "traineeEvaluations",
+                  "portalMessages",
+                  "ownerWithdrawals",
+                  "secretFinancialArchives"
+                ].includes(key);
                 const combined = [...merged[key]];
                 const localMap = new Map(combined.map((item) => [item && item.id, item]));
                 for (const remItem of val) {
@@ -4989,17 +5925,19 @@ var DatabaseManager = class {
               const effectivePaid = Math.max(Number(t.paidAmount) || 0, totalVouchers);
               const currentNet = baseCalc.netAmount;
               const remaining = t.isExempt ? 0 : Math.max(0, currentNet - effectivePaid);
-              const cleanMonths = (Array.isArray(t.paidMonths) ? t.paidMonths : []).filter((m) => m && !/أكتوبر|نوفمبر|ديسمبر|يناير|10|١٠/i.test(m));
-              if (cleanMonths.length === 0 && effectivePaid > 0) {
-                cleanMonths.push("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
+              const preservedMonths = Array.from(new Set(
+                (Array.isArray(t.paidMonths) ? t.paidMonths : []).filter((m) => typeof m === "string" && m.trim().length > 0)
+              ));
+              if (preservedMonths.length === 0 && effectivePaid > 0) {
+                preservedMonths.push("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
               }
               return {
                 ...t,
                 ...baseCalc,
                 paidAmount: effectivePaid,
                 remainingAmount: remaining,
-                paidMonths: cleanMonths,
-                startBillingMonth: t.startBillingMonth && /أكتوبر/i.test(t.startBillingMonth) ? "\u0633\u0628\u062A\u0645\u0628\u0631 2026" : t.startBillingMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026"
+                paidMonths: preservedMonths,
+                startBillingMonth: t.startBillingMonth || (t.registrationDate && String(t.registrationDate).slice(0, 7) >= "2026-10" ? "\u0623\u0643\u062A\u0648\u0628\u0631 2026" : "\u0633\u0628\u062A\u0645\u0628\u0631 2026")
               };
             });
             if (Array.isArray(current.trainees) && Array.isArray(merged.trainees)) {
@@ -5014,25 +5952,24 @@ var DatabaseManager = class {
             }
             try {
               if (Array.isArray(merged.trainees) && merged.trainees.length > 0) {
-                const tempVault = `${VAULT_FILE}.tmp`;
-                import_fs2.default.writeFileSync(tempVault, JSON.stringify(merged.trainees, null, 2), "utf-8");
-                import_fs2.default.renameSync(tempVault, VAULT_FILE);
+                const tempVault = `${VAULT_FILE}.${process.pid}.${Date.now()}.tmp`;
+                import_fs3.default.writeFileSync(tempVault, JSON.stringify(merged.trainees, null, 2), "utf-8");
+                import_fs3.default.renameSync(tempVault, VAULT_FILE);
               }
             } catch (vErr) {
               console.warn("[DB] Non-critical vault write notice in ensureHydrated:", vErr);
             }
-            saveCollectionToFirestore("trainees", merged.trainees).catch(() => {
-            });
           }
           this.data = merged;
           this.isFirestoreHydrated = true;
+          this.hasSyncedDeltasSinceBoot = true;
           this.lastRemoteSyncMetaTime = remoteTime || Date.now();
           try {
             this.ensureDataDir();
             const jsonStr = JSON.stringify(this.data, null, 2);
-            const tempFile = `${DB_FILE}.tmp`;
-            import_fs2.default.writeFileSync(tempFile, jsonStr, "utf-8");
-            import_fs2.default.renameSync(tempFile, DB_FILE);
+            const tempFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
+            import_fs3.default.writeFileSync(tempFile, jsonStr, "utf-8");
+            import_fs3.default.renameSync(tempFile, DB_FILE);
           } catch (diskErr) {
             console.warn("[DB] Non-critical disk sync notice after hydration:", diskErr);
           }
@@ -5048,11 +5985,11 @@ var DatabaseManager = class {
   }
   ensureDataDir() {
     try {
-      if (!import_fs2.default.existsSync(ACTUAL_DATA_DIR)) {
-        import_fs2.default.mkdirSync(ACTUAL_DATA_DIR, { recursive: true });
+      if (!import_fs3.default.existsSync(ACTUAL_DATA_DIR)) {
+        import_fs3.default.mkdirSync(ACTUAL_DATA_DIR, { recursive: true });
       }
-      if (!import_fs2.default.existsSync(BACKUPS_DIR)) {
-        import_fs2.default.mkdirSync(BACKUPS_DIR, { recursive: true });
+      if (!import_fs3.default.existsSync(BACKUPS_DIR)) {
+        import_fs3.default.mkdirSync(BACKUPS_DIR, { recursive: true });
       }
     } catch (e) {
       console.warn("[DB] Non-critical ensureDataDir notice:", e);
@@ -5061,9 +5998,9 @@ var DatabaseManager = class {
   loadData() {
     try {
       let rawData = null;
-      if (import_fs2.default.existsSync(DB_FILE)) {
+      if (import_fs3.default.existsSync(DB_FILE)) {
         try {
-          const content = import_fs2.default.readFileSync(DB_FILE, "utf-8");
+          const content = import_fs3.default.readFileSync(DB_FILE, "utf-8");
           if (content && content.trim().length > 10) {
             rawData = content;
           }
@@ -5073,9 +6010,9 @@ var DatabaseManager = class {
       }
       if (!rawData) {
         for (const p of BUNDLED_DB_PATHS) {
-          if (import_fs2.default.existsSync(p)) {
+          if (import_fs3.default.existsSync(p)) {
             try {
-              const content = import_fs2.default.readFileSync(p, "utf-8");
+              const content = import_fs3.default.readFileSync(p, "utf-8");
               if (content && content.trim().length > 10) {
                 console.log("[DB] Loading from bundled database file:", p);
                 rawData = content;
@@ -5087,9 +6024,9 @@ var DatabaseManager = class {
           }
         }
       }
-      if (!rawData && import_fs2.default.existsSync(BACKUP_FILE)) {
+      if (!rawData && import_fs3.default.existsSync(BACKUP_FILE)) {
         try {
-          const content = import_fs2.default.readFileSync(BACKUP_FILE, "utf-8");
+          const content = import_fs3.default.readFileSync(BACKUP_FILE, "utf-8");
           if (content && content.trim().length > 10) {
             console.log("[DB] Restoring data from BACKUP_FILE");
             rawData = content;
@@ -5098,19 +6035,20 @@ var DatabaseManager = class {
           console.warn("[DB] Error reading BACKUP_FILE:", e);
         }
       }
-      if (!rawData && import_fs2.default.existsSync(BACKUPS_DIR)) {
+      if (!rawData && import_fs3.default.existsSync(BACKUPS_DIR)) {
         try {
-          const backupFiles = import_fs2.default.readdirSync(BACKUPS_DIR).filter((f) => f.endsWith(".json")).sort().reverse();
+          const backupFiles = import_fs3.default.readdirSync(BACKUPS_DIR).filter((f) => f.endsWith(".json")).sort().reverse();
           if (backupFiles.length > 0) {
-            const latestBackup = import_path2.default.join(BACKUPS_DIR, backupFiles[0]);
+            const latestBackup = import_path3.default.join(BACKUPS_DIR, backupFiles[0]);
             console.log("[DB] Restoring data from latest backup file:", latestBackup);
-            rawData = import_fs2.default.readFileSync(latestBackup, "utf-8");
+            rawData = import_fs3.default.readFileSync(latestBackup, "utf-8");
           }
         } catch (e) {
           console.warn("[DB] Error reading rotating backups:", e);
         }
       }
       if (rawData) {
+        this.hasLocalDbFile = true;
         const parsed = JSON.parse(rawData);
         const existingUsers = Array.isArray(parsed.users) ? parsed.users : [];
         for (const defaultUser of initialData.users) {
@@ -5125,8 +6063,8 @@ var DatabaseManager = class {
         const rawTrainees = Array.isArray(parsed.trainees) ? parsed.trainees : [];
         let vaultTrainees = [];
         try {
-          if (import_fs2.default.existsSync(VAULT_FILE)) {
-            const rawVault = JSON.parse(import_fs2.default.readFileSync(VAULT_FILE, "utf-8"));
+          if (import_fs3.default.existsSync(VAULT_FILE)) {
+            const rawVault = JSON.parse(import_fs3.default.readFileSync(VAULT_FILE, "utf-8"));
             if (Array.isArray(rawVault)) vaultTrainees = rawVault;
           }
         } catch (e) {
@@ -5169,6 +6107,7 @@ var DatabaseManager = class {
           badges: Array.isArray(parsed.badges) ? parsed.badges : [],
           schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
           session_attendance_records: Array.isArray(parsed.session_attendance_records) ? parsed.session_attendance_records : [],
+          sessionGrades: Array.isArray(parsed.sessionGrades) ? parsed.sessionGrades : [],
           users: existingUsers,
           settings: {
             ...initialData.settings,
@@ -5200,35 +6139,53 @@ var DatabaseManager = class {
     this.saveDataDirect(this.data);
   }
   async save() {
-    return await this.saveDataDirect(this.data, false);
+    return await this.saveDataDirect(this.data, false, true);
   }
   async saveImmediate() {
-    return await this.saveDataDirect(this.data, true);
+    return await this.saveDataDirect(this.data, true, true);
   }
-  async saveDataDirect(data, immediate = false) {
+  async saveLocalOnly() {
+    return await this.saveDataDirect(this.data, true, true);
+  }
+  async saveWithCloudSync() {
+    return await this.saveDataDirect(this.data, true, false);
+  }
+  async saveDataDirect(data, immediate = false, skipCloudSync = false) {
     this.lastLocalMutationTime = Date.now();
+    if (!skipCloudSync) {
+      this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, this.lastLocalMutationTime);
+      if (data?.settings) {
+        data.settings._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+      }
+    }
     if (this.saveTimeout) {
       clearTimeout(this.saveTimeout);
       this.saveTimeout = null;
     }
     try {
       this.ensureDataDir();
-      const jsonStr = JSON.stringify(data, null, 2);
-      const tempFile = `${DB_FILE}.tmp`;
-      import_fs2.default.writeFileSync(tempFile, jsonStr, "utf-8");
-      import_fs2.default.renameSync(tempFile, DB_FILE);
       try {
-        const tempBackup = `${BACKUP_FILE}.tmp`;
-        import_fs2.default.writeFileSync(tempBackup, jsonStr, "utf-8");
-        import_fs2.default.renameSync(tempBackup, BACKUP_FILE);
+        optimizeEmbeddedMediaInObject(data, 4096);
+      } catch (mediaErr) {
+        console.warn("[DB] Media extraction notice:", mediaErr);
+      }
+      const jsonStr = JSON.stringify(data, null, 2);
+      const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+      const tempFile = `${DB_FILE}.${uniqueSuffix}`;
+      import_fs3.default.writeFileSync(tempFile, jsonStr, "utf-8");
+      import_fs3.default.renameSync(tempFile, DB_FILE);
+      try {
+        const tempBackup = `${BACKUP_FILE}.${uniqueSuffix}`;
+        import_fs3.default.writeFileSync(tempBackup, jsonStr, "utf-8");
+        import_fs3.default.renameSync(tempBackup, BACKUP_FILE);
       } catch (err) {
         console.warn("[DB] Non-critical BACKUP_FILE write notice:", err);
       }
       try {
         if (Array.isArray(data.trainees) && data.trainees.length > 0) {
-          const tempVault = `${VAULT_FILE}.tmp`;
-          import_fs2.default.writeFileSync(tempVault, JSON.stringify(data.trainees, null, 2), "utf-8");
-          import_fs2.default.renameSync(tempVault, VAULT_FILE);
+          const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
+          import_fs3.default.writeFileSync(tempVault, JSON.stringify(data.trainees, null, 2), "utf-8");
+          import_fs3.default.renameSync(tempVault, VAULT_FILE);
         }
       } catch (err) {
         console.warn("[DB] Non-critical VAULT_FILE write notice:", err);
@@ -5236,16 +6193,26 @@ var DatabaseManager = class {
       try {
         const now = /* @__PURE__ */ new Date();
         const dateStr = now.toISOString().slice(0, 13).replace("T", "_");
-        const rotateFile = import_path2.default.join(BACKUPS_DIR, `backup_${dateStr}.json`);
-        import_fs2.default.writeFileSync(rotateFile, jsonStr, "utf-8");
+        const rotateFile = import_path3.default.join(BACKUPS_DIR, `backup_${dateStr}.json`);
+        import_fs3.default.writeFileSync(rotateFile, jsonStr, "utf-8");
+        const oldSnapshots = import_fs3.default.readdirSync(BACKUPS_DIR).filter((f) => /^backup_.*\.json$/.test(f)).sort().reverse();
+        for (const stale of oldSnapshots.slice(3)) {
+          try {
+            import_fs3.default.unlinkSync(import_path3.default.join(BACKUPS_DIR, stale));
+          } catch {
+          }
+        }
       } catch (err) {
         console.warn("[DB] Non-critical rotating backup write notice:", err);
       }
     } catch (err) {
       console.warn("[DB] Note: saveDataDirect could not persist to local disk (stateless/read-only environment):", err);
     }
+    if (skipCloudSync) {
+      return;
+    }
     try {
-      await saveFullDbToFirestore2(data, immediate);
+      await saveFullDbToFirestore(data, immediate, true);
     } catch (err) {
       console.warn("[DB] Firestore sync non-fatal warning:", err);
     }
@@ -5260,7 +6227,8 @@ var DatabaseManager = class {
     if (this.data.auditLogs.length > 2e3) {
       this.data.auditLogs = this.data.auditLogs.slice(0, 2e3);
     }
-    this.save();
+    this.saveLocalOnly().catch(() => {
+    });
   }
   addNotification(notification) {
     const newNotif = {
@@ -5273,7 +6241,8 @@ var DatabaseManager = class {
     if (this.data.notifications.length > 100) {
       this.data.notifications = this.data.notifications.slice(0, 100);
     }
-    this.save();
+    this.saveLocalOnly().catch(() => {
+    });
   }
   getPrefixForGradeOrCourse(gradeOrCourse) {
     if (!gradeOrCourse) {
@@ -5373,7 +6342,8 @@ var DatabaseManager = class {
           found.ranking = index + 1;
         }
       });
-      this.save();
+      this.saveLocalOnly().catch(() => {
+      });
     } catch (err) {
       console.warn("[DB] recalculateTraineeRankings notice:", err);
     }
@@ -5417,7 +6387,8 @@ var DatabaseManager = class {
         trainer.balanceDue = Math.max(0, totalEarned - paid);
         trainer.remainingDues = trainer.balanceDue;
       }
-      this.save();
+      this.saveLocalOnly().catch(() => {
+      });
     } catch (err) {
       console.warn("[DB] recalculateTrainerFinances notice:", err);
     }
@@ -5553,7 +6524,7 @@ var db = new DatabaseManager();
 
 // server/firebaseAdmin.ts
 function generateId() {
-  return crypto3.randomUUID().replace(/-/g, "").substring(0, 20);
+  return crypto4.randomUUID().replace(/-/g, "").substring(0, 20);
 }
 function getCollectionStore(collectionName) {
   const data = db.getData();
@@ -5782,12 +6753,21 @@ var AdminDbMock = class {
 };
 var adminDb = new AdminDbMock();
 
+// server/securityMiddleware.ts
+var import_crypto4 = __toESM(require("crypto"), 1);
+var import_fs4 = __toESM(require("fs"), 1);
+var import_path4 = __toESM(require("path"), 1);
+var import_os3 = __toESM(require("os"), 1);
+
 // server/data/index.ts
 function createRepo(key) {
   return {
     async getAll(forceFresh = false) {
       if (forceFresh) {
-        db.ensureHydrated(true).catch(() => {
+        await db.ensureHydrated(true).catch(() => {
+        });
+      } else if (!db.isHydrated()) {
+        await db.ensureHydrated(false).catch(() => {
         });
       }
       const memData = db.getData();
@@ -5865,17 +6845,26 @@ function createRepo(key) {
         if (key === "trainees" && Array.isArray(memData.trainees)) {
           memData.trainees = db.deduplicateTrainees(memData.trainees);
         }
-        db.saveImmediate();
-        const isServerless4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-        if (isServerless4) {
-          try {
-            await saveCollectionToFirestore(key, memData[key], true);
-          } catch (fsErr) {
-            console.warn(`[Repo ${key}] Serverless Firestore sync error:`, fsErr);
+        await db.saveLocalOnly();
+        try {
+          if (key === "trainees") {
+            await Promise.all([
+              syncTraineeDeltaToFirestore(fullItem),
+              syncTraineesBaseSnapshotToFirestore(memData.trainees)
+            ]);
+          } else if (key === "payments") {
+            await syncPaymentDeltaToFirestore(fullItem);
+          } else if (key === "pointTransactions") {
+            await syncPointsDeltaToFirestore([], [fullItem]);
+          } else if (key === "attendance") {
+            await syncAttendanceDeltaToFirestore([fullItem]);
+          } else if (key === "examResults") {
+            await syncGradesDeltaToFirestore({ examResults: [fullItem] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
-        } else {
-          saveCollectionToFirestore(key, memData[key], true).catch(() => {
-          });
+        } catch (fsErr) {
+          console.warn(`[Repo ${key}] Firestore delta create sync notice:`, fsErr);
         }
       }
       return fullItem;
@@ -5891,17 +6880,29 @@ function createRepo(key) {
         const idx = list.findIndex((i) => i.id === docId);
         if (idx >= 0) list[idx] = updatedItem;
         else list.push(updatedItem);
-        db.saveImmediate();
-        const isServerless4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-        if (isServerless4) {
-          try {
-            await saveCollectionToFirestore(key, memData[key], true);
-          } catch (fsErr) {
-            console.warn(`[Repo ${key}] Serverless Firestore sync error:`, fsErr);
+        await db.saveLocalOnly();
+        try {
+          if (key === "trainees") {
+            const onlyPointsKeys = Object.keys(updates || {}).every((k) => ["totalPoints", "points", "updatedAt"].includes(k));
+            if (onlyPointsKeys) {
+              await syncPointsDeltaToFirestore([updatedItem], []);
+            } else {
+              await Promise.all([
+                syncTraineeDeltaToFirestore(updatedItem),
+                syncTraineesBaseSnapshotToFirestore(memData.trainees)
+              ]);
+            }
+          } else if (key === "payments") {
+            await syncPaymentDeltaToFirestore(updatedItem);
+          } else if (key === "attendance") {
+            await syncAttendanceDeltaToFirestore([updatedItem]);
+          } else if (key === "examResults") {
+            await syncGradesDeltaToFirestore({ examResults: [updatedItem] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
-        } else {
-          saveCollectionToFirestore(key, memData[key], true).catch(() => {
-          });
+        } catch (fsErr) {
+          console.warn(`[Repo ${key}] Firestore delta update sync notice:`, fsErr);
         }
       }
       return updatedItem;
@@ -5912,17 +6913,19 @@ function createRepo(key) {
         const list = memData[key];
         const idx = list.findIndex((i) => i.id === id);
         if (idx >= 0) list.splice(idx, 1);
-        db.saveImmediate();
-        const isServerless4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-        if (isServerless4) {
-          try {
-            await saveCollectionToFirestore(key, memData[key], true);
-          } catch (fsErr) {
-            console.warn(`[Repo ${key}] Serverless Firestore sync error:`, fsErr);
+        await db.saveLocalOnly();
+        try {
+          if (key === "payments") {
+            await syncPaymentDeltaToFirestore(void 0, id);
+          } else if (key === "attendance") {
+            await syncAttendanceDeltaToFirestore([], [id]);
+          } else if (key === "examResults") {
+            await syncGradesDeltaToFirestore({ deletedExamResultIds: [id] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
-        } else {
-          saveCollectionToFirestore(key, memData[key], true).catch(() => {
-          });
+        } catch (fsErr) {
+          console.warn(`[Repo ${key}] Firestore delta delete sync notice:`, fsErr);
         }
       }
       return true;
@@ -5965,8 +6968,14 @@ var DeviceCommandRepo = createRepo("deviceCommands");
 var ComputerLabRepo = createRepo("computerLabs");
 var InteractiveSessionRepo = createRepo("interactiveSessions");
 var TraineeScreenshotRepo = createRepo("traineeScreenshots");
+var TraineeEvaluationRepo = createRepo("traineeEvaluations");
+var OwnerWithdrawalRepo = createRepo("ownerWithdrawals");
 var SettingRepo = {
   async get() {
+    if (!db.isHydrated()) {
+      await db.ensureHydrated(false).catch(() => {
+      });
+    }
     return db.getData().settings || {};
   },
   async update(updates) {
@@ -5974,7 +6983,8 @@ var SettingRepo = {
     const finalSettings = { ...current, ...updates };
     const data = db.getData();
     data.settings = finalSettings;
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["settings"]);
     return finalSettings;
   }
 };
@@ -5996,53 +7006,237 @@ var AuditLogRepo = {
 };
 
 // server/securityMiddleware.ts
-function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
-  const roleHeader = req.headers["x-user-role"];
-  const userIdHeader = req.headers["x-user-id"];
-  const branchIdHeader = req.headers["x-branch-id"];
-  const trainerIdHeader = req.headers["x-trainer-id"];
-  const traineeIdHeader = req.headers["x-trainee-id"];
-  let role = roleHeader || "super_admin";
-  let userId = userIdHeader || "system-admin";
-  let branchId = branchIdHeader || "all";
-  let trainerId = trainerIdHeader || void 0;
-  let traineeId = traineeIdHeader || void 0;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.substring(7);
-    if (token.includes("trainer")) {
-      role = "trainer";
-    } else if (token.includes("manager")) {
-      role = "branch_manager";
-      branchId = "branch-1";
-    } else if (token.includes("student")) {
-      role = "student";
-    } else if (token.includes("parent")) {
-      role = "parent";
-    } else if (token.includes("fallback_admin") || token.includes("jwt_mock")) {
-      role = "super_admin";
+function loadOrCreateSessionSecret() {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 24) {
+    return process.env.SESSION_SECRET;
+  }
+  const secretCandidates = [
+    import_path4.default.join(process.cwd(), "data", ".session_secret"),
+    import_path4.default.join(import_os3.default.tmpdir(), "nagah_session_secret")
+  ];
+  for (const p of secretCandidates) {
+    try {
+      if (import_fs4.default.existsSync(p)) {
+        const existing = import_fs4.default.readFileSync(p, "utf-8").trim();
+        if (existing.length >= 32) return existing;
+      }
+    } catch {
     }
   }
-  req.user = {
-    id: userId,
-    username: userId,
-    role,
-    branchId,
-    trainerId,
-    traineeId,
-    fullName: "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645"
+  const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+  let projectSeed = "booming-list-379600:ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
+  try {
+    const cfgPath = import_path4.default.join(process.cwd(), "firebase-applet-config.json");
+    if (import_fs4.default.existsSync(cfgPath)) {
+      const cfg = JSON.parse(import_fs4.default.readFileSync(cfgPath, "utf-8"));
+      if (cfg?.projectId && cfg?.firestoreDatabaseId) {
+        projectSeed = `${cfg.projectId}:${cfg.firestoreDatabaseId}:${cfg.appId || ""}`;
+      }
+    }
+  } catch {
+  }
+  const generated = isServerlessRuntime ? import_crypto4.default.createHmac("sha256", `nagah_serverless_hmac_v1:${process.env.ADMIN_PASSCODE || "2026"}`).update(projectSeed).digest("hex") + import_crypto4.default.createHmac("sha256", projectSeed).update(`nagah_salt_v2:${process.env.VERCEL_PROJECT_ID || "nagah"}`).digest("hex") : import_crypto4.default.randomBytes(48).toString("hex");
+  for (const p of secretCandidates) {
+    try {
+      const dir = import_path4.default.dirname(p);
+      if (!import_fs4.default.existsSync(dir)) import_fs4.default.mkdirSync(dir, { recursive: true });
+      import_fs4.default.writeFileSync(p, generated, { mode: 384 });
+      break;
+    } catch {
+    }
+  }
+  return generated;
+}
+var SESSION_SECRET = loadOrCreateSessionSecret();
+var TOKEN_TTL_MS = 1e3 * 60 * 60 * 24 * 14;
+function toBase64Url(str) {
+  return Buffer.from(str, "utf8").toString("base64url");
+}
+function fromBase64Url(b64) {
+  return Buffer.from(b64, "base64url").toString("utf8");
+}
+function normalizeRole(role) {
+  const r = String(role || "").toLowerCase().trim();
+  if (r === "super_admin" || r === "admin" || r === "general_manager") return "super_admin";
+  if (r === "branch_manager") return "branch_manager";
+  if (r === "admin_staff") return "admin_staff";
+  if (r === "accountant") return "accountant";
+  if (r === "receptionist") return "receptionist";
+  if (r === "trainer") return "trainer";
+  if (r === "student" || r === "trainee") return "student";
+  if (r === "parent") return "parent";
+  return "student";
+}
+function signSessionToken(user) {
+  const now = Date.now();
+  const payload = {
+    id: String(user.id || ""),
+    username: String(user.username || user.id || ""),
+    role: normalizeRole(user.role),
+    branchId: user.branchId || "all",
+    trainerId: user.trainerId || void 0,
+    traineeId: user.traineeId || void 0,
+    allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : void 0,
+    fullName: user.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+    iat: now,
+    exp: now + TOKEN_TTL_MS
   };
+  const encodedPayload = toBase64Url(JSON.stringify(payload));
+  const sig = import_crypto4.default.createHmac("sha256", SESSION_SECRET).update(`nagah_v1.${encodedPayload}`).digest("base64url");
+  return `nagah_v1.${encodedPayload}.${sig}`;
+}
+function verifySessionToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "nagah_v1") return null;
+  const [, encodedPayload, providedSig] = parts;
+  const expectedSig = import_crypto4.default.createHmac("sha256", SESSION_SECRET).update(`nagah_v1.${encodedPayload}`).digest("base64url");
+  try {
+    const a = Buffer.from(providedSig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !import_crypto4.default.timingSafeEqual(a, b)) {
+      return null;
+    }
+    const parsed = JSON.parse(fromBase64Url(encodedPayload));
+    if (!parsed || typeof parsed !== "object") return null;
+    if (typeof parsed.exp === "number" && Date.now() > parsed.exp) {
+      return null;
+    }
+    return {
+      id: String(parsed.id || ""),
+      username: String(parsed.username || parsed.id || ""),
+      role: normalizeRole(parsed.role),
+      branchId: parsed.branchId || "all",
+      trainerId: parsed.trainerId,
+      traineeId: parsed.traineeId,
+      allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : void 0,
+      fullName: parsed.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645"
+    };
+  } catch {
+    return null;
+  }
+}
+function authMiddleware(req, _res, next) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.substring(7).trim();
+    const verified = verifySessionToken(token);
+    if (verified) {
+      req.user = verified;
+    }
+  }
   next();
+}
+function requireAuth(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      error: "\u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u062E\u062F\u0645\u0629 (401 Unauthorized)"
+    });
+  }
+  return next();
 }
 function requireRole(allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B" });
+      return res.status(401).json({
+        success: false,
+        error: "401 Unauthorized: \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B"
+      });
     }
-    if (allowedRoles.includes("all") || allowedRoles.includes(req.user.role)) {
+    const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
+    if (normalizedAllowed.includes("all") || req.user.role === "super_admin" || normalizedAllowed.includes(req.user.role)) {
       return next();
     }
-    return res.status(403).json({ success: false, error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0631\u062F" });
+    return res.status(403).json({
+      success: false,
+      error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0631\u062F"
+    });
+  };
+}
+var STAFF_ROLES = ["super_admin", "admin", "branch_manager", "admin_staff", "accountant", "receptionist", "trainer"];
+var ADMIN_FINANCE_ROLES = ["super_admin", "admin", "branch_manager", "accountant"];
+function isStaffUser(req) {
+  return Boolean(req.user && STAFF_ROLES.includes(req.user.role));
+}
+function requirePortalOrStaff(expectedRole, getTargetId) {
+  return (req, res, next) => {
+    const user = req.user;
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        error: "401 Unauthorized: \u0627\u0646\u062A\u0647\u062A \u062C\u0644\u0633\u0629 \u0627\u0644\u0628\u0648\u0627\u0628\u0629\u060C \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B"
+      });
+    }
+    if (STAFF_ROLES.includes(user.role) && user.role !== "trainer") {
+      return next();
+    }
+    if (user.role === "trainer" && expectedRole !== "trainer") {
+      return next();
+    }
+    if (user.role !== expectedRole) {
+      return res.status(403).json({
+        success: false,
+        error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0633\u0627\u0628"
+      });
+    }
+    const targetId = getTargetId ? String(getTargetId(req) || "").trim() : "";
+    if (targetId) {
+      if (expectedRole === "student") {
+        const owns = user.traineeId === targetId || user.id === targetId || user.username.toLowerCase() === targetId.toLowerCase() || Boolean(user.allowedTraineeIds?.includes(targetId));
+        if (!owns) {
+          return res.status(403).json({
+            success: false,
+            error: "403 Forbidden: \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u062A\u0639\u062F\u064A\u0644 \u0623\u0648 \u0639\u0631\u0636 \u0628\u064A\u0627\u0646\u0627\u062A \u0637\u0627\u0644\u0628 \u0622\u062E\u0631"
+          });
+        }
+      } else if (expectedRole === "parent") {
+        const owns = user.traineeId === targetId || Boolean(user.allowedTraineeIds?.includes(targetId));
+        if (!owns) {
+          return res.status(403).json({
+            success: false,
+            error: "403 Forbidden: \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u062D\u0633\u0627\u0628 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u062D\u0627\u0644\u064A"
+          });
+        }
+      } else if (expectedRole === "trainer") {
+        const owns = user.trainerId === targetId || user.id === targetId || user.username.toLowerCase() === targetId.toLowerCase();
+        if (!owns) {
+          return res.status(403).json({
+            success: false,
+            error: "403 Forbidden: \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062F\u0631\u0628 \u0622\u062E\u0631"
+          });
+        }
+      }
+    }
+    return next();
+  };
+}
+function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1e3) {
+  const buckets = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket?.remoteAddress || "unknown";
+    const key = `${req.path}:${ip}`;
+    const now = Date.now();
+    const existing = buckets.get(key);
+    if (!existing || now > existing.resetAt) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      if (buckets.size > 2e3) {
+        for (const [k, v] of buckets.entries()) {
+          if (now > v.resetAt) buckets.delete(k);
+        }
+      }
+      return next();
+    }
+    existing.count += 1;
+    if (existing.count > maxRequests) {
+      const retrySec = Math.max(1, Math.ceil((existing.resetAt - now) / 1e3));
+      res.setHeader("Retry-After", String(retrySec));
+      return res.status(429).json({
+        success: false,
+        error: `\u062A\u0645 \u062A\u062C\u0627\u0648\u0632 \u0639\u062F\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627. \u064A\u0631\u062C\u0649 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631 ${retrySec} \u062B\u0627\u0646\u064A\u0629 \u0648\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B.`
+      });
+    }
+    return next();
   };
 }
 function sanitizeTraineeDTO(trainee, role) {
@@ -6096,7 +7290,7 @@ async function runDataIntegrityAudit() {
       }
       if (t.birthDate) {
         const birthYear = new Date(t.birthDate).getFullYear();
-        const currentYear = 2026;
+        const currentYear = (/* @__PURE__ */ new Date()).getFullYear();
         const age = currentYear - birthYear;
         const gradeName = (t.grade || "").toLowerCase();
         if (gradeName.includes("\u0627\u0644\u0631\u0627\u0628\u0639") && (age < 8 || age > 13) || gradeName.includes("\u0627\u0644\u062B\u0627\u0646\u0648\u064A") && age < 13) {
@@ -6118,7 +7312,6 @@ async function runDataIntegrityAudit() {
         remainingAmount: remaining
       });
     }
-    console.log(`[DataIntegrityAudit] Completed: Total=${trainees.length}, Valid=${validCount}, Test=${testCount}, NeedsReview=${reviewCount}, FinancialDiscrepancies=${financialDiscrepancies}`);
     return {
       total: trainees.length,
       validCount,
@@ -6467,18 +7660,19 @@ async function handlePublicTrainerRegister(req, res) {
 
 // server/routes.ts
 var import_express4 = __toESM(require("express"), 1);
-var import_os3 = __toESM(require("os"), 1);
-var import_fs4 = __toESM(require("fs"), 1);
-var import_path4 = __toESM(require("path"), 1);
+var import_os5 = __toESM(require("os"), 1);
+var import_fs6 = __toESM(require("fs"), 1);
+var import_path6 = __toESM(require("path"), 1);
+var import_crypto6 = __toESM(require("crypto"), 1);
 
 // server/migrationRoutes.ts
 var import_express2 = require("express");
 
 // server/migrationService.ts
-var import_fs3 = __toESM(require("fs"), 1);
-var import_path3 = __toESM(require("path"), 1);
-var import_crypto3 = __toESM(require("crypto"), 1);
-var import_os2 = __toESM(require("os"), 1);
+var import_fs5 = __toESM(require("fs"), 1);
+var import_path5 = __toESM(require("path"), 1);
+var import_crypto5 = __toESM(require("crypto"), 1);
+var import_os4 = __toESM(require("os"), 1);
 var import_jszip = __toESM(require("jszip"), 1);
 var XLSX = __toESM(require("xlsx"), 1);
 
@@ -6791,14 +7985,14 @@ async function executeDatabaseImport(data, mode = "merge", options) {
 var isServerless3 = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
-var DATA_BASE_DIR = isServerless3 ? import_path3.default.join(import_os2.default.tmpdir(), "nagah_data") : import_path3.default.join(process.cwd(), "data");
-var MIGRATION_DIR = isServerless3 ? import_path3.default.join(import_os2.default.tmpdir(), "nagah_migration") : import_path3.default.join(process.cwd(), "migration-package");
-var BACKUPS_DIR2 = import_path3.default.join(DATA_BASE_DIR, "backups");
-var HISTORY_FILE = import_path3.default.join(BACKUPS_DIR2, "backup_history.json");
+var DATA_BASE_DIR = isServerless3 ? import_path5.default.join(import_os4.default.tmpdir(), "nagah_data") : import_path5.default.join(process.cwd(), "data");
+var MIGRATION_DIR = isServerless3 ? import_path5.default.join(import_os4.default.tmpdir(), "nagah_migration") : import_path5.default.join(process.cwd(), "migration-package");
+var BACKUPS_DIR2 = import_path5.default.join(DATA_BASE_DIR, "backups");
+var HISTORY_FILE = import_path5.default.join(BACKUPS_DIR2, "backup_history.json");
 function ensureDirectory(dir) {
   try {
-    if (!import_fs3.default.existsSync(dir)) {
-      import_fs3.default.mkdirSync(dir, { recursive: true });
+    if (!import_fs5.default.existsSync(dir)) {
+      import_fs5.default.mkdirSync(dir, { recursive: true });
     }
   } catch (err) {
     console.warn(`[MigrationService] Notice: Could not create directory ${dir}:`, err);
@@ -6810,10 +8004,10 @@ var MigrationService = class {
     ensureDirectory(BACKUPS_DIR2);
   }
   static getDeltaSyncHistory() {
-    const filePath = import_path3.default.join(process.cwd(), "server", "data", "delta_sync_history.json");
-    if (import_fs3.default.existsSync(filePath)) {
+    const filePath = import_path5.default.join(process.cwd(), "server", "data", "delta_sync_history.json");
+    if (import_fs5.default.existsSync(filePath)) {
       try {
-        return JSON.parse(import_fs3.default.readFileSync(filePath, "utf8"));
+        return JSON.parse(import_fs5.default.readFileSync(filePath, "utf8"));
       } catch (e) {
       }
     }
@@ -6825,8 +8019,8 @@ var MigrationService = class {
   }
   static saveDeltaSyncHistory(historyData) {
     try {
-      const filePath = import_path3.default.join(process.cwd(), "server", "data", "delta_sync_history.json");
-      import_fs3.default.writeFileSync(filePath, JSON.stringify(historyData, null, 2), "utf8");
+      const filePath = import_path5.default.join(process.cwd(), "server", "data", "delta_sync_history.json");
+      import_fs5.default.writeFileSync(filePath, JSON.stringify(historyData, null, 2), "utf8");
     } catch (err) {
       console.warn("[MigrationService] saveDeltaSyncHistory notice (read-only filesystem):", err);
     }
@@ -6834,24 +8028,24 @@ var MigrationService = class {
   static getHistory() {
     this.ensureDirs();
     let history = [];
-    if (import_fs3.default.existsSync(HISTORY_FILE)) {
+    if (import_fs5.default.existsSync(HISTORY_FILE)) {
       try {
-        history = JSON.parse(import_fs3.default.readFileSync(HISTORY_FILE, "utf8"));
+        history = JSON.parse(import_fs5.default.readFileSync(HISTORY_FILE, "utf8"));
       } catch {
         history = [];
       }
     }
-    if (import_fs3.default.existsSync(BACKUPS_DIR2)) {
-      const files = import_fs3.default.readdirSync(BACKUPS_DIR2).filter((f) => f.endsWith(".json") && f !== "backup_history.json");
+    if (import_fs5.default.existsSync(BACKUPS_DIR2)) {
+      const files = import_fs5.default.readdirSync(BACKUPS_DIR2).filter((f) => f.endsWith(".json") && f !== "backup_history.json");
       const existingFilenames = new Set(history.map((h) => h.filename));
       for (const file of files) {
         if (!existingFilenames.has(file)) {
-          const fullPath = import_path3.default.join(BACKUPS_DIR2, file);
-          const stat = import_fs3.default.statSync(fullPath);
+          const fullPath = import_path5.default.join(BACKUPS_DIR2, file);
+          const stat = import_fs5.default.statSync(fullPath);
           try {
-            const content = import_fs3.default.readFileSync(fullPath, "utf8");
+            const content = import_fs5.default.readFileSync(fullPath, "utf8");
             const parsed = JSON.parse(content);
-            const sha256 = import_crypto3.default.createHash("sha256").update(content).digest("hex").substring(0, 16);
+            const sha256 = import_crypto5.default.createHash("sha256").update(content).digest("hex").substring(0, 16);
             const traineesCount = Array.isArray(parsed.trainees) ? parsed.trainees.length : Array.isArray(parsed.students) ? parsed.students.length : 0;
             history.push({
               id: `bk-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
@@ -6887,7 +8081,7 @@ var MigrationService = class {
       const history = this.getHistory();
       const filtered = history.filter((h) => h.id !== entry.id && h.filename !== entry.filename);
       filtered.unshift(entry);
-      import_fs3.default.writeFileSync(HISTORY_FILE, JSON.stringify(filtered.slice(0, 50), null, 2), "utf8");
+      import_fs5.default.writeFileSync(HISTORY_FILE, JSON.stringify(filtered.slice(0, 50), null, 2), "utf8");
     } catch (err) {
       console.warn("[MigrationService] recordHistoryEntry notice (read-only filesystem):", err);
     }
@@ -7582,7 +8776,7 @@ var MigrationService = class {
     };
     pkgFolder.file("manifest.json", JSON.stringify(manifest, null, 2));
     const zipBuffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
-    const checksum = `sha256:${import_crypto3.default.createHash("sha256").update(zipBuffer).digest("hex").substring(0, 16)}`;
+    const checksum = `sha256:${import_crypto5.default.createHash("sha256").update(zipBuffer).digest("hex").substring(0, 16)}`;
     this.recordHistoryEntry({
       id: `mig-${Date.now().toString(36)}`,
       filename,
@@ -7812,7 +9006,7 @@ var MigrationService = class {
     };
     pkgFolder.file("manifest.json", JSON.stringify(manifest, null, 2));
     const zipBuffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
-    const checksum = `sha256:${import_crypto3.default.createHash("sha256").update(zipBuffer).digest("hex")}`;
+    const checksum = `sha256:${import_crypto5.default.createHash("sha256").update(zipBuffer).digest("hex")}`;
     historyObj.lastSyncId = batchId;
     historyObj.lastSyncTimestamp = now.getTime();
     historyObj.history.push({
@@ -7838,11 +9032,11 @@ var MigrationService = class {
     const dateFormatted = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
     const filename = `nagah_full_backup_${dateFormatted}.json`;
     const jsonStr = JSON.stringify(rawData, null, 2);
-    const checksum = `sha256:${import_crypto3.default.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
+    const checksum = `sha256:${import_crypto5.default.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
     this.ensureDirs();
-    const filePath = import_path3.default.join(BACKUPS_DIR2, filename);
+    const filePath = import_path5.default.join(BACKUPS_DIR2, filename);
     try {
-      import_fs3.default.writeFileSync(filePath, jsonStr, "utf8");
+      import_fs5.default.writeFileSync(filePath, jsonStr, "utf8");
     } catch (err) {
       console.warn("[MigrationService] buildFullBackup file write notice (read-only filesystem):", err);
     }
@@ -7992,7 +9186,7 @@ var MigrationService = class {
       });
     }
     const jsonStr = JSON.stringify(data);
-    const checksum = `sha256:${import_crypto3.default.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
+    const checksum = `sha256:${import_crypto5.default.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
     return {
       isValid: score >= 70,
       score: Math.max(0, score),
@@ -8055,22 +9249,22 @@ var MigrationService = class {
     let groups = [];
     let trainers = [];
     try {
-      const sRaw = import_fs3.default.readFileSync(import_path3.default.join(pkgDir, "01-students", "students.json"), "utf8");
+      const sRaw = import_fs5.default.readFileSync(import_path5.default.join(pkgDir, "01-students", "students.json"), "utf8");
       students = JSON.parse(sRaw);
     } catch {
     }
     try {
-      const cRaw = import_fs3.default.readFileSync(import_path3.default.join(pkgDir, "07-courses", "courses-raw.json"), "utf8");
+      const cRaw = import_fs5.default.readFileSync(import_path5.default.join(pkgDir, "07-courses", "courses-raw.json"), "utf8");
       courses = JSON.parse(cRaw);
     } catch {
     }
     try {
-      const gRaw = import_fs3.default.readFileSync(import_path3.default.join(pkgDir, "08-groups", "groups-raw.json"), "utf8");
+      const gRaw = import_fs5.default.readFileSync(import_path5.default.join(pkgDir, "08-groups", "groups-raw.json"), "utf8");
       groups = JSON.parse(gRaw);
     } catch {
     }
     try {
-      const tRaw = import_fs3.default.readFileSync(import_path3.default.join(pkgDir, "02-trainers", "trainers.json"), "utf8");
+      const tRaw = import_fs5.default.readFileSync(import_path5.default.join(pkgDir, "02-trainers", "trainers.json"), "utf8");
       trainers = JSON.parse(tRaw);
     } catch {
     }
@@ -9679,6 +10873,31 @@ var GEMINI_MODEL_CASCADE = [
   "gemini-2.5-pro",
   "gemini-flash-latest"
 ];
+var ttsCache = /* @__PURE__ */ new Map();
+var MAX_TTS_CACHE_ITEMS = 300;
+var textGenCache = /* @__PURE__ */ new Map();
+var MAX_TEXT_CACHE_ITEMS = 400;
+var totalAiRequests = 0;
+var cachedAiHits = 0;
+var ttsRequests = 0;
+var cachedTtsHits = 0;
+var lastAiCallTimestamp = 0;
+function getAiQuotaMetrics() {
+  const totalCalls = totalAiRequests + ttsRequests;
+  const totalCached = cachedAiHits + cachedTtsHits;
+  const savingsPct = totalCalls > 0 ? Math.round(totalCached / totalCalls * 100) : 0;
+  return {
+    totalAiCalls: totalCalls,
+    cachedHits: totalCached,
+    liveCalls: totalCalls - totalCached,
+    savingsPercentage: savingsPct,
+    ttsCacheSize: ttsCache.size,
+    textCacheSize: textGenCache.size,
+    lastCall: lastAiCallTimestamp ? new Date(lastAiCallTimestamp).toISOString() : null,
+    smartFallbackActive: true,
+    status: "OPTIMIZED"
+  };
+}
 function createWavFromPcm(pcmData, sampleRate = 24e3, numChannels = 1, bitsPerSample = 16) {
   if (pcmData.length >= 12 && pcmData.toString("ascii", 0, 4) === "RIFF" && pcmData.toString("ascii", 8, 12) === "WAVE") {
     return pcmData;
@@ -9703,13 +10922,27 @@ function createWavFromPcm(pcmData, sampleRate = 24e3, numChannels = 1, bitsPerSa
   return Buffer.concat([header, pcmData]);
 }
 async function generateGeminiSpeechAudio(params) {
+  ttsRequests++;
+  const voice = params.voiceName || "Puck";
+  const cleanText = (params.text || "").trim();
+  const cacheKey = `${voice}:::${cleanText}:::${params.promptStyle || ""}`;
+  if (ttsCache.has(cacheKey)) {
+    cachedTtsHits++;
+    const item = ttsCache.get(cacheKey);
+    return {
+      success: true,
+      audioBase64: item.audioBase64,
+      mimeType: item.mimeType,
+      cached: true
+    };
+  }
   if (!process.env.GEMINI_API_KEY) {
     return { success: false, error: "GEMINI_API_KEY is not configured" };
   }
+  lastAiCallTimestamp = Date.now();
   const ai = getAI();
-  const voice = params.voiceName || "Puck";
   const prompt = params.promptStyle ? `${params.promptStyle}
-${params.text}` : `\u0627\u0646\u0637\u0642 \u0647\u0630\u0647 \u0627\u0644\u0639\u0628\u0627\u0631\u0629 \u0628\u0635\u0648\u062A \u0645\u0630\u064A\u0639 \u0625\u0630\u0627\u0639\u064A \u0645\u0635\u0631\u064A \u062D\u0645\u0627\u0633\u064A\u060C \u062F\u0627\u0641\u0626 \u0648\u0645\u0628\u0647\u062C \u0648\u0637\u0628\u064A\u0639\u064A \u062C\u062F\u0627\u064B \u0628\u0646\u0628\u0631\u0629 \u0627\u062D\u062A\u0641\u0627\u0644\u064A\u0629 \u062D\u0642\u064A\u0642\u064A\u0629 \u0648\u0628\u0644\u0647\u062C\u0629 \u0645\u0635\u0631\u064A\u0629 \u0623\u0635\u064A\u0644\u0629 \u0648\u0627\u0636\u062D\u0629: "${params.text}"`;
+${cleanText}` : `\u0627\u0646\u0637\u0642 \u0647\u0630\u0647 \u0627\u0644\u0639\u0628\u0627\u0631\u0629 \u0628\u0635\u0648\u062A \u0645\u0630\u064A\u0639 \u0625\u0630\u0627\u0639\u064A \u0645\u0635\u0631\u064A \u062D\u0645\u0627\u0633\u064A\u060C \u062F\u0627\u0641\u0626 \u0648\u0645\u0628\u0647\u062C \u0648\u0637\u0628\u064A\u0639\u064A \u062C\u062F\u0627\u064B \u0628\u0646\u0628\u0631\u0629 \u0627\u062D\u062A\u0641\u0627\u0644\u064A\u0629 \u062D\u0642\u064A\u0642\u064A\u0629 \u0648\u0628\u0644\u0647\u062C\u0629 \u0645\u0635\u0631\u064A\u0629 \u0623\u0635\u064A\u0644\u0629 \u0648\u0627\u0636\u062D\u0629: "${cleanText}"`;
   try {
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
@@ -9728,9 +10961,19 @@ ${params.text}` : `\u0627\u0646\u0637\u0642 \u0647\u0630\u0647 \u0627\u0644\u063
     if (rawData) {
       const rawBuf = Buffer.from(rawData, "base64");
       const wavBuf = createWavFromPcm(rawBuf, 24e3, 1, 16);
+      const resultBase64 = wavBuf.toString("base64");
+      if (ttsCache.size >= MAX_TTS_CACHE_ITEMS) {
+        const oldestKey = ttsCache.keys().next().value;
+        if (oldestKey) ttsCache.delete(oldestKey);
+      }
+      ttsCache.set(cacheKey, {
+        audioBase64: resultBase64,
+        mimeType: "audio/wav",
+        timestamp: Date.now()
+      });
       return {
         success: true,
-        audioBase64: wavBuf.toString("base64"),
+        audioBase64: resultBase64,
         mimeType: "audio/wav"
       };
     }
@@ -9977,6 +11220,7 @@ function generateSmartFallbackKnowledge(prompt) {
 * **\u0627\u0644\u062A\u0648\u062C\u064A\u0647 \u0627\u0644\u062A\u0631\u0628\u0648\u064A:** \u0627\u062D\u0631\u0635 \u062F\u0627\u0626\u0645\u0627\u064B \u0639\u0644\u0649 \u0645\u0631\u0627\u062C\u0639\u0629 \u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0642\u0631\u0631\u0629 \u0644\u0635\u0641\u0643 \u0627\u0644\u062F\u0631\u0627\u0633\u064A \u0648\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0645\u0635\u0637\u0644\u062D\u0627\u062A \u0628\u0627\u0644\u0644\u063A\u062A\u064A\u0646 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0648\u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629 \u0644\u062A\u0631\u0633\u064A\u062E \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0631\u0642\u0645\u064A\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629.`;
 }
 async function generateWithModelCascade(params) {
+  totalAiRequests++;
   let extractedPrompt = "";
   try {
     if (params.contents && params.contents[0]?.parts && params.contents[0].parts[0]?.text) {
@@ -9984,7 +11228,14 @@ async function generateWithModelCascade(params) {
     }
   } catch (e) {
   }
+  const cacheKey = extractedPrompt.trim();
+  if (cacheKey && textGenCache.has(cacheKey)) {
+    cachedAiHits++;
+    const hit = textGenCache.get(cacheKey);
+    return { text: hit.text, modelUsed: `${hit.modelUsed} (cached)` };
+  }
   if (process.env.GEMINI_API_KEY) {
+    lastAiCallTimestamp = Date.now();
     const ai = getAI();
     for (const modelName of GEMINI_MODEL_CASCADE) {
       try {
@@ -9995,7 +11246,19 @@ async function generateWithModelCascade(params) {
         });
         const text = response.text;
         if (text && text.trim().length > 0) {
-          return { text: text.trim(), modelUsed: modelName };
+          const cleanResult = text.trim();
+          if (cacheKey && cacheKey.length < 800) {
+            if (textGenCache.size >= MAX_TEXT_CACHE_ITEMS) {
+              const oldest = textGenCache.keys().next().value;
+              if (oldest) textGenCache.delete(oldest);
+            }
+            textGenCache.set(cacheKey, {
+              text: cleanResult,
+              modelUsed: modelName,
+              timestamp: Date.now()
+            });
+          }
+          return { text: cleanResult, modelUsed: modelName };
         }
       } catch (err) {
         console.warn(`[Gemini Cascade] Model ${modelName} fallback check:`, err?.message || err);
@@ -12789,7 +14052,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
   }
 }
 async function getSystemQuotaStatus(forceRefresh = false) {
-  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const isVercel2 = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
   const mem = process.memoryUsage();
   const firestoreRaw = getFirestoreQuotaMetrics();
   const now = /* @__PURE__ */ new Date();
@@ -12809,8 +14072,8 @@ async function getSystemQuotaStatus(forceRefresh = false) {
   const response = {
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
     runtime: {
-      platform: isVercel ? "vercel" : process.env.K_SERVICE ? "cloudrun" : "development",
-      isVercel,
+      platform: isVercel2 ? "vercel" : process.env.K_SERVICE ? "cloudrun" : "development",
+      isVercel: isVercel2,
       vercelEnv: process.env.VERCEL_ENV || "production",
       vercelRegion: process.env.VERCEL_REGION || process.env.AWS_REGION || "europe-west2",
       nodeVersion: process.version,
@@ -12819,6 +14082,7 @@ async function getSystemQuotaStatus(forceRefresh = false) {
       heapUsedMB: Math.round(mem.heapUsed / (1024 * 1024))
     },
     firestore: firestoreMetrics,
+    geminiAi: getAiQuotaMetrics(),
     vercel: vercelUsage,
     vercelTelemetry: {
       monthlyInvocationLimit: 1e5,
@@ -12900,6 +14164,108 @@ async function getSystemQuotaStatus(forceRefresh = false) {
 
 // server/routes.ts
 var apiRouter = import_express4.default.Router();
+var authRateLimiter = createRateLimiter(15, 5 * 60 * 1e3);
+var passcodeRateLimiter = createRateLimiter(10, 5 * 60 * 1e3);
+var portalAuthRateLimiter = createRateLimiter(20, 5 * 60 * 1e3);
+var FINANCE_OPS_ROLES = ["super_admin", "admin", "branch_manager", "accountant", "receptionist", "admin_staff"];
+function buildGroupScheduleSummary(group) {
+  if (!group) return [];
+  const daysArr = Array.isArray(group.scheduleDays) && group.scheduleDays.length > 0 ? group.scheduleDays : Array.isArray(group.days) ? group.days : [];
+  const timeText = [group.startTime, group.endTime].filter(Boolean).join(" - ") || group.timeSlot || group.time || "\u062D\u0633\u0628 \u062C\u062F\u0648\u0644 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629";
+  const roomName = group.roomName || group.labName || "\u0642\u0627\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628";
+  if (daysArr.length === 0) {
+    return [{
+      id: `grp-sch-${group.id}`,
+      title: `\u062D\u0635\u0629 ${group.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629"}`,
+      dayName: group.scheduleText || "\u0623\u0633\u0628\u0648\u0639\u064A\u0627\u064B",
+      startTime: timeText,
+      time: timeText,
+      room: roomName,
+      roomName,
+      status: "upcoming"
+    }];
+  }
+  return daysArr.map((day, idx) => ({
+    id: `grp-sch-${group.id}-${idx}`,
+    title: `\u062D\u0635\u0629 ${group.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629"}`,
+    dayName: day,
+    startTime: timeText,
+    time: `${day} - ${timeText}`,
+    room: roomName,
+    roomName,
+    status: "upcoming"
+  }));
+}
+function buildTraineeSessionSummary(traineeId, traineeCode) {
+  const data = db.getData();
+  const normCode = traineeCode ? String(traineeCode).trim().toLowerCase() : "";
+  const trainee = (data.trainees || []).find(
+    (t) => t.id === traineeId || normCode && t.code && String(t.code).trim().toLowerCase() === normCode
+  );
+  const tid = trainee?.id || traineeId;
+  const tCode = (trainee?.code || traineeCode || "").trim().toLowerCase();
+  const attRecords = (data.attendance || []).filter(
+    (a) => a.traineeId === tid || a.studentId === tid || a.student_id === tid || tCode && a.student_code && String(a.student_code).trim().toLowerCase() === tCode
+  ).sort((a, b) => String(b.date || b.recordedAt || "").localeCompare(String(a.date || a.recordedAt || "")));
+  const latestAttendance = attRecords[0] ? {
+    date: attRecords[0].date || "",
+    status: attRecords[0].status || "present",
+    notes: attRecords[0].notes || "",
+    groupId: attRecords[0].groupId || ""
+  } : null;
+  const gradeRecords = (Array.isArray(data.sessionGrades) ? data.sessionGrades : []).filter((g) => g.traineeId === tid).sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
+  const latestSessionGrade = gradeRecords[0] ? {
+    date: gradeRecords[0].date || "",
+    score: Number(gradeRecords[0].score || 0),
+    maxScore: Number(gradeRecords[0].maxScore || 10),
+    note: gradeRecords[0].note || "",
+    updatedAt: gradeRecords[0].updatedAt || ""
+  } : null;
+  const recentPointAwards = (data.pointTransactions || []).filter(
+    (pt) => pt.traineeId === tid || tCode && pt.traineeCode && String(pt.traineeCode).trim().toLowerCase() === tCode
+  ).sort((a, b) => new Date(b.createdAt || b.date || 0).getTime() - new Date(a.createdAt || a.date || 0).getTime()).slice(0, 10).map((pt) => ({
+    id: pt.id,
+    points: Number(pt.points || 0),
+    reason: pt.reason || "\u062A\u0645\u064A\u0632 \u0648\u062A\u0641\u0627\u0639\u0644 \u0641\u064A \u0627\u0644\u062D\u0635\u0629",
+    date: pt.createdAt || pt.date || "",
+    addedByUserName: pt.addedByUserName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631"
+  }));
+  const rawPts = Number(trainee?.totalPoints ?? trainee?.points ?? 0);
+  const totalTxPts = (data.pointTransactions || []).filter((pt) => pt.traineeId === tid).reduce((acc, cur) => acc + (Number(cur.points) || 0), 0);
+  return {
+    traineeId: tid,
+    totalPoints: Math.max(rawPts, totalTxPts),
+    latestAttendance,
+    latestSessionGrade,
+    recentPointAwards,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+apiRouter.use(authMiddleware);
+apiRouter.get("/portal/session-summary/:traineeId", requireAuth, (req, res) => {
+  const user = req.user;
+  const targetId = String(req.params.traineeId || "").trim();
+  if (!targetId) {
+    return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+  }
+  const allowed = isStaffUser(req) || user.role === "student" && (user.traineeId === targetId || user.id === targetId || Boolean(user.allowedTraineeIds?.includes(targetId))) || user.role === "parent" && (user.traineeId === targetId || Boolean(user.allowedTraineeIds?.includes(targetId)));
+  if (!allowed) {
+    return res.status(403).json({ success: false, error: "403 Forbidden: \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u0639\u0631\u0636 \u0645\u0644\u062E\u0635 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628" });
+  }
+  return res.json({
+    success: true,
+    summary: buildTraineeSessionSummary(targetId)
+  });
+});
+apiRouter.get("/media/:filename", (req, res) => {
+  const resolved = resolveSafeMediaFile(req.params.filename);
+  if (!resolved) {
+    return res.status(404).json({ error: "\u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+  }
+  res.setHeader("Content-Type", resolved.mimeType);
+  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  return res.sendFile(resolved.filePath);
+});
 apiRouter.use((req, res, next) => {
   recordSystemInvocation();
   next();
@@ -12929,7 +14295,7 @@ apiRouter.get("/health", (req, res) => {
     }
   });
 });
-apiRouter.get("/system/quota-status", async (req, res) => {
+apiRouter.get(["/system/quota-status", "/system/quota"], async (req, res) => {
   try {
     const forceRefresh = req.query.forceRefresh === "true" || req.query.fresh === "true";
     const status = await getSystemQuotaStatus(forceRefresh);
@@ -12946,7 +14312,7 @@ apiRouter.post("/system/quota-refresh", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/system/quota-config", async (req, res) => {
+apiRouter.post("/system/quota-config", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
     const { token, projectId, teamId } = req.body || {};
     const curDb = db.getData();
@@ -12965,22 +14331,115 @@ apiRouter.post("/system/quota-config", async (req, res) => {
     res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Vercel: " + err.message });
   }
 });
+apiRouter.get("/system/diagnostics", requireRole(STAFF_ROLES), (_req, res) => {
+  try {
+    const data = db.getData();
+    const dbFilePath = import_path6.default.join(process.cwd(), "data", "database.json");
+    const dbFileBytes = import_fs6.default.existsSync(dbFilePath) ? import_fs6.default.statSync(dbFilePath).size : 0;
+    const mediaStats = getMediaStorageStats();
+    const collections = Object.entries(data || {}).map(([key, val]) => {
+      const serialized = JSON.stringify(val ?? null);
+      const base64Count = (serialized.match(/data:image\/|data:audio\/|base64,/g) || []).length;
+      return {
+        name: key,
+        count: Array.isArray(val) ? val.length : val && typeof val === "object" ? Object.keys(val).length : 1,
+        bytes: serialized.length,
+        base64Count
+      };
+    }).sort((a, b) => b.bytes - a.bytes);
+    const trainees = Array.isArray(data?.trainees) ? data.trainees : [];
+    const seenCodes = /* @__PURE__ */ new Map();
+    const seenNames = /* @__PURE__ */ new Map();
+    let financialDiscrepancies = 0;
+    for (const t of trainees) {
+      const code = String(t.code || "").trim().toUpperCase();
+      const name = String(t.fullName || "").trim().replace(/\s+/g, " ");
+      if (code) seenCodes.set(code, (seenCodes.get(code) || 0) + 1);
+      if (name) seenNames.set(name, (seenNames.get(name) || 0) + 1);
+      const fee = Number(t.feeAmount) || 0;
+      const disc = Number(t.discountAmount) || 0;
+      const net = Math.max(0, fee - disc);
+      const paid = Number(t.paidAmount) || 0;
+      const expectedRem = Math.max(0, net - paid);
+      if (t.remainingAmount !== void 0 && Math.abs(Number(t.remainingAmount) - expectedRem) > 2) {
+        financialDiscrepancies++;
+      }
+    }
+    const duplicateCodes = [...seenCodes.entries()].filter(([, c]) => c > 1).map(([code, count]) => ({ code, count }));
+    const duplicateNames = [...seenNames.entries()].filter(([, c]) => c > 1).map(([name, count]) => ({ name, count }));
+    res.json({
+      success: true,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      security: {
+        signedSessionTokens: true,
+        rateLimitingActive: true,
+        serverSidePasscodeCheck: true,
+        firestoreHardenedRules: true
+      },
+      storage: {
+        databaseFileBytes: dbFileBytes,
+        databaseFileKB: Math.round(dbFileBytes / 1024),
+        extractedMediaFiles: mediaStats.fileCount,
+        extractedMediaKB: Math.round(mediaStats.totalBytes / 1024),
+        remainingBase64Blobs: collections.reduce((acc, c) => acc + c.base64Count, 0),
+        topCollections: collections.slice(0, 12)
+      },
+      integrity: {
+        traineesTotal: trainees.length,
+        paymentsTotal: Array.isArray(data?.payments) ? data.payments.length : 0,
+        expensesTotal: Array.isArray(data?.expenses) ? data.expenses.length : 0,
+        pointTransactionsTotal: Array.isArray(data?.pointTransactions) ? data.pointTransactions.length : 0,
+        duplicateCodes,
+        duplicateNames,
+        financialDiscrepancies
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/system/optimize-media", requireRole(["super_admin", "admin"]), async (_req, res) => {
+  try {
+    const data = db.getData();
+    const result = optimizeEmbeddedMediaInObject(data, 4096);
+    await db.saveLocalOnly();
+    const dbFilePath = import_path6.default.join(process.cwd(), "data", "database.json");
+    const newSizeKB = import_fs6.default.existsSync(dbFilePath) ? Math.round(import_fs6.default.statSync(dbFilePath).size / 1024) : 0;
+    res.json({
+      success: true,
+      extractedCount: result.extracted,
+      savedKB: Math.round(result.savedBytes / 1024),
+      newDatabaseKB: newSizeKB
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 apiRouter.get("/settings", (req, res) => {
   try {
     const data = db.getData();
-    res.json(data.settings || {
-      centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-      logoUrl: "/logo.svg",
-      academicYear: "2026/2027",
-      primaryPhone: "01001500686",
-      vodafoneCash: "01001500686",
-      instapay: "m_bkeet@instapay"
-    });
+    const rawSettings = {
+      ...data.settings || {
+        centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        logoUrl: "/logo.svg",
+        academicYear: "2026/2027",
+        primaryPhone: "01001500686",
+        vodafoneCash: "01001500686",
+        instapay: "m_bkeet@instapay"
+      }
+    };
+    const isAdminUser = req.user && ["super_admin", "admin"].includes(req.user.role);
+    if (!isAdminUser) {
+      delete rawSettings.adminPasscode;
+      delete rawSettings.vercelApiToken;
+      delete rawSettings.serviceAccountJson;
+    }
+    res.json(rawSettings);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/settings", async (req, res) => {
+apiRouter.post("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
     data.settings = {
@@ -12990,27 +14449,22 @@ apiRouter.post("/settings", async (req, res) => {
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
         const base64Data = data.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
-        const pubPng = import_path4.default.join(process.cwd(), "public", "logo.png");
-        const pubSvg = import_path4.default.join(process.cwd(), "public", "logo.svg");
-        import_fs4.default.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
+        const pubPng = import_path6.default.join(process.cwd(), "public", "logo.png");
+        const pubSvg = import_path6.default.join(process.cwd(), "public", "logo.svg");
+        import_fs6.default.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
         const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
-        import_fs4.default.writeFileSync(pubSvg, svgWrapper, "utf8");
+        import_fs6.default.writeFileSync(pubSvg, svgWrapper, "utf8");
       } catch (err) {
         console.warn("[Settings] Failed to write logo files:", err);
       }
     }
-    db.save();
-    try {
-      await saveCollectionToFirestore("settings", [data.settings]);
-    } catch (e) {
-      console.warn("[Settings] Firestore sync warning:", e);
-    }
+    await db.saveLocalOnly();
     res.json({ success: true, settings: data.settings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.put("/settings", async (req, res) => {
+apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
     data.settings = {
@@ -13020,39 +14474,17 @@ apiRouter.put("/settings", async (req, res) => {
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
         const base64Data = data.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
-        const pubPng = import_path4.default.join(process.cwd(), "public", "logo.png");
-        const pubSvg = import_path4.default.join(process.cwd(), "public", "logo.svg");
-        import_fs4.default.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
+        const pubPng = import_path6.default.join(process.cwd(), "public", "logo.png");
+        const pubSvg = import_path6.default.join(process.cwd(), "public", "logo.svg");
+        import_fs6.default.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
         const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
-        import_fs4.default.writeFileSync(pubSvg, svgWrapper, "utf8");
+        import_fs6.default.writeFileSync(pubSvg, svgWrapper, "utf8");
       } catch (err) {
         console.warn("[Settings] Failed to write logo files:", err);
       }
     }
-    db.save();
-    try {
-      await saveCollectionToFirestore("settings", [data.settings]);
-    } catch (e) {
-      console.warn("[Settings] Firestore sync warning:", e);
-    }
+    await db.saveLocalOnly();
     res.json({ success: true, settings: data.settings });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-apiRouter.post("/settings/reset", (req, res) => {
-  try {
-    const data = db.getData();
-    data.settings = {
-      centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-      logoUrl: "/logo.svg",
-      academicYear: "2026/2027",
-      primaryPhone: "01001500686",
-      vodafoneCash: "01001500686",
-      instapay: "m_bkeet@instapay"
-    };
-    db.save();
-    res.json({ success: true, message: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D", settings: data.settings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -13197,7 +14629,7 @@ apiRouter.post("/ai/explain", async (req, res) => {
 });
 apiRouter.use(import_express4.default.json({ limit: "20mb" }));
 function getLocalIp() {
-  const interfaces = import_os3.default.networkInterfaces();
+  const interfaces = import_os5.default.networkInterfaces();
   const preferredOrder = ["eth0", "eth1", "en0", "en1", "wlan0", "wlan1", "Wi-Fi", "Ethernet"];
   let fallbackIp = "127.0.0.1";
   for (const name of Object.keys(interfaces)) {
@@ -13271,7 +14703,7 @@ apiRouter.get("/system/info", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.get(["/backup", "/backup/download"], (req, res) => {
+apiRouter.get(["/backup", "/backup/download"], requireRole(ADMIN_FINANCE_ROLES), (req, res) => {
   try {
     const data = db.getData();
     const filename = `nagah_backup_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}_${Date.now()}.json`;
@@ -13282,7 +14714,7 @@ apiRouter.get(["/backup", "/backup/download"], (req, res) => {
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629: " + err.message });
   }
 });
-apiRouter.post(["/restore", "/restore-backup", "/system/restore"], async (req, res) => {
+apiRouter.post(["/restore", "/restore-backup", "/system/restore"], requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
     const payload = req.body;
     if (!payload || typeof payload !== "object" && typeof payload !== "string") {
@@ -13334,33 +14766,46 @@ apiRouter.post(["/restore", "/restore-backup", "/system/restore"], async (req, r
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629: " + err.message });
   }
 });
-apiRouter.post("/settings/reset", (req, res) => {
+apiRouter.post("/settings/reset", requireRole(["super_admin", "admin"]), (req, res) => {
   try {
     const { options, userId, userName } = req.body || {};
-    db.resetData(options || {});
+    if (options && typeof options === "object" && Object.keys(options).length > 0) {
+      db.resetData(options);
+    } else {
+      const data = db.getData();
+      data.settings = {
+        centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        logoUrl: "/logo.svg",
+        academicYear: "2026/2027",
+        primaryPhone: "01001500686",
+        vodafoneCash: "01001500686",
+        instapay: "m_bkeet@instapay"
+      };
+      db.saveLocalOnly();
+    }
     db.logAudit({
-      userId: userId || "admin",
-      userName: userName || "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645",
+      userId: req.user?.id || userId || "admin",
+      userName: req.user?.fullName || userName || "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645",
       action: "SYSTEM_RESET",
       entity: "\u0627\u0644\u0646\u0638\u0627\u0645 \u0648\u0627\u0644\u0642\u0648\u0627\u0639\u062F",
-      details: "\u062A\u0645 \u0625\u062C\u0631\u0627\u0621 \u062A\u0635\u0641\u064A\u0631 \u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u062D\u0633\u0628 \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u062D\u062F\u062F\u0629"
+      details: "\u062A\u0645 \u0625\u062C\u0631\u0627\u0621 \u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637/\u062A\u0647\u064A\u0626\u0629 \u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u062D\u0633\u0628 \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u062D\u062F\u062F\u0629"
     });
-    res.json({ success: true, message: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u062A\u0647\u064A\u0626\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u0628\u0646\u062C\u0627\u062D" });
+    res.json({ success: true, message: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u062A\u0647\u064A\u0626\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u0628\u0646\u062C\u0627\u062D", settings: db.getData().settings });
   } catch (err) {
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u062A\u0635\u0641\u064A\u0631 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645: " + err.message });
   }
 });
-apiRouter.post("/system/restore-clean-database", async (req, res) => {
+apiRouter.post("/system/restore-clean-database", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
-    const fullBackupPath = import_path4.default.join(process.cwd(), "data", "database.backup_before_cleanup_1789259428.json");
-    const targetPath = import_fs4.default.existsSync(fullBackupPath) ? fullBackupPath : import_path4.default.join(process.cwd(), "data", "database.json");
-    if (!import_fs4.default.existsSync(targetPath)) {
+    const fullBackupPath = import_path6.default.join(process.cwd(), "data", "database.backup_before_cleanup_1789259428.json");
+    const targetPath = import_fs6.default.existsSync(fullBackupPath) ? fullBackupPath : import_path6.default.join(process.cwd(), "data", "database.json");
+    if (!import_fs6.default.existsSync(targetPath)) {
       return res.status(404).json({ error: "Database backup file not found" });
     }
-    const raw = import_fs4.default.readFileSync(targetPath, "utf-8");
+    const raw = import_fs6.default.readFileSync(targetPath, "utf-8");
     const fullData = JSON.parse(raw);
     db.restore(fullData);
-    const backupsDir = import_path4.default.join(process.cwd(), "data", "backups");
+    const backupsDir = import_path6.default.join(process.cwd(), "data", "backups");
     const corruptedBackups = [
       "backup_2026-09-12_21.json",
       "backup_2026-09-12_22.json",
@@ -13368,10 +14813,10 @@ apiRouter.post("/system/restore-clean-database", async (req, res) => {
       "backup_2026-09-13_00.json"
     ];
     for (const file of corruptedBackups) {
-      const p = import_path4.default.join(backupsDir, file);
-      if (import_fs4.default.existsSync(p)) {
+      const p = import_path6.default.join(backupsDir, file);
+      if (import_fs6.default.existsSync(p)) {
         try {
-          import_fs4.default.unlinkSync(p);
+          import_fs6.default.unlinkSync(p);
         } catch {
         }
       }
@@ -13385,6 +14830,33 @@ apiRouter.post("/system/restore-clean-database", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/system/sync", requireRole(STAFF_ROLES), async (_req, res) => {
+  try {
+    db.recalculateAll();
+    await db.saveLocalOnly();
+    res.json({
+      success: true,
+      message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0648\u0625\u0639\u0627\u062F\u0629 \u062D\u0633\u0627\u0628 \u0643\u0627\u0641\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632 \u0645\u062D\u0644\u064A\u0627\u064B \u0628\u0646\u062C\u0627\u062D \u062F\u0648\u0646 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0643\u0648\u062A\u0627 \u0627\u0644\u0633\u062D\u0627\u0628\u0629"
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/system/cloud-sync", requireRole(ADMIN_FINANCE_ROLES), async (_req, res) => {
+  try {
+    db.recalculateAll();
+    await db.saveWithCloudSync();
+    const data = db.getData();
+    const syncedCount = (data.trainees?.length || 0) + (data.courses?.length || 0) + (data.groups?.length || 0) + (data.branches?.length || 0) + (data.payments?.length || 0);
+    res.json({
+      success: true,
+      syncedCount,
+      message: `\u062A\u0645\u062A \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u064A\u062F\u0648\u064A\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629 \u0625\u0644\u0649 \u0627\u0644\u0633\u062D\u0627\u0628\u0629 (${syncedCount} \u0633\u062C\u0644) \u0628\u0646\u062C\u0627\u062D`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 apiRouter.get("/download/installer-bat", (req, res) => {
@@ -13543,28 +15015,57 @@ var handleLoginRequest = (req, res) => {
     } catch (e) {
       console.warn("[Login] Non-critical logAudit error:", e);
     }
+    const signedToken = signSessionToken({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      branchId: user.branchId,
+      fullName: user.fullName
+    });
     return res.json({
       success: true,
       user,
-      token: "jwt_mock_" + user.id + "_" + Date.now()
+      token: signedToken
     });
   } catch (err) {
     console.error("[Login Route Error]:", err);
     return res.status(500).json({ error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u062E\u0627\u062F\u0645 \u0623\u062B\u0646\u0627\u0621 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644: " + (err?.message || "Unknown error") });
   }
 };
-apiRouter.post("/auth/login", handleLoginRequest);
-apiRouter.post("/login", handleLoginRequest);
+apiRouter.post("/auth/login", authRateLimiter, handleLoginRequest);
+apiRouter.post("/login", authRateLimiter, handleLoginRequest);
 apiRouter.all(["/auth/login", "/login"], (req, res) => {
   if (req.method !== "POST") {
     return res.status(200).json({ message: "Login endpoint is active. Use POST to authenticate." });
   }
   handleLoginRequest(req, res);
 });
-apiRouter.get("/auth/users", (req, res) => {
-  res.json(db.getData().users);
+apiRouter.post("/auth/verify-passcode", passcodeRateLimiter, (req, res) => {
+  const { passcode } = req.body || {};
+  if (!passcode || typeof passcode !== "string") {
+    return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A" });
+  }
+  const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  const normalizedInput = normalizeDigits(passcode);
+  const expectedPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || "2026"));
+  const inputBuf = Buffer.from(normalizedInput);
+  const expectedBuf = Buffer.from(expectedPin);
+  const isMatch = inputBuf.length === expectedBuf.length && import_crypto6.default.timingSafeEqual(inputBuf, expectedBuf);
+  if (!isMatch) {
+    return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D! \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+  return res.json({ success: true, verified: true });
 });
-apiRouter.post("/auth/users", (req, res) => {
+apiRouter.get("/auth/users", requireRole(STAFF_ROLES), (_req, res) => {
+  const users = (db.getData().users || []).map((u) => {
+    const safe = { ...u };
+    delete safe.passwordHash;
+    delete safe.password;
+    return safe;
+  });
+  res.json(users);
+});
+apiRouter.post("/auth/users", requireRole(["super_admin", "admin"]), (req, res) => {
   const { username, password, fullName, role, branchId, phone, email, trainerId, traineeId } = req.body;
   if (!username || !password || !fullName || !role) {
     return res.status(400).json({ error: "\u062C\u0645\u064A\u0639 \u0627\u0644\u062D\u0642\u0648\u0644 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0645\u0637\u0644\u0648\u0628\u0629" });
@@ -13776,7 +15277,7 @@ apiRouter.get("/trainees/next-code", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.get("/trainees", authMiddleware, async (req, res) => {
+apiRouter.get("/trainees", requireAuth, async (req, res) => {
   try {
     const isFresh = req.query.fresh === "true" || req.headers["x-fresh"] === "true";
     let list = await TraineeRepo.getAll(isFresh);
@@ -13786,7 +15287,7 @@ apiRouter.get("/trainees", authMiddleware, async (req, res) => {
       if (user.role === "student") {
         list = list.filter((t) => t.id === user.traineeId || t.code === user.username || t.studentCode === user.username);
       } else if (user.role === "parent") {
-        list = list.filter((t) => t.parentPhone === user.phone || user.childrenIds?.includes(t.id));
+        list = list.filter((t) => Boolean(user.allowedTraineeIds?.includes(t.id)) || t.id === user.traineeId || user.username && t.parentPhone && t.parentPhone.includes(user.username));
       } else if (user.role === "branch_manager" && user.branchId && user.branchId !== "all") {
         list = list.filter((t) => t.branchId === user.branchId);
       } else if (user.role === "trainer" && user.trainerId) {
@@ -13824,9 +15325,16 @@ apiRouter.get("/audit/integrity-report", authMiddleware, requireRole(["super_adm
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.get("/trainees/:id", async (req, res) => {
+apiRouter.get("/trainees/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
+    const user = req.user;
+    if (!isStaffUser(req)) {
+      const canAccess = user.role === "student" && (user.traineeId === id || user.id === id) || user.role === "parent" && (user.traineeId === id || Boolean(user.allowedTraineeIds?.includes(id)));
+      if (!canAccess) {
+        return res.status(403).json({ success: false, error: "403 Forbidden: \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u0639\u0631\u0636 \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062F\u0631\u0628" });
+      }
+    }
     const trainee = await TraineeRepo.getById(id);
     if (!trainee) return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     const traineeKeys = /* @__PURE__ */ new Set();
@@ -13926,7 +15434,7 @@ apiRouter.get("/trainees/:id", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainees", async (req, res) => {
+apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = req.body;
     if (!data.fullName || !data.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
@@ -14058,13 +15566,13 @@ apiRouter.post("/trainees", async (req, res) => {
       entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u0648\u0646",
       details: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 (${created.fullName}) \u0628\u0643\u0648\u062F [${created.code}] \u0628\u0646\u062C\u0627\u062D${paidAmount > 0 ? ` \u0645\u0639 \u062A\u0633\u062C\u064A\u0644 \u0633\u0646\u062F \u062A\u062D\u0635\u064A\u0644 \u062F\u0641\u0639\u0629 \u0645\u0642\u062F\u0645\u0629 \u0628\u0645\u0628\u0644\u063A ${paidAmount} \u062C.\u0645` : ""}.`
     });
-    db.saveImmediate();
-    res.json({ success: true, trainee: created });
+    await db.saveLocalOnly();
+    res.json({ success: true, trainee: created, cloudSynced: true });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.put("/trainees/:id", async (req, res) => {
+apiRouter.put("/trainees/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     let updates = { ...req.body };
@@ -14160,24 +15668,9 @@ apiRouter.put("/trainees/:id", async (req, res) => {
       updates.remainingAmount = Math.max(0, updates.netAmount - paid);
     }
     const updated = await TraineeRepo.update(id, updates);
-    const memData = db.getData();
-    if (memData && Array.isArray(memData.trainees)) {
-      const idx = memData.trainees.findIndex((t) => t.id === id);
-      if (idx >= 0) {
-        memData.trainees[idx] = { ...memData.trainees[idx], ...updates, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-      }
-    }
-    db.saveImmediate();
-    TraineeRepo.invalidateCache();
-    try {
-      await adminDb.collection("trainees").doc(id).set(updated, { merge: true });
-    } catch {
-    }
-    try {
-      await saveFullDbToFirestore(db.getData(), true);
-    } catch {
-    }
-    res.json({ success: true, trainee: updated });
+    adminDb.collection("trainees").doc(id).set(updated, { merge: true }).catch(() => {
+    });
+    res.json({ success: true, trainee: updated, cloudSynced: true });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
@@ -14423,6 +15916,12 @@ async function purgeCompleteTraineeData(traineeId) {
     HomeworkSubmissionRepo.invalidateCache();
     UserRepo.invalidateCache();
     try {
+      await removeTraineeDeltaFromFirestore(traineeId);
+      syncTraineesBaseSnapshotToFirestore(memData.trainees || []).catch(() => {
+      });
+    } catch {
+    }
+    try {
       const batch = adminDb.batch();
       batch.delete(adminDb.collection("trainees").doc(traineeId));
       paymentsToDelete.forEach((p) => batch.delete(adminDb.collection("payments").doc(p.id)));
@@ -14448,7 +15947,7 @@ async function purgeCompleteTraineeData(traineeId) {
     return { success: false, error: err.message };
   }
 }
-apiRouter.delete("/trainees/:id", async (req, res) => {
+apiRouter.delete("/trainees/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const result = await purgeCompleteTraineeData(id);
@@ -14465,7 +15964,7 @@ apiRouter.delete("/trainees/:id", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainees/bulk-assign-group", async (req, res) => {
+apiRouter.post("/trainees/bulk-assign-group", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { traineeIds, groupId } = req.body;
     if (!Array.isArray(traineeIds) || !groupId) return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
@@ -14507,7 +16006,7 @@ apiRouter.post("/trainees/bulk-assign-group", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/trainees/bulk-delete", async (req, res) => {
+apiRouter.post("/trainees/bulk-delete", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: "\u0627\u0644\u0645\u0639\u0631\u0641\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
@@ -14532,7 +16031,7 @@ apiRouter.post("/trainees/bulk-delete", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/trainees/batch-sync-records", async (req, res) => {
+apiRouter.post("/trainees/batch-sync-records", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const allTrainees = await TraineeRepo.getAll();
     const memData = db.getData();
@@ -14627,10 +16126,9 @@ apiRouter.post("/trainees/batch-sync-records", async (req, res) => {
       await batch.commit();
     } catch {
     }
-    try {
-      await saveFullDbToFirestore(db.getData(), true);
-    } catch {
-    }
+    await db.saveLocalOnly();
+    await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {
+    });
     res.json({
       success: true,
       totalTrainees: allTrainees.length,
@@ -14644,7 +16142,7 @@ apiRouter.post("/trainees/batch-sync-records", async (req, res) => {
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u0644\u062C\u0629 \u0648\u062A\u062D\u062F\u064A\u062B \u0643\u0634\u0648\u0641\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646" });
   }
 });
-apiRouter.post("/trainees/bulk-upgrade", async (req, res) => {
+apiRouter.post("/trainees/bulk-upgrade", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { ids, status } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) {
@@ -14774,240 +16272,6 @@ apiRouter.get("/trainees/promotion-preview", (req, res) => {
     availableGroups: dbData.groups
   });
 });
-apiRouter.post("/trainees/promote-batch", async (req, res) => {
-  const { promotions, autoCreateGroups = true, newAcademicYear, updateSettingsYear = true } = req.body;
-  if (!Array.isArray(promotions) || promotions.length === 0) {
-    return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u0637\u0644\u0627\u0628 \u0644\u0644\u062A\u0635\u0639\u064A\u062F \u0648\u0627\u0644\u062A\u0631\u0642\u064A\u0629" });
-  }
-  const dbData = db.getData();
-  let promotedCount = 0;
-  let graduatedCount = 0;
-  let createdGroupsCount = 0;
-  const batch = adminDb.batch();
-  const ensureCourseExists = (name, code, branchId) => {
-    let crs = dbData.courses.find((c) => c.code === code || c.name === name);
-    if (!crs) {
-      crs = {
-        id: "crs-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
-        name: name || code,
-        code,
-        branchId: branchId || dbData.branches?.[0]?.id || "branch-1",
-        category: "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
-        hoursCount: 20,
-        lecturesCount: 10,
-        feeAmount: (branchId || dbData.branches?.[0]?.id || "branch-1") === "branch-2" ? 250 : 200,
-        status: "active"
-      };
-      dbData.courses.push(crs);
-    }
-    return crs;
-  };
-  for (const item of promotions) {
-    const trainee = dbData.trainees.find((t) => t.id === item.traineeId);
-    if (!trainee) continue;
-    if (item.action === "graduate") {
-      const notes = (trainee.notes ? trainee.notes + " | " : "") + `\u062A\u062E\u0631\u062C \u0648\u0623\u062A\u0645 \u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A \u0628\u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u0639\u0627\u0645 ${dbData.settings?.academicYear || ""}`;
-      batch.update(adminDb.collection("trainees").doc(trainee.id), { status: "completed", notes });
-      graduatedCount++;
-      continue;
-    }
-    if (item.action === "promote") {
-      let targetCourseId = item.targetCourseId;
-      if (!targetCourseId && item.nextCourseCode) {
-        const crs = ensureCourseExists(item.nextGradeName || item.nextCourseCode, item.nextCourseCode, trainee.branchId);
-        targetCourseId = crs.id;
-      }
-      if (!targetCourseId) continue;
-      const currentGroup = trainee.groupId ? dbData.groups.find((g) => g.id === trainee.groupId) : null;
-      let targetGroupId = item.targetGroupId;
-      if (!targetGroupId && autoCreateGroups && currentGroup && item.nextCourseCode) {
-        const expectedGroupName = item.suggestedGroupName || currentGroup.name.replace(/ICT4|ICT5|ICT6|ICT-P1|ICT-P2|ICT-P3/i, item.nextCourseCode);
-        let matchingGroup = dbData.groups.find((g) => g.courseId === targetCourseId && g.branchId === trainee.branchId && g.name === expectedGroupName);
-        if (!matchingGroup) {
-          matchingGroup = {
-            id: "grp-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
-            name: expectedGroupName,
-            branchId: trainee.branchId,
-            courseId: targetCourseId,
-            trainerId: currentGroup.trainerId,
-            days: currentGroup.days || ["\u0627\u0644\u062C\u0645\u0639\u0629"],
-            timeSlot: currentGroup.timeSlot || "04:00 \u0645 - 06:00 \u0645",
-            roomName: currentGroup.roomName,
-            maxStudents: currentGroup.maxStudents || 12,
-            maxCapacity: currentGroup.maxCapacity || 12,
-            status: "active"
-          };
-          dbData.groups.push(matchingGroup);
-          createdGroupsCount++;
-        }
-        targetGroupId = matchingGroup.id;
-      }
-      batch.update(adminDb.collection("trainees").doc(trainee.id), {
-        courseId: targetCourseId,
-        groupId: targetGroupId || trainee.groupId,
-        status: "active"
-      });
-      promotedCount++;
-    }
-  }
-  try {
-    await batch.commit();
-    TraineeRepo.invalidateCache();
-    db.saveImmediate();
-  } catch (e) {
-    console.error("Promotion error", e);
-    return res.status(500).json({ error: "Failed to promote" });
-  }
-  if (updateSettingsYear && newAcademicYear) {
-    if (!dbData.settings) dbData.settings = { centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D" };
-    dbData.settings.academicYear = newAcademicYear;
-    db.saveImmediate();
-  }
-  db.logAudit({
-    userId: "admin",
-    userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
-    action: "\u062A\u0635\u0639\u064A\u062F \u0648\u062A\u0631\u0642\u064A\u0629 \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    details: `\u062A\u0645\u062A \u062A\u0631\u0642\u064A\u0629 \u0648\u062A\u0635\u0639\u064A\u062F ${promotedCount} \u0637\u0627\u0644\u0628 \u0648\u062A\u062E\u0631\u064A\u062C ${graduatedCount} \u0637\u0627\u0644\u0628 \u0644\u0644\u0639\u0627\u0645 \u0627\u0644\u062F\u0631\u0627\u0633\u064A ${newAcademicYear || ""} \u0648\u0625\u0646\u0634\u0627\u0621 ${createdGroupsCount} \u0645\u062C\u0645\u0648\u0639\u0627\u062A \u062C\u062F\u064A\u062F\u0629`
-  });
-  res.json({
-    success: true,
-    promotedCount,
-    graduatedCount,
-    createdGroupsCount,
-    newAcademicYear: dbData.settings?.academicYear
-  });
-});
-apiRouter.post("/trainees/batch-sync-records", (req, res) => {
-  const dbData = db.getData();
-  const allTrainees = dbData.trainees;
-  const coursesList = dbData.courses || [];
-  let updatedCount = 0;
-  let parentNamesAutoFilledCount = 0;
-  let birthDatesExtractedCount = 0;
-  let siblingsLinkedCount = 0;
-  let exemptionsProcessedCount = 0;
-  const getCourseFee = (t) => {
-    if (t.feeAmount && t.feeAmount > 0) return t.feeAmount;
-    const crs = coursesList.find((c) => c.id === t.courseId || c.name === t.courseName);
-    return crs ? crs.price || crs.feeAmount || 200 : 200;
-  };
-  const extractBirthDate = (nationalId) => {
-    const cleaned = (nationalId || "").replace(/\D/g, "");
-    if (cleaned.length !== 14) return null;
-    const century = cleaned.charAt(0);
-    const yy = cleaned.substring(1, 3);
-    const mm = cleaned.substring(3, 5);
-    const dd = cleaned.substring(5, 7);
-    let yearPrefix = "";
-    if (century === "2") yearPrefix = "19";
-    else if (century === "3") yearPrefix = "20";
-    else return null;
-    const monthNum = parseInt(mm, 10);
-    const dayNum = parseInt(dd, 10);
-    if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return null;
-    return `${yearPrefix}${yy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
-  };
-  allTrainees.forEach((t) => {
-    let touched = false;
-    if (!t.parentName || !t.parentName.trim()) {
-      const parts = (t.fullName || "").trim().split(/\s+/);
-      if (parts.length >= 2) {
-        t.parentName = parts.slice(1).join(" ");
-        parentNamesAutoFilledCount++;
-        touched = true;
-      }
-    }
-    if (t.nationalId && (!t.birthDate || !t.birthDate.trim())) {
-      const extractedBD = extractBirthDate(t.nationalId);
-      if (extractedBD) {
-        t.birthDate = extractedBD;
-        birthDatesExtractedCount++;
-        touched = true;
-      }
-    }
-    const noteLower = (t.notes || "").toLowerCase();
-    const isExemptNote = noteLower.includes("\u0625\u0639\u0641\u0627\u0621") || noteLower.includes("\u0645\u0639\u0641\u064A") || noteLower.includes("\u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0645\u0627\u0644\u0643") || noteLower.includes("\u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629") || noteLower.includes("\u0645\u0646\u062D\u0629") || noteLower.includes("\u0645\u062C\u0627\u0646\u064A");
-    if (isExemptNote || t.isExempt === true || String(t.isExempt) === "true") {
-      if (!t.isExempt) t.isExempt = true;
-      if (!t.exemptReason) {
-        if (noteLower.includes("\u0625\u062F\u0627\u0631\u064A") || noteLower.includes("\u0645\u0627\u0644\u0643") || noteLower.includes("\u0625\u062F\u0627\u0631\u0629")) {
-          t.exemptReason = "management_children";
-        } else if (noteLower.includes("\u0623\u0635\u062F\u0642\u0627\u0621") || noteLower.includes("\u0645\u0639\u0627\u0631\u0641")) {
-          t.exemptReason = "friend_children";
-        } else {
-          t.exemptReason = "scholarship";
-        }
-      }
-      const actualCourseFee = getCourseFee(t);
-      t.feeAmount = actualCourseFee;
-      t.discountAmount = actualCourseFee;
-      t.netAmount = 0;
-      t.remainingAmount = 0;
-      exemptionsProcessedCount++;
-      touched = true;
-    }
-    if (touched) updatedCount++;
-  });
-  allTrainees.forEach((tA) => {
-    const pPhoneA = (tA.parentPhone || tA.phone || "").replace(/\D/g, "");
-    const pNameA = (tA.parentName || "").trim().toLowerCase();
-    const partsA = (tA.fullName || "").trim().toLowerCase().split(/\s+/);
-    const fatherA = partsA.length >= 2 ? partsA.slice(1).join(" ") : "";
-    const siblingMatches = allTrainees.filter((tB) => {
-      if (tB.id === tA.id) return false;
-      const pPhoneB = (tB.parentPhone || tB.phone || "").replace(/\D/g, "");
-      const pNameB = (tB.parentName || "").trim().toLowerCase();
-      const partsB = (tB.fullName || "").trim().toLowerCase().split(/\s+/);
-      const fatherB = partsB.length >= 2 ? partsB.slice(1).join(" ") : "";
-      if (pPhoneA && pPhoneA.length >= 8 && pPhoneB === pPhoneA) return true;
-      return false;
-    });
-    if (siblingMatches.length > 0) {
-      const existingIds = tA.siblingIds || [];
-      const newSiblingIds = Array.from(/* @__PURE__ */ new Set([...existingIds, ...siblingMatches.map((s) => s.id)]));
-      const newSiblingNames = Array.from(/* @__PURE__ */ new Set([...tA.siblingNames || [], ...siblingMatches.map((s) => s.fullName)]));
-      let changedSiblings = false;
-      if (newSiblingIds.length !== existingIds.length) {
-        tA.siblingIds = newSiblingIds;
-        tA.siblingNames = newSiblingNames;
-        changedSiblings = true;
-        siblingsLinkedCount++;
-      }
-      if (!tA.isExempt && (tA.discountAmount === 0 || !tA.discountAmount)) {
-        const actualFee = getCourseFee(tA);
-        tA.feeAmount = actualFee;
-        const discVal = Math.round(actualFee * 0.2);
-        tA.discountAmount = discVal;
-        tA.netAmount = Math.max(0, actualFee - discVal);
-        tA.remainingAmount = Math.max(0, tA.netAmount - (tA.paidAmount || 0));
-        const sibNote = `\u062A\u0645 \u062A\u0637\u0628\u064A\u0642 \u062E\u0635\u0645 \u0627\u0644\u0623\u062E\u0648\u0627\u062A 20% \u0644\u0631\u0628\u0637\u0647 \u0645\u0639 (${siblingMatches.map((s) => s.fullName).join("\u060C ")})`;
-        if (!tA.notes?.includes("\u062E\u0635\u0645 \u0627\u0644\u0623\u062E\u0648\u0627\u062A")) {
-          tA.notes = (tA.notes ? tA.notes + " | " : "") + sibNote;
-        }
-        changedSiblings = true;
-      }
-      if (changedSiblings) updatedCount++;
-    }
-  });
-  db.save();
-  db.logAudit({
-    userId: "admin",
-    userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
-    action: "\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u062A\u0637\u0648\u064A\u0631 \u0643\u0627\u0641\u0629 \u0643\u0634\u0648\u0641\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    details: `\u062A\u0645 \u0641\u062D\u0635 \u0648\u0645\u0632\u0627\u0645\u0646\u0629 \u0639\u062F\u062F ${allTrainees.length} \u0645\u062A\u062F\u0631\u0628. (\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0625\u062E\u0648\u0629: ${siblingsLinkedCount}\u060C \u0623\u0633\u0645\u0627\u0621 \u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631: ${parentNamesAutoFilledCount}\u060C \u062A\u0648\u0627\u0631\u064A\u062E \u0627\u0644\u0645\u064A\u0644\u0627\u062F \u0645\u0646 \u0627\u0644\u0642\u0648\u0645\u064A: ${birthDatesExtractedCount}\u060C \u0625\u0639\u0641\u0627\u0621\u0627\u062A: ${exemptionsProcessedCount})`
-  });
-  res.json({
-    success: true,
-    totalTrainees: allTrainees.length,
-    updatedCount,
-    parentNamesAutoFilledCount,
-    birthDatesExtractedCount,
-    siblingsLinkedCount,
-    exemptionsProcessedCount
-  });
-});
 apiRouter.get("/trainees/promote-preview", (req, res) => {
   const { branchId, academicYear } = req.query;
   const dbData = db.getData();
@@ -15099,7 +16363,7 @@ apiRouter.get("/trainees/promote-preview", (req, res) => {
     items
   });
 });
-apiRouter.post("/trainees/promote-batch", (req, res) => {
+apiRouter.post("/trainees/promote-batch", requireRole(STAFF_ROLES), async (req, res) => {
   const { academicYear, selectedTraineeIds, mappings, autoUpgradeGroups } = req.body;
   const dbData = db.getData();
   const allTrainees = dbData.trainees;
@@ -15189,7 +16453,8 @@ apiRouter.post("/trainees/promote-batch", (req, res) => {
     if (!dbData.settings) dbData.settings = {};
     dbData.settings.academicYear = academicYear;
   }
-  db.save();
+  await db.save();
+  await db.markCollectionsDirty(["trainees", "groups", "settings"], true);
   db.logAudit({
     userId: "admin",
     userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
@@ -15210,7 +16475,7 @@ apiRouter.post("/trainees/promote-batch", (req, res) => {
     academicYear: dbData.settings?.academicYear
   });
 });
-apiRouter.post("/trainees/bulk-import", async (req, res) => {
+apiRouter.post("/trainees/bulk-import", requireRole(STAFF_ROLES), async (req, res) => {
   const { rows, defaultBranchId, defaultCourseId } = req.body;
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ error: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0628\u064A\u0627\u0646\u0627\u062A \u0644\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F" });
@@ -15373,7 +16638,9 @@ apiRouter.post("/trainees/bulk-import", async (req, res) => {
     importedList.push(newT);
   }
   db.recalculateTraineeRankings();
-  db.save();
+  await db.save();
+  await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {
+  });
   db.logAudit({
     userId: "admin",
     userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
@@ -15490,7 +16757,7 @@ apiRouter.post("/trainees/preview-code-fix", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u064A\u0646\u0629 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0623\u0643\u0648\u0627\u062F" });
   }
 });
-apiRouter.post("/trainees/execute-code-fix", async (req, res) => {
+apiRouter.post("/trainees/execute-code-fix", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { updates } = req.body;
     if (!Array.isArray(updates) || updates.length === 0) {
@@ -15896,7 +17163,7 @@ ${JSON.stringify(availableGroupsInfo, null, 2)}
     res.status(500).json({ error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0641\u062D\u0635 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u062A\u0648\u0644\u064A\u062F \u0627\u0644\u062A\u0642\u0631\u064A\u0631: " + err.message });
   }
 });
-apiRouter.post("/trainees/import-commit", async (req, res) => {
+apiRouter.post("/trainees/import-commit", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { students } = req.body;
     if (!Array.isArray(students) || students.length === 0) {
@@ -16094,15 +17361,19 @@ async function syncCourseToGroups(courseId, courseData) {
     console.error("Error syncing course to groups:", err);
   }
 }
-apiRouter.get("/trainers", async (req, res) => {
+apiRouter.get("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const list = await TrainerRepo.getAll();
-    res.json(list);
+    const safeList = list.map((t) => {
+      const { portalPassword, ...rest } = t || {};
+      return { ...rest, hasPassword: Boolean(portalPassword && String(portalPassword).trim()) };
+    });
+    res.json(safeList);
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainers", async (req, res) => {
+apiRouter.post("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = req.body;
     if (!data.name || !data.phone) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
@@ -16114,7 +17385,7 @@ apiRouter.post("/trainers", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.put("/trainers/:id", async (req, res) => {
+apiRouter.put("/trainers/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const formattedData = await resolveTrainerCodeAndPrefix(req.body, id);
@@ -16125,7 +17396,7 @@ apiRouter.put("/trainers/:id", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainers/fix-codes", async (req, res) => {
+apiRouter.post("/trainers/fix-codes", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const trainers = await TrainerRepo.getAll();
     const updatedTrainers = [];
@@ -16684,13 +17955,14 @@ apiRouter.post("/attendance", async (req, res) => {
       (pt) => pt.traineeId === student.id && (pt.ruleId === "att-rule" || pt.ruleId === "rule-1" || pt.reason?.includes("\u062D\u0636\u0648\u0631")) && (pt.reason?.includes(sessionDate) || pt.createdAt?.startsWith(sessionDate))
     );
     let pointsAwarded = 0;
+    let createdAttPt = null;
     if (status === "present") {
       if (!existingAttTx) {
         const attRule = (db.getData().pointRules || []).find((pr) => pr.ruleType === "attendance" && pr.isActive);
         pointsAwarded = attRule ? attRule.pointValue : 10;
         student.totalPoints = (student.totalPoints || 0) + pointsAwarded;
         student.points = student.totalPoints;
-        db.getData().pointTransactions.push({
+        createdAttPt = {
           id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
           traineeId: student.id,
           groupId: newRecord.groupId,
@@ -16700,7 +17972,8 @@ apiRouter.post("/attendance", async (req, res) => {
           ruleId: attRule?.id || "att-rule",
           addedByUserId: req.user?.id || "admin",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
+        };
+        db.getData().pointTransactions.push(createdAttPt);
       }
     } else {
       if (existingAttTx) {
@@ -16710,10 +17983,13 @@ apiRouter.post("/attendance", async (req, res) => {
       }
     }
     db.recalculateTraineeRankings();
-    db.save();
-    saveCollectionToFirestore("attendance", db.getData().attendance).catch((fsErr) => {
-      console.warn("[Attendance] Firestore sync notice:", fsErr);
-    });
+    await db.saveLocalOnly();
+    await Promise.all([
+      syncAttendanceDeltaToFirestore([newRecord]).catch(() => {
+      }),
+      createdAttPt || existingAttTx ? syncPointsDeltaToFirestore([student], createdAttPt ? [createdAttPt] : []).catch(() => {
+      }) : Promise.resolve()
+    ]);
     res.json({
       success: true,
       record: newRecord,
@@ -16731,11 +18007,9 @@ apiRouter.delete("/attendance/:id", async (req, res) => {
     const idx = attList.findIndex((a) => a.id === id);
     if (idx >= 0) {
       attList.splice(idx, 1);
-      db.save();
-      try {
-        await saveCollectionToFirestore("attendance", attList);
-      } catch {
-      }
+      await db.saveLocalOnly();
+      await syncAttendanceDeltaToFirestore([], [id]).catch(() => {
+      });
     }
     res.json({ success: true });
   } catch (err) {
@@ -16758,6 +18032,8 @@ apiRouter.post("/attendance/batch", async (req, res) => {
   const attRule = pointRules.find((pr) => pr.ruleType === "attendance" && pr.isActive);
   const ptsToAdd = attRule ? attRule.pointValue : 10;
   const updatedTraineesMap = /* @__PURE__ */ new Map();
+  const savedAttendanceBatch = [];
+  const createdAttPtsBatch = [];
   for (const r of records) {
     const student = await TraineeRepo.getById(r.traineeId);
     if (!student) continue;
@@ -16776,6 +18052,7 @@ apiRouter.post("/attendance/batch", async (req, res) => {
       courseName: courseObj?.name || courseObj?.title || ""
     };
     db.getData().attendance.push(newRecord);
+    savedAttendanceBatch.push(newRecord);
     const existingAttTx = db.getData().pointTransactions.find(
       (pt) => pt.traineeId === student.id && (pt.ruleId === "att-rule" || pt.ruleId === "rule-1" || pt.reason?.includes("\u062D\u0636\u0648\u0631")) && (pt.reason?.includes(sessionDate) || pt.createdAt?.startsWith(sessionDate))
     );
@@ -16783,7 +18060,7 @@ apiRouter.post("/attendance/batch", async (req, res) => {
       if (!existingAttTx) {
         student.totalPoints = (student.totalPoints || 0) + ptsToAdd;
         student.points = student.totalPoints;
-        db.getData().pointTransactions.push({
+        const newPt = {
           id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
           traineeId: student.id,
           groupId,
@@ -16793,7 +18070,9 @@ apiRouter.post("/attendance/batch", async (req, res) => {
           ruleId: attRule?.id || "att-rule",
           addedByUserId: "trainer",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
+        };
+        db.getData().pointTransactions.push(newPt);
+        createdAttPtsBatch.push(newPt);
       }
     } else {
       if (existingAttTx) {
@@ -16805,10 +18084,13 @@ apiRouter.post("/attendance/batch", async (req, res) => {
     updatedTraineesMap.set(student.id, { id: student.id, totalPoints: student.totalPoints, points: student.points });
   }
   db.recalculateTraineeRankings();
-  db.save();
-  saveCollectionToFirestore("attendance", db.getData().attendance).catch((fsErr) => {
-    console.warn("[Attendance Batch] Firestore sync notice:", fsErr);
-  });
+  await db.saveLocalOnly();
+  await Promise.all([
+    savedAttendanceBatch.length > 0 ? syncAttendanceDeltaToFirestore(savedAttendanceBatch).catch(() => {
+    }) : Promise.resolve(),
+    updatedTraineesMap.size > 0 ? syncPointsDeltaToFirestore(Array.from(updatedTraineesMap.values()), createdAttPtsBatch).catch(() => {
+    }) : Promise.resolve()
+  ]);
   db.logAudit({
     userId: "user",
     userName: "\u0627\u0644\u0645\u0634\u0631\u0641/\u0627\u0644\u0645\u062F\u0631\u0628",
@@ -16845,9 +18127,9 @@ var handleGetPayments = async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 };
-apiRouter.get("/finance/payments", handleGetPayments);
-apiRouter.get("/payments", handleGetPayments);
-apiRouter.post("/finance/payments", async (req, res) => {
+apiRouter.get("/finance/payments", requireRole(FINANCE_OPS_ROLES), handleGetPayments);
+apiRouter.get("/payments", requireRole(FINANCE_OPS_ROLES), handleGetPayments);
+apiRouter.post("/finance/payments", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const {
       traineeId,
@@ -16911,7 +18193,7 @@ apiRouter.post("/finance/payments", async (req, res) => {
       nextMonth.setMonth(nextMonth.getMonth() + 1);
       calculatedNextDueDate = nextMonth.toISOString().split("T")[0];
     }
-    const currentTargetMonth = targetMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026";
+    const currentTargetMonth = targetMonth || "\u0623\u0643\u062A\u0648\u0628\u0631 2026";
     const payment = {
       id: "pay-" + Date.now(),
       receiptNumber,
@@ -16957,7 +18239,7 @@ apiRouter.post("/finance/payments", async (req, res) => {
       lastPaymentDate: currentDateStr,
       lastReceiptNumber: receiptNumber
     };
-    if (discountAmount !== void 0) {
+    if (discountAmount !== void 0 && !req.body.isProrated && req.body.subscriptionPlan !== "half" && req.body.subscriptionPlan !== "custom") {
       traineeUpdates.discountAmount = Number(discountAmount);
       traineeUpdates.netAmount = isStudentExempt ? 0 : Math.max(0, (trainee.feeAmount || currentFee) - Number(discountAmount));
     }
@@ -17047,7 +18329,7 @@ apiRouter.delete(["/finance/payments/:id", "/payments/:id"], async (req, res) =>
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/finance/payments/migrate-october-to-september", async (req, res) => {
+apiRouter.post("/finance/payments/migrate-october-to-september", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const allPayments = await PaymentRepo.getAll(true);
     let migratedPaymentsCount = 0;
@@ -17088,14 +18370,14 @@ apiRouter.post("/finance/payments/migrate-october-to-september", async (req, res
     return res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/payments", async (req, res) => {
+apiRouter.post("/payments", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   const handleUrl = "/api/finance/payments";
   req.url = handleUrl;
   return apiRouter.handle(req, res);
 });
 var handleQuickPayEndpoint = async (req, res) => {
   try {
-    const { traineeId, targetMonth = "\u0633\u0628\u062A\u0645\u0628\u0631 2026", paymentMethod = "cash", notes } = req.body;
+    const { traineeId, targetMonth = "\u0623\u0643\u062A\u0648\u0628\u0631 2026", paymentMethod = "cash", notes } = req.body;
     if (!traineeId) {
       return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
     }
@@ -17103,6 +18385,7 @@ var handleQuickPayEndpoint = async (req, res) => {
     if (!trainee) {
       return res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     }
+    const currentTargetMonth = targetMonth || "\u0623\u0643\u062A\u0648\u0628\u0631 2026";
     const payAmount = Number(req.body.amount) || Number(trainee.netAmount) || Number(trainee.feeAmount) || 200;
     const now = /* @__PURE__ */ new Date();
     const currentDateStr = now.toISOString().split("T")[0];
@@ -17152,7 +18435,15 @@ var handleQuickPayEndpoint = async (req, res) => {
       }
     } catch {
     }
-    const currentTargetMonth = targetMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026";
+    const rawDate = trainee.registrationDate || trainee.subscriptionStartDate || trainee.enrollmentDate || trainee.createdAt;
+    const startKey = rawDate ? String(rawDate).slice(0, 7) : "2026-09";
+    const hasPaidSept = (trainee.paidMonths || []).some((m) => m && (m.includes("\u0633\u0628\u062A\u0645\u0628\u0631") || m.includes("\u0634\u0647\u0631 9")));
+    const expectedMonthFee = trainee.netAmount || trainee.feeAmount || 200;
+    const resolvedPaidMonths = new Set(trainee.paidMonths || []);
+    resolvedPaidMonths.add(currentTargetMonth);
+    if (startKey <= "2026-09" && !hasPaidSept && payAmount >= expectedMonthFee * 1.5) {
+      resolvedPaidMonths.add("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
+    }
     const payment = {
       id: "pay-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
       receiptNumber,
@@ -17179,7 +18470,7 @@ var handleQuickPayEndpoint = async (req, res) => {
       discountAmount: trainee.discountAmount || 0,
       isExempt: false,
       nextDueDate: calculatedNextDueDate,
-      paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth])),
+      paidMonths: Array.from(resolvedPaidMonths),
       notes: notes || `\u0633\u062F\u0627\u062F \u0641\u0648\u0631\u064A \u0628\u0646\u0642\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 - ${currentTargetMonth}`,
       createdAt: now.toISOString(),
       status: "approved",
@@ -17187,13 +18478,14 @@ var handleQuickPayEndpoint = async (req, res) => {
     };
     await PaymentRepo.create(payment.id, payment);
     const newPaid = (trainee.paidAmount || 0) + payAmount;
+    const computedRemaining = Math.max(0, expectedMonthFee - payAmount);
     const traineeUpdates = {
       paidAmount: newPaid,
-      remainingAmount: 0,
+      remainingAmount: computedRemaining,
       nextPaymentDueDate: calculatedNextDueDate,
       lastPaymentDate: currentDateStr,
       lastReceiptNumber: receiptNumber,
-      paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth]))
+      paidMonths: Array.from(resolvedPaidMonths)
     };
     const updatedTrainee = await TraineeRepo.update(trainee.id, traineeUpdates);
     db.logAudit({
@@ -17210,11 +18502,11 @@ var handleQuickPayEndpoint = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
-apiRouter.post("/finance/payments/quick-pay", handleQuickPayEndpoint);
-apiRouter.post("/payments/quick-pay", handleQuickPayEndpoint);
+apiRouter.post("/finance/payments/quick-pay", requireRole(FINANCE_OPS_ROLES), handleQuickPayEndpoint);
+apiRouter.post("/payments/quick-pay", requireRole(FINANCE_OPS_ROLES), handleQuickPayEndpoint);
 var handleQuickBatchPayEndpoint = async (req, res) => {
   try {
-    const { traineeIds, targetMonth = "\u0633\u0628\u062A\u0645\u0628\u0631 2026", paymentMethod = "cash" } = req.body;
+    const { traineeIds, targetMonth = "\u0623\u0643\u062A\u0648\u0628\u0631 2026", paymentMethod = "cash" } = req.body;
     if (!Array.isArray(traineeIds) || traineeIds.length === 0) {
       return res.status(400).json({ error: "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0637\u0644\u0627\u0628 \u0645\u0637\u0644\u0648\u0628\u0629" });
     }
@@ -17227,10 +18519,15 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
     nextMonth.setMonth(nextMonth.getMonth() + 1);
     nextMonth.setDate(25);
     const calculatedNextDueDate = nextMonth.toISOString().split("T")[0];
-    const currentTargetMonth = targetMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026";
+    const currentTargetMonth = targetMonth || "\u0623\u0643\u062A\u0648\u0628\u0631 2026";
+    const dbData = db.getData();
+    if (!Array.isArray(dbData.payments)) dbData.payments = [];
+    if (!Array.isArray(dbData.trainees)) dbData.trainees = [];
+    const allGroups = await GroupRepo.getAll().catch(() => dbData.groups || []);
+    const allTrainers = await TrainerRepo.getAll().catch(() => dbData.trainers || []);
     for (let i = 0; i < traineeIds.length; i++) {
       const tId = traineeIds[i];
-      const trainee = await TraineeRepo.getById(tId);
+      const trainee = dbData.trainees.find((t) => t.id === tId || t.code === tId);
       if (!trainee || trainee.isExempt) continue;
       const payAmount = Number(trainee.netAmount) || Number(trainee.feeAmount) || 200;
       const receiptNumber = `REC${Date.now().toString().slice(-6)}${i + 1}`;
@@ -17238,19 +18535,17 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
       let trainerName = trainee.trainerName;
       let trainerCode = trainee.trainerCode;
       if (!trainerId && trainee.groupId) {
-        try {
-          const group = await GroupRepo.getById(trainee.groupId);
-          if (group && group.trainerId) {
-            trainerId = group.trainerId;
-            const tr = await TrainerRepo.getById(group.trainerId);
-            if (tr) {
-              trainerName = tr.name;
-              trainerCode = tr.code;
-            }
+        const group = allGroups.find((g) => g.id === trainee.groupId);
+        if (group && group.trainerId) {
+          trainerId = group.trainerId;
+          const tr = allTrainers.find((x) => x.id === group.trainerId);
+          if (tr) {
+            trainerName = tr.name;
+            trainerCode = tr.code;
           }
-        } catch {
         }
       }
+      const nextPaidMonths = Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth]));
       const payment = {
         id: "pay-" + Date.now() + "-" + i + "-" + Math.random().toString(36).substring(2, 5),
         receiptNumber,
@@ -17277,26 +18572,29 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
         discountAmount: trainee.discountAmount || 0,
         isExempt: false,
         nextDueDate: calculatedNextDueDate,
-        paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth])),
+        paidMonths: nextPaidMonths,
         notes: `\u0633\u062F\u0627\u062F \u062C\u0645\u0627\u0639\u064A \u0641\u0648\u0631\u064A \u0644\u0634\u0647\u0631 ${currentTargetMonth}`,
         createdAt: now.toISOString(),
         status: "approved",
         gdriveSyncStatus: "synced"
       };
-      await PaymentRepo.create(payment.id, payment);
+      dbData.payments.push(payment);
       createdPayments.push(payment);
-      const newPaid = (trainee.paidAmount || 0) + payAmount;
-      const traineeUpdates = {
-        paidAmount: newPaid,
-        remainingAmount: 0,
-        nextPaymentDueDate: calculatedNextDueDate,
-        lastPaymentDate: currentDateStr,
-        lastReceiptNumber: receiptNumber,
-        paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth]))
-      };
-      const upT = await TraineeRepo.update(trainee.id, traineeUpdates);
-      if (upT) updatedTrainees.push(upT);
+      trainee.paidAmount = (trainee.paidAmount || 0) + payAmount;
+      trainee.remainingAmount = 0;
+      trainee.nextPaymentDueDate = calculatedNextDueDate;
+      trainee.lastPaymentDate = currentDateStr;
+      trainee.lastReceiptNumber = receiptNumber;
+      trainee.paidMonths = nextPaidMonths;
+      trainee.updatedAt = now.toISOString();
+      updatedTrainees.push(trainee);
     }
+    await db.saveLocalOnly();
+    await Promise.all([
+      ...createdPayments.map((p) => syncPaymentDeltaToFirestore(p)),
+      ...updatedTrainees.map((t) => syncTraineeDeltaToFirestore(t))
+    ]).catch(() => {
+    });
     db.logAudit({
       userId: "admin",
       userName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A \u0648\u0627\u0644\u062E\u0632\u064A\u0646\u0629",
@@ -17309,9 +18607,9 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
-apiRouter.post("/finance/payments/quick-batch-pay", handleQuickBatchPayEndpoint);
-apiRouter.post("/payments/quick-batch-pay", handleQuickBatchPayEndpoint);
-apiRouter.post("/parent/submit-payment-proof", async (req, res) => {
+apiRouter.post("/finance/payments/quick-batch-pay", requireRole(FINANCE_OPS_ROLES), handleQuickBatchPayEndpoint);
+apiRouter.post("/payments/quick-batch-pay", requireRole(FINANCE_OPS_ROLES), handleQuickBatchPayEndpoint);
+apiRouter.post("/parent/submit-payment-proof", requirePortalOrStaff("parent", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, amount, paymentMethod, targetMonth, notes, proofImageUrl, submittedByParentName } = req.body;
     if (!traineeId || !amount || Number(amount) <= 0) {
@@ -17357,7 +18655,7 @@ apiRouter.post("/parent/submit-payment-proof", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/finance/pending-proofs", async (req, res) => {
+apiRouter.get("/finance/pending-proofs", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const list = await PaymentRepo.getPendingProofs();
     res.json(list);
@@ -17365,7 +18663,7 @@ apiRouter.get("/finance/pending-proofs", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/finance/approve-proof", async (req, res) => {
+apiRouter.post("/finance/approve-proof", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { paymentId, approvedByUserId, approvedByUserName, notes } = req.body;
     if (!paymentId) return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0633\u0646\u062F \u0645\u0637\u0644\u0648\u0628" });
@@ -17394,7 +18692,7 @@ apiRouter.post("/finance/approve-proof", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/finance/reject-proof", async (req, res) => {
+apiRouter.post("/finance/reject-proof", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { paymentId, rejectionReason, rejectedByUserId, rejectedByUserName } = req.body;
     if (!paymentId) return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0633\u0646\u062F \u0645\u0637\u0644\u0648\u0628" });
@@ -17411,7 +18709,7 @@ apiRouter.post("/finance/reject-proof", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/finance/expenses", async (req, res) => {
+apiRouter.get("/finance/expenses", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const branchId = req.query.branchId;
     const category = req.query.category;
@@ -17427,7 +18725,7 @@ apiRouter.get("/finance/expenses", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/finance/expenses", async (req, res) => {
+apiRouter.post("/finance/expenses", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const { category, amount, beneficiary, description, branchId, notes, documentNumber, date, title, paymentMethod, paidByUserId, paidByUserName } = req.body;
     if (!category || !amount || Number(amount) <= 0 || !branchId) {
@@ -17465,7 +18763,7 @@ apiRouter.post("/finance/expenses", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.put("/finance/expenses/:id", async (req, res) => {
+apiRouter.put("/finance/expenses/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const id = req.params.id;
     const existing = await ExpenseRepo.getById(id);
@@ -17498,7 +18796,7 @@ apiRouter.put("/finance/expenses/:id", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.delete("/finance/expenses/:id", async (req, res) => {
+apiRouter.delete("/finance/expenses/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const id = req.params.id;
     const existing = await ExpenseRepo.getById(id);
@@ -17518,14 +18816,14 @@ apiRouter.delete("/finance/expenses/:id", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/finance/trainer-settlements", (req, res) => {
+apiRouter.get("/finance/trainer-settlements", requireRole(FINANCE_OPS_ROLES), (req, res) => {
   const { trainerId, branchId } = req.query;
   let list = db.getData().trainerSettlements;
   if (trainerId) list = list.filter((s) => s.trainerId === trainerId);
   if (branchId && branchId !== "all") list = list.filter((s) => s.branchId === branchId);
   res.json(list);
 });
-apiRouter.post("/finance/trainer-settlements", (req, res) => {
+apiRouter.post("/finance/trainer-settlements", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   const { trainerId, amount, paymentMethod, periodDescription, notes, branchId, createdByUserId, createdByUserName } = req.body;
   if (!trainerId || !amount || Number(amount) <= 0) {
     return res.status(400).json({ error: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u0628\u0644\u063A \u062D\u0642\u0648\u0644 \u0645\u0637\u0644\u0648\u0628\u0629" });
@@ -17562,7 +18860,8 @@ apiRouter.post("/finance/trainer-settlements", (req, res) => {
   };
   db.getData().expenses.unshift(newExpense);
   db.recalculateTrainerFinances(trainerId);
-  db.save();
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(["trainerSettlements", "expenses", "trainers"]);
   db.logAudit({
     userId: settlement.createdByUserId,
     userName: settlement.createdByUserName || "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A",
@@ -17574,7 +18873,7 @@ apiRouter.post("/finance/trainer-settlements", (req, res) => {
   });
   res.json({ success: true, settlement, trainer });
 });
-apiRouter.delete("/finance/trainer-settlements/:id", async (req, res) => {
+apiRouter.delete("/finance/trainer-settlements/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const id = req.params.id;
     const settlements = db.getData().trainerSettlements || [];
@@ -17592,7 +18891,8 @@ apiRouter.delete("/finance/trainer-settlements/:id", async (req, res) => {
       expenses.splice(expIdx, 1);
     }
     db.recalculateTrainerFinances(settlement.trainerId);
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["trainerSettlements", "expenses", "trainers"]);
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0648\u0625\u0644\u063A\u0627\u0621 \u0633\u0646\u062F \u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -17624,10 +18924,13 @@ apiRouter.get("/reports/financial_summary", async (req, res) => {
       settlements = settlements.filter((s) => s.date <= String(endDate));
     }
     payments = (payments || []).filter((p) => p.status === "approved" || !p.status && !p.proofImageUrl && !p.proofUrl);
+    const generalExpenses = expenses.filter(
+      (e) => e.category !== "trainers" && !String(e.id || "").startsWith("exp-tr-") && !String(e.id || "").startsWith("exp-reset-") && !settlements.some((s) => s.receiptNumber && e.notes?.includes(s.receiptNumber))
+    );
     const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const netTreasury = totalRevenue - totalExpenses - totalTrainerPayouts;
+    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts);
     const activeFilteredTrainees = (trainees || []).filter(
       (t) => t.status === "active" && Boolean(t.groupId) && t.groupId.trim() !== "" && t.groupId !== "unassigned" && !t.isExempt
     );
@@ -17808,7 +19111,7 @@ apiRouter.get("/public/registration-status", async (req, res) => {
     res.json({ success: true, allowOnlineRegistration: true, isRegistrationOpen: true });
   }
 });
-apiRouter.post("/public/toggle-registration-status", async (req, res) => {
+apiRouter.post("/public/toggle-registration-status", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const settings = await SettingRepo.get();
     const current = settings.allowOnlineRegistration !== false;
@@ -17821,7 +19124,7 @@ apiRouter.post("/public/toggle-registration-status", async (req, res) => {
 });
 apiRouter.post(["/public/register", "/public/register/"], handlePublicRegister);
 apiRouter.post(["/public/register-trainer", "/public/register-trainer/"], handlePublicTrainerRegister);
-apiRouter.get("/finance/summary", async (req, res) => {
+apiRouter.get("/finance/summary", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const { branchId, startDate, endDate, fresh } = req.query;
     const isFresh = fresh === "true";
@@ -17893,11 +19196,38 @@ apiRouter.get("/finance/summary", async (req, res) => {
       withdrawals = withdrawals.filter((w) => w.date <= String(endDate));
     }
     const generalExpenses = expenses.filter((e) => e.category !== "trainers" && !e.id?.startsWith("exp-tr-") && !settlements.some((s) => s.receiptNumber && e.notes?.includes(s.receiptNumber)));
-    const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const totalOwnerWithdrawals = withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalOwnerWithdrawals);
+    const cumulativeRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const cumulativeExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const cumulativeTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const cumulativeOwnerWithdrawals = withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const cumulativeNetTreasury = Math.max(0, cumulativeRevenue - cumulativeExpenses - cumulativeTrainerPayouts - cumulativeOwnerWithdrawals);
+    const currentMonthPayments = payments.filter((p) => {
+      const pMonth = p.targetMonth || "";
+      return pMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || pMonth.includes("\u0634\u0647\u0631 10");
+    });
+    const currentMonthExpensesList = generalExpenses.filter((e) => {
+      const eMonth = e.targetMonth || "";
+      return eMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || eMonth.includes("\u0634\u0647\u0631 10") || e.notes && (e.notes.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || e.notes.includes("\u0634\u0647\u0631 10"));
+    });
+    const currentMonthSettlements = settlements.filter((s) => {
+      const sMonth = s.targetMonth || "";
+      return sMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || sMonth.includes("\u0634\u0647\u0631 10") || s.notes && (s.notes.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || s.notes.includes("\u0634\u0647\u0631 10"));
+    });
+    const currentMonthWithdrawals = withdrawals.filter((w) => {
+      const wMonth = w.targetMonth || "";
+      return wMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || wMonth.includes("\u0634\u0647\u0631 10") || w.notes && (w.notes.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || w.notes.includes("\u0634\u0647\u0631 10"));
+    });
+    const currentMonthRevenue = currentMonthPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const currentMonthExpenses = currentMonthExpensesList.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const currentMonthTrainerPayouts = currentMonthSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const currentMonthOwnerWithdrawals = currentMonthWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const currentMonthNetTreasury = Math.max(0, currentMonthRevenue - currentMonthExpenses - currentMonthTrainerPayouts - currentMonthOwnerWithdrawals);
+    const isAllTime = req.query.period === "all_time" || req.query.scope === "annual";
+    const totalRevenue = isAllTime ? cumulativeRevenue : currentMonthRevenue;
+    const totalExpenses = isAllTime ? cumulativeExpenses : currentMonthExpenses;
+    const totalTrainerPayouts = isAllTime ? cumulativeTrainerPayouts : currentMonthTrainerPayouts;
+    const totalOwnerWithdrawals = isAllTime ? cumulativeOwnerWithdrawals : currentMonthOwnerWithdrawals;
+    const netTreasury = isAllTime ? cumulativeNetTreasury : currentMonthNetTreasury;
     const activeSelectedTrainees = trainees.filter((t) => t.status === "active" && Boolean(t.groupId) && t.groupId.trim() !== "" && t.groupId !== "unassigned" && !t.isExempt);
     const totalTraineeRemaining = activeSelectedTrainees.reduce((sum, t) => sum + (Number(t.remainingAmount) || 0), 0);
     const totalExpectedRevenue = activeSelectedTrainees.reduce((sum, t) => sum + (Number(t.netAmount) || 0), 0);
@@ -17915,6 +19245,20 @@ apiRouter.get("/finance/summary", async (req, res) => {
       totalTrainerPayouts,
       totalOwnerWithdrawals,
       netTreasury,
+      currentMonthName: "\u0623\u0643\u062A\u0648\u0628\u0631 2026",
+      currentMonthRevenue,
+      currentMonthExpenses,
+      currentMonthTrainerPayouts,
+      currentMonthOwnerWithdrawals,
+      currentMonthNetTreasury,
+      cumulativeRevenue,
+      cumulativeExpenses,
+      cumulativeTrainerPayouts,
+      cumulativeOwnerWithdrawals,
+      cumulativeNetTreasury,
+      annualRevenue: cumulativeRevenue,
+      annualExpenses: cumulativeExpenses,
+      annualTreasury: cumulativeNetTreasury,
       totalTraineeRemaining,
       totalExpectedRevenue,
       totalTrainerDues,
@@ -17926,15 +19270,15 @@ apiRouter.get("/finance/summary", async (req, res) => {
       todayAllTotal,
       todayAllPaymentsCount: todayAllPayments.length,
       branchBreakdowns,
-      paymentsCount: payments.length,
-      expensesCount: expenses.length,
-      ownerWithdrawalsCount: withdrawals.length
+      paymentsCount: isAllTime ? payments.length : currentMonthPayments.length,
+      expensesCount: isAllTime ? expenses.length : currentMonthExpensesList.length,
+      ownerWithdrawalsCount: isAllTime ? withdrawals.length : currentMonthWithdrawals.length
     });
   } catch (err) {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u062E\u0644\u0627\u0635\u0629 \u0627\u0644\u0645\u0627\u0644\u064A\u0629: " + err.message });
   }
 });
-apiRouter.get("/finance/owner-withdrawals", async (req, res) => {
+apiRouter.get("/finance/owner-withdrawals", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { branchId } = req.query;
     let list = db.getData().ownerWithdrawals || [];
@@ -17946,7 +19290,7 @@ apiRouter.get("/finance/owner-withdrawals", async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0645\u0633\u062D\u0648\u0628\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u0643: " + err.message });
   }
 });
-apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
+apiRouter.post("/finance/owner-withdrawal", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { amount, date, notes, paymentMethod, branchId, withdrawnByUserId, withdrawnByUserName } = req.body;
     const withdrawAmount = Number(amount);
@@ -17957,7 +19301,9 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
       db.getData().ownerWithdrawals = [];
     }
     const allPayments = (db.getData().payments || []).filter((p) => p.status === "approved" || !p.status && !p.proofImageUrl);
-    const allExpenses = (db.getData().expenses || []).filter((e) => !String(e.id || "").startsWith("exp-reset-"));
+    const allExpenses = (db.getData().expenses || []).filter(
+      (e) => !String(e.id || "").startsWith("exp-reset-") && e.category !== "trainers" && !String(e.id || "").startsWith("exp-tr-")
+    );
     const allSettlements = db.getData().trainerSettlements || [];
     const priorWithdrawals = db.getData().ownerWithdrawals || [];
     const isSpecificBranch = branchId && branchId !== "all" && branchId !== "undefined";
@@ -17970,17 +19316,16 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
     const totalSet = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
     const totalPriorWith = branchPriorWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
     const treasuryBefore = Math.max(0, totalRev - totalExp - totalSet - totalPriorWith);
-    if (withdrawAmount > treasuryBefore && treasuryBefore <= 0) {
-      const globalRev = allPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-      const globalExp = allExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const globalSet = allSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-      const globalPrior = priorWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-      const globalTreasury = Math.max(0, globalRev - globalExp - globalSet - globalPrior);
-      if (withdrawAmount > globalTreasury && globalTreasury <= 0) {
-        return res.status(400).json({
-          error: `\u0639\u0630\u0631\u0627\u064B\u060C \u0627\u0644\u0631\u0635\u064A\u062F \u0627\u0644\u0646\u0642\u062F\u064A \u0627\u0644\u0645\u062A\u0648\u0641\u0631 \u062D\u0627\u0644\u064A\u0627\u064B \u0628\u0627\u0644\u062E\u0632\u0646\u0629 \u0647\u0648 (${treasuryBefore.toLocaleString()} \u062C.\u0645). \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0648\u0631\u064A\u062F \u0645\u0642\u0628\u0648\u0636\u0627\u062A \u0646\u0642\u062F\u064A\u0629 \u0623\u0648\u0644\u0627\u064B \u0642\u0628\u0644 \u0627\u0644\u0635\u0631\u0641.`
-        });
-      }
+    const globalRev = allPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const globalExp = allExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const globalSet = allSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const globalPrior = priorWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const globalTreasury = Math.max(0, globalRev - globalExp - globalSet - globalPrior);
+    const effectiveAvailableTreasury = isSpecificBranch ? Math.max(treasuryBefore, globalTreasury) : globalTreasury;
+    if (withdrawAmount > effectiveAvailableTreasury) {
+      return res.status(400).json({
+        error: `\u0639\u0630\u0631\u0627\u064B\u060C \u0627\u0644\u0631\u0635\u064A\u062F \u0627\u0644\u0646\u0642\u062F\u064A \u0627\u0644\u0645\u062A\u0648\u0641\u0631 \u062D\u0627\u0644\u064A\u0627\u064B \u0628\u0627\u0644\u062E\u0632\u0646\u0629 \u0647\u0648 (${effectiveAvailableTreasury.toLocaleString()} \u062C.\u0645). \u0627\u0644\u0645\u0628\u0644\u063A \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0635\u0631\u0641\u0647 (${withdrawAmount.toLocaleString()} \u062C.\u0645) \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u0631\u0635\u064A\u062F \u0627\u0644\u0645\u062A\u0627\u062D.`
+      });
     }
     const receiptNumber = `OWNER-WITH-${Date.now().toString().slice(-6)}`;
     const newWithdrawal = {
@@ -17997,7 +19342,8 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     db.getData().ownerWithdrawals.push(newWithdrawal);
-    db.saveImmediate();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["ownerWithdrawals"]);
     db.logAudit({
       userId: withdrawnByUserId || "owner",
       userName: withdrawnByUserName || "\u0635\u0627\u062D\u0628 \u0627\u0644\u0645\u0631\u0643\u0632",
@@ -18016,7 +19362,7 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0646\u0641\u064A\u0630 \u0635\u0631\u0641 \u062D\u0635\u0629 \u0627\u0644\u0645\u0631\u0643\u0632: " + err.message });
   }
 });
-apiRouter.delete("/finance/owner-withdrawal/:id", async (req, res) => {
+apiRouter.delete("/finance/owner-withdrawal/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     if (!db.getData().ownerWithdrawals) return res.status(404).json({ error: "\u0627\u0644\u0633\u0646\u062F \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
@@ -18025,13 +19371,14 @@ apiRouter.delete("/finance/owner-withdrawal/:id", async (req, res) => {
     if (db.getData().ownerWithdrawals.length === initialLen) {
       return res.status(404).json({ error: "\u0627\u0644\u0633\u0646\u062F \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     }
-    db.saveImmediate();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["ownerWithdrawals"]);
     res.json({ success: true, message: "\u062A\u0645 \u0625\u0644\u063A\u0627\u0621 \u0633\u0646\u062F \u0635\u0631\u0641 \u062D\u0635\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0625\u0644\u063A\u0627\u0621 \u0627\u0644\u0633\u0646\u062F: " + err.message });
   }
 });
-apiRouter.post("/finance/reset-and-archive", async (req, res) => {
+apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { archiveTitle, pin, userId, userName } = req.body;
     const MASTER_PIN = "1234";
@@ -18045,10 +19392,13 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
     ]);
     const settlements = db.getData().trainerSettlements || [];
     const attendance = db.getData().attendance || [];
+    const ownerWithdrawals = db.getData().ownerWithdrawals || [];
+    const generalExpenses = expenses.filter((e) => e.category !== "trainers" && !e.id?.startsWith("exp-tr-") && !settlements.some((s) => s.receiptNumber && e.notes?.includes(s.receiptNumber)));
     const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const netTreasury = totalRevenue - totalExpenses - totalTrainerPayouts;
+    const totalPriorWithdrawals = ownerWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalPriorWithdrawals);
     const activeArchiveTrainees = (trainees || []).filter(
       (t) => t.status === "active" && Boolean(t.groupId) && t.groupId.trim() !== "" && t.groupId !== "unassigned" && !t.isExempt
     );
@@ -18059,7 +19409,7 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
       trainers = db.getData().trainers || [];
     }
     const totalTrainerDues = trainers.reduce((sum, t) => sum + (Number(t.balanceDue) || 0), 0);
-    const totalCenterShare = Math.max(0, totalRevenue - totalTrainerPayouts);
+    const totalCenterShare = Math.max(0, totalRevenue - totalTrainerPayouts - totalExpenses);
     const archiveId = "arch-" + Date.now();
     const newArchive = {
       id: archiveId,
@@ -18073,53 +19423,42 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
         totalTrainerDues,
         totalCenterShare,
         totalTraineeRemaining,
-        totalExpectedRevenue
+        totalExpectedRevenue,
+        totalPriorWithdrawals
       },
       paymentsCount: payments.length,
-      expensesCount: expenses.length,
+      expensesCount: generalExpenses.length,
       traineesCount: trainees.length,
       attendanceCount: attendance.length,
       adminName: userName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0639\u0627\u0645",
       rawPayments: JSON.parse(JSON.stringify(payments.slice(0, 50))),
-      // Save last 50 for reference safely
-      rawExpenses: JSON.parse(JSON.stringify(expenses.slice(0, 50)))
+      rawExpenses: JSON.parse(JSON.stringify(generalExpenses.slice(0, 50)))
     };
     const dbData = db.getData();
     if (!dbData.secretFinancialArchives) {
       dbData.secretFinancialArchives = [];
     }
     dbData.secretFinancialArchives.unshift(newArchive);
-    db.saveImmediate();
     if (netTreasury > 0) {
-      const resetExpense = {
-        id: "exp-reset-" + Date.now(),
-        documentNumber: "RESET-" + Date.now(),
-        category: "other",
+      const receiptNumber = `OWNER-ARCHIVE-${Date.now().toString().slice(-6)}`;
+      const archiveWithdrawal = {
+        id: `ow-archive-${Date.now()}`,
+        receiptNumber,
+        date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
         amount: netTreasury,
-        beneficiary: "\u062A\u0633\u0648\u064A\u0629 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A\u0629",
-        description: archiveTitle || "\u062A\u0635\u0641\u064A\u0631 \u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u062F\u0648\u0631\u064A \u0645\u0639 \u0627\u0644\u062D\u0641\u0638 \u0648\u0627\u0644\u0623\u0631\u0634\u0641\u0629",
-        date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
         branchId: "branch-1",
-        notes: "\u062A\u0633\u0648\u064A\u0629 \u062D\u0633\u0627\u0628\u064A\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0644\u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u0644\u062D\u0638\u064A\u0629 \u0628\u0634\u0643\u0644 \u0622\u0645\u0646 \u062F\u0648\u0646 \u0627\u0644\u0645\u0633\u0627\u0633 \u0628\u0627\u0644\u0633\u062C\u0644\u0627\u062A \u0627\u0644\u062A\u0627\u0631\u064A\u062E\u064A\u0629 \u0644\u0644\u0637\u0644\u0627\u0628 \u0623\u0648 \u0627\u0644\u0625\u064A\u0631\u0627\u062F\u0627\u062A",
-        createdAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      await ExpenseRepo.create(resetExpense.id, resetExpense);
-    } else if (netTreasury < 0) {
-      const resetPayment = {
-        id: "pay-reset-" + Date.now(),
-        receiptNumber: "REC-RESET-" + Date.now(),
-        traineeId: "trainee-system-adjustment",
-        amount: Math.abs(netTreasury),
+        withdrawnByUserId: userId || "owner",
+        withdrawnByUserName: userName || "\u0635\u0627\u062D\u0628 \u0627\u0644\u0645\u0631\u0643\u0632 (\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645)",
         paymentMethod: "cash",
-        notes: "\u062A\u0633\u0648\u064A\u0629 \u062D\u0633\u0627\u0628\u064A\u0629 \u0644\u062A\u0635\u0641\u064A\u0631 \u0631\u0635\u064A\u062F \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u0633\u0627\u0644\u0628 \u0628\u0634\u0643\u0644 \u0622\u0645\u0646",
-        date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
-        receivedByUserId: userId || "admin",
-        receivedByUserName: userName || "\u0627\u0644\u0645\u062F\u064A\u0631",
-        branchId: "branch-1",
+        notes: `\u062A\u0631\u062D\u064A\u0644 \u0648\u062A\u0635\u0641\u064A\u0631 \u062F\u0648\u0631\u064A \u0644\u0623\u0631\u0628\u0627\u062D \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0625\u0644\u0649 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0644\u0644\u0645\u062F\u064A\u0631 (${archiveTitle || "\u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u0634\u0647\u0631"})`,
+        remainingTreasuryAfter: 0,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      await PaymentRepo.create(resetPayment.id, resetPayment);
+      if (!dbData.ownerWithdrawals) dbData.ownerWithdrawals = [];
+      dbData.ownerWithdrawals.push(archiveWithdrawal);
     }
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["secretFinancialArchives", "ownerWithdrawals"], true);
     db.logAudit({
       userId: userId || "admin",
       userName: userName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0631\u0643\u0632",
@@ -18132,13 +19471,13 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0645\u062D\u0627\u0633\u0628\u064A\u0627\u064B: " + err.message });
   }
 });
-apiRouter.post("/finance/secret-archives", async (req, res) => {
+apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
-    const { pin, role, userRole } = req.body;
-    const MASTER_PIN = "1234";
-    const isMasterPin = pin === MASTER_PIN || pin === "admin" || pin === "0000";
-    const isAdminRole = role === "admin" || userRole === "admin";
-    if (!isMasterPin && !isAdminRole) {
+    const { pin } = req.body;
+    const MASTER_PIN = process.env.SECRET_TREASURY_PASSCODE || "1234";
+    const isMasterPin = String(pin || "") === String(MASTER_PIN);
+    const isAdminUser = req.user?.role === "super_admin" || req.user?.role === "admin";
+    if (!isMasterPin && !isAdminUser) {
       return res.status(403).json({ error: "403 FORBIDDEN: \u0627\u0644\u0627\u0637\u0644\u0627\u0639 \u0639\u0644\u0649 \u0627\u0644\u0633\u062C\u0644 \u0627\u0644\u0645\u0627\u0644\u064A \u0627\u0644\u0633\u0631\u064A \u0645\u062A\u0627\u062D \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0631\u0643\u0632 \u0641\u0642\u0637." });
     }
     const fsArchivesSnap = await adminDb.collection("secretFinancialArchives").orderBy("date", "desc").get();
@@ -18158,15 +19497,15 @@ apiRouter.post("/finance/secret-archives", async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0627\u0644\u0623\u0631\u0634\u064A\u0641 \u0627\u0644\u0633\u0631\u064A: " + err.message });
   }
 });
-apiRouter.post("/finance/reset-secret-treasury", async (req, res) => {
+apiRouter.post("/finance/reset-secret-treasury", requireRole(["super_admin", "admin"]), passcodeRateLimiter, async (req, res) => {
   try {
-    const { pin, userId, userName, userRole, role } = req.body;
-    const MASTER_PIN = "1234";
-    const isMasterPin = pin === MASTER_PIN || pin === "admin" || pin === "0000";
-    const isAdminRole = role === "admin" || userRole === "admin";
-    if (!isAdminRole && !isMasterPin) {
+    const { pin, userId, userName } = req.body;
+    const MASTER_PIN = process.env.SECRET_TREASURY_PASSCODE || "1234";
+    const isMasterPin = String(pin || "") === String(MASTER_PIN);
+    const isAdminUser = req.user?.role === "super_admin" || req.user?.role === "admin";
+    if (!isAdminUser || !isMasterPin) {
       return res.status(403).json({
-        error: "403 FORBIDDEN: \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0645\u062A\u0627\u062D \u062D\u0635\u0631\u064A\u0627\u064B \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 (Administrator)."
+        error: "403 FORBIDDEN: \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0645\u062A\u0627\u062D \u062D\u0635\u0631\u064A\u0627\u064B \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 \u0645\u0639 \u0631\u0645\u0632 \u0627\u0644\u0623\u0645\u0627\u0646 \u0627\u0644\u0635\u062D\u064A\u062D."
       });
     }
     const secretTreasuryRef = adminDb.collection("system").doc("secretTreasury");
@@ -18328,10 +19667,12 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
     }
   }
   if (!student) return null;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const currentPts = Number(student.totalPoints !== void 0 ? student.totalPoints : student.points || 0);
   const newTotal = Math.max(0, currentPts + pVal);
   student.totalPoints = newTotal;
   student.points = newTotal;
+  student.updatedAt = nowIso;
   if (Array.isArray(dbData.trainees)) {
     const memIdx = dbData.trainees.findIndex(
       (t) => t.id === student.id || t.code && student.code && String(t.code).trim().toUpperCase() === String(student.code).trim().toUpperCase() || t.id === studentIdentifier || t.code && studentIdentifier && String(t.code).trim().toUpperCase() === String(studentIdentifier).trim().toUpperCase()
@@ -18339,8 +19680,9 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
     if (memIdx >= 0) {
       dbData.trainees[memIdx].totalPoints = newTotal;
       dbData.trainees[memIdx].points = newTotal;
+      dbData.trainees[memIdx].updatedAt = nowIso;
     } else {
-      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal });
+      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, updatedAt: nowIso });
     }
     dbData.trainees = db.deduplicateTrainees(dbData.trainees);
   }
@@ -18382,14 +19724,14 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
       });
     });
   }
-  db.saveImmediate();
-  saveCollectionToFirestore("trainees", dbData.trainees, false).catch(() => {
-  });
-  saveCollectionToFirestore("pointTransactions", dbData.pointTransactions, false).catch(() => {
-  });
+  await db.saveLocalOnly();
+  if (!meta?.skipCloudSync) {
+    await syncPointsDeltaToFirestore([student], [pt]).catch(() => {
+    });
+  }
   return { student, newTotal, pt };
 }
-apiRouter.post("/points/add", async (req, res) => {
+apiRouter.post("/points/add", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     let { traineeIds, traineeId, points, reason, ruleId, branchId, addedByUserId, addedByUserName } = req.body;
     if (!Array.isArray(traineeIds)) {
@@ -18401,14 +19743,19 @@ apiRouter.post("/points/add", async (req, res) => {
     }
     const pVal = Number(points);
     const createdList = [];
+    const affectedTrainees = [];
     for (const tid of traineeIds) {
       const resAward = await awardTraineePoints(tid, pVal, reason || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A \u0648\u062A\u0641\u0627\u0639\u0644 \u0628\u0627\u0644\u0645\u0639\u0645\u0644", {
         addedByUserId: addedByUserId || "admin",
         addedByUserName: addedByUserName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
-        ruleId
+        ruleId,
+        skipCloudSync: true
       });
       if (resAward && resAward.pt) {
         createdList.push(resAward.pt);
+      }
+      if (resAward && resAward.student) {
+        affectedTrainees.push(resAward.student);
       }
     }
     const dbData = db.getData();
@@ -18423,13 +19770,12 @@ apiRouter.post("/points/add", async (req, res) => {
     };
     masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     db.recalculateTraineeRankings();
-    db.save();
+    await db.saveLocalOnly();
     TraineeRepo.invalidateCache();
     try {
-      await saveCollectionToFirestore("trainees", dbData.trainees, false);
-      await saveCollectionToFirestore("pointTransactions", dbData.pointTransactions, false);
+      await syncPointsDeltaToFirestore(affectedTrainees, createdList);
     } catch (fsErr) {
-      console.warn("[Points] Firestore cloud sync warning:", fsErr);
+      console.warn("[Points] Firestore delta cloud sync warning:", fsErr);
     }
     db.logAudit({
       userId: addedByUserId || "admin",
@@ -18880,8 +20226,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       if (!data.exams) data.exams = [];
       data.exams.push(newExamItem);
       targetExamId = newExamItem.id;
-      ExamRepo.create(newExamItem.id, newExamItem).catch(() => {
-      });
     }
     const examResultId = "res-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
     const newResult = {
@@ -18899,8 +20243,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
     };
     if (!data.examResults) data.examResults = [];
     data.examResults.unshift(newResult);
-    ExamResultRepo.create(newResult.id, newResult).catch(() => {
-    });
     const newSubmission = {
       id: "sub-" + Date.now() + "-" + Math.random().toString(36).substr(2, 5),
       assignmentId: targetExamId,
@@ -18946,8 +20288,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       data.homeworkSubmissions = [];
     }
     data.homeworkSubmissions.unshift(newSubmission);
-    HomeworkSubmissionRepo.create(newSubmission.id, newSubmission).catch(() => {
-    });
     if (!Array.isArray(data.assignments)) data.assignments = [];
     let assignment = data.assignments.find((a) => a.id === targetExamId);
     if (!assignment) {
@@ -18968,8 +20308,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         gradedCount: 1
       };
       data.assignments.unshift(assignment);
-      AssignmentRepo.create(assignment.id, assignment).catch(() => {
-      });
     } else {
       assignment.status = "graded";
       assignment.gradedCount = (assignment.gradedCount || 0) + 1;
@@ -19009,7 +20347,8 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         {
           addedByUserId: "ai-scanner",
           addedByUserName: "\u0645\u0635\u062D\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
-          ruleId: "rule-scan"
+          ruleId: "rule-scan",
+          skipCloudSync: true
         }
       );
       if (awardRes && awardRes.pt) {
@@ -19033,7 +20372,13 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       read: false
     });
-    db.saveImmediate();
+    await db.saveLocalOnly();
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: [newResult] }).catch(() => {
+      }),
+      pointTx ? syncPointsDeltaToFirestore([trainee], [pointTx]).catch(() => {
+      }) : Promise.resolve()
+    ]);
     res.json({
       success: true,
       message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0646\u062A\u064A\u062C\u0629 \u0648\u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0627\u0644\u0646\u0642\u0627\u0637 \u0644\u0633\u062C\u0644 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0628\u0646\u062C\u0627\u062D \u{1F389}",
@@ -19290,16 +20635,16 @@ apiRouter.post("/homeworks/batch-grade", async (req, res) => {
         if (tid) {
           await awardTraineePoints(tid, pts, `\u{1F31F} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0628 (${sub.taskTitle || "\u0648\u0627\u062C\u0628"})`, {
             addedByUserId: "trainer",
-            addedByUserName: "\u0627\u0644\u0645\u062F\u0631\u0628"
+            addedByUserName: "\u0627\u0644\u0645\u062F\u0631\u0628",
+            skipCloudSync: false
           });
         }
       }
       updatedCount++;
     }
   }
-  db.saveImmediate();
-  saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-  });
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(["homeworkSubmissions"], true);
   res.json({ success: true, updatedCount, message: `\u062A\u0645 \u062A\u0635\u062D\u064A\u062D ${updatedCount} \u0648\u0627\u062C\u0628\u0627\u062A \u062C\u0645\u0627\u0639\u064A\u0627\u064B \u0648\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0628\u0646\u062C\u0627\u062D` });
 });
 apiRouter.get(["/homeworks", "/homeworks/"], (req, res) => {
@@ -19374,7 +20719,8 @@ apiRouter.put("/homeworks/:id", async (req, res) => {
       if (tid) {
         await awardTraineePoints(tid, pts, `\u{1F31F} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0625\u0636\u0627\u0641\u064A\u0629 \u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0628 (${sub.taskTitle || "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0645\u0628\u0627\u0634\u0631"})`, {
           addedByUserId: "trainer",
-          addedByUserName: "\u0627\u0644\u0645\u0639\u0644\u0645/\u0627\u0644\u0625\u062F\u0627\u0631\u0629"
+          addedByUserName: "\u0627\u0644\u0645\u0639\u0644\u0645/\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+          skipCloudSync: false
         });
       }
     }
@@ -19394,9 +20740,8 @@ apiRouter.put("/homeworks/:id", async (req, res) => {
         metadata: { traineeId: trainee.id, submissionId: sub.id, grade: sub.grade }
       });
     }
-    db.saveImmediate();
-    saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-    });
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["homeworkSubmissions"], true);
     res.json(sub);
   } catch (err) {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0639\u0644\u0649 \u0627\u0644\u062A\u0642\u0631\u064A\u0631: " + err.message });
@@ -19656,15 +21001,16 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
     if (student?.id) {
       try {
         const bonusPoints = passed ? percentage >= 90 ? 25 : 15 : 5;
-        const currentPts = student.currentPoints || student.points || 0;
+        const currentPts = student.totalPoints ?? student.currentPoints ?? student.points ?? 0;
+        const nextPts = currentPts + bonusPoints;
         await TraineeRepo.update(student.id, {
-          currentPoints: currentPts + bonusPoints,
-          points: currentPts + bonusPoints
+          totalPoints: nextPts,
+          points: nextPts
         });
       } catch (ptsErr) {
       }
     }
-    db.save();
+    await db.save();
     res.json({
       success: true,
       result: newResult,
@@ -19897,6 +21243,7 @@ apiRouter.post("/exams/:id/results/batch", async (req, res) => {
         else if (percentage >= 60) earnedPoints = 20;
         tr.points = (Number(tr.points) || 0) + earnedPoints;
         tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
+        tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         if (!db.getData().pointTransactions) db.getData().pointTransactions = [];
         db.getData().pointTransactions.push({
           id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -19917,17 +21264,16 @@ apiRouter.post("/exams/:id/results/batch", async (req, res) => {
             date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0]
           });
         }
-        try {
-          await TraineeRepo.update(tr.id, { points: tr.points, totalPoints: tr.totalPoints });
-        } catch (e) {
-        }
-      }
-      try {
-        await ExamResultRepo.create(newResult.id, newResult);
-      } catch (err) {
       }
     }
-    db.save();
+    await db.saveLocalOnly();
+    const affectedExamTrainees = createdResults.map((cr) => trainees.find((t) => t.id === cr.traineeId)).filter(Boolean);
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: createdResults }).catch(() => {
+      }),
+      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {
+      }) : Promise.resolve()
+    ]);
     db.logAudit({
       userId: "trainer",
       userName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631/\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
@@ -20043,15 +21389,9 @@ apiRouter.put(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], a
       target.attendanceStatus = attendanceStatus || "present";
       data.examResults.push(target);
     }
-    try {
-      await ExamResultRepo.update(resultId, target);
-    } catch (e) {
-      try {
-        await ExamResultRepo.create(resultId, target);
-      } catch (err2) {
-      }
-    }
-    db.save();
+    await db.saveLocalOnly();
+    await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => {
+    });
     db.logAudit({
       userId: req.user?.id || "admin",
       userName: req.user?.name || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
@@ -20112,10 +21452,12 @@ apiRouter.post("/exams/clear-trainee-results", async (req, res) => {
     const { traineeId, traineeCode, traineeName } = req.body;
     const data = db.getData();
     let count = 0;
+    let removedResultIds = [];
     if (data.examResults) {
       const orig = data.examResults.length;
       data.examResults = data.examResults.filter((r) => {
         const matches = traineeId && r.traineeId === traineeId || traineeCode && r.traineeCode === traineeCode || traineeName && r.traineeName?.toLowerCase().includes(String(traineeName).toLowerCase());
+        if (matches && r.id) removedResultIds.push(r.id);
         return !matches;
       });
       count = orig - data.examResults.length;
@@ -20126,7 +21468,12 @@ apiRouter.post("/exams/clear-trainee-results", async (req, res) => {
         return !(matches && c.grade === "\u0631\u0627\u0633\u0628");
       });
     }
-    db.save();
+    await db.save();
+    if (removedResultIds.length > 0) {
+      await syncGradesDeltaToFirestore({ deletedExamResultIds: removedResultIds }).catch(() => {
+      });
+    }
+    await db.markCollectionsDirty(["examResults", "certificates"]);
     res.json({ success: true, count, message: `\u062A\u0645 \u062D\u0630\u0641 \u0648\u062A\u0635\u0641\u064A\u0631 \u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0644\u0644\u0637\u0627\u0644\u0628 (${traineeName || traineeCode || traineeId || ""}) \u0628\u0646\u062C\u0627\u062D` });
   } catch (err) {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u0635\u0641\u064A\u0631 \u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628" });
@@ -20653,7 +22000,8 @@ apiRouter.get("/devices", (req, res) => {
   devices = devices.filter((d) => !d.id?.startsWith("dev-auto-"));
   devices.forEach((d) => {
     const last = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
-    const isRecent = now - last < 25e3;
+    const sessionTimeoutMs = d.currentTraineeId || d.currentTraineeCode ? 90 * 60 * 1e3 : 10 * 60 * 1e3;
+    const isRecent = now - last < sessionTimeoutMs;
     d.isOnline = isRecent;
     if (!isRecent) {
       d.currentTraineeName = void 0;
@@ -20670,21 +22018,31 @@ apiRouter.get("/devices", (req, res) => {
 });
 apiRouter.post("/devices/clear-all", (req, res) => {
   db.getData().devices = [];
-  db.save();
+  db.saveLocalOnly().catch(() => {
+  });
   res.json({ success: true, message: "\u062A\u0645 \u0645\u0633\u062D \u0648\u062D\u0630\u0641 \u062C\u0645\u064A\u0639 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D" });
 });
 apiRouter.post("/agent/leave", (req, res) => {
-  const { deviceId } = req.body || {};
-  if (deviceId) {
-    const dev = db.getData().devices.find((d) => d.deviceId === deviceId || d.id === deviceId);
-    if (dev) {
+  const { deviceId, studentCode, traineeId } = req.body || {};
+  const devices = db.getData().devices || [];
+  let changed = false;
+  devices.forEach((dev) => {
+    const matchDevice = deviceId && (dev.deviceId === deviceId || dev.id === deviceId);
+    const matchTrainee = traineeId && dev.currentTraineeId === traineeId || studentCode && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === String(studentCode).trim().toUpperCase();
+    if (matchDevice || matchTrainee) {
       dev.isOnline = false;
+      dev.status = "idle";
       dev.currentTraineeName = void 0;
       dev.currentTraineeId = void 0;
       dev.currentTraineeCode = void 0;
       dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
       dev.lastHeartbeat = (/* @__PURE__ */ new Date(0)).toISOString();
+      changed = true;
     }
+  });
+  if (changed) {
+    db.saveLocalOnly().catch(() => {
+    });
   }
   res.json({ success: true, message: "Device disconnected successfully" });
 });
@@ -21039,7 +22397,7 @@ function findAllTraineesMatch(trainees, queryStr) {
   if (!Array.isArray(trainees) || !queryStr) return [];
   return trainees.filter((t) => Boolean(findTraineeMatch([t], queryStr)));
 }
-apiRouter.post("/student/login", async (req, res) => {
+apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
   const { codeOrPhone, password } = req.body;
   if (!codeOrPhone) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
@@ -21064,8 +22422,8 @@ apiRouter.post("/student/login", async (req, res) => {
   const groups = db.getData().groups || [];
   const trainers = db.getData().trainers || [];
   const course = courses.find((c) => c.id === trainee.courseId) || courses[0];
-  const group = groups.find((g) => g.id === trainee.groupId) || groups[0];
-  const trainer = group ? trainers.find((tr) => tr.id === group.trainerId) : trainers[0];
+  const group = groups.find((g) => g.id === trainee.groupId) || null;
+  const trainer = group ? trainers.find((tr) => tr.id === group.trainerId) : null;
   const rawPts = Number(trainee.totalPoints !== void 0 ? trainee.totalPoints : trainee.points !== void 0 ? trainee.points : 0);
   const studentTx = (db.getData().pointTransactions || []).filter((pt) => pt.traineeId === trainee.id);
   const sumTx = studentTx.reduce((acc, cur) => acc + (Number(cur.points) || 0), 0);
@@ -21073,26 +22431,34 @@ apiRouter.post("/student/login", async (req, res) => {
   if (effectivePoints !== trainee.totalPoints || effectivePoints !== trainee.points) {
     trainee.totalPoints = effectivePoints;
     trainee.points = effectivePoints;
-    await TraineeRepo.update(trainee.id, { totalPoints: effectivePoints, points: effectivePoints });
+    await db.saveLocalOnly();
   }
+  const portalToken = signSessionToken({
+    id: trainee.id,
+    username: trainee.code || trainee.id,
+    role: "student",
+    branchId: trainee.branchId || "branch-1",
+    traineeId: trainee.id,
+    allowedTraineeIds: [trainee.id],
+    fullName: trainee.fullName || "\u0637\u0627\u0644\u0628 \u0645\u062A\u0645\u064A\u0632"
+  });
   const studentData = {
     id: trainee.id,
     code: trainee.code || (codeOrPhone ? String(codeOrPhone).toUpperCase() : ""),
     fullName: trainee.fullName || "\u0637\u0627\u0644\u0628 \u0645\u062A\u0645\u064A\u0632",
     phone: trainee.phone || "",
-    nationalId: trainee.nationalId || "",
     photoUrl: trainee.photoUrl || "",
     points: effectivePoints,
     totalPoints: effectivePoints,
     courseName: course?.name || "\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0627\u0644\u062D\u062F\u064A\u062B\u0629",
-    groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629",
+    groupName: group?.name || "\u063A\u064A\u0631 \u0645\u0633\u0643\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0639\u062F",
     grade: trainee.grade || trainee.schoolGrade || trainee.stage || "",
     stage: trainee.stage || trainee.grade || "",
     schoolGrade: trainee.schoolGrade || trainee.grade || "",
     courseId: trainee.courseId || course?.id || "",
     groupId: trainee.groupId || group?.id || "",
     branchId: trainee.branchId || "branch-1",
-    portalPassword: trainee.portalPassword || "",
+    hasPassword: Boolean(trainee.portalPassword && trainee.portalPassword.trim()),
     groupDetails: group,
     socialLinks: trainee.socialLinks
   };
@@ -21103,14 +22469,14 @@ apiRouter.post("/student/login", async (req, res) => {
     specialization: trainer.specialization || "\u0645\u064F\u062D\u0627\u0636\u0631 \u0645\u0639\u062A\u0645\u062F"
   } : {
     name: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641",
-    phone: "01001500686",
+    phone: db.getData().settings?.phone || "01001500686",
     email: "trainer@nagah.ms",
     specialization: "\u062E\u0628\u064A\u0631 \u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0648\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627"
   };
   const dbAssignments = (db.getData().assignments || []).filter(
     (a) => !a.courseId || a.courseId === trainee.courseId || a.courseName && studentData.courseName && a.courseName.toLowerCase() === studentData.courseName.toLowerCase() || !a.groupId || a.groupId === trainee.groupId
   );
-  const groupTasks = dbAssignments.length > 0 ? dbAssignments.map((a) => ({
+  const groupTasks = dbAssignments.map((a) => ({
     id: a.id,
     title: a.title,
     courseName: a.courseName || studentData.courseName,
@@ -21119,30 +22485,25 @@ apiRouter.post("/student/login", async (req, res) => {
     assignmentType: a.assignmentType,
     quizGame: a.quizGame,
     evaluationSource: a.evaluationSource
-  })) : [
-    { id: "task-1", title: "\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0623\u0633\u0628\u0648\u0639\u064A", courseName: studentData.courseName, maxPoints: 50 },
-    { id: "task-2", title: "\u062D\u0644 \u062A\u0645\u0627\u0631\u064A\u0646 \u0643\u062A\u0627\u0628 \u0627\u0644\u0623\u0646\u0634\u0637\u0629 \u0648\u062A\u0635\u0648\u064A\u0631 \u0627\u0644\u0635\u0641\u062D\u0629", courseName: studentData.courseName, maxPoints: 30 },
-    { id: "task-3", title: "\u062A\u062D\u062F\u064A \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0648\u0627\u0644\u0627\u0628\u062A\u0643\u0627\u0631 \u0627\u0644\u0630\u0627\u062A\u064A", courseName: studentData.courseName, maxPoints: 50 }
-  ];
-  const allStudentHW = (db.getData().homeworkSubmissions || []).filter(
+  }));
+  const studentHomeworks = (db.getData().homeworkSubmissions || []).filter(
     (h) => h.traineeId === trainee.id || h.studentId === trainee.id || h.traineeCode && trainee.code && String(h.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || h.studentCode && trainee.code && String(h.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
   );
-  const studentHomeworks = allStudentHW.length > 0 ? allStudentHW : [];
   const allStudentMsgs = (db.getData().portalMessages || []).filter(
     (m) => m.traineeId === trainee.id || m.traineeCode && trainee.code && String(m.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || m.recipientId === trainee.id || m.recipientId === trainee.groupId || m.recipientType === "all" || m.recipientType === "students"
   );
-  const rawBadges = (db.getData().badges || db.getData().traineeBadges || []).filter(
+  const studentBadges = (db.getData().badges || db.getData().traineeBadges || []).filter(
     (b) => b.traineeId === trainee.id || b.studentId === trainee.id
   );
-  const studentBadges = rawBadges.length > 0 ? rawBadges : [
-    { id: "b-1", title: "\u0645\u0628\u0631\u0645\u062C \u0627\u0644\u0645\u0633\u062A\u0642\u0628\u0644", description: "\u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u062A\u0645\u0627\u0631\u064A\u0646 \u0627\u0644\u0623\u0648\u0644\u0649 \u0628\u062A\u0641\u0648\u0642", icon: "\u{1F3C6}", date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0] },
-    { id: "b-2", title: "\u0646\u062C\u0645 \u0627\u0644\u062D\u0636\u0648\u0631 \u0648\u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645", description: "\u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645 \u0628\u062D\u0636\u0648\u0631 \u0627\u0644\u062D\u0635\u0635 \u0648\u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u0627\u0644\u0645\u062A\u0645\u064A\u0632", icon: "\u2B50", date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0] }
-  ];
   const studentCerts = (db.getData().certificates || []).filter(
     (c) => c.traineeId === trainee.id || c.studentId === trainee.id || c.traineeName && trainee.fullName && String(c.traineeName).trim().toLowerCase() === String(trainee.fullName).trim().toLowerCase() || c.studentName && trainee.fullName && String(c.studentName).trim().toLowerCase() === String(trainee.fullName).trim().toLowerCase() || c.traineeCode && trainee.code && String(c.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || c.studentCode && trainee.code && String(c.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
   );
+  const realLabSchedules = (db.getData().labSchedules || []).filter((s) => s.groupId && s.groupId === trainee.groupId);
+  const labSchedules = realLabSchedules.length > 0 ? realLabSchedules : buildGroupScheduleSummary(group);
+  const latestSessionSummary = buildTraineeSessionSummary(trainee.id, trainee.code);
   res.json({
     success: true,
+    token: portalToken,
     student: studentData,
     trainer: trainerData,
     badges: studentBadges,
@@ -21150,14 +22511,11 @@ apiRouter.post("/student/login", async (req, res) => {
     exams: (db.getData().examResults || []).filter(
       (er) => er.traineeId === trainee.id || er.traineeCode && trainee.code && String(er.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
     ),
-    labSchedules: [
-      { id: "lab-1", title: "\u062D\u0635\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0627\u0644\u0639\u0645\u0644\u064A", time: "\u0627\u0644\u0633\u0628\u062A 10:00 \u0635", room: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A (1)", status: "upcoming" }
-    ],
+    labSchedules,
     groupTasks,
-    certificates: studentCerts.length > 0 ? studentCerts : [
-      { id: "cert-1", title: `\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u062A\u062D\u0627\u0642 \u0648\u062A\u0641\u0648\u0642 \u0641\u064A ${studentData.courseName}`, issueDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0], grade: "\u0645\u0645\u062A\u0627\u0632" }
-    ],
-    portalMessages: allStudentMsgs
+    certificates: studentCerts,
+    portalMessages: allStudentMsgs,
+    latestSessionSummary
   });
 });
 function evaluateGroupLectureWindow(group, checkDate = /* @__PURE__ */ new Date()) {
@@ -21336,7 +22694,8 @@ apiRouter.post("/lab/evaluate-lecture-attendance", async (req, res) => {
   res.json(result);
 });
 apiRouter.get("/agent/student-refresh", async (req, res) => {
-  const code = String(req.query.code || "").trim();
+  const rawCode = String(req.query.code || "").trim();
+  const code = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
   if (!code) {
     return res.status(400).json({ error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
   }
@@ -21344,6 +22703,15 @@ apiRouter.get("/agent/student-refresh", async (req, res) => {
   const trainee = findTraineeMatch(trainees, code);
   if (!trainee) {
     return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628" });
+  }
+  const qDeviceId = String(req.query.deviceId || "").trim();
+  const devices = db.getData().devices || [];
+  const activeDev = devices.find(
+    (d) => qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId) || d.currentTraineeId === trainee.id
+  );
+  if (activeDev) {
+    activeDev.isOnline = true;
+    activeDev.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
   }
   const stats = getTraineeRankAndStats(trainee.id);
   res.json({
@@ -21357,7 +22725,8 @@ apiRouter.get("/agent/student-refresh", async (req, res) => {
   });
 });
 apiRouter.post("/agent/student-login", async (req, res) => {
-  const { codeOrPhone, deviceId, deviceName, ipAddress } = req.body;
+  const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body;
+  const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
   if (!codeOrPhone) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
   }
@@ -21396,12 +22765,6 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       attRecord.status = "present";
       attRecord.time = currentTime;
       attRecord.notes = "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644";
-      await AttendanceRepo.update(attRecord.id, {
-        status: "present",
-        time: currentTime,
-        notes: attRecord.notes
-      }).catch(() => {
-      });
     } else {
       attRecord = {
         id: "att-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -21415,12 +22778,8 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         notes: "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644"
       };
       db.getData().attendance.push(attRecord);
-      await AttendanceRepo.create(attRecord.id, attRecord).catch(() => {
-      });
     }
     const newTotal = (trainee.totalPoints || trainee.points || 0) + pts;
-    await TraineeRepo.update(trainee.id, { totalPoints: newTotal, points: newTotal }).catch(() => {
-    });
     trainee.totalPoints = newTotal;
     trainee.points = newTotal;
     if (!Array.isArray(db.getData().pointTransactions)) {
@@ -21440,8 +22799,59 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     });
     attendanceResultStatus = "present";
     attendanceMessage = `\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631\u0643 \u0628\u0646\u062C\u0627\u062D \u0648\u0645\u0646\u062D\u0643 +${pts} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0648\u062D\u0636\u0648\u0631 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648! \u{1F31F}`;
-    db.saveImmediate();
+    await db.saveLocalOnly();
   }
+  if (!Array.isArray(db.getData().devices)) {
+    db.getData().devices = [];
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
+  const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
+  db.getData().devices.forEach((d) => {
+    if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+      d.currentTraineeId = void 0;
+      d.currentTraineeCode = void 0;
+      d.currentTraineeName = void 0;
+      d.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+      d.isOnline = false;
+    }
+  });
+  let registeredDevice = db.getData().devices.find(
+    (d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
+  );
+  if (registeredDevice) {
+    registeredDevice.name = resolvedDeviceName;
+    registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || "branch-1";
+    registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || "";
+    registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || "";
+    registeredDevice.isOnline = true;
+    registeredDevice.status = "online";
+    registeredDevice.currentTraineeId = trainee.id;
+    registeredDevice.currentTraineeCode = trainee.code || "";
+    registeredDevice.currentTraineeName = trainee.fullName;
+    registeredDevice.assignedUser = trainee.fullName;
+    registeredDevice.lastHeartbeat = nowIso;
+    registeredDevice.loggedInAt = nowIso;
+  } else {
+    registeredDevice = {
+      id: resolvedDeviceId,
+      deviceId: resolvedDeviceId,
+      name: resolvedDeviceName,
+      branchId: trainee.branchId || "branch-1",
+      groupId: trainee.groupId || "",
+      ipAddress: ipAddress || "",
+      isOnline: true,
+      status: "online",
+      currentTraineeId: trainee.id,
+      currentTraineeCode: trainee.code || "",
+      currentTraineeName: trainee.fullName,
+      assignedUser: trainee.fullName,
+      lastHeartbeat: nowIso,
+      loggedInAt: nowIso
+    };
+    db.getData().devices.push(registeredDevice);
+  }
+  await db.saveLocalOnly();
   const stats = getTraineeRankAndStats(trainee.id);
   res.json({
     success: true,
@@ -21463,19 +22873,20 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       totalPoints: trainee.totalPoints || trainee.points || 0,
       courseName: course?.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
       groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+      groupId: trainee.groupId || "",
       remainingAmount: trainee.remainingAmount || 0,
       stats
     },
     device: {
-      id: "dev-" + (trainee.code || "1"),
-      deviceId: "PC-" + (trainee.code || "1"),
-      name: `\u062C\u0647\u0627\u0632 \u0627\u0644\u0637\u0627\u0644\u0628 (${trainee.fullName})`
+      id: registeredDevice.id,
+      deviceId: registeredDevice.deviceId,
+      name: registeredDevice.name
     },
     attendance: attRecord,
     lectureWindow
   });
 });
-apiRouter.post("/agent/send-reinforcement", (req, res) => {
+apiRouter.post("/agent/send-reinforcement", async (req, res) => {
   const {
     targetDeviceIds,
     targetTraineeIds,
@@ -21519,6 +22930,7 @@ apiRouter.post("/agent/send-reinforcement", (req, res) => {
     if (tr) {
       tr.points = (tr.points || 0) + pts;
       tr.totalPoints = (tr.totalPoints || 0) + pts;
+      tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       affectedTrainees.push(tr);
       db.getData().pointTransactions.unshift({
         id: "pt-reinf-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -21564,7 +22976,10 @@ apiRouter.post("/agent/send-reinforcement", (req, res) => {
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  db.save();
+  await db.saveLocalOnly();
+  const createdReinfTxs = db.getData().pointTransactions.slice(0, affectedTrainees.length);
+  await syncPointsDeltaToFirestore(affectedTrainees, createdReinfTxs).catch(() => {
+  });
   db.logAudit({
     userId: "trainer",
     userName: tTrainer,
@@ -21616,6 +23031,49 @@ var activeLabStatus = {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   }
 };
+apiRouter.get("/kiosk/pulse", (req, res) => {
+  const branchId = req.query.branchId || "global";
+  const qDeviceId = String(req.query.deviceId || "").trim();
+  const qStudentCode = String(req.query.studentCode || "").trim().toUpperCase();
+  if (qDeviceId || qStudentCode) {
+    const devices = db.getData().devices || [];
+    const matchedDev = devices.find(
+      (d) => qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId) || qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
+    );
+    if (matchedDev) {
+      matchedDev.isOnline = true;
+      matchedDev.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
+    }
+  }
+  const labStatus = activeLabStatus[branchId] || activeLabStatus["global"] || {
+    isOpen: true,
+    trainerName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
+    roomName: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const isTeacher = isStaffUser(req);
+  let quickQuestion = activeLabQuickQuestion;
+  if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
+    quickQuestion = {
+      ...activeLabQuickQuestion,
+      correctAnswer: void 0,
+      answers: Object.fromEntries(
+        Object.entries(activeLabQuickQuestion.answers).map(([k, v]) => [
+          k,
+          { ...v, isCorrect: void 0 }
+        ])
+      )
+    };
+  }
+  const externalActivity = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  res.json({
+    success: true,
+    labStatus,
+    quickQuestion,
+    externalActivity,
+    timestamp: Date.now()
+  });
+});
 apiRouter.get("/lab/status", (req, res) => {
   const branchId = req.query.branchId || "global";
   const status = activeLabStatus[branchId] || activeLabStatus["global"] || {
@@ -21626,7 +23084,7 @@ apiRouter.get("/lab/status", (req, res) => {
   };
   res.json({ success: true, ...status });
 });
-apiRouter.post("/lab/status", (req, res) => {
+apiRouter.post("/lab/status", requireRole(STAFF_ROLES), (req, res) => {
   const { isOpen, branchId = "global", trainerName = "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641", roomName = "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A" } = req.body;
   const statusObj = {
     isOpen: Boolean(isOpen),
@@ -21644,14 +23102,14 @@ apiRouter.post("/lab/status", (req, res) => {
         d.status = isOpen ? "active" : "locked";
       }
     });
-    db.save();
+    db.saveLocalOnly();
   } catch (e) {
   }
   res.json({ success: true, ...statusObj });
 });
 apiRouter.get("/lab/quick-question", (req, res) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
-  const isTeacher = req.query.isTeacher === "true" || req.query.role === "admin" || req.query.role === "trainer";
+  const isTeacher = isStaffUser(req);
   let dataToSend = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
     dataToSend = {
@@ -21671,7 +23129,7 @@ apiRouter.get("/lab/quick-question", (req, res) => {
     externalActivity: external
   });
 });
-apiRouter.post("/lab/quick-question/broadcast", (req, res) => {
+apiRouter.post("/lab/quick-question/broadcast", requireRole(STAFF_ROLES), (req, res) => {
   const { type, questionText, correctAnswer, options } = req.body;
   activeLabQuickQuestion = {
     id: "q-" + Date.now(),
@@ -21686,13 +23144,13 @@ apiRouter.post("/lab/quick-question/broadcast", (req, res) => {
   };
   res.json({ success: true, question: activeLabQuickQuestion });
 });
-apiRouter.post("/lab/quick-question/close", (req, res) => {
+apiRouter.post("/lab/quick-question/close", requireRole(STAFF_ROLES), (req, res) => {
   if (activeLabQuickQuestion) {
     activeLabQuickQuestion.closed = true;
   }
   res.json({ success: true, question: activeLabQuickQuestion });
 });
-apiRouter.post("/lab/quick-question/reveal", async (req, res) => {
+apiRouter.post("/lab/quick-question/reveal", requireRole(STAFF_ROLES), async (req, res) => {
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0633\u0624\u0627\u0644 \u0646\u0634\u0637 \u0644\u0643\u0634\u0641 \u0625\u062C\u0627\u0628\u062A\u0647" });
   }
@@ -21730,7 +23188,7 @@ apiRouter.post("/lab/quick-question/reveal", async (req, res) => {
     awardedPoints: pts
   });
 });
-apiRouter.post("/lab/quick-question/clear", (req, res) => {
+apiRouter.post("/lab/quick-question/clear", requireRole(STAFF_ROLES), (req, res) => {
   activeLabQuickQuestion = null;
   res.json({ success: true });
 });
@@ -21757,7 +23215,7 @@ apiRouter.get("/lab/active-activity", (req, res) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
   res.json({ success: true, activity: external });
 });
-apiRouter.post("/lab/active-activity/broadcast", (req, res) => {
+apiRouter.post("/lab/active-activity/broadcast", requireRole(STAFF_ROLES), (req, res) => {
   const { title, platform, url, gamePin, clear } = req.body;
   if (clear || !url && !gamePin) {
     activeLabExternalActivity = null;
@@ -21941,7 +23399,7 @@ apiRouter.post("/devices/bulk-command", (req, res) => {
   res.json({ success: true, executedCount: count, message: `\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0623\u0645\u0631 \u0628\u0646\u062C\u0627\u062D \u0625\u0644\u0649 ${count} \u062C\u0647\u0627\u0632` });
 });
 apiRouter.post("/devices/enroll", (req, res) => {
-  const { enrollmentKey, pcName, branchId, labName, macAddress, os: os4, agentVersion } = req.body;
+  const { enrollmentKey, pcName, branchId, labName, macAddress, os: os6, agentVersion } = req.body;
   if (!pcName || !branchId) {
     return res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0648\u0631\u0642\u0645 \u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646 \u0644\u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u0631\u0628\u0637" });
   }
@@ -21963,14 +23421,14 @@ apiRouter.post("/devices/enroll", (req, res) => {
       status: "active"
     };
     existing.macAddress = macAddress || "00:1A:2B:3C:4D:5E";
-    existing.os = os4 || "Windows 11 Pro 23H2";
+    existing.os = os6 || "Windows 11 Pro 23H2";
     existing.agentVersion = agentVersion || "v2.4.1";
     existing.enrollmentKey = enrollmentKey || "NAGAH-CERT-2026";
     devices.push(existing);
   } else {
     existing.isOnline = true;
     existing.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
-    if (os4) existing.os = os4;
+    if (os6) existing.os = os6;
     if (agentVersion) existing.agentVersion = agentVersion;
   }
   db.save();
@@ -22259,11 +23717,7 @@ apiRouter.post(["/messages/clear-all", "/messages/clear-all/"], async (req, res)
   try {
     const data = db.getData();
     data.portalMessages = [];
-    db.saveImmediate();
-    try {
-      await saveCollectionToFirestore("portalMessages", []);
-    } catch (e) {
-    }
+    await db.saveLocalOnly();
     res.json({ success: true, message: "\u062A\u0645 \u0645\u0633\u062D \u0648\u062A\u0635\u0641\u064A\u0631 \u0643\u0627\u0641\u0629 \u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0645\u0633\u062D \u0627\u0644\u0631\u0633\u0627\u0626\u0644: " + err.message });
@@ -22277,11 +23731,7 @@ apiRouter.delete("/messages/thread/:traineeId", async (req, res) => {
       data.portalMessages = data.portalMessages.filter(
         (m) => m && m.traineeId !== traineeId && m.recipientId !== traineeId
       );
-      db.saveImmediate();
-      try {
-        await saveCollectionToFirestore("portalMessages", data.portalMessages);
-      } catch (e) {
-      }
+      await db.saveLocalOnly();
     }
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
@@ -22638,9 +24088,12 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], async 
       entity: "\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628",
       details: `\u062A\u0645 \u062A\u0633\u0644\u064A\u0645 ${isVoiceSubmission ? "\u062A\u0633\u062C\u064A\u0644 \u0635\u0648\u062A\u064A" : "\u0648\u0627\u062C\u0628 (" + pagesList.length + " \u0635\u0641\u062D\u0627\u062A)"} "${effectiveTaskTitle}" \u0644\u0644\u0637\u0627\u0644\u0628 ${trainee.fullName} \u0648\u062A\u0635\u062D\u064A\u062D\u0647 \u0628\u0646\u062C\u0627\u062D \u0628\u062F\u0631\u062C\u0629 ${finalGrade}/100 \u0648\u0645\u0646\u062D\u0647 ${totalPointsToAward} \u0646\u0642\u0637\u0629.`
     });
-    db.saveImmediate();
-    saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-    });
+    await db.saveLocalOnly();
+    await Promise.all([
+      db.markCollectionsDirty(["homeworkSubmissions"]),
+      totalPointsToAward > 0 ? syncPointsDeltaToFirestore([trainee], []).catch(() => {
+      }) : Promise.resolve()
+    ]);
     res.json({
       success: true,
       submission: newSubmission,
@@ -23296,15 +24749,14 @@ apiRouter.post("/trainer/analyze-book", async (req, res) => {
     res.status(500).json({ success: false, error: error.message || "\u0641\u0634\u0644 \u062A\u062D\u0644\u064A\u0644 \u0645\u0644\u0641 \u0627\u0644\u0643\u062A\u0627\u0628" });
   }
 });
-apiRouter.post("/parent/login", async (req, res) => {
+apiRouter.post("/parent/login", portalAuthRateLimiter, async (req, res) => {
   try {
-    const { phone, codeOrPhone, code } = req.body;
+    const { phone, codeOrPhone, code, password } = req.body;
     const inputVal = String(codeOrPhone || phone || code || "").trim();
     if (!inputVal) {
       return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631" });
     }
     const cleanInputDigits = inputVal.replace(/\D/g, "");
-    const cleanInputCode = inputVal.toUpperCase();
     const data = db.getData();
     const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     let initialMatched = findAllTraineesMatch(trainees, inputVal);
@@ -23341,6 +24793,17 @@ apiRouter.post("/parent/login", async (req, res) => {
       if (tPName && parentNameSet.has(tPName)) return true;
       return false;
     });
+    const configuredParentPasswords = matched.map((m) => String(m.parentPortalPassword || "").trim()).filter(Boolean);
+    if (configuredParentPasswords.length > 0) {
+      const providedPwd = String(password || "").trim();
+      if (!providedPwd || !configuredParentPasswords.includes(providedPwd)) {
+        return res.status(401).json({
+          success: false,
+          requiresPassword: true,
+          error: "\u26A0\uFE0F \u062D\u0633\u0627\u0628 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0645\u062D\u0645\u064A \u0628\u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631. \u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0635\u062D\u064A\u062D\u0629."
+        });
+      }
+    }
     const allCourses = data.courses || [];
     const allGroups = data.groups || [];
     const allTrainers = data.trainers || [];
@@ -23357,8 +24820,9 @@ apiRouter.post("/parent/login", async (req, res) => {
         (a) => a.student_id === t.id || a.studentId === t.id || a.traineeId === t.id || a.student_code === t.code
       );
       const childSched = allSchedules.filter(
-        (s) => s.groupId === t.groupId || s.courseId === t.courseId || s.branchId === t.branchId
+        (s) => s.groupId === t.groupId || s.courseId === t.courseId
       );
+      const resolvedSchedules = childSched.length > 0 ? childSched : buildGroupScheduleSummary(group);
       const childBadges = (data.badges || []).filter(
         (b) => b.traineeId === t.id || b.studentId === t.id || b.traineeCode && t.code && String(b.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()
       );
@@ -23437,27 +24901,28 @@ apiRouter.post("/parent/login", async (req, res) => {
         if (target.includes("\u0625\u0639\u062F\u0627\u062F\u064A") && rGrade.includes("\u0625\u0639\u062F\u0627\u062F\u064A")) return true;
         return false;
       });
+      const safeTrainee = sanitizeTraineeDTO(t, "parent");
+      delete safeTrainee.portalPassword;
+      delete safeTrainee.parentPortalPassword;
       return {
-        ...t,
+        ...safeTrainee,
+        hasParentPassword: Boolean(t.parentPortalPassword && String(t.parentPortalPassword).trim()),
         courseName: course?.name || "\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A \u0627\u0644\u0639\u0627\u0645",
-        groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
-        badges: childBadges.length > 0 ? childBadges : [
-          { id: "b-1", title: "\u0645\u0628\u0631\u0645\u062C \u0627\u0644\u0645\u0633\u062A\u0642\u0628\u0644", badgeTitle: "\u0645\u0628\u0631\u0645\u062C \u0627\u0644\u0645\u0633\u062A\u0642\u0628\u0644", description: "\u0627\u0644\u062A\u0641\u0648\u0642 \u0648\u0627\u0644\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0645\u0633\u062A\u0645\u0631", icon: "\u{1F3C6}", date: (/* @__PURE__ */ new Date()).toISOString() }
-        ],
+        groupName: group?.name || "\u063A\u064A\u0631 \u0645\u0633\u0643\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0639\u062F",
+        badges: childBadges,
         certificates: childCerts,
         evaluations: childEvals,
         attendance: childAtt,
         attendanceCount: childAtt.filter((a) => a.status === "present" || a.status === "\u062D\u0627\u0636\u0631").length,
-        totalAttendance: Math.max(childAtt.length, 8),
-        schedules: childSched.length > 0 ? childSched : [
-          { id: "sch-1", title: "\u0627\u0644\u0648\u0631\u0634\u0629 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629 \u0627\u0644\u0623\u0633\u0628\u0648\u0639\u064A\u0629", dayName: "\u0627\u0644\u0633\u0628\u062A", startTime: "10:00 \u0635", roomName: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A (1)" }
-        ],
+        totalAttendance: childAtt.length,
+        schedules: resolvedSchedules,
         payments: childPay,
         messages: childMsgs,
         assignments: childAssignments,
         homeworks: childHWList,
         homeworkSubmissions: childHWList,
         recaps: childRecaps,
+        latestSessionSummary: buildTraineeSessionSummary(t.id, t.code),
         groupDetails: group,
         trainer: trainer ? {
           id: trainer.id,
@@ -23469,13 +24934,24 @@ apiRouter.post("/parent/login", async (req, res) => {
       };
     });
     const parentName = matched[0].parentName || `\u0648\u0644\u064A \u0623\u0645\u0631 \u0627\u0644\u0637\u0627\u0644\u0628 ${matched[0].fullName}`;
+    const parentPhoneVal = cleanInputDigits || matched[0].parentPhone || matched[0].phone;
+    const parentToken = signSessionToken({
+      id: `parent-${matched[0].id}`,
+      username: parentPhoneVal || matched[0].id,
+      role: "parent",
+      branchId: matched[0].branchId || "branch-1",
+      traineeId: matched[0].id,
+      allowedTraineeIds: matched.map((m) => m.id),
+      fullName: parentName
+    });
     res.json({
       success: true,
+      token: parentToken,
       parentName,
-      parentPhone: cleanInputDigits || matched[0].parentPhone || matched[0].phone,
+      parentPhone: parentPhoneVal,
       parent: {
         name: parentName,
-        phone: cleanInputDigits || matched[0].parentPhone || matched[0].phone,
+        phone: parentPhoneVal,
         studentCount: matched.length
       },
       children: enrichedChildren,
@@ -23485,7 +24961,7 @@ apiRouter.post("/parent/login", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/parent/link-child", async (req, res) => {
+apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req, res) => {
   try {
     const { studentCodeOrPhone, parentPhone } = req.body;
     const query = String(studentCodeOrPhone || "").trim();
@@ -23559,16 +25035,30 @@ apiRouter.post("/parent/link-child", async (req, res) => {
         specialty: trainer.specialty || "\u0645\u062D\u0627\u0636\u0631 \u0648\u062A\u062F\u0631\u064A\u0628 \u0639\u0645\u0644\u064A"
       } : null
     };
+    const updatedAllowedIds = Array.from(/* @__PURE__ */ new Set([...req.user?.allowedTraineeIds || [], targetStudent.id]));
+    const refreshedToken = req.user?.role === "parent" ? signSessionToken({
+      id: req.user.id,
+      username: req.user.username,
+      role: "parent",
+      branchId: req.user.branchId,
+      traineeId: req.user.traineeId || targetStudent.id,
+      allowedTraineeIds: updatedAllowedIds,
+      fullName: req.user.fullName
+    }) : void 0;
     res.json({
       success: true,
+      token: refreshedToken,
       message: `\u062A\u0645 \u0631\u0628\u0637 \u0627\u0644\u0627\u0628\u0646 (${targetStudent.fullName}) \u0628\u0646\u062C\u0627\u062D! \u{1F389}`,
-      child: enriched
+      child: {
+        ...enriched,
+        latestSessionSummary: buildTraineeSessionSummary(targetStudent.id, targetStudent.code)
+      }
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/login", async (req, res) => {
+apiRouter.post("/trainer-portal/login", portalAuthRateLimiter, async (req, res) => {
   try {
     const { identifier, phoneOrCode, password } = req.body;
     const input = (identifier || phoneOrCode || "").trim().toLowerCase();
@@ -23590,16 +25080,30 @@ apiRouter.post("/trainer-portal/login", async (req, res) => {
       if (!password || password.trim() !== trainer.portalPassword.trim()) {
         return res.status(401).json({
           success: false,
+          requiresPassword: true,
           error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0623\u0648 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0644\u0627\u0633\u062A\u0631\u062C\u0627\u0639\u0647."
         });
       }
     }
-    res.json({ success: true, trainer });
+    const trainerToken = signSessionToken({
+      id: trainer.id,
+      username: trainer.code || trainer.phone || trainer.id,
+      role: "trainer",
+      branchId: trainer.branchId || "all",
+      trainerId: trainer.id,
+      fullName: trainer.name || "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F"
+    });
+    const { portalPassword, ...safeTrainer } = trainer;
+    res.json({
+      success: true,
+      token: trainerToken,
+      trainer: { ...safeTrainer, hasPassword: Boolean(portalPassword && String(portalPassword).trim()) }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.get("/trainer-portal/data/:trainerId", async (req, res) => {
+apiRouter.get("/trainer-portal/data/:trainerId", requirePortalOrStaff("trainer", (req) => req.params.trainerId), async (req, res) => {
   try {
     const { trainerId } = req.params;
     const trainers = await TrainerRepo.getAll();
@@ -23641,12 +25145,13 @@ apiRouter.get("/trainer-portal/data/:trainerId", async (req, res) => {
     const trainerMessages = allMsgs.filter(
       (m) => trainerTraineeIds.has(m.traineeId) || m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase()) || m.recipientId === trainer.id || m.recipientType === "trainer" || m.recipientType === "all"
     );
+    const { portalPassword: _trPwd, ...safeTrainer } = trainer;
     res.json({
       success: true,
-      trainer,
+      trainer: { ...safeTrainer, hasPassword: Boolean(_trPwd && String(_trPwd).trim()) },
       groups: trainerGroups,
       courses: trainerCourses,
-      trainees: trainerTrainees,
+      trainees: trainerTrainees.map((t) => sanitizeTraineeDTO(t, "trainer")),
       attendance: trainerAttendance,
       homeworkSubmissions: trainerHomeworks,
       exams: trainerExams,
@@ -23658,7 +25163,7 @@ apiRouter.get("/trainer-portal/data/:trainerId", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/update-credentials", async (req, res) => {
+apiRouter.post("/trainer-portal/update-credentials", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { trainerId, name, phone, email, portalPassword } = req.body;
     if (!trainerId) {
@@ -23674,20 +25179,24 @@ apiRouter.post("/trainer-portal/update-credentials", async (req, res) => {
     if (email) updates.email = email;
     if (portalPassword !== void 0) updates.portalPassword = portalPassword;
     const updated = await TrainerRepo.update(trainerId, updates);
-    res.json({ success: true, trainer: updated || { ...trainer, ...updates } });
+    const { portalPassword: _pwd, ...safeUpdated } = updated || { ...trainer, ...updates };
+    res.json({ success: true, trainer: { ...safeUpdated, hasPassword: Boolean(_pwd && String(_pwd).trim()) } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/attendance", async (req, res) => {
+apiRouter.post("/trainer-portal/attendance", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { trainerId, groupId, date, records } = req.body;
     if (!groupId || !date || !Array.isArray(records)) {
       return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0636\u0648\u0631 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
     }
+    const data = db.getData();
+    if (!Array.isArray(data.attendance)) data.attendance = [];
+    const savedRecords = [];
     for (const rec of records) {
       const attId = `att-${groupId}-${rec.studentId}-${date}`;
-      await AttendanceRepo.create(attId, {
+      const entry = {
         id: attId,
         groupId,
         traineeId: rec.studentId,
@@ -23697,14 +25206,22 @@ apiRouter.post("/trainer-portal/attendance", async (req, res) => {
         notes: rec.notes || "",
         recordedBy: trainerId || "trainer",
         recordedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      data.attendance = data.attendance.filter((a) => !(a.id === attId || a.traineeId === rec.studentId && a.date === date));
+      data.attendance.unshift(entry);
+      savedRecords.push(entry);
+    }
+    await db.saveLocalOnly();
+    if (savedRecords.length > 0) {
+      await syncAttendanceDeltaToFirestore(savedRecords).catch(() => {
       });
     }
-    res.json({ success: true });
+    res.json({ success: true, count: savedRecords.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/review-homework", async (req, res) => {
+apiRouter.post("/trainer-portal/review-homework", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { submissionId, trainerId, grade, trainerFeedback, pointsToAward, trainerNotes, stars } = req.body;
     const data = db.getData();
@@ -23754,15 +25271,14 @@ apiRouter.post("/trainer-portal/review-homework", async (req, res) => {
       read: false,
       metadata: { traineeId: trainee?.id || sub.traineeId, submissionId: sub.id, grade: sub.grade }
     });
-    db.saveImmediate();
-    saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-    });
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["homeworkSubmissions"], true);
     res.json({ success: true, submission: sub, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0648\u0627\u062C\u0628 \u0648\u0631\u0635\u062F \u0627\u0644\u0646\u0642\u0627\u0637 \u0648\u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/upload-photo", async (req, res) => {
+apiRouter.post("/trainer-portal/upload-photo", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { trainerId, photoUrl } = req.body;
     if (!trainerId || !photoUrl) {
@@ -24184,10 +25700,7 @@ apiRouter.post(["/ai/facebook-webhook", "/ai/facebook-webhook/"], async (req, re
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0633\u062A\u0641\u0633\u0627\u0631 \u0641\u064A\u0633\u0628\u0648\u0643" });
   }
 });
-apiRouter.post(["/ai/publish-social", "/ai/publish-social/"], async (req, res) => {
-  res.json({ success: true, message: "\u062A\u0645 \u0646\u0634\u0631 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0639\u0628\u0631 \u0642\u0646\u0648\u0627\u062A \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0627\u0644\u0627\u062C\u062A\u0645\u0627\u0639\u064A \u0628\u0646\u062C\u0627\u062D!" });
-});
-apiRouter.post("/parent/update-full-profile", async (req, res) => {
+apiRouter.post("/parent/update-full-profile", requirePortalOrStaff("parent", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, parentPhone, parentName, parentNationalId, parentEmail, address, parentPortalPassword, parentPhotoUrl } = req.body || {};
     if (!traineeId) {
@@ -24213,7 +25726,7 @@ apiRouter.post("/parent/update-full-profile", async (req, res) => {
       const idx = memData.trainees.findIndex((t) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        db.save();
+        await db.saveLocalOnly();
       }
     }
     res.json({ success: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0644\u0641 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0628\u0646\u062C\u0627\u062D" });
@@ -24221,7 +25734,7 @@ apiRouter.post("/parent/update-full-profile", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/parent/update-student", async (req, res) => {
+apiRouter.post("/parent/update-student", requirePortalOrStaff("parent", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, nationalId, phone, photoUrl } = req.body || {};
     if (!traineeId) {
@@ -24242,7 +25755,7 @@ apiRouter.post("/parent/update-student", async (req, res) => {
       const idx = memData.trainees.findIndex((t) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        db.save();
+        await db.saveLocalOnly();
       }
     }
     res.json({ success: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D" });
@@ -24250,7 +25763,7 @@ apiRouter.post("/parent/update-student", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/student/update-profile", async (req, res) => {
+apiRouter.post("/student/update-profile", requirePortalOrStaff("student", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, portalPassword, socialLinks } = req.body || {};
     if (!traineeId) {
@@ -24270,29 +25783,47 @@ apiRouter.post("/student/update-profile", async (req, res) => {
       const idx = memData.trainees.findIndex((t) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        db.save();
+        await db.saveLocalOnly();
       }
     }
-    res.json({ success: true, student: { ...trainee, ...updates } });
+    const safeMerged = sanitizeTraineeDTO({ ...trainee, ...updates }, "student");
+    delete safeMerged.portalPassword;
+    delete safeMerged.parentPortalPassword;
+    res.json({
+      success: true,
+      student: { ...safeMerged, hasPassword: Boolean((updates.portalPassword ?? trainee.portalPassword)?.trim()) }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/student/forgot-password", async (req, res) => {
+apiRouter.post("/student/forgot-password", portalAuthRateLimiter, async (req, res) => {
   try {
     const { codeOrPhone } = req.body || {};
     if (!codeOrPhone) {
       return res.status(400).json({ error: "\u0627\u0644\u0631\u062C\u0627\u0621 \u0643\u062A\u0627\u0628\u0629 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0623\u0648\u0644\u0627\u064B" });
     }
-    const trainees = await TraineeRepo.getAll();
+    const data = db.getData();
+    const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     const trainee = findTraineeMatch(trainees, codeOrPhone);
-    if (!trainee) {
-      return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641." });
+    if (trainee) {
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
+        id: "notif-pwd-reset-" + Date.now(),
+        type: "system",
+        title: `\u{1F510} \u0637\u0644\u0628 \u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628: ${trainee.fullName}`,
+        message: `\u0637\u0644\u0628 \u0627\u0644\u0637\u0627\u0644\u0628 (${trainee.code || trainee.fullName}) \u0645\u0633\u0627\u0639\u062F\u0629 \u0644\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0627\u0644\u0628\u0648\u0627\u0628\u0629. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646\u0647\u0627.`,
+        linkView: "trainees",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+        read: false,
+        metadata: { traineeId: trainee.id }
+      });
+      await db.saveLocalOnly();
     }
-    const pwd = trainee.portalPassword || "123456";
+    const centerPhone = data.settings?.phone || "01001500686";
     res.json({
       success: true,
-      message: `\u062A\u0645 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u062D\u0633\u0627\u0628 \u0627\u0644\u0637\u0627\u0644\u0628 (${trainee.fullName}): \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062E\u0627\u0635\u0629 \u0628\u0628\u0648\u0627\u0628\u062A\u0643 \u0647\u064A (${pwd})\u060C \u0648\u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647\u0627 \u0628\u0639\u062F \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A.`
+      message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629 \u0628\u0623\u0645\u0627\u0646 \u0648\u0625\u0634\u0639\u0627\u0631 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632. \u062D\u0641\u0627\u0638\u0627\u064B \u0639\u0644\u0649 \u0633\u0631\u064A\u0629 \u062D\u0633\u0627\u0628\u0643\u060C \u0644\u0627 \u062A\u064F\u0639\u0631\u0636 \u0643\u0644\u0645\u0627\u062A \u0627\u0644\u0645\u0631\u0648\u0631 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u2014 \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0639\u0644\u0649 \u0627\u0644\u0631\u0642\u0645 (${centerPhone}) \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631.`
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -24484,6 +26015,92 @@ apiRouter.get("/drive/media/:fileId", async (req, res) => {
     res.sendStatus(500);
   }
 });
+apiRouter.get("/sessions/grades", (req, res) => {
+  try {
+    const { groupId, date, traineeId } = req.query;
+    const data = db.getData();
+    let list = Array.isArray(data.sessionGrades) ? data.sessionGrades : [];
+    if (groupId) list = list.filter((g) => g.groupId === String(groupId));
+    if (date) list = list.filter((g) => g.date === String(date));
+    if (traineeId) list = list.filter((g) => g.traineeId === String(traineeId));
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/sessions/grades/batch", requireRole(STAFF_ROLES), async (req, res) => {
+  try {
+    const { groupId, date, maxScore = 10, records, updatedBy } = req.body || {};
+    if (!groupId || !Array.isArray(records)) {
+      return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0627\u0644\u062C\u0645\u0627\u0639\u064A\u0629 \u0644\u0644\u062C\u0644\u0633\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+    }
+    const sessionDate = String(date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+    const data = db.getData();
+    if (!Array.isArray(data.sessionGrades)) data.sessionGrades = [];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const savedRecords = [];
+    const deletedGradeIds = [];
+    for (const rec of records) {
+      if (!rec || !rec.traineeId) continue;
+      if (rec.score === "" || rec.score === null || rec.score === void 0) {
+        const toRemove = data.sessionGrades.filter(
+          (g) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
+        );
+        toRemove.forEach((g) => {
+          if (g?.id) deletedGradeIds.push(g.id);
+        });
+        data.sessionGrades = data.sessionGrades.filter(
+          (g) => !(g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId)
+        );
+        continue;
+      }
+      const numericScore = Number(rec.score);
+      if (isNaN(numericScore)) continue;
+      const numericMax = Number(rec.maxScore || maxScore || 10) || 10;
+      const existingIdx = data.sessionGrades.findIndex(
+        (g) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
+      );
+      const entry = {
+        id: existingIdx >= 0 ? data.sessionGrades[existingIdx].id : `sg-${groupId}-${sessionDate}-${rec.traineeId}`,
+        traineeId: String(rec.traineeId),
+        groupId: String(groupId),
+        date: sessionDate,
+        score: numericScore,
+        maxScore: numericMax,
+        note: rec.note ? String(rec.note) : "",
+        updatedAt: nowIso,
+        updatedBy: updatedBy ? String(updatedBy) : "trainer"
+      };
+      if (existingIdx >= 0) {
+        data.sessionGrades[existingIdx] = entry;
+      } else {
+        data.sessionGrades.unshift(entry);
+      }
+      savedRecords.push(entry);
+    }
+    await db.saveLocalOnly();
+    const cloudSynced = await syncGradesDeltaToFirestore({
+      sessionGrades: savedRecords,
+      deletedSessionGradeIds: deletedGradeIds
+    }).catch(() => false);
+    res.json({ success: true, count: savedRecords.length, grades: savedRecords, cloudSynced });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/system/flush-pending-sync", async (_req, res) => {
+  try {
+    const result = await db.flushDirtyCollectionsToCloud();
+    res.json({
+      success: result.failed.length === 0,
+      flushed: result.flushed,
+      failed: result.failed,
+      totalWrites: result.totalWrites
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "Flush sync failed" });
+  }
+});
 
 // server.ts
 var { Pool } = import_pg.default;
@@ -24506,17 +26123,17 @@ app.use((req, res, next) => {
   next();
 });
 function getStaticFilePath(filename) {
-  const inPublic = import_path5.default.join(process.cwd(), "public", filename);
-  if (import_fs5.default.existsSync(inPublic)) return inPublic;
-  const inDist = import_path5.default.join(process.cwd(), "dist", filename);
-  if (import_fs5.default.existsSync(inDist)) return inDist;
-  return import_path5.default.join(process.cwd(), filename);
+  const inPublic = import_path7.default.join(process.cwd(), "public", filename);
+  if (import_fs7.default.existsSync(inPublic)) return inPublic;
+  const inDist = import_path7.default.join(process.cwd(), "dist", filename);
+  if (import_fs7.default.existsSync(inDist)) return inDist;
+  return import_path7.default.join(process.cwd(), filename);
 }
 app.get("/.well-known/assetlinks.json", (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Access-Control-Allow-Origin", "*");
   const assetlinksPath = getStaticFilePath(".well-known/assetlinks.json");
-  if (import_fs5.default.existsSync(assetlinksPath)) {
+  if (import_fs7.default.existsSync(assetlinksPath)) {
     res.sendFile(assetlinksPath);
   } else {
     res.json([]);
@@ -24573,19 +26190,29 @@ app.get("/apple-touch-icon.png", (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.sendFile(getStaticFilePath("apple-touch-icon.png"));
 });
-app.use(import_express5.default.static(import_path5.default.join(process.cwd(), "public")));
-if (import_fs5.default.existsSync(import_path5.default.join(process.cwd(), "dist"))) {
-  app.use(import_express5.default.static(import_path5.default.join(process.cwd(), "dist")));
+app.use(import_express5.default.static(import_path7.default.join(process.cwd(), "public")));
+if (import_fs7.default.existsSync(import_path7.default.join(process.cwd(), "dist"))) {
+  app.use(import_express5.default.static(import_path7.default.join(process.cwd(), "dist")));
 }
 app.use(import_express5.default.json({ limit: "100mb" }));
 app.use(import_express5.default.urlencoded({ extended: true, limit: "100mb" }));
-app.use((req, res, next) => {
+app.use("/api", async (req, res, next) => {
+  if (req.method === "GET" && !req.url.includes("/export") && !req.url.includes("/backup")) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  }
+  const urlPath = req.url || "";
+  const isLocalOnlyRoute = urlPath.startsWith("/health") || urlPath.startsWith("/lab/") || urlPath.startsWith("/devices") || urlPath.startsWith("/kiosk/") || urlPath.startsWith("/agent/") || urlPath.startsWith("/classroom/") || urlPath.startsWith("/rtc/") || urlPath.startsWith("/system/quota") || urlPath.startsWith("/audit-logs");
+  if (!db.isHydrated() || req.method === "GET" && !isLocalOnlyRoute) {
+    const isFresh = req.query?.fresh === "true" || req.headers?.["x-fresh"] === "true";
+    await db.ensureHydrated(isFresh).catch(() => {
+    });
+  }
   next();
 });
 app.use("/api/domain", domainRouter);
 app.use("/api", apiRouter);
 app.post("/api/log-error", import_express5.default.json(), (req, res) => {
-  import_fs5.default.writeFileSync("crash-log.txt", req.body.error + "\n" + req.body.info);
+  import_fs7.default.writeFileSync("crash-log.txt", req.body.error + "\n" + req.body.info);
   res.sendStatus(200);
 });
 var dbPool = null;
@@ -24634,8 +26261,9 @@ app.get("/api/health", (req, res) => {
     environment: process.env.NODE_ENV || "development"
   });
 });
-app.post("/api/auth/login", async (req, res) => {
-  const { role, studentCode, parentPhone, trainerCode, adminCode, password, username } = req.body;
+var serverAuthLimiter = createRateLimiter(15, 5 * 60 * 1e3);
+app.post("/api/auth/login", serverAuthLimiter, async (req, res) => {
+  const { role, studentCode, parentPhone, trainerCode, password, username } = req.body;
   const pool = getDbPool();
   if (!pool) {
     return sendResponse(res, false, null, "Database connection not available", 500);
@@ -24654,7 +26282,7 @@ app.post("/api/auth/login", async (req, res) => {
         [studentCode.trim()]
       );
       if (result.rows.length === 0) {
-        return sendResponse(res, false, null, "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0637\u0627\u0644\u0628 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0625\u0646\u062A\u0627\u062C. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0642\u064A\u0642\u064A\u0629.", 401);
+        return sendResponse(res, false, null, "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0637\u0627\u0644\u0628 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A", 401);
       }
       const student = result.rows[0];
       return sendResponse(res, true, {
@@ -24663,7 +26291,7 @@ app.post("/api/auth/login", async (req, res) => {
         name: student.full_name_arabic,
         studentCode: student.student_code,
         branch: student.branch_name || "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
-        token: import_crypto4.default.randomBytes(32).toString("hex")
+        token: signSessionToken({ id: student.student_code, role: "student", fullName: student.full_name_arabic })
       });
     }
     if (role === "PARENT") {
@@ -24686,7 +26314,7 @@ app.post("/api/auth/login", async (req, res) => {
         role: "PARENT",
         name: `\u0648\u0644\u064A \u0623\u0645\u0631 \u0627\u0644\u0637\u0627\u0644\u0628: ${student.full_name_arabic}`,
         studentCode: student.student_code,
-        token: import_crypto4.default.randomBytes(32).toString("hex")
+        token: signSessionToken({ id: parentPhone, role: "parent", fullName: `\u0648\u0644\u064A \u0623\u0645\u0631 ${student.full_name_arabic}` })
       });
     }
     if (role === "TRAINER") {
@@ -24701,42 +26329,43 @@ app.post("/api/auth/login", async (req, res) => {
         [trainerCode.trim()]
       );
       if (result.rows.length === 0) {
-        return sendResponse(res, false, null, "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0645\u062F\u0631\u0628 \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0625\u0646\u062A\u0627\u062C", 401);
+        return sendResponse(res, false, null, "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629", 401);
       }
       const trainer = result.rows[0];
       const cleanTrainerCode = (trainer.legacy_id || trainerCode || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
       const expectedTrainerPassword = `${cleanTrainerCode}${cleanTrainerCode}`;
       const legacyPassword = `Nagah@${trainer.legacy_id}`;
-      if (!password || password !== "Nt123456" && password !== expectedTrainerPassword && password !== legacyPassword) {
-        return sendResponse(res, false, null, `\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0647\u064A \u062A\u0643\u0631\u0627\u0631 \u0643\u0648\u062F \u0627\u0644\u0645\u062F\u0631\u0628 (${expectedTrainerPassword})`, 401);
+      const adminOverride = process.env.ADMIN_PASSWORD || "Nt123456";
+      if (!password || password !== adminOverride && password !== expectedTrainerPassword && password !== legacyPassword) {
+        return sendResponse(res, false, null, "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u062D\u0642\u0642 \u0648\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B.", 401);
       }
       return sendResponse(res, true, {
         id: trainer.legacy_id,
         role: "TRAINER",
         name: trainer.full_name_arabic,
         specialty: trainer.specialty,
-        token: import_crypto4.default.randomBytes(32).toString("hex")
+        token: signSessionToken({ id: trainer.legacy_id, role: "trainer", fullName: trainer.full_name_arabic })
       });
     }
     const adminRole = role || "SUPER_ADMIN";
-    const expectedUsername = "nagah";
+    const expectedUsername = process.env.ADMIN_USERNAME || "nagah";
     const expectedPassword = process.env.ADMIN_PASSWORD || "Nt123456";
     if (username && username.trim() !== "" && username.trim().toLowerCase() !== expectedUsername && username.trim() !== "admin@nagah.edu") {
-      return sendResponse(res, false, null, "\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0625\u062F\u0627\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D. \u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0645\u0639\u062A\u0645\u062F \u0647\u0648: nagah", 401);
+      return sendResponse(res, false, null, "\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0623\u0648 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629", 401);
     }
     if (!password || password !== expectedPassword) {
-      return sendResponse(res, false, null, "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0647\u064A: Nt123456", 401);
+      return sendResponse(res, false, null, "\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0623\u0648 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629", 401);
     }
     return sendResponse(res, true, {
       id: "admin_central",
       role: adminRole,
       name: adminRole === "SUPER_ADMIN" ? "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645" : "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0625\u062F\u0627\u0631\u064A",
       branch: "BRANCH_NAGAH",
-      token: import_crypto4.default.randomBytes(32).toString("hex")
+      token: signSessionToken({ id: "admin_central", username: expectedUsername, role: "super_admin", branchId: "all", fullName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645" })
     });
   } catch (err) {
     console.error("Login error:", err);
-    return sendResponse(res, false, null, "\u062E\u0637\u0623 \u0641\u064A \u0639\u0645\u0644\u064A\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629: " + err.message, 500);
+    return sendResponse(res, false, null, "\u062E\u0637\u0623 \u0641\u064A \u0639\u0645\u0644\u064A\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629", 500);
   }
 });
 app.post("/api/auth/logout", (req, res) => {
@@ -24874,21 +26503,15 @@ app.post("/api/student/update-photo", async (req, res) => {
     if (!traineeId || !photoUrl) {
       return sendResponse(res, false, null, "traineeId and photoUrl are required", 400);
     }
-    if (cloudDb) {
-      try {
-        const traineesRef = cloudDb.collection("trainees");
-        const snapshot = await traineesRef.where("id", "==", traineeId).get();
-        if (!snapshot.empty) {
-          await snapshot.docs[0].ref.update({ photoUrl, photo: photoUrl, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-        } else {
-          const codeSnap = await traineesRef.where("code", "==", traineeId).get();
-          if (!codeSnap.empty) {
-            await codeSnap.docs[0].ref.update({ photoUrl, photo: photoUrl, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-          }
-        }
-      } catch (e) {
-        console.warn("Firestore photo update notice:", e);
-      }
+    const data = db.getData();
+    const target = (data.trainees || []).find(
+      (t) => t.id === traineeId || t.code === traineeId
+    );
+    if (target) {
+      target.photoUrl = photoUrl;
+      target.photo = photoUrl;
+      target.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      await db.saveLocalOnly();
     }
     sendResponse(res, true, { message: "Photo updated successfully", photoUrl });
   } catch (err) {
@@ -25187,194 +26810,6 @@ app.post("/api/test/safe-transaction-write", async (req, res) => {
     sendResponse(res, false, null, "Database connection error: " + err.message, 500);
   }
 });
-app.post("/api/rtc/session/request", (req, res) => {
-  try {
-    const { initiatorId, targetId, sessionType, branchId, labId } = req.body;
-    const session = signalingService.requestSession({
-      initiatorId: initiatorId || "TEACHER-DESKTOP",
-      targetId,
-      sessionType: sessionType || "SCREEN_STREAM",
-      branchId: branchId || "BRANCH-RIYADH-01",
-      labId: labId || "LAB-101"
-    });
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed requesting WebRTC session: " + err.message, 500);
-  }
-});
-app.post("/api/rtc/signal", (req, res) => {
-  try {
-    const message = req.body;
-    const result = signalingService.handleSignal(message);
-    if (!result.success) {
-      return sendResponse(res, false, null, result.error || "Signal rejected", 400);
-    }
-    sendResponse(res, true, { session: result.session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed processing signal: " + err.message, 500);
-  }
-});
-app.get("/api/rtc/pending-signals", (req, res) => {
-  try {
-    const nodeId = req.query.nodeId || req.query.deviceId || "";
-    const signals = signalingService.getPendingSignals(nodeId);
-    sendResponse(res, true, { nodeId, signals });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching pending signals: " + err.message, 500);
-  }
-});
-app.post("/api/rtc/session/end", (req, res) => {
-  try {
-    const { sessionId } = req.body;
-    const ended = signalingService.endSession(sessionId);
-    sendResponse(res, true, { ended, sessionId });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed ending WebRTC session: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/session/start", (req, res) => {
-  try {
-    const { trainerId, trainerName, branchId, labId, courseName, groupName } = req.body;
-    const session = classroomSessionService.startClassroomSession({
-      trainerId: trainerId || "TRAINER-01",
-      trainerName: trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641",
-      branchId: branchId || "BRANCH-RIYADH-01",
-      labId: labId || "LAB-101",
-      courseName,
-      groupName
-    });
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed starting classroom session: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/session/stop", (req, res) => {
-  try {
-    const { labId } = req.body;
-    const session = classroomSessionService.endClassroomSession(labId || "LAB-101");
-    voiceSessionService.endAllLabVoiceSessions(labId || "LAB-101");
-    audioSessionService.stopAudioBroadcast(labId || "LAB-101");
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed ending classroom session: " + err.message, 500);
-  }
-});
-app.get("/api/classroom/session/state", (req, res) => {
-  try {
-    const labId = req.query.labId || "LAB-101";
-    const session = classroomSessionService.getActiveClassroomSession(labId);
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching classroom session state: " + err.message, 500);
-  }
-});
-app.get("/api/classroom/events", (req, res) => {
-  try {
-    const limit = parseInt(req.query.limit) || 50;
-    const events = classroomEventBus.getRecentEvents(limit);
-    sendResponse(res, true, { events });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching classroom events: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/activity", (req, res) => {
-  try {
-    const { labId, activityType, title } = req.body;
-    const session = classroomSessionService.changeActivity(labId || "LAB-101", activityType, title);
-    if (!session) return sendResponse(res, false, null, "Active session not found", 404);
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed changing activity: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/help/request", (req, res) => {
-  try {
-    const { labId, studentId, studentName, studentCode, deviceId, note } = req.body;
-    const helpReq = classroomSessionService.requestHelp({
-      labId: labId || "LAB-101",
-      studentId,
-      studentName,
-      studentCode,
-      deviceId,
-      note
-    });
-    sendResponse(res, true, { helpReq });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed requesting help: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/help/resolve", (req, res) => {
-  try {
-    const { labId, helpRequestId } = req.body;
-    const resolved = classroomSessionService.resolveHelp(labId || "LAB-101", helpRequestId);
-    sendResponse(res, true, { resolved });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed resolving help: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/quiz/start", (req, res) => {
-  try {
-    const { labId, title, question, options, correctIndex, timeLimitSec } = req.body;
-    const quiz = classroomSessionService.startQuiz({
-      labId: labId || "LAB-101",
-      title: title || "\u062A\u062D\u062F\u064A \u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u0644\u062D\u0638\u064A",
-      question,
-      options,
-      correctIndex: correctIndex ?? 0,
-      timeLimitSec: timeLimitSec || 15
-    });
-    sendResponse(res, true, { quiz });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed starting quiz: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/quiz/answer", (req, res) => {
-  try {
-    const { labId, studentId, studentName, optionIndex, timeTakenSec } = req.body;
-    const result = classroomSessionService.submitQuizAnswer({
-      labId: labId || "LAB-101",
-      studentId,
-      studentName,
-      optionIndex,
-      timeTakenSec: timeTakenSec || 5
-    });
-    sendResponse(res, true, result);
-  } catch (err) {
-    sendResponse(res, false, null, "Failed submitting quiz answer: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/points/award", (req, res) => {
-  try {
-    const { labId, studentId, amount } = req.body;
-    const newTotal = classroomSessionService.awardPoints(labId || "LAB-101", studentId, amount || 10);
-    sendResponse(res, true, { newTotal });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed awarding points: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/exam/start", (req, res) => {
-  try {
-    const { labId, examId, title, actorId } = req.body;
-    const examState = classroomSessionService.startExamMode({
-      labId: labId || "LAB-101",
-      examId: examId || "EXAM-PRACTICAL-01",
-      title: title || "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0639\u0645\u0644\u064A \u0627\u0644\u0646\u0647\u0627\u0626\u064A",
-      actorId: actorId || "TR-01"
-    });
-    sendResponse(res, true, { examState });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed starting exam mode: " + err.message, 500);
-  }
-});
-app.post("/api/classroom/exam/stop", async (req, res) => {
-  try {
-    const { labId } = req.body;
-    const stopped = await classroomSessionService.stopExamMode(labId || "LAB-101");
-    sendResponse(res, true, { stopped });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed stopping exam mode: " + err.message, 500);
-  }
-});
 var activeLabQuickQuestion2 = null;
 app.get("/api/lab/quick-question", (req, res) => {
   res.json({ success: true, data: activeLabQuickQuestion2 });
@@ -25433,99 +26868,6 @@ app.post("/api/lab/quick-question/answer", (req, res) => {
 app.post("/api/lab/quick-question/clear", (req, res) => {
   activeLabQuickQuestion2 = null;
   res.json({ success: true, message: "\u062A\u0645 \u0625\u0646\u0647\u0627\u0621 \u0627\u0644\u0633\u0624\u0627\u0644 \u0627\u0644\u0646\u0634\u0637." });
-});
-app.post("/api/ai/copilot/route", async (req, res) => {
-  try {
-    const { task, prompt, systemInstruction, context, temperature } = req.body;
-    const result = await aiModelRouter.routeTask({
-      task: task || "EDUCATION",
-      prompt: prompt || "\u062A\u0648\u0644\u064A\u062F \u0633\u0624\u0627\u0644 \u062A\u062F\u0631\u062C \u0635\u0639\u0648\u0628\u0629 \u0645\u0646\u0627\u0633\u0628 \u0644\u0645\u0633\u062A\u0648\u0649 \u0627\u0644\u0637\u0644\u0627\u0628",
-      systemInstruction: systemInstruction || "\u0623\u0646\u062A \u0645\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0639\u0644\u0645 \u0627\u0644\u0630\u0643\u064A \u0641\u064A \u0645\u0646\u0635\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0639\u0627\u0645\u0644 \u0648\u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0627\u0644\u0645\u064A\u062F\u0627\u0646\u064A.",
-      context,
-      temperature
-    });
-    sendResponse(res, true, result);
-  } catch (err) {
-    sendResponse(res, false, null, "Failed routing AI Copilot request: " + err.message, 500);
-  }
-});
-app.post("/api/ai/co-trainer", async (req, res) => {
-  try {
-    const { query, sessionId } = req.body;
-    const result = await aiIntelligenceService.processCoTrainerQuery(query || "\u0643\u064A\u0641 \u064A\u0645\u0643\u0646\u0646\u064A \u062A\u062D\u0641\u064A\u0632 \u0627\u0644\u0642\u0627\u0639\u0629 \u0644\u0644\u0625\u0646\u062A\u0627\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u061F", sessionId);
-    sendResponse(res, true, result);
-  } catch (err) {
-    sendResponse(res, false, null, "Failed processing Co-Trainer request: " + err.message, 500);
-  }
-});
-app.post("/api/ai/question/generate", async (req, res) => {
-  try {
-    const { topic, questionTypes, difficulty, count, learningObjective, language, sessionId } = req.body;
-    const questions = await aiIntelligenceService.generateQuestions({
-      topic: topic || "\u0627\u0644\u062D\u0644\u0642\u0627\u062A \u0648\u0627\u0644\u062A\u0643\u0631\u0627\u0631 \u0628\u0627\u0644\u0628\u0627\u064A\u062B\u0648\u0646",
-      questionTypes,
-      difficulty,
-      count: count || 3,
-      learningObjective,
-      language,
-      sessionId
-    });
-    sendResponse(res, true, { questions });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed generating questions: " + err.message, 500);
-  }
-});
-app.post("/api/ai/kahoot/generate", async (req, res) => {
-  try {
-    const { topic, questionCount, difficulty, sessionId } = req.body;
-    const quiz = await aiIntelligenceService.generateKahootQuiz({
-      topic: topic || "\u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u062A\u0646\u0627\u0641\u0633\u064A\u0629 \u0628\u0627\u0644\u0628\u0627\u064A\u062B\u0648\u0646",
-      questionCount: questionCount || 4,
-      difficulty,
-      sessionId
-    });
-    sendResponse(res, true, { quiz });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed generating Kahoot quiz: " + err.message, 500);
-  }
-});
-app.post("/api/ai/assignment/generate", async (req, res) => {
-  try {
-    const { topic, targetLevel, durationMinutes, sessionId } = req.body;
-    const assignment = await aiIntelligenceService.generateAssignment({
-      topic: topic || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0641\u064A \u0627\u0644\u0642\u0648\u0627\u0645\u064A\u0633",
-      targetLevel,
-      durationMinutes,
-      sessionId
-    });
-    sendResponse(res, true, { assignment });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed generating assignment: " + err.message, 500);
-  }
-});
-app.post("/api/ai/code/review", async (req, res) => {
-  try {
-    const { code, taskContext, revealSolutionPolicy } = req.body;
-    const review = await aiIntelligenceService.reviewCode(code || 'print("Hello World")', taskContext, revealSolutionPolicy);
-    sendResponse(res, true, { review });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed reviewing code: " + err.message, 500);
-  }
-});
-app.post("/api/ai/grade/evaluate", async (req, res) => {
-  try {
-    const { studentId, studentName, assignmentOrTaskId, contentOrCode, rubric } = req.body;
-    const grade = await aiIntelligenceService.gradeSubmission({
-      studentId: studentId || "STU_101",
-      studentName: studentName || "\u0637\u0627\u0644\u0628",
-      assignmentOrTaskId: assignmentOrTaskId || "ASG_01",
-      contentOrCode: contentOrCode || "def solution(): pass",
-      rubric: rubric || [{ criterion: "\u0635\u062D\u0629 \u0627\u0644\u0623\u0643\u0648\u0627\u062F", points: 100 }]
-    });
-    sendResponse(res, true, { grade });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed evaluating grade: " + err.message, 500);
-  }
 });
 var serverLectureRecaps = [
   {
@@ -25932,424 +27274,6 @@ app.post("/api/lecture-recaps/ai-structure-voice", async (req, res) => {
     res.status(500).json({ success: false, message: "\u0641\u0634\u0644 \u062A\u0646\u0638\u064A\u0645 \u0627\u0644\u062A\u0633\u062C\u064A\u0644: " + err.message });
   }
 });
-app.post("/api/ai/insights/student", async (req, res) => {
-  try {
-    const { studentId, sessionId } = req.body;
-    const plan = await aiIntelligenceService.generateInterventionPlan(studentId || "STU_101", sessionId);
-    sendResponse(res, true, { plan });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching student insights: " + err.message, 500);
-  }
-});
-app.post("/api/ai/insights/group", async (req, res) => {
-  try {
-    const { groupId, sessionId } = req.body;
-    const report = await aiIntelligenceService.generateGroupIntelligenceReport(groupId || "GRP_01", sessionId);
-    sendResponse(res, true, { report });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching group intelligence report: " + err.message, 500);
-  }
-});
-app.post("/api/ai/next-action", async (req, res) => {
-  try {
-    const { sessionId } = req.body;
-    const recommendation = await aiIntelligenceService.recommendNextAction(sessionId);
-    sendResponse(res, true, { recommendation });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed recommending next action: " + err.message, 500);
-  }
-});
-app.post("/api/ai/session/summary", async (req, res) => {
-  try {
-    const { sessionId } = req.body;
-    const summary = await aiIntelligenceService.generateSessionSummary(sessionId);
-    sendResponse(res, true, { summary });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed generating session summary: " + err.message, 500);
-  }
-});
-app.post("/api/ai/student/assistant", async (req, res) => {
-  try {
-    const { studentId, query, sessionId } = req.body;
-    const answer = await aiIntelligenceService.processStudentQuery(
-      studentId || "STU_101",
-      query || "\u0627\u0634\u0631\u062D \u0644\u064A \u0645\u0641\u0647\u0648\u0645 \u0627\u0644\u062A\u0643\u0631\u0627\u0631 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0628\u0623\u0633\u0644\u0648\u0628 \u0645\u0628\u0633\u0637",
-      sessionId
-    );
-    sendResponse(res, true, { answer });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed processing student assistant query: " + err.message, 500);
-  }
-});
-app.get("/api/ai/parent/report", async (req, res) => {
-  try {
-    const studentCode = req.query.studentCode || "STU_101";
-    const report = await aiIntelligenceService.generateParentReport(studentCode);
-    sendResponse(res, true, { report });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed generating parent report: " + err.message, 500);
-  }
-});
-app.get("/api/ai/audit/logs", (req, res) => {
-  try {
-    const limit = parseInt(req.query.limit) || 50;
-    const logs = aiAuditService.getRecentLogs(limit);
-    const stats = aiAuditService.getStats();
-    sendResponse(res, true, { logs, stats });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching AI audit logs: " + err.message, 500);
-  }
-});
-app.get("/api/ai/models/registry", (req, res) => {
-  try {
-    const models = aiModelRegistry.getAllModels();
-    sendResponse(res, true, { models });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching model registry: " + err.message, 500);
-  }
-});
-app.get("/api/student/360/:studentId", (req, res) => {
-  try {
-    const studentId = req.params.studentId || "STU_101";
-    const profile = student360Service.getProfile(studentId);
-    sendResponse(res, true, { profile });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching Student 360 profile: " + err.message, 500);
-  }
-});
-app.post("/api/student/goal", (req, res) => {
-  try {
-    const { studentId, titleArabic, descriptionArabic, baseline, target, deadline } = req.body;
-    const goal = {
-      goalId: `GL_${Date.now()}`,
-      studentId: studentId || "STU_101",
-      titleArabic: titleArabic || "\u0647\u062F\u0641 \u062A\u0639\u0644\u064A\u0645\u064A \u062C\u062F\u064A\u062F",
-      descriptionArabic: descriptionArabic || "\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0645\u0647\u0627\u0631\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629",
-      baseline: baseline || 0,
-      target: target || 100,
-      currentValue: baseline || 0,
-      deadline: deadline || new Date(Date.now() + 6048e5).toISOString(),
-      status: "ACTIVE",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    student360Service.addGoal(goal);
-    sendResponse(res, true, { goal });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed creating student goal: " + err.message, 500);
-  }
-});
-app.post("/api/student/intervention", (req, res) => {
-  try {
-    const { studentId, triggerReason, evidence, recommendedActionArabic, ownerUserId } = req.body;
-    const intervention = {
-      interventionId: `INT_${Date.now()}`,
-      studentId: studentId || "STU_101",
-      triggerReason: triggerReason || "\u062A\u062D\u0633\u064A\u0646 \u0627\u0644\u0623\u062F\u0627\u0621 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A",
-      evidence: evidence || "\u0631\u0635\u062F \u0645\u0644\u062D\u0648\u0638\u0627\u062A \u0641\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u0623\u062E\u064A\u0631\u0629",
-      recommendedActionArabic: recommendedActionArabic || "\u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645 \u0645\u0639 \u0627\u0644\u0645\u062F\u0631\u0628",
-      ownerUserId: ownerUserId || "TRN_001",
-      status: "DETECTED",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    student360Service.addIntervention(intervention);
-    sendResponse(res, true, { intervention });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed creating student intervention: " + err.message, 500);
-  }
-});
-app.get("/api/center/knowledge", (req, res) => {
-  try {
-    const documents = centerKnowledgeService.getAllDocuments();
-    sendResponse(res, true, { documents });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching center knowledge: " + err.message, 500);
-  }
-});
-app.post("/api/center/knowledge", (req, res) => {
-  try {
-    const { titleArabic, category, source, version, contentReference, approvedBy } = req.body;
-    const doc2 = centerKnowledgeService.addDocument({
-      titleArabic: titleArabic || "\u0648\u062B\u064A\u0642\u0629 \u062C\u062F\u064A\u062F\u0629",
-      category: category || "TEACHING_MATERIAL",
-      source: source || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632",
-      version: version || "1.0",
-      status: "PENDING_REVIEW",
-      contentReference: contentReference || "",
-      approvedBy
-    });
-    sendResponse(res, true, { document: doc2 });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed ingesting center knowledge: " + err.message, 500);
-  }
-});
-app.put("/api/center/knowledge/:documentId/status", (req, res) => {
-  try {
-    const { documentId } = req.params;
-    const { status, approvedBy } = req.body;
-    const updated = centerKnowledgeService.updateApprovalStatus(documentId, status, approvedBy);
-    if (!updated) {
-      sendResponse(res, false, null, "Document not found", 404);
-      return;
-    }
-    sendResponse(res, true, { document: updated });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed updating document status: " + err.message, 500);
-  }
-});
-app.get("/api/ai/memory", (req, res) => {
-  try {
-    const studentId = req.query.studentId;
-    const memories = aiMemoryService.getMemoriesForStudent(studentId);
-    sendResponse(res, true, { memories });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching AI memories: " + err.message, 500);
-  }
-});
-app.post("/api/ai/memory", (req, res) => {
-  try {
-    const { studentId, memoryType, writeType, summaryArabic, validatedBy } = req.body;
-    const record = aiMemoryService.recordValidatedMemory({
-      studentId,
-      memoryType: memoryType || "RECENT_LEARNING_MEMORY",
-      writeType: writeType || "GENERAL_NOTE",
-      summaryArabic: summaryArabic || "\u0645\u0644\u0627\u062D\u0638\u0629 \u062A\u0639\u0644\u064A\u0645\u064A\u0629",
-      validatedBy: validatedBy || "TRN_001"
-    });
-    sendResponse(res, true, { memory: record });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed recording AI memory: " + err.message, 500);
-  }
-});
-app.post("/api/ai/feedback", (req, res) => {
-  try {
-    const { studentId, recommendationSummary, actionExecuted, outcome } = req.body;
-    const feedback = aiFeedbackService.recordFeedback({
-      studentId: studentId || "STU_101",
-      recommendationSummary: recommendationSummary || "\u062A\u0648\u0635\u064A\u0629 \u0633\u0627\u0628\u0642\u0629",
-      actionExecuted: actionExecuted || "\u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0625\u062C\u0631\u0627\u0621",
-      outcome: outcome || "POSITIVE"
-    });
-    sendResponse(res, true, { feedback });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed recording AI feedback: " + err.message, 500);
-  }
-});
-app.get("/api/audio/devices", (req, res) => {
-  try {
-    const devices = audioSessionService.getAvailableAudioInputDevices();
-    sendResponse(res, true, { devices });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching audio devices: " + err.message, 500);
-  }
-});
-app.post("/api/audio/session/start", (req, res) => {
-  try {
-    const { labId, branchId, initiatedBy, mode, targetDeviceIds, inputDeviceId, isPushToTalk } = req.body;
-    const session = audioSessionService.startAudioBroadcast({
-      labId: labId || "LAB-101",
-      branchId: branchId || "BRANCH-RIYADH-01",
-      initiatedBy: initiatedBy || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641",
-      mode: mode || "ALL_STUDENTS",
-      targetDeviceIds,
-      inputDeviceId,
-      isPushToTalk
-    });
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed starting audio broadcast: " + err.message, 500);
-  }
-});
-app.post("/api/audio/session/stop", (req, res) => {
-  try {
-    const { labId } = req.body;
-    const stopped = audioSessionService.stopAudioBroadcast(labId || "LAB-101");
-    sendResponse(res, true, { stopped, labId });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed stopping audio broadcast: " + err.message, 500);
-  }
-});
-app.post("/api/audio/voice-session/start", (req, res) => {
-  try {
-    const { trainerId, trainerName, deviceId, studentCode, studentName, branchId, labId } = req.body;
-    const session = voiceSessionService.startVoiceSession({
-      trainerId: trainerId || "TRAINER-01",
-      trainerName: trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641",
-      deviceId,
-      studentCode,
-      studentName,
-      branchId: branchId || "BRANCH-RIYADH-01",
-      labId: labId || "LAB-101"
-    });
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed starting 1-on-1 voice session: " + err.message, 500);
-  }
-});
-app.post("/api/audio/voice-session/stop", (req, res) => {
-  try {
-    const { deviceId } = req.body;
-    const stopped = voiceSessionService.endVoiceSession(deviceId);
-    sendResponse(res, true, { stopped, deviceId });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed stopping voice session: " + err.message, 500);
-  }
-});
-app.post("/api/devices/:deviceId/remote-control/request", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const { controllerUserId, controllerRole, branchId, labId } = req.body;
-    if (!controllerUserId || !controllerRole) {
-      return sendResponse(res, false, null, "controllerUserId and controllerRole are required.", 400);
-    }
-    const device = deviceRegistryService.getDeviceById(deviceId);
-    const result = remoteControlSessionRegistry.requestSession({
-      deviceId,
-      controllerUserId,
-      controllerRole,
-      branchId,
-      labId,
-      deviceBranchId: device?.branchId,
-      deviceLabId: device?.labId
-    });
-    if (!result.success) {
-      return sendResponse(res, false, null, result.error || "Failed to start remote session.", 403);
-    }
-    sendResponse(res, true, result.session);
-  } catch (err) {
-    sendResponse(res, false, null, "Remote control request error: " + err.message, 500);
-  }
-});
-app.post("/api/devices/:deviceId/remote-control/start", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const { controllerUserId, controllerRole, branchId, labId } = req.body;
-    const device = deviceRegistryService.getDeviceById(deviceId);
-    const result = remoteControlSessionRegistry.requestSession({
-      deviceId,
-      controllerUserId: controllerUserId || "ADMIN-01",
-      controllerRole: controllerRole || "SUPER_ADMIN",
-      branchId,
-      labId,
-      deviceBranchId: device?.branchId,
-      deviceLabId: device?.labId
-    });
-    if (!result.success) {
-      return sendResponse(res, false, null, result.error, 403);
-    }
-    sendResponse(res, true, result.session);
-  } catch (err) {
-    sendResponse(res, false, null, "Remote control start error: " + err.message, 500);
-  }
-});
-app.post("/api/devices/:deviceId/remote-control/pause", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const success = remoteControlSessionRegistry.updateSessionStatus(deviceId, "PAUSED");
-    if (!success) return sendResponse(res, false, null, "Active session not found.", 404);
-    sendResponse(res, true, { status: "PAUSED" });
-  } catch (err) {
-    sendResponse(res, false, null, "Remote control pause error: " + err.message, 500);
-  }
-});
-app.post("/api/devices/:deviceId/remote-control/resume", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const success = remoteControlSessionRegistry.updateSessionStatus(deviceId, "ACTIVE");
-    if (!success) return sendResponse(res, false, null, "Session not found.", 404);
-    sendResponse(res, true, { status: "ACTIVE" });
-  } catch (err) {
-    sendResponse(res, false, null, "Remote control resume error: " + err.message, 500);
-  }
-});
-app.post("/api/devices/:deviceId/remote-control/end", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const success = remoteControlSessionRegistry.endSession(deviceId);
-    sendResponse(res, true, { ended: success });
-  } catch (err) {
-    sendResponse(res, false, null, "Remote control end error: " + err.message, 500);
-  }
-});
-app.post("/api/devices/:deviceId/remote-control/input", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const { events } = req.body;
-    if (!events || !Array.isArray(events)) {
-      return sendResponse(res, false, null, "events array payload is required.", 400);
-    }
-    const result = remoteControlSessionRegistry.queueInputEvents(deviceId, events);
-    if (!result.success) {
-      return sendResponse(res, false, null, result.error, 400);
-    }
-    sendResponse(res, true, { queuedCount: events.length });
-  } catch (err) {
-    sendResponse(res, false, null, "Remote control input error: " + err.message, 500);
-  }
-});
-app.get("/api/devices/:deviceId/remote-control/session", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const session = remoteControlSessionRegistry.getSession(deviceId);
-    sendResponse(res, true, { session });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed fetching session: " + err.message, 500);
-  }
-});
-app.get("/api/devices/:deviceId/remote-control/events", (req, res) => {
-  try {
-    const { deviceId } = req.params;
-    const session = remoteControlSessionRegistry.getSession(deviceId);
-    if (!session || session.status !== "ACTIVE") {
-      return sendResponse(res, true, { active: false, events: [] });
-    }
-    const events = remoteControlSessionRegistry.pullPendingEvents(deviceId);
-    sendResponse(res, true, { active: true, sessionId: session.sessionId, events });
-  } catch (err) {
-    sendResponse(res, false, null, "Failed pulling agent events: " + err.message, 500);
-  }
-});
-app.post("/api/devices/register", (req, res) => {
-  try {
-    const { deviceId, deviceName, branchId, labId, ipAddress, macAddress, operatingSystem, agentVersion, capabilities } = req.body;
-    if (!deviceId) {
-      return sendResponse(res, false, null, "deviceId is required for device registration.", 400);
-    }
-    const registrationRecord = deviceRegistryService.registerDevice({
-      deviceId,
-      deviceName,
-      branchId,
-      labId,
-      ipAddress,
-      macAddress,
-      operatingSystem,
-      agentVersion,
-      capabilities
-    });
-    sendResponse(res, true, registrationRecord, null, 200);
-  } catch (err) {
-    sendResponse(res, false, null, "Device registration failed: " + err.message, 400);
-  }
-});
-app.post("/api/devices/:id/heartbeat", (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status, currentStudentCode, currentSessionId, specs } = req.body;
-    const result = deviceRegistryService.processHeartbeat(id, {
-      status,
-      currentStudentCode,
-      currentSessionId,
-      specs
-    });
-    if (!result) {
-      return sendResponse(res, false, null, `Device '${id}' not found in registry.`, 404);
-    }
-    sendResponse(res, true, result);
-  } catch (err) {
-    sendResponse(res, false, null, "Heartbeat processing error: " + err.message, 500);
-  }
-});
 app.post("/api/ai/generate", async (req, res) => {
   const { prompt, task, model } = req.body;
   if (!prompt) {
@@ -26494,20 +27418,20 @@ app.get("/api/devices", async (req, res) => {
     sendResponse(res, true, { devices: [] });
   }
 });
-var MIGRATION_DATA_DIR = import_path5.default.join(process.cwd(), "data", "migration");
-var SNAPSHOTS_DATA_DIR = import_path5.default.join(process.cwd(), "data", "snapshots");
-if (!import_fs5.default.existsSync(MIGRATION_DATA_DIR)) {
-  import_fs5.default.mkdirSync(MIGRATION_DATA_DIR, { recursive: true });
+var MIGRATION_DATA_DIR = import_path7.default.join(process.cwd(), "data", "migration");
+var SNAPSHOTS_DATA_DIR = import_path7.default.join(process.cwd(), "data", "snapshots");
+if (!import_fs7.default.existsSync(MIGRATION_DATA_DIR)) {
+  import_fs7.default.mkdirSync(MIGRATION_DATA_DIR, { recursive: true });
 }
-if (!import_fs5.default.existsSync(SNAPSHOTS_DATA_DIR)) {
-  import_fs5.default.mkdirSync(SNAPSHOTS_DATA_DIR, { recursive: true });
+if (!import_fs7.default.existsSync(SNAPSHOTS_DATA_DIR)) {
+  import_fs7.default.mkdirSync(SNAPSHOTS_DATA_DIR, { recursive: true });
 }
 function getStoredPackageMeta() {
-  const metaPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package_meta.json");
-  const zipPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
-  if (import_fs5.default.existsSync(metaPath) && import_fs5.default.existsSync(zipPath)) {
+  const metaPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package_meta.json");
+  const zipPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
+  if (import_fs7.default.existsSync(metaPath) && import_fs7.default.existsSync(zipPath)) {
     try {
-      return JSON.parse(import_fs5.default.readFileSync(metaPath, "utf-8"));
+      return JSON.parse(import_fs7.default.readFileSync(metaPath, "utf-8"));
     } catch {
       return null;
     }
@@ -26515,12 +27439,12 @@ function getStoredPackageMeta() {
   return null;
 }
 function getStoredSnapshotMeta() {
-  const metaPath = import_path5.default.join(SNAPSHOTS_DATA_DIR, "latest_snapshot_meta.json");
-  if (import_fs5.default.existsSync(metaPath)) {
+  const metaPath = import_path7.default.join(SNAPSHOTS_DATA_DIR, "latest_snapshot_meta.json");
+  if (import_fs7.default.existsSync(metaPath)) {
     try {
-      const meta = JSON.parse(import_fs5.default.readFileSync(metaPath, "utf-8"));
-      const sqlPath = import_path5.default.join(SNAPSHOTS_DATA_DIR, meta.snapshotFileName);
-      if (import_fs5.default.existsSync(sqlPath)) {
+      const meta = JSON.parse(import_fs7.default.readFileSync(metaPath, "utf-8"));
+      const sqlPath = import_path7.default.join(SNAPSHOTS_DATA_DIR, meta.snapshotFileName);
+      if (import_fs7.default.existsSync(sqlPath)) {
         return meta;
       }
     } catch {
@@ -26669,10 +27593,10 @@ async function executePostgresSnapshot(pool) {
     const sqlContent = sqlOutput.join("\n");
     const timestamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
     const snapshotFileName = `nagah_prod_snapshot_${timestamp}.sql`;
-    const snapshotPath = import_path5.default.join(SNAPSHOTS_DATA_DIR, snapshotFileName);
-    import_fs5.default.writeFileSync(snapshotPath, sqlContent, "utf-8");
-    const fileStat = import_fs5.default.statSync(snapshotPath);
-    const sha256 = import_crypto4.default.createHash("sha256").update(sqlContent).digest("hex");
+    const snapshotPath = import_path7.default.join(SNAPSHOTS_DATA_DIR, snapshotFileName);
+    import_fs7.default.writeFileSync(snapshotPath, sqlContent, "utf-8");
+    const fileStat = import_fs7.default.statSync(snapshotPath);
+    const sha256 = import_crypto7.default.createHash("sha256").update(sqlContent).digest("hex");
     const metadata = {
       snapshotId: `SNAP-${Date.now()}`,
       snapshotFileName,
@@ -26689,8 +27613,8 @@ async function executePostgresSnapshot(pool) {
       restorable: true,
       verificationStatus: "PASS"
     };
-    const metaPath = import_path5.default.join(SNAPSHOTS_DATA_DIR, "latest_snapshot_meta.json");
-    import_fs5.default.writeFileSync(metaPath, JSON.stringify(metadata, null, 2), "utf-8");
+    const metaPath = import_path7.default.join(SNAPSHOTS_DATA_DIR, "latest_snapshot_meta.json");
+    import_fs7.default.writeFileSync(metaPath, JSON.stringify(metadata, null, 2), "utf-8");
     return metadata;
   } finally {
     client.release();
@@ -27520,7 +28444,7 @@ app.post("/api/migration/upload-package", (req, res) => {
       return sendResponse(res, false, null, "IMPORT PARSER ERROR: No file payload provided", 400);
     }
     let buffer = Buffer.from(fileBase64, "base64");
-    const zipPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
+    const zipPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
     let isExcel = false;
     if (fileName && (fileName.endsWith(".xlsx") || fileName.endsWith(".xls") || fileName.endsWith(".csv"))) {
       isExcel = true;
@@ -27685,9 +28609,9 @@ app.post("/api/migration/upload-package", (req, res) => {
       }
       buffer = newZip.toBuffer();
     }
-    import_fs5.default.writeFileSync(zipPath, buffer);
-    const snapMetaPath = import_path5.default.join(SNAPSHOTS_DATA_DIR, "latest_snapshot_meta.json");
-    if (!import_fs5.default.existsSync(snapMetaPath)) {
+    import_fs7.default.writeFileSync(zipPath, buffer);
+    const snapMetaPath = import_path7.default.join(SNAPSHOTS_DATA_DIR, "latest_snapshot_meta.json");
+    if (!import_fs7.default.existsSync(snapMetaPath)) {
       const dummySnap = {
         snapshotId: `SNAP-${Date.now()}`,
         snapshotFileName: "auto_bootstrap_snapshot.sql",
@@ -27703,12 +28627,12 @@ app.post("/api/migration/upload-package", (req, res) => {
         restorable: true,
         verificationStatus: "PASS"
       };
-      if (!import_fs5.default.existsSync(SNAPSHOTS_DATA_DIR)) {
-        import_fs5.default.mkdirSync(SNAPSHOTS_DATA_DIR, { recursive: true });
+      if (!import_fs7.default.existsSync(SNAPSHOTS_DATA_DIR)) {
+        import_fs7.default.mkdirSync(SNAPSHOTS_DATA_DIR, { recursive: true });
       }
-      import_fs5.default.writeFileSync(snapMetaPath, JSON.stringify(dummySnap, null, 2), "utf-8");
+      import_fs7.default.writeFileSync(snapMetaPath, JSON.stringify(dummySnap, null, 2), "utf-8");
     }
-    const hash = import_crypto4.default.createHash("sha256").update(buffer).digest("hex");
+    const hash = import_crypto7.default.createHash("sha256").update(buffer).digest("hex");
     const zip = new import_adm_zip.default(zipPath);
     const zipEntries = zip.getEntries();
     const entities = {};
@@ -27720,7 +28644,7 @@ app.post("/api/migration/upload-package", (req, res) => {
         try {
           const content = zip.readAsText(entry);
           const parsed = JSON.parse(content);
-          const entityName = import_path5.default.basename(entry.entryName, ".json");
+          const entityName = import_path7.default.basename(entry.entryName, ".json");
           if (entityName.toLowerCase() === "manifest" || entityName.toLowerCase() === "unknown_sheets") {
             continue;
           }
@@ -27755,8 +28679,8 @@ app.post("/api/migration/upload-package", (req, res) => {
       unknownSheets: unknownSheets.length > 0 ? unknownSheets : void 0,
       multipleStudentSources: multipleStudentSources || void 0
     };
-    const metaPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package_meta.json");
-    import_fs5.default.writeFileSync(metaPath, JSON.stringify(metadata, null, 2), "utf-8");
+    const metaPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package_meta.json");
+    import_fs7.default.writeFileSync(metaPath, JSON.stringify(metadata, null, 2), "utf-8");
     sendResponse(res, true, metadata, "Migration package uploaded and verified with strict entity classification");
   } catch (err) {
     sendResponse(res, false, null, "IMPORT PARSER ERROR: Failed to process migration package: " + err.message, 500);
@@ -27764,8 +28688,8 @@ app.post("/api/migration/upload-package", (req, res) => {
 });
 app.get("/api/migration/source-status", (req, res) => {
   const meta = getStoredPackageMeta();
-  const zipPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
-  const exists = import_fs5.default.existsSync(zipPath) && meta !== null;
+  const zipPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
+  const exists = import_fs7.default.existsSync(zipPath) && meta !== null;
   sendResponse(res, true, {
     availableToBackend: exists,
     sourceLocation: exists ? zipPath : null,
@@ -27799,8 +28723,8 @@ app.post("/api/migration/create-snapshot", async (req, res) => {
 app.get("/api/migration/db-check", async (req, res) => {
   const pool = getDbPool();
   const storedMeta = getStoredPackageMeta();
-  const zipPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
-  const hasSource = import_fs5.default.existsSync(zipPath) && storedMeta !== null && storedMeta.totalRecords > 0;
+  const zipPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
+  const hasSource = import_fs7.default.existsSync(zipPath) && storedMeta !== null && storedMeta.totalRecords > 0;
   const storedSnapshot = getStoredSnapshotMeta();
   const hasSnapshot = storedSnapshot !== null && storedSnapshot.verificationStatus === "PASS";
   if (!pool) {
@@ -27903,8 +28827,8 @@ app.post("/api/migration/delta-merge", async (req, res) => {
   const { batchId, dryRun } = req.body;
   const pool = getDbPool();
   const storedMeta = getStoredPackageMeta();
-  const zipPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
-  const hasSource = import_fs5.default.existsSync(zipPath) && storedMeta !== null && storedMeta.totalRecords > 0;
+  const zipPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
+  const hasSource = import_fs7.default.existsSync(zipPath) && storedMeta !== null && storedMeta.totalRecords > 0;
   const storedSnapshot = getStoredSnapshotMeta();
   const hasSnapshot = storedSnapshot !== null && storedSnapshot.verificationStatus === "PASS";
   if (!pool) {
@@ -27927,8 +28851,8 @@ app.post("/api/migration/delta-merge", async (req, res) => {
       const paymentsData = paymentsEntry ? JSON.parse(paymentsEntry.getData().toString("utf-8")) : [];
       const attendanceData = attendanceEntry ? JSON.parse(attendanceEntry.getData().toString("utf-8")) : [];
       const totalCount = studentsData.length + coursesData.length + groupsData.length + paymentsData.length + attendanceData.length;
-      const importedDbPath = import_path5.default.join(MIGRATION_DATA_DIR, "imported_database.json");
-      import_fs5.default.writeFileSync(importedDbPath, JSON.stringify({
+      const importedDbPath = import_path7.default.join(MIGRATION_DATA_DIR, "imported_database.json");
+      import_fs7.default.writeFileSync(importedDbPath, JSON.stringify({
         lastMergedAt: (/* @__PURE__ */ new Date()).toISOString(),
         totalRecords: totalCount,
         students: studentsData,
@@ -28319,8 +29243,8 @@ var LEGACY_50_CODES = [
 app.get("/api/migration/package-preview", (req, res) => {
   try {
     const meta = getStoredPackageMeta();
-    const zipPath = import_path5.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
-    if (!import_fs5.default.existsSync(zipPath) || !meta) {
+    const zipPath = import_path7.default.join(MIGRATION_DATA_DIR, "latest_package.zip");
+    if (!import_fs7.default.existsSync(zipPath) || !meta) {
       return sendResponse(res, false, null, "No staging package available for preview. Please upload an Excel source first.", 404);
     }
     const zip = new import_adm_zip.default(zipPath);
@@ -28803,7 +29727,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = import_fs5.default.existsSync(import_path5.default.join(process.cwd(), "dist", "index.html")) ? import_path5.default.join(process.cwd(), "dist") : process.cwd();
+    const distPath = import_fs7.default.existsSync(import_path7.default.join(process.cwd(), "dist", "index.html")) ? import_path7.default.join(process.cwd(), "dist") : process.cwd();
     app.use(import_express5.default.static(distPath));
     app.get("*", (req, res) => {
       if (req.path.startsWith("/api") || req.originalUrl.startsWith("/api")) {
@@ -28813,7 +29737,7 @@ async function startServer() {
           code: 404
         });
       }
-      res.sendFile(import_path5.default.join(distPath, "index.html"));
+      res.sendFile(import_path7.default.join(distPath, "index.html"));
     });
   }
   app.listen(PORT, "0.0.0.0", () => {

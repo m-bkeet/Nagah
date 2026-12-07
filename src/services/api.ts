@@ -97,6 +97,15 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
     const isJson = contentType && contentType.includes('application/json');
 
     if (!response.ok) {
+      if (
+        response.status === 401 &&
+        token &&
+        typeof window !== 'undefined' &&
+        !endpoint.includes('/auth/login') &&
+        !endpoint.includes('/auth/verify-passcode')
+      ) {
+        window.dispatchEvent(new CustomEvent('nagah_auth_expired'));
+      }
 
       let errMsg = 'حدث خطأ في الاتصال بالخادم';
       if (isJson) {

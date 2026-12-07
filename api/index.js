@@ -1,24 +1,60 @@
-var __defProp = Object.defineProperty;
-var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
-};
-var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
-};
+// server/api-entry.ts
+import express3 from "express";
+import cors from "cors";
+import fs8 from "fs";
+import path9 from "path";
+import os7 from "os";
+
+// server/versionRouter.ts
+import { Router as Router2 } from "express";
+
+// server/firebaseAdmin.ts
+import * as crypto4 from "crypto";
+
+// server/db.ts
+import fs3 from "fs";
+import path3 from "path";
+import crypto3 from "crypto";
+import os2 from "os";
 
 // server/firestoreStorage.ts
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getFirestore, doc, getDoc, setDoc, disableNetwork, enableNetwork, setLogLevel } from "firebase/firestore";
+import { initializeApp, getApps } from "firebase/app";
+import { getFirestore, disableNetwork, enableNetwork, setLogLevel } from "firebase/firestore";
+try {
+  setLogLevel("silent");
+} catch {
+}
+var firebaseConfig = null;
+try {
+  const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+  if (fs.existsSync(cfgPath)) {
+    firebaseConfig = JSON.parse(fs.readFileSync(cfgPath, "utf-8"));
+  }
+} catch (e) {
+  console.warn("[FirestoreStorage] Config load error:", e);
+}
+if (!firebaseConfig) {
+  firebaseConfig = {
+    projectId: "booming-list-379600",
+    appId: "1:303545128372:web:78e42daefeec4d43df0ee1",
+    apiKey: "AIzaSyBHYfOMGYzfI0YVOgjWc9O-qdgxENy0oD4",
+    authDomain: "booming-list-379600.firebaseapp.com",
+    storageBucket: "booming-list-379600.firebasestorage.app",
+    messagingSenderId: "303545128372",
+    firestoreDatabaseId: "ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573"
+  };
+}
+var FIRESTORE_DATABASE_ID = process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || firebaseConfig?.firestoreDatabaseId || "ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
+var firestoreInstance = null;
 function getDb() {
   if (firestoreInstance) return firestoreInstance;
   if (!firebaseConfig) return null;
   try {
-    const app2 = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+    const existingDefault = getApps().find((a) => a.name === "[DEFAULT]");
+    const app2 = existingDefault || initializeApp(firebaseConfig);
     firestoreInstance = getFirestore(app2, FIRESTORE_DATABASE_ID);
     return firestoreInstance;
   } catch (err) {
@@ -26,6 +62,16 @@ function getDb() {
     return null;
   }
 }
+var collectionHashes = /* @__PURE__ */ new Map();
+var isQuotaExceeded = false;
+var quotaExceededNoticeTime = 0;
+var networkBackoffUntil = 0;
+var QUOTA_BACKOFF_MS = 60 * 60 * 1e3;
+var NETWORK_BACKOFF_MS = 10 * 1e3;
+var readsCountToday = 0;
+var writesCountToday = 0;
+var deletesCountToday = 0;
+var currentTrackingDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
 function checkDateRollover() {
   const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
   if (today !== currentTrackingDate) {
@@ -35,6 +81,7 @@ function checkDateRollover() {
     deletesCountToday = 0;
     if (isQuotaExceeded) {
       isQuotaExceeded = false;
+      quotaExceededNoticeTime = 0;
       const db2 = getDb();
       if (db2) {
         enableNetwork(db2).catch(() => {
@@ -43,21 +90,38 @@ function checkDateRollover() {
     }
   }
 }
+function isFirestoreBlocked() {
+  checkDateRollover();
+  const now = Date.now();
+  if (isQuotaExceeded) {
+    if (now - quotaExceededNoticeTime >= QUOTA_BACKOFF_MS) {
+      isQuotaExceeded = false;
+      quotaExceededNoticeTime = 0;
+      const db2 = getDb();
+      if (db2) {
+        enableNetwork(db2).catch(() => {
+        });
+      }
+    } else {
+      return true;
+    }
+  }
+  if (networkBackoffUntil > now) {
+    return true;
+  }
+  return false;
+}
 function handleQuotaExceeded(err) {
   if (!err) return false;
   const errMsg = err?.message || String(err);
   const code = err?.code;
-  const isExhausted = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || code === 8 || code === "resource-exhausted";
-  const isNetworkOrNotFound = code === 5 || code === "not-found" || errMsg.includes("NOT_FOUND") || errMsg.includes("Could not reach Cloud Firestore backend") || errMsg.includes("client is offline") || errMsg.includes("unavailable") || errMsg.includes("FIRESTORE_TIMEOUT");
-  if (isExhausted || isNetworkOrNotFound) {
+  const isExhausted = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || code === 8 || code === 429 || code === "resource-exhausted";
+  const isTransientNetwork = code === 5 || code === "not-found" || code === "unavailable" || errMsg.includes("NOT_FOUND") || errMsg.includes("Could not reach Cloud Firestore backend") || errMsg.includes("client is offline") || errMsg.includes("unavailable") || errMsg.includes("FIRESTORE_TIMEOUT") || errMsg.includes("AbortError") || errMsg.includes("TimeoutError");
+  if (isExhausted) {
     if (!isQuotaExceeded) {
       isQuotaExceeded = true;
       quotaExceededNoticeTime = Date.now();
-      if (isExhausted) {
-        console.warn("[FirestoreStorage] Cloud Firestore daily quota reached. Disabling network stream for remainder of day. Local disk & vault are 100% active and durable.");
-      } else {
-        console.warn("[FirestoreStorage] Cloud Firestore network unavailable or offline. Disabling network stream to avoid retries. Local disk & vault are 100% active.");
-      }
+      console.warn("[FirestoreStorage] Cloud Firestore write quota limit hit (429 RESOURCE_EXHAUSTED). Pausing remote sync for 1 hour; local disk & vault remain active.");
       const db2 = getDb();
       if (db2) {
         disableNetwork(db2).catch(() => {
@@ -66,7 +130,475 @@ function handleQuotaExceeded(err) {
     }
     return true;
   }
+  if (isTransientNetwork) {
+    networkBackoffUntil = Date.now() + NETWORK_BACKOFF_MS;
+    console.warn(`[FirestoreStorage] Transient Firestore network notice (${errMsg}). Cooling down for 10s without disabling Firestore.`);
+    return true;
+  }
   return false;
+}
+function recordFirestoreRead(count = 1) {
+  checkDateRollover();
+  readsCountToday += count;
+}
+function recordFirestoreWrite(count = 1) {
+  checkDateRollover();
+  writesCountToday += count;
+}
+var TRANSIENT_COLLECTIONS = /* @__PURE__ */ new Set([
+  "devices",
+  "deviceCommands",
+  "auditLogs",
+  "traineeScreenshots",
+  "notifications",
+  "deletedDeviceIds"
+]);
+var AUTO_CLOUD_SYNC_COLLECTIONS = /* @__PURE__ */ new Set([
+  "trainees",
+  "pointTransactions",
+  "payments"
+]);
+var DELTA_DOC_TRAINEE_POINTS = "trainee_points_delta";
+var DELTA_DOC_POINTS_TX = "pt_live_delta";
+var DELTA_DOC_TRAINEES = "trainees_live_delta";
+var DELTA_DOC_PAYMENTS = "payments_live_delta";
+var DELTA_DOC_ATTENDANCE = "attendance_live_delta";
+var DELTA_DOC_GRADES = "grades_live_delta";
+var cachedTraineePointsDelta = null;
+var cachedPtDelta = null;
+var cachedTraineesDelta = null;
+var cachedPaymentsDelta = null;
+var cachedAttendanceDelta = null;
+var cachedGradesDelta = null;
+async function restReadDoc(docId, timeoutMs = 5e3) {
+  const projectId = firebaseConfig?.projectId || "booming-list-379600";
+  const apiKey = firebaseConfig?.apiKey || "";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: "GET", signal: controller.signal });
+    if (res.status === 404) {
+      recordFirestoreRead(1);
+      return { status: "not_found" };
+    }
+    if (!res.ok) {
+      let errBody = null;
+      try {
+        errBody = await res.json();
+      } catch {
+      }
+      const msg = errBody?.error?.message || `HTTP_${res.status}`;
+      const status = errBody?.error?.status || "";
+      const err = new Error(msg);
+      err.code = res.status === 429 || status === "RESOURCE_EXHAUSTED" ? "resource-exhausted" : res.status;
+      handleQuotaExceeded(err);
+      console.warn(`[FirestoreStorage] REST read failed for ${docId} (${res.status}): ${msg}`);
+      return { status: "error", error: err, httpStatus: res.status };
+    }
+    recordFirestoreRead(1);
+    const body = await res.json();
+    return { status: "ok", fields: body?.fields || {} };
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return { status: "error", error: err };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function readDeltaDocSafe(docId) {
+  if (isFirestoreBlocked()) return { status: "error" };
+  const res = await restReadDoc(docId, 5e3);
+  if (res.status === "not_found") return { status: "not_found" };
+  if (res.status === "error") return { status: "error" };
+  const rawPayload = res.fields?.payload?.stringValue;
+  if (!rawPayload) return { status: "not_found" };
+  try {
+    return { status: "ok", data: JSON.parse(rawPayload) };
+  } catch (parseErr) {
+    console.warn(`[FirestoreStorage] Corrupted delta JSON in ${docId}:`, parseErr);
+    return { status: "error" };
+  }
+}
+async function readDeltaDoc(docId) {
+  const res = await readDeltaDocSafe(docId);
+  return res.status === "ok" ? res.data : null;
+}
+var cachedSyncMetaColVersions = {};
+async function updateSyncMetaHeartbeat(collections, labelOverride) {
+  if (isFirestoreBlocked()) return;
+  const now = Date.now();
+  const validCols = (collections || []).filter(Boolean);
+  for (const c of validCols) {
+    cachedSyncMetaColVersions[c] = now;
+  }
+  const primaryLabel = labelOverride || validCols[validCols.length - 1] || "sync_deltas";
+  try {
+    await restWriteDoc("sync_meta", {
+      lastUpdatedCollection: { stringValue: primaryLabel.slice(0, 80) },
+      lastCollection: { stringValue: primaryLabel.slice(0, 80) },
+      payload: { stringValue: JSON.stringify({ colVersions: cachedSyncMetaColVersions }) },
+      updatedAt: { integerValue: String(now) },
+      version: { integerValue: String(now) }
+    }, 4500);
+    recordFirestoreWrite(1);
+  } catch (metaErr) {
+    if (!handleQuotaExceeded(metaErr)) {
+      console.warn("[FirestoreStorage] sync_meta update failed:", metaErr?.message || metaErr);
+    }
+  }
+}
+async function writeDeltaDoc(docId, payloadObj, collectionLabel, updateSyncMeta = true) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const now = Date.now();
+    const serialized = JSON.stringify(payloadObj);
+    await restWriteDoc(docId, {
+      payload: { stringValue: serialized },
+      isDelta: { booleanValue: true },
+      updatedAt: { integerValue: String(now) }
+    }, 6e3);
+    recordFirestoreWrite(1);
+    if (updateSyncMeta && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat(["sync_deltas", docId], collectionLabel);
+    }
+    return true;
+  } catch (err) {
+    if (!handleQuotaExceeded(err)) {
+      console.error(`[FirestoreStorage] Delta write failed for ${docId}:`, err?.code || "", err?.message || err);
+    }
+    return false;
+  }
+}
+async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remotePts = await readDeltaDocSafe(DELTA_DOC_TRAINEE_POINTS);
+    if (remotePts.status === "ok" && remotePts.data && typeof remotePts.data === "object" && !Array.isArray(remotePts.data)) {
+      cachedTraineePointsDelta = { ...cachedTraineePointsDelta || {}, ...remotePts.data };
+    } else if (remotePts.status === "not_found") {
+      cachedTraineePointsDelta = cachedTraineePointsDelta || {};
+    } else if (!cachedTraineePointsDelta) {
+      return false;
+    }
+    for (const t of affectedTrainees) {
+      if (!t || !t.id) continue;
+      const pts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
+      cachedTraineePointsDelta[t.id] = {
+        totalPoints: pts,
+        points: pts,
+        updatedAt: t.updatedAt || (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+    const writeTasks = [
+      writeDeltaDoc(DELTA_DOC_TRAINEE_POINTS, cachedTraineePointsDelta, "sync_deltas", false)
+    ];
+    if (Array.isArray(newTransactions) && newTransactions.length > 0) {
+      const remotePtRes = await readDeltaDocSafe(DELTA_DOC_POINTS_TX);
+      if (remotePtRes.status === "ok" && Array.isArray(remotePtRes.data)) {
+        cachedPtDelta = remotePtRes.data;
+      } else if (remotePtRes.status === "not_found") {
+        cachedPtDelta = cachedPtDelta || [];
+      }
+      if (Array.isArray(cachedPtDelta)) {
+        const existingIds = new Set(cachedPtDelta.map((x) => x?.id).filter(Boolean));
+        for (const tx of newTransactions) {
+          if (tx && tx.id && !existingIds.has(tx.id)) {
+            cachedPtDelta.unshift(tx);
+            existingIds.add(tx.id);
+          }
+        }
+        if (cachedPtDelta.length > 120) {
+          cachedPtDelta = cachedPtDelta.slice(0, 120);
+        }
+        writeTasks.push(writeDeltaDoc(DELTA_DOC_POINTS_TX, cachedPtDelta, "sync_deltas", false));
+      }
+    }
+    const res = await Promise.all(writeTasks);
+    const anyWritten = res.some(Boolean);
+    if (anyWritten && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat(["sync_deltas", DELTA_DOC_TRAINEE_POINTS, DELTA_DOC_POINTS_TX], "sync_deltas");
+    }
+    return anyWritten;
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncTraineeDeltaToFirestore(trainee) {
+  if (isFirestoreBlocked() || !trainee || !trainee.id) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    let baseList = [];
+    if (remoteRes.status === "ok" && Array.isArray(remoteRes.data)) {
+      baseList = [...remoteRes.data];
+      if (Array.isArray(cachedTraineesDelta)) {
+        const remoteIds = new Set(baseList.map((x) => x?.id).filter(Boolean));
+        for (const localItem of cachedTraineesDelta) {
+          if (localItem && localItem.id && !remoteIds.has(localItem.id)) {
+            baseList.push(localItem);
+          }
+        }
+      }
+    } else if (remoteRes.status === "not_found") {
+      baseList = Array.isArray(cachedTraineesDelta) ? [...cachedTraineesDelta] : [];
+    } else {
+      if (!Array.isArray(cachedTraineesDelta) || cachedTraineesDelta.length === 0) {
+        console.warn("[FirestoreStorage] Aborting trainee delta write because remote delta could not be read safely.");
+        return false;
+      }
+      baseList = [...cachedTraineesDelta];
+    }
+    const cleanList = sanitizeForFirestore("trainees", [trainee]);
+    const cleanTrainee = Array.isArray(cleanList) && cleanList[0] ? cleanList[0] : trainee;
+    const stampedTrainee = { ...cleanTrainee, updatedAt: cleanTrainee.updatedAt || (/* @__PURE__ */ new Date()).toISOString() };
+    const idx = baseList.findIndex((t) => t && t.id === stampedTrainee.id);
+    if (idx >= 0) {
+      baseList[idx] = { ...baseList[idx], ...stampedTrainee };
+    } else {
+      baseList.unshift(stampedTrainee);
+    }
+    if (baseList.length > 250) {
+      baseList = baseList.slice(0, 250);
+    }
+    cachedTraineesDelta = baseList;
+    return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function removeTraineeDeltaFromFirestore(traineeId) {
+  if (isFirestoreBlocked() || !traineeId) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    if (remoteRes.status !== "ok" || !Array.isArray(remoteRes.data)) {
+      if (Array.isArray(cachedTraineesDelta)) {
+        cachedTraineesDelta = cachedTraineesDelta.filter((t) => t && t.id !== traineeId);
+      }
+      return true;
+    }
+    const filtered = remoteRes.data.filter((t) => t && t.id !== traineeId);
+    if (filtered.length === remoteRes.data.length) {
+      cachedTraineesDelta = filtered;
+      return true;
+    }
+    cachedTraineesDelta = filtered;
+    return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncPaymentDeltaToFirestore(payment, deletedPaymentId) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_PAYMENTS);
+    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+      cachedPaymentsDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === "not_found") {
+      cachedPaymentsDelta = cachedPaymentsDelta || { items: [], deletedIds: [] };
+    } else if (!cachedPaymentsDelta) {
+      return false;
+    }
+    if (payment && payment.id) {
+      const idx = cachedPaymentsDelta.items.findIndex((p) => p && p.id === payment.id);
+      if (idx >= 0) {
+        cachedPaymentsDelta.items[idx] = payment;
+      } else {
+        cachedPaymentsDelta.items.unshift(payment);
+      }
+      cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.filter((id) => id !== payment.id);
+      if (cachedPaymentsDelta.items.length > 200) {
+        cachedPaymentsDelta.items = cachedPaymentsDelta.items.slice(0, 200);
+      }
+    }
+    if (deletedPaymentId) {
+      cachedPaymentsDelta.items = cachedPaymentsDelta.items.filter((p) => p && p.id !== deletedPaymentId);
+      if (!cachedPaymentsDelta.deletedIds.includes(deletedPaymentId)) {
+        cachedPaymentsDelta.deletedIds.unshift(deletedPaymentId);
+        if (cachedPaymentsDelta.deletedIds.length > 250) {
+          cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.slice(0, 250);
+        }
+      }
+    }
+    return await writeDeltaDoc(DELTA_DOC_PAYMENTS, cachedPaymentsDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncTraineesBaseSnapshotToFirestore(allTrainees) {
+  if (isFirestoreBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
+  try {
+    const cleanTrainees = allTrainees.filter((t) => t && t.id && !/__VERIFY_TEST_/i.test(String(t.fullName || "")));
+    return await saveCollectionToFirestore("trainees", cleanTrainees, true, true);
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncAttendanceDeltaToFirestore(records = [], deletedIds = []) {
+  if (isFirestoreBlocked()) return false;
+  if ((!records || records.length === 0) && (!deletedIds || deletedIds.length === 0)) return true;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
+    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+      cachedAttendanceDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === "not_found") {
+      cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
+    } else if (!cachedAttendanceDelta) {
+      return false;
+    }
+    for (const delId of deletedIds || []) {
+      if (!delId) continue;
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter((a) => a && a.id !== delId);
+      if (!cachedAttendanceDelta.deletedIds.includes(delId)) {
+        cachedAttendanceDelta.deletedIds.unshift(delId);
+      }
+    }
+    for (const rec of records || []) {
+      if (!rec || !rec.id) continue;
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter(
+        (a) => a && a.id !== rec.id && !(a.traineeId === rec.traineeId && a.date === rec.date)
+      );
+      cachedAttendanceDelta.items.unshift(rec);
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.filter((id) => id !== rec.id);
+    }
+    if (cachedAttendanceDelta.items.length > 400) {
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 400);
+    }
+    if (cachedAttendanceDelta.deletedIds.length > 300) {
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 300);
+    }
+    return await writeDeltaDoc(DELTA_DOC_ATTENDANCE, cachedAttendanceDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function syncGradesDeltaToFirestore(opts) {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
+    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+      cachedGradesDelta = {
+        sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
+        examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
+        deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
+        deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
+      };
+    } else if (remoteRes.status === "not_found") {
+      cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
+    } else if (!cachedGradesDelta) {
+      return false;
+    }
+    for (const delId of opts.deletedSessionGradeIds || []) {
+      if (!delId) continue;
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter((g) => g && g.id !== delId);
+      if (!cachedGradesDelta.deletedSessionGradeIds.includes(delId)) {
+        cachedGradesDelta.deletedSessionGradeIds.unshift(delId);
+      }
+    }
+    for (const sg of opts.sessionGrades || []) {
+      if (!sg || !sg.id) continue;
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter(
+        (g) => g && g.id !== sg.id && !(g.groupId === sg.groupId && g.date === sg.date && g.traineeId === sg.traineeId)
+      );
+      cachedGradesDelta.sessionGrades.unshift(sg);
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.filter((id) => id !== sg.id);
+    }
+    for (const delId of opts.deletedExamResultIds || []) {
+      if (!delId) continue;
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter((r) => r && r.id !== delId);
+      if (!cachedGradesDelta.deletedExamResultIds.includes(delId)) {
+        cachedGradesDelta.deletedExamResultIds.unshift(delId);
+      }
+    }
+    for (const er of opts.examResults || []) {
+      if (!er || !er.id) continue;
+      const cleanEr = { ...er };
+      if (typeof cleanEr.mediaUrl === "string" && cleanEr.mediaUrl.startsWith("data:")) delete cleanEr.mediaUrl;
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter(
+        (r) => r && r.id !== cleanEr.id && !(r.examId === cleanEr.examId && r.traineeId === cleanEr.traineeId)
+      );
+      cachedGradesDelta.examResults.unshift(cleanEr);
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.filter((id) => id !== cleanEr.id);
+    }
+    if (cachedGradesDelta.sessionGrades.length > 400) {
+      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 400);
+    }
+    if (cachedGradesDelta.examResults.length > 300) {
+      cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 300);
+    }
+    if (cachedGradesDelta.deletedSessionGradeIds.length > 300) {
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 300);
+    }
+    if (cachedGradesDelta.deletedExamResultIds.length > 300) {
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 300);
+    }
+    return await writeDeltaDoc(DELTA_DOC_GRADES, cachedGradesDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+async function loadLiveDeltasFromFirestore() {
+  if (isFirestoreBlocked()) {
+    return {
+      traineePointsOverrides: null,
+      ptDelta: null,
+      traineesDelta: null,
+      paymentsDelta: null,
+      attendanceDelta: null,
+      gradesDelta: null
+    };
+  }
+  const [tp, pt, tr, pay, att, grd] = await Promise.all([
+    readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null),
+    readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null),
+    readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null),
+    readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null),
+    readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null),
+    readDeltaDoc(DELTA_DOC_GRADES).catch(() => null)
+  ]);
+  if (tp && typeof tp === "object" && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
+  if (Array.isArray(pt)) cachedPtDelta = pt;
+  if (Array.isArray(tr)) cachedTraineesDelta = tr;
+  if (pay && typeof pay === "object") {
+    cachedPaymentsDelta = {
+      items: Array.isArray(pay.items) ? pay.items : [],
+      deletedIds: Array.isArray(pay.deletedIds) ? pay.deletedIds : []
+    };
+  }
+  if (att && typeof att === "object") {
+    cachedAttendanceDelta = {
+      items: Array.isArray(att.items) ? att.items : [],
+      deletedIds: Array.isArray(att.deletedIds) ? att.deletedIds : []
+    };
+  }
+  if (grd && typeof grd === "object") {
+    cachedGradesDelta = {
+      sessionGrades: Array.isArray(grd.sessionGrades) ? grd.sessionGrades : [],
+      examResults: Array.isArray(grd.examResults) ? grd.examResults : [],
+      deletedSessionGradeIds: Array.isArray(grd.deletedSessionGradeIds) ? grd.deletedSessionGradeIds : [],
+      deletedExamResultIds: Array.isArray(grd.deletedExamResultIds) ? grd.deletedExamResultIds : []
+    };
+  }
+  return {
+    traineePointsOverrides: tp && typeof tp === "object" && !Array.isArray(tp) ? tp : null,
+    ptDelta: Array.isArray(pt) ? pt : null,
+    traineesDelta: Array.isArray(tr) ? tr : null,
+    paymentsDelta: cachedPaymentsDelta,
+    attendanceDelta: cachedAttendanceDelta,
+    gradesDelta: cachedGradesDelta
+  };
 }
 function withTimeout(promise, ms = 12e3) {
   return new Promise((resolve, reject) => {
@@ -87,6 +619,7 @@ function hashPayload(data) {
   const str = typeof data === "string" ? data : JSON.stringify(data);
   return crypto.createHash("md5").update(str).digest("hex");
 }
+var isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 function sanitizeForFirestore(collectionName, items) {
   if (!items) return items;
   if (!Array.isArray(items)) {
@@ -156,93 +689,134 @@ function sanitizeForFirestore(collectionName, items) {
   }
   return items;
 }
-async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMeta = true) {
+async function restWriteDoc(docId, fields, timeoutMs = 8e3) {
+  const projectId = firebaseConfig?.projectId || "booming-list-379600";
+  const apiKey = firebaseConfig?.apiKey || "";
+  const fieldPaths = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}&${fieldPaths}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      let errBody = null;
+      try {
+        errBody = await res.json();
+      } catch {
+      }
+      const msg = errBody?.error?.message || `HTTP_${res.status}`;
+      const status = errBody?.error?.status || "";
+      const err = new Error(msg);
+      err.code = res.status === 429 || status === "RESOURCE_EXHAUSTED" ? "resource-exhausted" : res.status;
+      throw err;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMeta = true, forceManual = false) {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return true;
   }
-  checkDateRollover();
-  if (isQuotaExceeded) {
+  if (!forceManual && !AUTO_CLOUD_SYNC_COLLECTIONS.has(collectionName)) {
+    return true;
+  }
+  if (isFirestoreBlocked()) {
     return false;
   }
-  const db2 = getDb();
-  if (!db2) return false;
   const items = sanitizeForFirestore(collectionName, rawItems);
   const newHash = hashPayload(items);
   if (collectionHashes.get(collectionName) === newHash) {
     return true;
   }
-  const now = Date.now();
-  try {
-    const docRef = doc(db2, "nagah_store", collectionName);
+  const writeAttempt = async () => {
+    const now = Date.now();
     const serialized = JSON.stringify(items ?? []);
     const CHUNK_SIZE = 700 * 1024;
     if (serialized.length < CHUNK_SIZE) {
-      await withTimeout(setDoc(docRef, {
-        payload: serialized,
-        itemCount: Array.isArray(items) ? items.length : 1,
-        isSplit: false,
-        totalParts: 1,
-        updatedAt: now
-      }, { merge: true }), 1e4);
+      await restWriteDoc(collectionName, {
+        payload: { stringValue: serialized },
+        itemCount: { integerValue: String(Array.isArray(items) ? items.length : 1) },
+        isSplit: { booleanValue: false },
+        totalParts: { integerValue: "1" },
+        updatedAt: { integerValue: String(now) }
+      }, 8e3);
+      recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
     } else {
       const totalParts = Math.ceil(serialized.length / CHUNK_SIZE);
-      const partPromises = [];
       for (let i = 0; i < totalParts; i++) {
         const chunk = serialized.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-        const partRef = doc(db2, "nagah_store", `${collectionName}_p${i + 1}`);
-        partPromises.push(withTimeout(setDoc(partRef, { payload: chunk, part: i + 1, totalParts, updatedAt: now }, { merge: true }), 1e4));
+        await restWriteDoc(`${collectionName}_p${i + 1}`, {
+          payload: { stringValue: chunk },
+          part: { integerValue: String(i + 1) },
+          totalParts: { integerValue: String(totalParts) },
+          updatedAt: { integerValue: String(now) }
+        }, 8e3);
       }
-      await Promise.all(partPromises);
-      await withTimeout(setDoc(docRef, { isSplit: true, totalParts, updatedAt: now }, { merge: true }), 1e4);
+      await restWriteDoc(collectionName, {
+        isSplit: { booleanValue: true },
+        totalParts: { integerValue: String(totalParts) },
+        updatedAt: { integerValue: String(now) }
+      }, 8e3);
+      recordFirestoreWrite(Math.max(totalParts + 1, Math.ceil(serialized.length / 1024)));
     }
-    if (updateSyncMeta && !isQuotaExceeded) {
-      try {
-        const metaRef = doc(db2, "nagah_store", "sync_meta");
-        await setDoc(metaRef, {
-          lastUpdatedCollection: collectionName,
-          lastCollection: collectionName,
-          updatedAt: now,
-          version: now
-        }, { merge: true });
-      } catch (metaErr) {
-        handleQuotaExceeded(metaErr);
-      }
+    if (updateSyncMeta && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat([collectionName], collectionName);
     }
     collectionHashes.set(collectionName, newHash);
     return true;
+  };
+  try {
+    return await writeAttempt();
   } catch (err) {
-    if (handleQuotaExceeded(err)) {
-      return false;
+    const errMsg = err?.message || String(err);
+    const isQuota = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || err?.code === 8 || err?.code === 429 || err?.code === "resource-exhausted";
+    if (!isQuota) {
+      try {
+        await new Promise((r) => setTimeout(r, 250));
+        return await writeAttempt();
+      } catch (retryErr) {
+        handleQuotaExceeded(retryErr);
+        console.warn(`[FirestoreStorage] Save retry failed for ${collectionName}:`, retryErr?.message || retryErr);
+        return false;
+      }
     }
-    console.warn(`[FirestoreStorage] Note for ${collectionName}:`, err?.message || err);
+    handleQuotaExceeded(err);
     return false;
   }
 }
-async function loadCollectionFromFirestore(collectionName) {
+async function loadCollectionFromFirestore2(collectionName) {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return null;
   }
-  checkDateRollover();
-  if (isQuotaExceeded) {
+  if (isFirestoreBlocked()) {
     return null;
   }
-  const db2 = getDb();
-  if (!db2) return null;
   try {
-    const docRef = doc(db2, "nagah_store", collectionName);
-    const snap = await withTimeout(getDoc(docRef), 1e4);
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    if (data?.isSplit) {
-      const totalParts = data.totalParts || 2;
-      const partSnaps = await Promise.all(
-        Array.from({ length: totalParts }, (_, i) => withTimeout(getDoc(doc(db2, "nagah_store", `${collectionName}_p${i + 1}`)), 1e4))
+    const res = await restReadDoc(collectionName, 7e3);
+    if (res.status !== "ok") return null;
+    const f = res.fields;
+    const isSplit = Boolean(f?.isSplit?.booleanValue);
+    if (isSplit) {
+      const totalParts = Number(f?.totalParts?.integerValue || f?.totalParts?.doubleValue || 2) || 2;
+      const partResults = await Promise.all(
+        Array.from({ length: totalParts }, (_, i) => restReadDoc(`${collectionName}_p${i + 1}`, 7e3))
       );
-      const fullStr = partSnaps.map((s) => s.data()?.payload || "").join("");
-      return fullStr ? JSON.parse(fullStr) : null;
+      const fullStr = partResults.map((pr) => pr.status === "ok" ? pr.fields?.payload?.stringValue || "" : "").join("");
+      const parsed = fullStr ? JSON.parse(fullStr) : null;
+      if (parsed !== null) collectionHashes.set(collectionName, hashPayload(parsed));
+      return parsed;
     }
-    if (data?.payload) {
-      return JSON.parse(data.payload);
+    const rawPayload = f?.payload?.stringValue;
+    if (rawPayload) {
+      const parsed = JSON.parse(rawPayload);
+      collectionHashes.set(collectionName, hashPayload(parsed));
+      return parsed;
     }
     return null;
   } catch (err) {
@@ -250,56 +824,65 @@ async function loadCollectionFromFirestore(collectionName) {
     return null;
   }
 }
-async function saveFullDbToFirestore2(dbData, immediate = false) {
-  checkDateRollover();
-  if (isQuotaExceeded || !dbData) return;
+var debouncedSyncTimer = null;
+var pendingDbData = null;
+var CORE_COLLECTIONS = [
+  "users",
+  "branches",
+  "trainees",
+  "trainers",
+  "courses",
+  "programs",
+  "groups",
+  "attendance",
+  "payments",
+  "expenses",
+  "trainerSettlements",
+  "ownerWithdrawals",
+  "secretFinancialArchives",
+  "pointRules",
+  "pointTransactions",
+  "exams",
+  "questions",
+  "examResults",
+  "sessionGrades",
+  "interactiveSessions",
+  "certificates",
+  "certificateTemplates",
+  "trainerAttestations",
+  "settings",
+  "assignments",
+  "homeworkSubmissions",
+  "badges",
+  "traineeBadges",
+  "traineeEvaluations",
+  "portalMessages",
+  "schedules",
+  "labSchedules",
+  "lectureRecaps",
+  "freedTraineeCodes",
+  "deletedTraineeIds"
+];
+var CORE_COLLECTION_SET = new Set(CORE_COLLECTIONS);
+async function saveFullDbToFirestore(dbData, immediate = false, forceManual = false) {
+  if (!forceManual || isFirestoreBlocked() || !dbData) return;
   pendingDbData = dbData;
   const executeSync = async () => {
     const current = pendingDbData;
     if (!current) return;
-    const coreCollections = [
-      "users",
-      "branches",
-      "trainees",
-      "trainers",
-      "courses",
-      "programs",
-      "groups",
-      "attendance",
-      "payments",
-      "expenses",
-      "trainerSettlements",
-      "pointRules",
-      "pointTransactions",
-      "exams",
-      "questions",
-      "examResults",
-      "interactiveSessions",
-      "certificates",
-      "certificateTemplates",
-      "trainerAttestations",
-      "settings",
-      "assignments",
-      "homeworkSubmissions",
-      "badges",
-      "traineeBadges",
-      "portalMessages"
-    ];
-    const tasks = coreCollections.filter((k) => current[k] !== void 0).map((k) => saveCollectionToFirestore(k, current[k], false));
+    const tasks = CORE_COLLECTIONS.filter((k) => current[k] !== void 0).map((k) => saveCollectionToFirestore(k, current[k], false, true));
     const results = await Promise.all(tasks);
     const anyWritten = results.some((r) => r === true);
-    if (anyWritten) {
+    if (anyWritten && !isFirestoreBlocked()) {
       try {
-        const db2 = getDb();
-        if (db2) {
-          const metaRef = doc(db2, "nagah_store", "sync_meta");
-          await setDoc(metaRef, {
-            updatedAt: Date.now(),
-            version: Date.now()
-          }, { merge: true });
-        }
+        const now = Date.now();
+        await restWriteDoc("sync_meta", {
+          updatedAt: { integerValue: String(now) },
+          version: { integerValue: String(now) }
+        }, 5e3);
+        recordFirestoreWrite(1);
       } catch (metaErr) {
-        console.warn("[FirestoreStorage] sync_meta batch write notice:", metaErr);
+        handleQuotaExceeded(metaErr);
       }
     }
   };
@@ -376,52 +959,39 @@ async function allocateNextTraineeCode(prefix = "A", localTrainees = [], groupId
   return candidate;
 }
 async function getSyncMeta() {
-  checkDateRollover();
-  if (isQuotaExceeded) return null;
-  const db2 = getDb();
-  if (!db2) return null;
-  try {
-    const metaRef = doc(db2, "nagah_store", "sync_meta");
-    const snap = await withTimeout(getDoc(metaRef), 3e3);
-    if (snap.exists()) {
-      return snap.data();
+  if (isFirestoreBlocked()) return null;
+  const res = await restReadDoc("sync_meta", 3500);
+  if (res.status === "ok") {
+    const f = res.fields;
+    let colVersions;
+    const rawPayload = f.payload?.stringValue;
+    if (rawPayload) {
+      try {
+        const parsed = JSON.parse(rawPayload);
+        if (parsed && typeof parsed.colVersions === "object") {
+          colVersions = parsed.colVersions;
+          for (const [k, v] of Object.entries(parsed.colVersions)) {
+            const num = Number(v || 0);
+            if (num > (cachedSyncMetaColVersions[k] || 0)) {
+              cachedSyncMetaColVersions[k] = num;
+            }
+          }
+        }
+      } catch {
+      }
     }
-  } catch (e) {
-    handleQuotaExceeded(e);
+    return {
+      lastCollection: f.lastCollection?.stringValue || f.lastUpdatedCollection?.stringValue,
+      updatedAt: Number(f.updatedAt?.integerValue || f.updatedAt?.doubleValue || 0) || void 0,
+      version: Number(f.version?.integerValue || f.version?.doubleValue || 0) || void 0,
+      colVersions
+    };
   }
   return null;
 }
 async function loadFullDbFromFirestore() {
-  checkDateRollover();
-  if (isQuotaExceeded) return null;
-  const collections = [
-    "users",
-    "branches",
-    "trainees",
-    "trainers",
-    "courses",
-    "programs",
-    "groups",
-    "attendance",
-    "payments",
-    "expenses",
-    "trainerSettlements",
-    "pointRules",
-    "pointTransactions",
-    "exams",
-    "questions",
-    "examResults",
-    "interactiveSessions",
-    "certificates",
-    "certificateTemplates",
-    "trainerAttestations",
-    "settings",
-    "assignments",
-    "homeworkSubmissions",
-    "badges",
-    "traineeBadges",
-    "portalMessages"
-  ];
+  if (isFirestoreBlocked()) return null;
+  const collections = CORE_COLLECTIONS;
   const result = {};
   let loadedCount = 0;
   const batchSize = 6;
@@ -430,7 +1000,7 @@ async function loadFullDbFromFirestore() {
     const batchTasks = await Promise.all(
       batch.map(async (col) => {
         try {
-          const data = await loadCollectionFromFirestore(col);
+          const data = await loadCollectionFromFirestore2(col);
           return { col, data };
         } catch (e) {
           return { col, data: null };
@@ -444,6 +1014,128 @@ async function loadFullDbFromFirestore() {
         loadedCount++;
       }
     }
+  }
+  try {
+    const deltas = await loadLiveDeltasFromFirestore();
+    if (deltas.traineesDelta && deltas.traineesDelta.length > 0) {
+      const baseTrainees = Array.isArray(result.trainees) ? [...result.trainees] : [];
+      const traineeMap = new Map(baseTrainees.map((t) => [t?.id, t]).filter(([id]) => Boolean(id)));
+      for (const dt of deltas.traineesDelta) {
+        if (!dt || !dt.id) continue;
+        const existing = traineeMap.get(dt.id);
+        if (!existing) {
+          traineeMap.set(dt.id, dt);
+        } else {
+          const existingTime = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+          const deltaTime = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+          if (deltaTime >= existingTime) {
+            traineeMap.set(dt.id, { ...existing, ...dt });
+          }
+        }
+      }
+      result.trainees = Array.from(traineeMap.values());
+      loadedCount++;
+    }
+    if (deltas.traineePointsOverrides && Array.isArray(result.trainees)) {
+      const overrides = deltas.traineePointsOverrides;
+      result.trainees = result.trainees.map((t) => {
+        const ov = t?.id ? overrides[t.id] : void 0;
+        if (!ov) return t;
+        const tTime = new Date(t.updatedAt || t.createdAt || 0).getTime();
+        const ovTime = new Date(ov.updatedAt || 0).getTime();
+        if (ovTime >= tTime) {
+          return {
+            ...t,
+            totalPoints: ov.totalPoints,
+            points: ov.points,
+            updatedAt: ov.updatedAt
+          };
+        }
+        return t;
+      });
+    }
+    if (deltas.ptDelta && deltas.ptDelta.length > 0) {
+      const basePt = Array.isArray(result.pointTransactions) ? [...result.pointTransactions] : [];
+      const ptMap = new Map(basePt.map((p) => [p?.id, p]).filter(([id]) => Boolean(id)));
+      for (const ptItem of deltas.ptDelta) {
+        if (ptItem && ptItem.id && !ptMap.has(ptItem.id)) {
+          basePt.unshift(ptItem);
+          ptMap.set(ptItem.id, ptItem);
+        }
+      }
+      result.pointTransactions = basePt;
+      loadedCount++;
+    }
+    if (deltas.paymentsDelta) {
+      const basePays = Array.isArray(result.payments) ? [...result.payments] : [];
+      const deletedSet = new Set(deltas.paymentsDelta.deletedIds || []);
+      const payMap = /* @__PURE__ */ new Map();
+      for (const p of basePays) {
+        if (p && p.id && !deletedSet.has(p.id)) {
+          payMap.set(p.id, p);
+        }
+      }
+      for (const dp of deltas.paymentsDelta.items || []) {
+        if (dp && dp.id && !deletedSet.has(dp.id)) {
+          payMap.set(dp.id, dp);
+        }
+      }
+      result.payments = Array.from(payMap.values());
+      loadedCount++;
+    }
+    if (deltas.attendanceDelta) {
+      const baseAtt = Array.isArray(result.attendance) ? [...result.attendance] : [];
+      const deletedSet = new Set(deltas.attendanceDelta.deletedIds || []);
+      const attMap = /* @__PURE__ */ new Map();
+      for (const a of baseAtt) {
+        if (a && a.id && !deletedSet.has(a.id)) attMap.set(a.id, a);
+      }
+      for (const da of deltas.attendanceDelta.items || []) {
+        if (da && da.id && !deletedSet.has(da.id)) {
+          for (const [k, v] of attMap.entries()) {
+            if (v && v.traineeId === da.traineeId && v.date === da.date) attMap.delete(k);
+          }
+          attMap.set(da.id, da);
+        }
+      }
+      result.attendance = Array.from(attMap.values());
+      loadedCount++;
+    }
+    if (deltas.gradesDelta) {
+      const delSg = new Set(deltas.gradesDelta.deletedSessionGradeIds || []);
+      const baseSg = Array.isArray(result.sessionGrades) ? [...result.sessionGrades] : [];
+      const sgMap = /* @__PURE__ */ new Map();
+      for (const g of baseSg) {
+        if (g && g.id && !delSg.has(g.id)) sgMap.set(g.id, g);
+      }
+      for (const dg of deltas.gradesDelta.sessionGrades || []) {
+        if (dg && dg.id && !delSg.has(dg.id)) {
+          for (const [k, v] of sgMap.entries()) {
+            if (v && v.groupId === dg.groupId && v.date === dg.date && v.traineeId === dg.traineeId) sgMap.delete(k);
+          }
+          sgMap.set(dg.id, dg);
+        }
+      }
+      result.sessionGrades = Array.from(sgMap.values());
+      const delEr = new Set(deltas.gradesDelta.deletedExamResultIds || []);
+      const baseEr = Array.isArray(result.examResults) ? [...result.examResults] : [];
+      const erMap = /* @__PURE__ */ new Map();
+      for (const r of baseEr) {
+        if (r && r.id && !delEr.has(r.id)) erMap.set(r.id, r);
+      }
+      for (const dr of deltas.gradesDelta.examResults || []) {
+        if (dr && dr.id && !delEr.has(dr.id)) {
+          for (const [k, v] of erMap.entries()) {
+            if (v && v.examId === dr.examId && v.traineeId === dr.traineeId) erMap.delete(k);
+          }
+          erMap.set(dr.id, dr);
+        }
+      }
+      result.examResults = Array.from(erMap.values());
+      loadedCount++;
+    }
+  } catch (deltaMergeErr) {
+    console.warn("[FirestoreStorage] Live delta merge notice:", deltaMergeErr);
   }
   return loadedCount > 0 ? result : null;
 }
@@ -481,71 +1173,3768 @@ function getFirestoreQuotaMetrics() {
     health: isBackoff ? "quota_exhausted_backoff" : readsCountToday > 45e3 ? "warning_near_limit" : "optimal"
   };
 }
-var firebaseConfig, FIRESTORE_DATABASE_ID, firestoreInstance, collectionHashes, isQuotaExceeded, quotaExceededNoticeTime, QUOTA_BACKOFF_MS, readsCountToday, writesCountToday, deletesCountToday, currentTrackingDate, TRANSIENT_COLLECTIONS, isServerless, debouncedSyncTimer, pendingDbData;
-var init_firestoreStorage = __esm({
-  "server/firestoreStorage.ts"() {
-    try {
-      setLogLevel("silent");
-    } catch {
-    }
-    firebaseConfig = null;
-    try {
-      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-      if (fs.existsSync(cfgPath)) {
-        firebaseConfig = JSON.parse(fs.readFileSync(cfgPath, "utf-8"));
-      }
-    } catch (e) {
-      console.warn("[FirestoreStorage] Config load error:", e);
-    }
-    if (!firebaseConfig) {
-      firebaseConfig = {
-        projectId: "booming-list-379600",
-        appId: "1:303545128372:web:78e42daefeec4d43df0ee1",
-        apiKey: "AIzaSyBHYfOMGYzfI0YVOgjWc9O-qdgxENy0oD4",
-        authDomain: "booming-list-379600.firebaseapp.com",
-        storageBucket: "booming-list-379600.firebasestorage.app",
-        messagingSenderId: "303545128372",
-        firestoreDatabaseId: "ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573"
-      };
-    }
-    FIRESTORE_DATABASE_ID = process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || firebaseConfig?.firestoreDatabaseId || "ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
-    firestoreInstance = null;
-    collectionHashes = /* @__PURE__ */ new Map();
-    isQuotaExceeded = false;
-    quotaExceededNoticeTime = 0;
-    QUOTA_BACKOFF_MS = 60 * 60 * 1e3;
-    readsCountToday = 0;
-    writesCountToday = 0;
-    deletesCountToday = 0;
-    currentTrackingDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    TRANSIENT_COLLECTIONS = /* @__PURE__ */ new Set([
-      "devices",
-      "deviceCommands",
-      "auditLogs",
-      "traineeScreenshots",
-      "notifications",
-      "deletedDeviceIds"
-    ]);
-    isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    debouncedSyncTimer = null;
-    pendingDbData = null;
-  }
-});
 
-// server/db.ts
-var db_exports = {};
-__export(db_exports, {
-  calculateTraineeFeeAndFinancials: () => calculateTraineeFeeAndFinancials,
-  db: () => db,
-  hashPassword: () => hashPassword
-});
+// server/mediaStorage.ts
 import fs2 from "fs";
 import path2 from "path";
 import crypto2 from "crypto";
 import os from "os";
-function hashPassword(password) {
-  return crypto2.createHash("sha256").update(password + "_success_v7_salt").digest("hex");
+var isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+function resolveMediaDir() {
+  const candidates = isVercel ? [path2.join(os.tmpdir(), "nagah_media")] : [path2.join(process.cwd(), "data", "media"), path2.join(os.tmpdir(), "nagah_media")];
+  for (const dir of candidates) {
+    try {
+      if (!fs2.existsSync(dir)) {
+        fs2.mkdirSync(dir, { recursive: true });
+      }
+      return dir;
+    } catch {
+    }
+  }
+  return path2.join(os.tmpdir(), "nagah_media");
 }
+var MEDIA_DIR = resolveMediaDir();
+var MIME_TO_EXT = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+  "audio/webm": "webm",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/ogg": "ogg",
+  "audio/wav": "wav",
+  "audio/mp4": "m4a",
+  "application/pdf": "pdf"
+};
+var EXT_TO_MIME = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  webm: "audio/webm",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  pdf: "application/pdf"
+};
+var DATA_URI_RE = /^data:([a-zA-Z0-9.+\-\/]+);base64,([A-Za-z0-9+/=\s]+)$/;
+function extractBase64ToMediaUrl(value, minBytes = 4096) {
+  if (typeof value !== "string") return value;
+  if (!value.startsWith("data:") || value.length < minBytes) return value;
+  const match = DATA_URI_RE.exec(value);
+  if (!match) return value;
+  const mime = match[1].toLowerCase();
+  const ext = MIME_TO_EXT[mime];
+  if (!ext) return value;
+  try {
+    const cleanB64 = match[2].replace(/\s+/g, "");
+    const buffer = Buffer.from(cleanB64, "base64");
+    if (buffer.length < 256) return value;
+    const hash = crypto2.createHash("sha256").update(buffer).digest("hex").slice(0, 24);
+    const filename = `${hash}.${ext}`;
+    const fullPath = path2.join(MEDIA_DIR, filename);
+    if (!fs2.existsSync(fullPath)) {
+      if (!fs2.existsSync(MEDIA_DIR)) {
+        fs2.mkdirSync(MEDIA_DIR, { recursive: true });
+      }
+      fs2.writeFileSync(fullPath, buffer);
+    }
+    return `/api/media/${filename}`;
+  } catch (err) {
+    console.warn("[MediaStorage] Failed to extract base64 blob:", err);
+    return value;
+  }
+}
+function optimizeEmbeddedMediaInObject(target, minBytes = 4096) {
+  let extracted = 0;
+  let savedBytes = 0;
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const item = node[i];
+        if (typeof item === "string" && item.startsWith("data:") && item.length >= minBytes) {
+          const replaced = extractBase64ToMediaUrl(item, minBytes);
+          if (typeof replaced === "string" && replaced !== item) {
+            savedBytes += item.length - replaced.length;
+            extracted++;
+            node[i] = replaced;
+          }
+        } else if (item && typeof item === "object") {
+          walk(item);
+        }
+      }
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      const val = node[key];
+      if (typeof val === "string" && val.startsWith("data:") && val.length >= minBytes) {
+        const replaced = extractBase64ToMediaUrl(val, minBytes);
+        if (typeof replaced === "string" && replaced !== val) {
+          savedBytes += val.length - replaced.length;
+          extracted++;
+          node[key] = replaced;
+        }
+      } else if (val && typeof val === "object") {
+        walk(val);
+      }
+    }
+  };
+  walk(target);
+  return { extracted, savedBytes };
+}
+function resolveSafeMediaFile(filename) {
+  if (!filename || !/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(filename)) {
+    return null;
+  }
+  const filePath = path2.join(MEDIA_DIR, path2.basename(filename));
+  if (!fs2.existsSync(filePath)) return null;
+  const ext = path2.extname(filename).slice(1).toLowerCase();
+  return {
+    filePath,
+    mimeType: EXT_TO_MIME[ext] || "application/octet-stream"
+  };
+}
+function getMediaStorageStats() {
+  try {
+    if (!fs2.existsSync(MEDIA_DIR)) return { fileCount: 0, totalBytes: 0, dir: MEDIA_DIR };
+    const files = fs2.readdirSync(MEDIA_DIR);
+    let totalBytes = 0;
+    for (const f of files) {
+      try {
+        totalBytes += fs2.statSync(path2.join(MEDIA_DIR, f)).size;
+      } catch {
+      }
+    }
+    return { fileCount: files.length, totalBytes, dir: MEDIA_DIR };
+  } catch {
+    return { fileCount: 0, totalBytes: 0, dir: MEDIA_DIR };
+  }
+}
+
+// server/db.ts
+var isServerless2 = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+);
+var ACTUAL_DATA_DIR = isServerless2 ? path3.join(os2.tmpdir(), "nagah_data") : path3.join(process.cwd(), "data");
+var BACKUPS_DIR = path3.join(ACTUAL_DATA_DIR, "backups");
+var DB_FILE = path3.join(ACTUAL_DATA_DIR, "database.json");
+var BACKUP_FILE = path3.join(ACTUAL_DATA_DIR, "database.backup.json");
+var VAULT_FILE = path3.join(ACTUAL_DATA_DIR, "trainees_vault.json");
+var BUNDLED_DB_PATHS = [path3.join(process.cwd(), "data", "database.json"), path3.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/vercel/path0/data/database.json"];
+function hashPassword(password) {
+  return crypto3.createHash("sha256").update(password + "_success_v7_salt").digest("hex");
+}
+var defaultPointRules = [
+  { id: "rule-1", title: "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062D\u0636\u0648\u0631", pointValue: 10, ruleType: "attendance", description: "\u0646\u0642\u0627\u0637 \u0627\u0644\u062D\u0636\u0648\u0631 \u0641\u064A \u0627\u0644\u0645\u0648\u0639\u062F \u0627\u0644\u0645\u062D\u062F\u062F", isActive: true },
+  { id: "rule-2", title: "\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u0627\u0644\u062A\u0641\u0627\u0639\u0644", pointValue: 20, ruleType: "participation", description: "\u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u0627\u0644\u0625\u064A\u062C\u0627\u0628\u064A \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629", isActive: true },
+  { id: "rule-3", title: "\u0625\u0646\u062C\u0627\u0632 \u0627\u0644\u0645\u0647\u0645\u0629 / \u0627\u0644\u0648\u0627\u062C\u0628", pointValue: 30, ruleType: "task", description: "\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u0639\u0645\u0644\u064A\u0629 \u0648\u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A", isActive: true },
+  { id: "rule-4", title: "\u0627\u0644\u062A\u0645\u064A\u0632 \u0648\u0627\u0644\u062A\u0641\u0648\u0642", pointValue: 50, ruleType: "excellence", description: "\u0627\u0644\u062D\u0635\u0648\u0644 \u0639\u0644\u0649 \u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0623\u0648\u0644 \u0623\u0648 \u0639\u0645\u0644 \u0645\u0645\u064A\u0632", isActive: true },
+  { id: "rule-5", title: "\u0645\u062E\u0627\u0644\u0641\u0629 \u0623\u0648 \u062A\u0623\u062E\u064A\u0631", pointValue: -10, ruleType: "violation", description: "\u0627\u0644\u062A\u0623\u062E\u064A\u0631 \u0623\u0648 \u0639\u062F\u0645 \u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645 \u0628\u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0642\u0627\u0639\u0629", isActive: true }
+];
+var initialData = {
+  freedTraineeCodes: [],
+  branches: [
+    {
+      id: "branch-1",
+      name: "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+      code: "NGAH",
+      address: "\u0627\u0644\u0645\u0642\u0631 \u0627\u0644\u0631\u0626\u064A\u0633\u064A - \u0645\u0628\u0646\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628",
+      phone: "01012345678",
+      managerName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    {
+      id: "branch-2",
+      name: "\u0641\u0631\u0639 \u0628\u062F\u0631",
+      code: "BADR",
+      address: "\u0641\u0631\u0639 \u0645\u062F\u064A\u0646\u0629 \u0628\u062F\u0631 - \u0633\u0646\u062A\u0631 \u0627\u0644\u062A\u062F\u0631\u064A\u0628",
+      phone: "01087654321",
+      managerName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0628\u062F\u0631",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    }
+  ],
+  users: [
+    {
+      id: "user-admin",
+      username: "admin",
+      fullName: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      role: "super_admin",
+      phone: "01000000000",
+      email: "admin@nagah.eg",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    {
+      id: "user-accountant",
+      username: "accountant",
+      fullName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A",
+      role: "accountant",
+      branchId: "branch-1",
+      phone: "01055556666",
+      email: "finance@nagah.eg",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    {
+      id: "user-reception",
+      username: "reception",
+      fullName: "\u0645\u0633\u0626\u0648\u0644 \u0627\u0644\u062A\u0633\u062C\u064A\u0644",
+      role: "receptionist",
+      branchId: "branch-1",
+      phone: "01077778888",
+      email: "reception@nagah.eg",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    {
+      id: "user-trainer",
+      username: "trainer",
+      fullName: "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
+      role: "trainer",
+      branchId: "branch-1",
+      phone: "01099990000",
+      email: "trainer@nagah.eg",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    {
+      id: "user-branch-1",
+      username: "manager_ngah",
+      fullName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+      role: "branch_manager",
+      branchId: "branch-1",
+      phone: "01011112222",
+      email: "ngah@nagah.eg",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    {
+      id: "user-branch-2",
+      username: "manager_badr",
+      fullName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0628\u062F\u0631",
+      role: "branch_manager",
+      branchId: "branch-2",
+      phone: "01033334444",
+      email: "badr@nagah.eg",
+      status: "active",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    }
+  ],
+  trainers: [
+    {
+      "id": "trainer-1787349806643",
+      "name": "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "photoUrl": "",
+      "phone": "01001500686",
+      "email": "M_bkeet@yahoo.com",
+      "branchId": "branch-1",
+      "specialty": "ICT",
+      "courseIds": [
+        "course-1787347401956"
+      ],
+      "programIds": [],
+      "commissionType": "percentage",
+      "commissionRate": 40,
+      "status": "active",
+      "contractDate": "2026-08-21",
+      "notes": "",
+      "totalEarned": 0,
+      "totalPaid": 0,
+      "balanceDue": 0,
+      "commissionValue": 40
+    },
+    {
+      "id": "trainer-1787349870400",
+      "name": "\u062F. \u0639\u0645\u0627\u062F \u062D\u0627\u0645\u062F \u0627\u0628\u0648 \u0627\u0644\u0646\u064A\u0644",
+      "photoUrl": "",
+      "phone": "01066264312",
+      "email": "",
+      "branchId": "branch-2",
+      "specialty": "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0645\u0639\u0644\u0648\u0645\u0627\u062A",
+      "courseIds": [
+        "course-1787347401956"
+      ],
+      "programIds": [],
+      "commissionType": "percentage",
+      "commissionRate": 40,
+      "status": "active",
+      "contractDate": "2026-08-21",
+      "notes": "",
+      "totalEarned": 0,
+      "totalPaid": 0,
+      "balanceDue": 0,
+      "commissionValue": 40
+    }
+  ],
+  trainees: [
+    {
+      "id": "trainee-1787347401956-karm",
+      "code": "A002",
+      "fullName": "\u0643\u0631\u0645\u0647 \u0627\u062D\u0645\u062F \u0639\u0635\u0627\u0645 \u0627\u0628\u0648 \u0627\u0644\u062E\u064A\u0631",
+      "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
+      "nationalId": "",
+      "birthDate": "",
+      "gender": "female",
+      "phone": "01002345678",
+      "parentPhone": "01002345678",
+      "parentName": "\u0627\u062D\u0645\u062F \u0639\u0635\u0627\u0645 \u0627\u0628\u0648 \u0627\u0644\u062E\u064A\u0631",
+      "address": "",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "groupId": "grp-1787350487970",
+      "trainerId": "trainer-1787349806643",
+      "registrationDate": "2026-08-25",
+      "status": "active",
+      "feeAmount": 200,
+      "discountAmount": 0,
+      "netAmount": 200,
+      "paidAmount": 200,
+      "remainingAmount": 0,
+      "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0645\u0633\u062C\u0644\u0629 \u0628\u0643\u0648\u062F A002 \u0627\u0644\u0645\u0631\u062A\u0628",
+      "totalPoints": 95,
+      "ranking": 4,
+      "points": 95,
+      "courseIds": [
+        "course-1787347401956"
+      ]
+    },
+    {
+      "id": "trainee-1787459300939-62ly",
+      "code": "A001",
+      "fullName": "\u0644\u064A\u0646 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
+      "nationalId": "",
+      "birthDate": "",
+      "gender": "female",
+      "phone": "01001500686",
+      "parentPhone": "01001500686",
+      "parentName": "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "address": "",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "groupId": "grp-1787350487970",
+      "trainerId": "trainer-1787349806643",
+      "registrationDate": "2026-08-23",
+      "status": "active",
+      "feeAmount": 0,
+      "discountAmount": 0,
+      "netAmount": 0,
+      "paidAmount": 0,
+      "remainingAmount": 0,
+      "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0625\u0639\u0641\u0627\u0621 \u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+      "totalPoints": 133,
+      "ranking": 3,
+      "points": 133,
+      "courseIds": [
+        "course-1787347401956"
+      ],
+      "isExempt": true,
+      "exemptReason": "management_children",
+      "siblingIds": [
+        "trainee-1787361330810-d1if",
+        "trainee-1787361410293-aeko"
+      ],
+      "siblingNames": [
+        "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+        "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"
+      ]
+    },
+    {
+      "id": "trainee-1787361410293-aeko",
+      "code": "B001",
+      "fullName": "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
+      "nationalId": "",
+      "birthDate": "",
+      "gender": "female",
+      "phone": "01005400325",
+      "parentPhone": "01001500686",
+      "parentName": "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "address": "",
+      "branchId": "branch-1",
+      "courseId": "course-1787347462419",
+      "groupId": "grp-1787431608023",
+      "trainerId": "trainer-1787349806643",
+      "registrationDate": "2026-08-22",
+      "status": "active",
+      "feeAmount": 0,
+      "discountAmount": 0,
+      "netAmount": 0,
+      "paidAmount": 0,
+      "remainingAmount": 0,
+      "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0625\u0639\u0641\u0627\u0621 \u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+      "totalPoints": 200,
+      "ranking": 2,
+      "points": 200,
+      "courseIds": [
+        "course-1787347462419"
+      ],
+      "isExempt": true,
+      "exemptReason": "management_children",
+      "siblingIds": [
+        "trainee-1787361330810-d1if",
+        "trainee-1787459300939-62ly"
+      ],
+      "siblingNames": [
+        "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+        "\u0644\u064A\u0646 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"
+      ]
+    },
+    {
+      "id": "trainee-1787361330810-d1if",
+      "code": "D001",
+      "fullName": "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A",
+      "nationalId": "",
+      "birthDate": "",
+      "gender": "female",
+      "phone": "01001500686",
+      "parentPhone": "01001500686",
+      "parentName": "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "address": "",
+      "branchId": "branch-1",
+      "courseId": "course-1787347569318",
+      "groupId": "grp-1787358595611",
+      "trainerId": "trainer-1787349806643",
+      "registrationDate": "2026-08-22",
+      "status": "active",
+      "feeAmount": 0,
+      "discountAmount": 0,
+      "netAmount": 0,
+      "paidAmount": 0,
+      "remainingAmount": 0,
+      "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A - \u0625\u0639\u0641\u0627\u0621 \u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+      "totalPoints": 277,
+      "ranking": 1,
+      "points": 277,
+      "courseIds": [
+        "course-1787347569318"
+      ],
+      "isExempt": true,
+      "exemptReason": "management_children",
+      "siblingIds": [
+        "trainee-1787361410293-aeko",
+        "trainee-1787459300939-62ly"
+      ],
+      "siblingNames": [
+        "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+        "\u0644\u064A\u0646 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"
+      ]
+    }
+  ],
+  courses: [
+    {
+      "id": "course-1787347401956",
+      "code": "CRS-472",
+      "name": "ICT4",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 200,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0645\u0627\u062F\u0629 \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0644\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "course-1787347462419",
+      "code": "CRS-695",
+      "name": "ICT5",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 200,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "course-1787347508908",
+      "code": "CRS-182",
+      "name": "ICT6",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 200,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "course-1787347569318",
+      "code": "CRS-892",
+      "name": "ICT-P1",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 200,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u0627\u0648\u0644 \u0627\u0644\u0627\u0639\u062F\u0627\u062F\u064A",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "crs-1787427719238",
+      "code": "CRS-573",
+      "name": "ICT-P2",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 200,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0627\u0639\u062F\u0627\u062F\u064A",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "crs-1787427763144",
+      "code": "CRS-644",
+      "name": "ICT-P3",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 200,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0627\u0639\u062F\u0627\u062F\u064A",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "crs-1787427970903",
+      "code": "CRS-220",
+      "name": "ICT-S1",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 250,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u0627\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "crs-1787428009076",
+      "code": "CRS-796",
+      "name": "ICT-S2",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 250,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "crs-1787428039994",
+      "code": "CRS-131",
+      "name": "ICT-S3",
+      "branchId": "branch-1",
+      "hoursCount": 8,
+      "lecturesCount": 64,
+      "feeAmount": 250,
+      "trainerPercentage": 40,
+      "centerPercentage": 60,
+      "startDate": "",
+      "endDate": "",
+      "maxTrainees": 20,
+      "status": "active",
+      "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A",
+      "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
+      "billingType": "monthly",
+      "trainerSharePercentage": 50,
+      "centerSharePercentage": 50
+    },
+    {
+      "id": "crs-1787502480417-0ggk",
+      "name": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A \u0644\u063A\u0627\u062A",
+      "code": "ICT-p1-L",
+      "branchId": "branch-1",
+      "category": "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
+      "hoursCount": 20,
+      "lecturesCount": 10,
+      "feeAmount": 500,
+      "status": "active"
+    },
+    {
+      "id": "crs-1787502489944-bf2a",
+      "name": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A",
+      "code": "ICT-p1",
+      "branchId": "branch-1",
+      "category": "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
+      "hoursCount": 20,
+      "lecturesCount": 10,
+      "feeAmount": 500,
+      "status": "active"
+    },
+    {
+      "id": "crs-1787502587826-q429",
+      "name": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A \u0644\u063A\u0627\u062A",
+      "code": "ICT-p3-L",
+      "branchId": "branch-1",
+      "category": "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
+      "hoursCount": 20,
+      "lecturesCount": 10,
+      "feeAmount": 500,
+      "status": "active"
+    }
+  ],
+  programs: [],
+  groups: [
+    {
+      "id": "grp-1787350487970",
+      "name": "ICT4 - 1",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "startTime": "15:00",
+      "endTime": "16:00",
+      "maxCapacity": 11,
+      "startDate": "",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787350488774",
+      "name": "ICT4 - 2",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "startTime": "16:00",
+      "endTime": "17:00",
+      "maxCapacity": 11,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787351870532",
+      "name": "ICT4 - 3",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "startTime": "18:00",
+      "endTime": "19:00",
+      "maxCapacity": 11,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787358559234",
+      "name": "ICT - p1 - 1",
+      "branchId": "branch-1",
+      "courseId": "course-1787347569318",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0623\u062D\u062F",
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0623\u062D\u062F",
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "startTime": "15:00",
+      "endTime": "16:00",
+      "maxCapacity": 11,
+      "startDate": "2026-08-22",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787358595611",
+      "name": "ICT - p1 - 2",
+      "branchId": "branch-1",
+      "courseId": "course-1787347569318",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "startTime": "16:00",
+      "endTime": "17:00",
+      "maxCapacity": 11,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787358828709",
+      "name": "ICT - p1 - 3",
+      "branchId": "branch-1",
+      "courseId": "course-1787347569318",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "startTime": "17:00",
+      "endTime": "18:00",
+      "maxCapacity": 11,
+      "startDate": "2026-08-22",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787431608023",
+      "name": "ICT5 - 1",
+      "branchId": "branch-1",
+      "courseId": "course-1787347462419",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
+        "\u0627\u0644\u062E\u0645\u064A\u0633"
+      ],
+      "startTime": "14:00",
+      "endTime": "15:00",
+      "maxCapacity": 11,
+      "startDate": "2026-08-22",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/FoJVTjwgWDtLNEE4X38Qo3",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787431802246",
+      "name": "ICT6 - 1",
+      "branchId": "branch-1",
+      "courseId": "course-1787347508908",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0623\u062D\u062F",
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0623\u062D\u062F",
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "startTime": "14:00",
+      "endTime": "15:00",
+      "maxCapacity": 11,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/JjcTmBV8vnnKh9nhVTnQD1",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787431825818",
+      "name": "ICT6 - 2",
+      "branchId": "branch-1",
+      "courseId": "course-1787347508908",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0623\u062D\u062F",
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 11,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0623\u062D\u062F",
+        "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
+      ],
+      "startTime": "17:00",
+      "endTime": "18:00",
+      "maxCapacity": 11,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/JjcTmBV8vnnKh9nhVTnQD1",
+      "notes": ""
+    },
+    {
+      "id": "grp-1787432103884",
+      "name": "ICT4 - B1",
+      "branchId": "branch-2",
+      "courseId": "course-1787347401956",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 12,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "startTime": "18:00",
+      "endTime": "19:00",
+      "maxCapacity": 12,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
+      "notes": "",
+      "feeAmount": 250
+    },
+    {
+      "id": "grp-1787432635686",
+      "name": "ICT5 - B1",
+      "branchId": "branch-2",
+      "courseId": "course-1787347462419",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 12,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "startTime": "15:00",
+      "endTime": "16:00",
+      "maxCapacity": 12,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/FoJVTjwgWDtLNEE4X38Qo3",
+      "notes": "",
+      "feeAmount": 250
+    },
+    {
+      "id": "grp-1787433082510",
+      "name": "ICT6 - B1",
+      "branchId": "branch-2",
+      "courseId": "course-1787347508908",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 12,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "startTime": "16:00",
+      "endTime": "17:00",
+      "maxCapacity": 12,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/JjcTmBV8vnnKh9nhVTnQD1",
+      "notes": "",
+      "feeAmount": 250
+    },
+    {
+      "id": "grp-1787433160347",
+      "name": "ICT - p1 - B1",
+      "branchId": "branch-2",
+      "courseId": "course-1787347569318",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 12,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "startTime": "17:00",
+      "endTime": "18:00",
+      "maxCapacity": 12,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
+      "notes": "",
+      "feeAmount": 250
+    },
+    {
+      "id": "grp-1787433234491",
+      "name": "ICT - S1 - B1",
+      "branchId": "branch-2",
+      "courseId": "course-1787347569318",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 12,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "startTime": "14:00",
+      "endTime": "15:00",
+      "maxCapacity": 12,
+      "startDate": "2026-09-01",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/GTFUoMgvlkQ413pntoZAT9",
+      "notes": "",
+      "feeAmount": 250
+    },
+    {
+      "id": "grp-1787433327552",
+      "name": "ICT - S2 - B1",
+      "branchId": "branch-2",
+      "courseId": "course-1787347569318",
+      "trainerId": "trainer-1787349806643",
+      "hallName": "\u0642\u0627\u0639\u0629 1",
+      "days": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645",
+      "maxStudents": 12,
+      "status": "active",
+      "roomName": "\u0642\u0627\u0639\u0629 1",
+      "scheduleDays": [
+        "\u0627\u0644\u0633\u0628\u062A",
+        "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
+      ],
+      "startTime": "19:00",
+      "endTime": "20:00",
+      "maxCapacity": 12,
+      "startDate": "2026-08-22",
+      "endDate": "",
+      "whatsappGroupLink": "https://chat.whatsapp.com/GTFUoMgvlkQ413pntoZAT9",
+      "notes": "",
+      "feeAmount": 250
+    },
+    {
+      "id": "grp-1787502480417-ltuf",
+      "name": "ICT-p1-L - 1",
+      "branchId": "branch-1",
+      "courseId": "crs-1787502480417-0ggk",
+      "maxStudents": 10,
+      "maxCapacity": 10,
+      "status": "active",
+      "days": [
+        "\u0627\u0644\u062C\u0645\u0639\u0629"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645"
+    },
+    {
+      "id": "grp-1787502489945-o2sh",
+      "name": "ICT-p1 - 1",
+      "branchId": "branch-1",
+      "courseId": "crs-1787502489944-bf2a",
+      "maxStudents": 12,
+      "maxCapacity": 12,
+      "status": "active",
+      "days": [
+        "\u0627\u0644\u062C\u0645\u0639\u0629"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645"
+    },
+    {
+      "id": "grp-1787502587826-wvu7",
+      "name": "ICT-p3-L - 1",
+      "branchId": "branch-1",
+      "courseId": "crs-1787502587826-q429",
+      "maxStudents": 10,
+      "maxCapacity": 10,
+      "status": "active",
+      "days": [
+        "\u0627\u0644\u062C\u0645\u0639\u0629"
+      ],
+      "timeSlot": "04:00 \u0645 - 06:00 \u0645"
+    }
+  ],
+  attendance: [
+    {
+      "id": "att-1787466295224-u89e",
+      "date": "2026-08-23",
+      "time": "\u0660\u0666:\u0662\u0664 \u0635",
+      "branchId": "branch-1",
+      "groupId": "grp-1787350487970",
+      "courseId": "course-1787347401956",
+      "traineeId": "trainee-1787459300939-62ly",
+      "status": "present",
+      "notes": "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83 - IP: ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app)"
+    },
+    {
+      "id": "att-1787464456274-6gb2",
+      "date": "2026-08-23",
+      "time": "\u0660\u0665:\u0665\u0664 \u0635",
+      "branchId": "branch-1",
+      "groupId": "grp-1787358595611",
+      "courseId": "course-1787347569318",
+      "traineeId": "trainee-1787361330810-d1if",
+      "status": "present",
+      "notes": "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83 - IP: ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app)"
+    }
+  ],
+  payments: [],
+  expenses: [],
+  trainerSettlements: [],
+  pointRules: defaultPointRules,
+  pointTransactions: [
+    {
+      "id": "pt-1787466295224",
+      "traineeId": "trainee-1787459300939-62ly",
+      "groupId": "grp-1787350487970",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-23T06:24:55.224Z"
+    },
+    {
+      "id": "pt-reinf-1787465508933-s3j0",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 16,
+      "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632! - \u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!",
+      "addedByUserId": "trainer",
+      "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
+      "createdAt": "2026-08-23T06:11:48.933Z"
+    },
+    {
+      "id": "pt-1787464456275",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-23T05:54:16.275Z"
+    },
+    {
+      "id": "pt-1787459955413-444o",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787431608023",
+      "branchId": "branch-1",
+      "points": 100,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-23T04:39:15.413Z"
+    },
+    {
+      "id": "pt-1787459946569-3pse",
+      "traineeId": "trainee-1787459300939-62ly",
+      "groupId": "grp-1787350487970",
+      "branchId": "branch-1",
+      "points": 100,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-23T04:39:06.569Z"
+    },
+    {
+      "id": "pt-1787459938649-2nop",
+      "traineeId": "trainee-1787459300939-62ly",
+      "groupId": "grp-1787350487970",
+      "branchId": "branch-1",
+      "points": 23,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-23T04:38:58.649Z"
+    },
+    {
+      "id": "pt-1787430858701-5izp",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 100,
+      "reason": "\u0625\u0646\u062C\u0627\u0632 \u0623\u0633\u0637\u0648\u0631\u064A \u0648\u062C\u0627\u0626\u0632\u0629 \u0627\u0644\u062A\u0645\u064A\u0632 \u0627\u0644\u0643\u0628\u0631\u0649",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T20:34:18.701Z"
+    },
+    {
+      "id": "pt-reinf-1787362796188-3kij",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 51,
+      "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680} - \u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!",
+      "addedByUserId": "trainer",
+      "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
+      "createdAt": "2026-08-22T01:39:56.188Z"
+    },
+    {
+      "id": "pt-1787362695962-fjl7",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787358559234",
+      "branchId": "branch-1",
+      "points": 15,
+      "reason": "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-22T01:38:15.962Z"
+    },
+    {
+      "id": "pt-1787362526303-m12r",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787358559234",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-22T01:35:26.303Z"
+    },
+    {
+      "id": "pt-1787362380117-64xv",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787358559234",
+      "branchId": "branch-1",
+      "points": 15,
+      "reason": "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-22T01:33:00.117Z"
+    },
+    {
+      "id": "pt-1787362271687",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787358559234",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-22T01:31:11.687Z"
+    },
+    {
+      "id": "pt-reinf-1787362006056-suqi",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 51,
+      "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680} - \u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!",
+      "addedByUserId": "trainer",
+      "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
+      "createdAt": "2026-08-22T01:26:46.056Z"
+    },
+    {
+      "id": "pt-1787361922519",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-22T01:25:22.519Z"
+    },
+    {
+      "id": "pt-1787361433577-8oxr",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787358559234",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0633\u0631\u0639\u0629 \u0628\u062F\u064A\u0647\u0629",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T01:17:13.577Z"
+    },
+    {
+      "id": "pt-1787361426705-x0vc",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0633\u0631\u0639\u0629 \u0628\u062F\u064A\u0647\u0629",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T01:17:06.705Z"
+    },
+    {
+      "id": "pt-1787360877177",
+      "traineeId": "trainee-1787352042655-o2znr",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-22T01:07:57.177Z"
+    },
+    {
+      "id": "pt-1787359878296",
+      "traineeId": "trainee-1787352042655-bkzr9",
+      "groupId": "grp-1787358559234",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-22T00:51:18.296Z"
+    },
+    {
+      "id": "pt-1787359713319",
+      "traineeId": "trainee-1787352042654-aj70e",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-22T00:48:33.319Z"
+    },
+    {
+      "id": "pt-1787356997939-907a",
+      "traineeId": "trainee-1787352054266-40z66",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-59aa",
+      "traineeId": "trainee-1787352054266-s4ys4",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-ubxr",
+      "traineeId": "trainee-1787352054266-jijye",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-pk4l",
+      "traineeId": "trainee-1787352054266-1fxlt",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-5mia",
+      "traineeId": "trainee-1787352054266-te1p2",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-fua0",
+      "traineeId": "trainee-1787352054266-ab5pp",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-r3p6",
+      "traineeId": "trainee-1787352054266-whiuc",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-z7py",
+      "traineeId": "trainee-1787352054265-b1r9p",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-jin9",
+      "traineeId": "trainee-1787352054265-mvg2v",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-k78n",
+      "traineeId": "trainee-1787352054265-e68mx",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-r8hk",
+      "traineeId": "trainee-1787352054265-tnqmk",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-6tg2",
+      "traineeId": "trainee-1787352054265-89sik",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-mehg",
+      "traineeId": "trainee-1787352054265-s3igz",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-v46t",
+      "traineeId": "trainee-1787352054265-jd4tp",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-7ffv",
+      "traineeId": "trainee-1787352054265-hx8no",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-a2vo",
+      "traineeId": "trainee-1787352054265-i39ds",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-p4jl",
+      "traineeId": "trainee-1787352054265-h6wwj",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-b4g6",
+      "traineeId": "trainee-1787352054265-x6x9f",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-rfh1",
+      "traineeId": "trainee-1787352054264-rv552",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-4wwh",
+      "traineeId": "trainee-1787352054264-zxwq0",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997939-1jqb",
+      "traineeId": "trainee-1787352054264-kl9ca",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997938-qyyb",
+      "traineeId": "trainee-1787352054264-0vyqu",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.939Z"
+    },
+    {
+      "id": "pt-1787356997938-e6it",
+      "traineeId": "trainee-1787352054264-b4aee",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-vyhk",
+      "traineeId": "trainee-1787352054264-xkezz",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-khrh",
+      "traineeId": "trainee-1787352054263-tuyfw",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-2n68",
+      "traineeId": "trainee-1787352054263-81qro",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-f7v9",
+      "traineeId": "trainee-1787352054263-wuwwn",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-lkua",
+      "traineeId": "trainee-1787352054263-e6srh",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-qbe5",
+      "traineeId": "trainee-1787352054263-d4hmz",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-tz9l",
+      "traineeId": "trainee-1787352054263-2wlgz",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-leow",
+      "traineeId": "trainee-1787352054263-zrex8",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-i5ym",
+      "traineeId": "trainee-1787352054262-fehxv",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-rhmr",
+      "traineeId": "trainee-1787352054262-hvrlu",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-lvks",
+      "traineeId": "trainee-1787352042663-wgwj3",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-z072",
+      "traineeId": "trainee-1787352042663-jye60",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-g4qj",
+      "traineeId": "trainee-1787352042663-lrb0e",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-ik96",
+      "traineeId": "trainee-1787352042662-kh71r",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-cqb3",
+      "traineeId": "trainee-1787352042662-58hi5",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-216e",
+      "traineeId": "trainee-1787352042662-b5noo",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-k6tj",
+      "traineeId": "trainee-1787352042662-avarj",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-mjlw",
+      "traineeId": "trainee-1787352042662-t70xe",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-07j9",
+      "traineeId": "trainee-1787352042662-b9go0",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-q89t",
+      "traineeId": "trainee-1787352042662-z17c5",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-0cjj",
+      "traineeId": "trainee-1787352042662-3tq3x",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-gme9",
+      "traineeId": "trainee-1787352042661-yss51",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-i9yq",
+      "traineeId": "trainee-1787352042661-vllz8",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-0cc2",
+      "traineeId": "trainee-1787352042661-2h51r",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-n4r6",
+      "traineeId": "trainee-1787352042661-4ky49",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-g88v",
+      "traineeId": "trainee-1787352042661-gatx4",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-yr8d",
+      "traineeId": "trainee-1787352042661-kwgj5",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-fd0x",
+      "traineeId": "trainee-1787352042661-bn13o",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-v49t",
+      "traineeId": "trainee-1787352042661-lazq8",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-985m",
+      "traineeId": "trainee-1787352042661-5wiuu",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-9s5r",
+      "traineeId": "trainee-1787352042660-83zkl",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-lciy",
+      "traineeId": "trainee-1787352042660-3jdfj",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-s8uv",
+      "traineeId": "trainee-1787352042660-rc13v",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-se6g",
+      "traineeId": "trainee-1787352042660-3pzc7",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-5rl3",
+      "traineeId": "trainee-1787352042660-oq0mk",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-4zwj",
+      "traineeId": "trainee-1787352042660-fg0l2",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-xc39",
+      "traineeId": "trainee-1787352042660-tm3jn",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-fon5",
+      "traineeId": "trainee-1787352042660-55ejb",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-00pc",
+      "traineeId": "trainee-1787352042660-fvl4h",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-0d04",
+      "traineeId": "trainee-1787352042660-rhqwa",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-s81f",
+      "traineeId": "trainee-1787352042660-9dlhd",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-s2ix",
+      "traineeId": "trainee-1787352042659-ar42s",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-o6wx",
+      "traineeId": "trainee-1787352042659-gqgsy",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-nz5m",
+      "traineeId": "trainee-1787352042659-jh7kz",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-angs",
+      "traineeId": "trainee-1787352042659-e04f9",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-9tib",
+      "traineeId": "trainee-1787352042659-vjfom",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-yyio",
+      "traineeId": "trainee-1787352042659-evsvu",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-47rb",
+      "traineeId": "trainee-1787352042659-30u4t",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-zkpq",
+      "traineeId": "trainee-1787352042659-6w8y1",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-ajmv",
+      "traineeId": "trainee-1787352042659-iulgm",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-ux8q",
+      "traineeId": "trainee-1787352042658-h207g",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-tndb",
+      "traineeId": "trainee-1787352042658-ftf8i",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-9pqe",
+      "traineeId": "trainee-1787352042658-sthr3",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-q0rl",
+      "traineeId": "trainee-1787352042658-ch8fv",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-zt8u",
+      "traineeId": "trainee-1787352042658-ghc76",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-89ri",
+      "traineeId": "trainee-1787352042658-1n9q9",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-weog",
+      "traineeId": "trainee-1787352042657-1a5h3",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-2e73",
+      "traineeId": "trainee-1787352042657-2qd5a",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-4dp6",
+      "traineeId": "trainee-1787352042657-8fcyh",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-hvnv",
+      "traineeId": "trainee-1787352042657-q46jv",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-125j",
+      "traineeId": "trainee-1787352042656-rv47j",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-bv2g",
+      "traineeId": "trainee-1787352042656-jn14r",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-kag7",
+      "traineeId": "trainee-1787352042656-gud54",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-i9tu",
+      "traineeId": "trainee-1787352042656-l3txa",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-fs6o",
+      "traineeId": "trainee-1787352042655-3lihh",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-1s9h",
+      "traineeId": "trainee-1787352042655-o2znr",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-ft81",
+      "traineeId": "trainee-1787352042655-bkzr9",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-vzcx",
+      "traineeId": "trainee-1787352042654-pluyz",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-ll3o",
+      "traineeId": "trainee-1787352042654-aj70e",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-1787356997938-4g1k",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-22T00:03:17.938Z"
+    },
+    {
+      "id": "pt-reinf-1787356402355-8ix9",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 6,
+      "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0645\u064A\u0632 \u0644\u0644\u0645\u062A\u062F\u0631\u0628 (\u062C\u0647\u0627\u0632 PC-71) \u{1F31F} - \u0625\u062C\u0627\u0628\u0629 \u0645\u062A\u0642\u0646\u0629 \u0648\u062A\u0637\u0628\u064A\u0642 \u0639\u0645\u0644\u064A \u0645\u062A\u0645\u064A\u0632 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0645\u0631\u064A\u0646!",
+      "addedByUserId": "trainer",
+      "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
+      "createdAt": "2026-08-21T23:53:22.355Z"
+    },
+    {
+      "id": "pt-reinf-1787356276902-zudl",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 21,
+      "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0625\u0628\u062F\u0627\u0639 \u0628\u0631\u0645\u062C\u064A! - \u0637\u0631\u064A\u0642\u0629 \u062A\u0641\u0643\u064A\u0631 \u0648\u062D\u0644 \u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A \u064A\u0633\u062A\u062D\u0642 \u0627\u0644\u0625\u0634\u0627\u062F\u0629!",
+      "addedByUserId": "trainer",
+      "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
+      "createdAt": "2026-08-21T23:51:16.902Z"
+    },
+    {
+      "id": "pt-1787356160111-dw3h",
+      "traineeId": "trainee-1787352042654-pluyz",
+      "branchId": "branch-1",
+      "points": 50,
+      "reason": "\u062A\u0641\u0648\u0642 \u0648\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062A\u0645\u064A\u0632 \u{1F31F}",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-21T23:49:20.111Z"
+    },
+    {
+      "id": "pt-1787356156650-h18e",
+      "traineeId": "trainee-1787352042654-aj70e",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 50,
+      "reason": "\u062A\u0641\u0648\u0642 \u0648\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062A\u0645\u064A\u0632 \u{1F31F}",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-21T23:49:16.650Z"
+    },
+    {
+      "id": "pt-1787355883695-uifc",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 30,
+      "reason": "\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0633\u0631\u0639\u0629 \u0628\u062F\u064A\u0647\u0629",
+      "addedByUserId": "user-admin",
+      "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      "createdAt": "2026-08-21T23:44:43.695Z"
+    },
+    {
+      "id": "pt-1787352904987",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
+      "ruleId": "rule-1",
+      "addedByUserId": "system",
+      "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
+      "createdAt": "2026-08-21T22:55:04.987Z"
+    },
+    {
+      "id": "pt-1787352484632-vnjm",
+      "traineeId": "trainee-1787352042654-aj70e",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 15,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-21T22:48:04.632Z"
+    },
+    {
+      "id": "pt-1787352471508-uvf6",
+      "traineeId": "trainee-1787352042654-aj70e",
+      "groupId": "",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-21T22:47:51.508Z"
+    },
+    {
+      "id": "pt-1787350954168-igdw",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-21T22:22:34.168Z"
+    },
+    {
+      "id": "pt-1787349991130-8r97",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "branchId": "branch-1",
+      "points": 15,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-21T22:06:31.130Z"
+    },
+    {
+      "id": "pt-1787349976876-o45n",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "branchId": "branch-1",
+      "points": 10,
+      "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
+      "addedByUserId": "admin",
+      "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
+      "createdAt": "2026-08-21T22:06:16.876Z"
+    },
+    {
+      "id": "pt-1787446474044",
+      "traineeId": "trainee-1787361330810-d1if",
+      "groupId": "grp-1787358595611",
+      "branchId": "branch-1",
+      "points": 55,
+      "reason": "\u062A\u0633\u0644\u064A\u0645 \u0648\u0627\u062C\u0628: \u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A (\u062A\u0642\u064A\u064A\u0645 \u0630\u0643\u064A: 100%)",
+      "ruleId": "rule-3",
+      "addedByUserId": "ai-engine",
+      "addedByUserName": "\u0646\u0638\u0627\u0645 \u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
+      "createdAt": "2026-08-23T00:54:34.044Z"
+    },
+    {
+      "id": "pt-1787451229685-5xl3",
+      "traineeId": "trainee-1787361410293-aeko",
+      "groupId": "grp-1787431608023",
+      "branchId": "branch-1",
+      "points": 20,
+      "reason": "\u2B50 \u0645\u0643\u0627\u0641\u0623\u0629 \u0625\u062A\u0642\u0627\u0646 (\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 - \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A): \u062F\u0631\u062C\u0629 90/100 (90%)",
+      "addedByUserId": "ai-scanner",
+      "addedByUserName": "\u0645\u0635\u062D\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
+      "createdAt": "2026-08-23T02:13:49.685Z"
+    }
+  ],
+  exams: [
+    {
+      "id": "exam-1787446743699",
+      "title": "\u0627\u0645\u062A\u062D\u0627\u0646 \u0645\u0627\u062F\u0629 \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A - \u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u062F\u0631\u0627\u0633\u064A \u0627\u0644\u0623\u0648\u0644",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "examDate": "2026-08-23",
+      "totalMarks": 100,
+      "passingMarks": 50,
+      "durationMinutes": 90,
+      "status": "scheduled",
+      "instructions": "\u0627\u062E\u062A\u0628\u0627\u0631 \u0634\u0627\u0645\u0644 \u0644\u0645\u0627\u062F\u0629 \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u060C \u064A\u063A\u0637\u064A \u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0644\u0634\u0628\u0643\u0627\u062A \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0648\u0627\u0644\u0625\u0646\u062A\u0631\u0627\u0646\u062A\u060C \u0645\u0643\u0648\u0646\u0627\u062A \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0648\u0648\u062D\u062F\u0627\u062A \u0627\u0644\u0642\u064A\u0627\u0633\u060C \u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631\u060C \u0627\u0644\u062A\u0645\u064A\u064A\u0632 \u0628\u064A\u0646 \u0627\u0644\u062D\u0642\u0627\u0626\u0642 \u0648\u0627\u0644\u0622\u0631\u0627\u0621\u060C \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0628\u0631\u0627\u0645\u062C Microsoft Office\u060C \u0648\u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0623\u0645\u0627\u0646 \u0627\u0644\u0631\u0642\u0645\u064A \u0648\u0627\u0644\u062A\u0648\u0635\u064A\u0644."
+    },
+    {
+      "id": "hw-scan-1787451229685",
+      "title": "\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 - \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A",
+      "courseId": "course-1787347401956",
+      "groupId": "grp-1787431608023",
+      "branchId": "branch-1",
+      "examDate": "2026-08-23",
+      "totalMarks": 100,
+      "passingMarks": 60,
+      "durationMinutes": 30,
+      "status": "completed",
+      "instructions": "\u062A\u0635\u062D\u064A\u062D \u0648\u0631\u0642\u064A \u0622\u0644\u064A \u0639\u0628\u0631 \u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0630\u0643\u064A \u0648\u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628"
+    },
+    {
+      "id": "exam-1787463526231",
+      "title": "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0642\u0628\u0644\u064A \u0644\u0644\u062F\u0648\u0631\u0629",
+      "branchId": "branch-1",
+      "courseId": "course-1787347401956",
+      "examDate": "2026-08-23",
+      "totalMarks": 100,
+      "durationMinutes": 60,
+      "status": "scheduled",
+      "instructions": "\u064A\u0631\u062C\u0649 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0639\u0646 \u062C\u0645\u064A\u0639 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0648\u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645 \u0628\u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u062D\u062F\u062F."
+    }
+  ],
+  questions: [
+    {
+      "id": "q-pre-ict4-01",
+      "examId": "exam-1787463526231",
+      "questionType": "mcq",
+      "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 \u0639\u0644\u0645\u0627\u0621 \u0627\u0644\u0622\u062B\u0627\u0631 \u062C\u0647\u0627\u0632 ............ \u0644\u0644\u0628\u062D\u062B \u0639\u0646 \u0627\u0644\u0645\u0639\u0627\u062F\u0646 \u0648\u0627\u0644\u0623\u062C\u0633\u0627\u0645 \u0627\u0644\u0645\u0639\u062F\u0646\u064A\u0629 \u0627\u0644\u0645\u062F\u0641\u0648\u0646\u0629 \u062A\u062D\u062A \u0627\u0644\u0623\u0631\u0636.",
+      "options": [
+        "\u0645\u0642\u064A\u0627\u0633 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A\u0629 (Magnetometer)",
+        "\u0646\u0638\u0627\u0645 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u0639\u0627\u0644\u0645\u064A (GPS)",
+        "\u0627\u0644\u0631\u0627\u062F\u0627\u0631 \u0627\u0644\u0645\u062E\u062A\u0631\u0642 \u0644\u0644\u0623\u0631\u0636 (GPR)",
+        "\u0627\u0644\u0637\u0627\u0628\u0639\u0629 \u062B\u0644\u0627\u062B\u064A\u0629 \u0627\u0644\u0623\u0628\u0639\u0627\u062F"
+      ],
+      "correctAnswer": "\u0645\u0642\u064A\u0627\u0633 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A\u0629 (Magnetometer)",
+      "explanation": "\u0645\u0642\u064A\u0627\u0633 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A\u0629 \u064A\u0642\u064A\u0633 \u0627\u0644\u0645\u062C\u0627\u0644 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A \u0648\u064A\u0643\u0634\u0641 \u0639\u0646 \u0627\u0644\u0645\u0639\u0627\u062F\u0646 \u0627\u0644\u0645\u062F\u0641\u0648\u0646\u0629 \u0641\u064A \u0627\u0644\u0623\u0631\u0636.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-02",
+      "examId": "exam-1787463526231",
+      "questionType": "mcq",
+      "questionText": "\u062A\u0639\u062A\u0628\u0631 ............ \u0647\u064A \u0628\u0645\u062B\u0627\u0628\u0629 \u0627\u0644\u0639\u0642\u0644 \u0627\u0644\u0645\u062A\u062D\u0643\u0645 \u0641\u064A \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u062A\u0642\u0648\u0645 \u0628\u0645\u0639\u0627\u0644\u062C\u0629 \u0643\u0627\u0641\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u0627\u0644\u062A\u0639\u0644\u064A\u0645\u0627\u062A.",
+      "options": [
+        "\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 (CPU)",
+        "\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D (Keyboard)",
+        "\u0627\u0644\u0634\u0627\u0634\u0629 (Monitor)",
+        "\u0627\u0644\u0633\u0645\u0627\u0639\u0627\u062A (Speakers)"
+      ],
+      "correctAnswer": "\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 (CPU)",
+      "explanation": "\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 CPU \u0647\u064A \u0627\u0644\u0639\u0642\u0644 \u0627\u0644\u0645\u062F\u0628\u0631 \u0644\u0644\u062D\u0627\u0633\u0648\u0628 \u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u0627\u0644\u0639\u0645\u0644\u064A\u0627\u062A.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-03",
+      "examId": "exam-1787463526231",
+      "questionType": "mcq",
+      "questionText": "\u0646\u0638\u0627\u0645 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u0639\u0627\u0644\u0645\u064A (GPS) \u064A\u0639\u062A\u0645\u062F \u0639\u0644\u0649 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0628\u0640 ............ \u0644\u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0623\u0645\u0627\u0643\u0646 \u0628\u062F\u0642\u0629 \u0641\u0627\u0626\u0642\u0629.",
+      "options": [
+        "\u0627\u0644\u0623\u0642\u0645\u0627\u0631 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 (Satellites)",
+        "\u062C\u0647\u0627\u0632 \u0627\u0644\u0631\u0627\u0648\u062A\u0631 \u0627\u0644\u0645\u0646\u0632\u0644\u064A",
+        "\u0623\u0628\u0631\u0627\u062C \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0621",
+        "\u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0636\u0648\u0626\u064A"
+      ],
+      "correctAnswer": "\u0627\u0644\u0623\u0642\u0645\u0627\u0631 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 (Satellites)",
+      "explanation": "\u064A\u0639\u062A\u0645\u062F GPS \u0639\u0644\u0649 \u0634\u0628\u0643\u0629 \u0645\u0646 \u0627\u0644\u0623\u0642\u0645\u0627\u0631 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 \u062D\u0648\u0644 \u0627\u0644\u0623\u0631\u0636 \u0644\u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0625\u062D\u062F\u0627\u062B\u064A\u0627\u062A.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-04",
+      "examId": "exam-1787463526231",
+      "questionType": "mcq",
+      "questionText": "\u0623\u064A \u0645\u0646 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0641\u064A \u0625\u0639\u062F\u0627\u062F \u0648\u062A\u0642\u062F\u064A\u0645 \u0627\u0644\u0639\u0631\u0648\u0636 \u0627\u0644\u062A\u0642\u062F\u064A\u0645\u064A\u0629 \u0648\u062A\u0635\u0645\u064A\u0645 \u0627\u0644\u0634\u0631\u0627\u0626\u062D \u0648\u0627\u0644\u0645\u0624\u062B\u0631\u0627\u062A \u0627\u0644\u0628\u0635\u0631\u064A\u0629\u061F",
+      "options": [
+        "Microsoft PowerPoint",
+        "Microsoft Excel",
+        "\u0622\u0644\u0629 \u062D\u0627\u0633\u0628\u0629 Calculator",
+        "\u0645\u0641\u0643\u0631\u0629 \u0627\u0644\u0646\u0635\u0648\u0635 Notepad"
+      ],
+      "correctAnswer": "Microsoft PowerPoint",
+      "explanation": "\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u0628\u0627\u0648\u0631\u0628\u0648\u064A\u0646\u062A \u0645\u062E\u0635\u0635 \u0644\u0625\u0639\u062F\u0627\u062F \u0627\u0644\u0639\u0631\u0648\u0636 \u0627\u0644\u062A\u0642\u062F\u064A\u0645\u064A\u0629 \u0648\u0627\u0644\u0634\u0631\u0627\u0626\u062D \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-05",
+      "examId": "exam-1787463526231",
+      "questionType": "mcq",
+      "questionText": "\u0623\u064A \u0645\u0646 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u064A\u064F\u0639\u062A\u0628\u0631 \u0645\u0646 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0625\u062E\u0631\u0627\u062C (Output Unit) \u0641\u064A \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631\u061F",
+      "options": [
+        "\u0645\u0643\u0628\u0631\u0627\u062A \u0627\u0644\u0635\u0648\u062A (Speakers)",
+        "\u0627\u0644\u0641\u0623\u0631\u0629 (Mouse)",
+        "\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D (Keyboard)",
+        "\u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0636\u0648\u0626\u064A (Scanner)"
+      ],
+      "correctAnswer": "\u0645\u0643\u0628\u0631\u0627\u062A \u0627\u0644\u0635\u0648\u062A (Speakers)",
+      "explanation": "\u0627\u0644\u0633\u0645\u0627\u0639\u0627\u062A \u062A\u062E\u0631\u062C \u0627\u0644\u0635\u0648\u062A \u0644\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0628\u064A\u0646\u0645\u0627 \u0627\u0644\u0641\u0623\u0631\u0629 \u0648\u0627\u0644\u0645\u064A\u0643\u0631\u0648\u0641\u0648\u0646 \u0623\u062C\u0647\u0632\u0629 \u0625\u062F\u062E\u0627\u0644.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-06",
+      "examId": "exam-1787463526231",
+      "questionType": "true_false",
+      "questionText": "\u062A\u062A\u0643\u0648\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0642\u0648\u064A\u0629 \u0648\u0627\u0644\u0622\u0645\u0646\u0629 \u0645\u0646 8 \u062E\u0627\u0646\u0627\u062A \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0648\u062A\u062C\u0645\u0639 \u0628\u064A\u0646 \u062D\u0631\u0648\u0641 \u0648\u0623\u0631\u0642\u0627\u0645 \u0648\u0631\u0645\u0648\u0632 \u062E\u0627\u0635\u0629.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "explanation": "\u0643\u0644\u0645\u0627\u062A \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0645\u0639\u0642\u062F\u0629 \u062A\u062D\u0645\u064A \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0645\u0646 \u0627\u0644\u0627\u062E\u062A\u0631\u0627\u0642 \u0648\u0633\u0631\u0642\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0634\u062E\u0635\u064A\u0629.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-07",
+      "examId": "exam-1787463526231",
+      "questionType": "true_false",
+      "questionText": "\u0627\u0644\u062A\u0646\u0645\u0631 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A (Cyberbullying) \u0648\u0646\u0634\u0631 \u0627\u0644\u0634\u0627\u0626\u0639\u0627\u062A \u0633\u0644\u0648\u0643 \u0645\u0642\u0628\u0648\u0644 \u0648\u0645\u0633\u0645\u0648\u062D \u0628\u0647 \u0641\u064A \u0634\u0628\u0643\u0627\u062A \u0627\u0644\u062A\u0648\u0627\u0635\u0644.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u062E\u0637\u0623",
+      "explanation": "\u0627\u0644\u062A\u0646\u0645\u0631 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0633\u0644\u0648\u0643 \u0636\u0627\u0631 \u0648\u063A\u064A\u0631 \u0642\u0627\u0646\u0648\u0646\u064A \u064A\u062C\u0628 \u0627\u0644\u0625\u0628\u0644\u0627\u063A \u0639\u0646\u0647 \u0648\u062A\u062C\u0646\u0628\u0647 \u062A\u0645\u0627\u0645\u0627\u064B.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-08",
+      "examId": "exam-1787463526231",
+      "questionType": "true_false",
+      "questionText": "\u0639\u0646\u062F \u0645\u0648\u0627\u062C\u0647\u0629 \u062A\u062C\u0645\u062F \u0627\u0644\u0634\u0627\u0634\u0629 \u0623\u0648 \u0639\u062F\u0645 \u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0623\u062D\u062F \u0627\u0644\u0628\u0631\u0627\u0645\u062C\u060C \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u062E\u062A\u0635\u0627\u0631 (Ctrl + Alt + Delete).",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "explanation": "\u064A\u0641\u062A\u062D \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631 \u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0647\u0627\u0645 Task Manager \u0644\u0625\u0646\u0647\u0627\u0621 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0639\u0627\u0644\u0642\u0629 \u0648\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0646\u0634\u064A\u0637.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-09",
+      "examId": "exam-1787463526231",
+      "questionType": "mcq",
+      "questionText": "\u0644\u0644\u0628\u062D\u062B \u0628\u062F\u0642\u0629 \u0639\u0646 \u062C\u0645\u0644\u0629 \u0645\u062D\u062F\u062F\u0629 \u0628\u0627\u0644\u0646\u0635 \u0641\u064A \u0645\u062D\u0631\u0643\u0627\u062A \u0627\u0644\u0628\u062D\u062B \u0645\u062B\u0644 Google\u060C \u0646\u0636\u0639 \u0627\u0644\u062C\u0645\u0644\u0629 \u0628\u064A\u0646: ............ ",
+      "options": [
+        '\u0639\u0644\u0627\u0645\u062A\u064A \u062A\u0646\u0635\u064A\u0635 " "',
+        "\u0623\u0642\u0648\u0627\u0633 \u0645\u0631\u0628\u0639\u0629 [ ]",
+        "\u0639\u0644\u0627\u0645\u0629 \u0627\u0644\u0646\u062C\u0645\u0629 * *",
+        "\u0625\u0634\u0627\u0631\u0629 \u0627\u0644\u062C\u0645\u0639 +"
+      ],
+      "correctAnswer": '\u0639\u0644\u0627\u0645\u062A\u064A \u062A\u0646\u0635\u064A\u0635 " "',
+      "explanation": "\u0639\u0644\u0627\u0645\u062A\u0627 \u0627\u0644\u062A\u0646\u0635\u064A\u0635 \u062A\u062D\u0635\u0631 \u0645\u062D\u0631\u0643 \u0627\u0644\u0628\u062D\u062B \u0641\u064A \u0625\u064A\u062C\u0627\u062F \u0627\u0644\u062A\u0637\u0627\u0628\u0642 \u0627\u0644\u062A\u0627\u0645 \u0644\u0644\u062C\u0645\u0644\u0629 \u0627\u0644\u0645\u0643\u062A\u0648\u0628\u0629.",
+      "marks": 10
+    },
+    {
+      "id": "q-pre-ict4-10",
+      "examId": "exam-1787463526231",
+      "questionType": "true_false",
+      "questionText": "\u064A\u062C\u0628 \u0627\u0633\u062A\u0626\u0630\u0627\u0646 \u0635\u0627\u062D\u0628 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0623\u0648 \u0627\u0644\u0635\u0648\u0631\u0629 \u0648\u062A\u0648\u062B\u064A\u0642 \u0627\u0644\u0645\u0635\u062F\u0631 \u0642\u0628\u0644 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647\u0627 \u062A\u0642\u062F\u064A\u0631\u0627\u064B \u0644\u062D\u0642\u0648\u0642 \u0627\u0644\u0645\u0644\u0643\u064A\u0629 \u0627\u0644\u0641\u0643\u0631\u064A\u0629.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "explanation": "\u0627\u062D\u062A\u0631\u0627\u0645 \u062D\u0642\u0648\u0642 \u0627\u0644\u0645\u0644\u0643\u064A\u0629 \u0627\u0644\u0641\u0643\u0631\u064A\u0629 \u0648\u0642\u0648\u0627\u0646\u064A\u0646 \u0627\u0644\u0646\u0634\u0631 \u0648\u0627\u062C\u0628 \u0623\u062E\u0644\u0627\u0642\u064A \u0648\u0642\u0627\u0646\u0648\u0646\u064A \u0641\u064A \u0627\u0644\u0639\u0627\u0644\u0645 \u0627\u0644\u0631\u0642\u0645\u064A.",
+      "marks": 10
+    },
+    {
+      "id": "q-1787446743699-0-m40",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.",
+      "options": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "correctAnswer": "C",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-1-0ij",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.",
+      "options": [
+        "word",
+        "\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
+        "\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A",
+        "\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"
+      ],
+      "correctAnswer": "\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-2-rg3",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "........ \u0648\u062D\u062F\u0629 \u0642\u064A\u0627\u0633 \u0644\u0639\u062F\u062F \u0627\u0644\u062F\u0648\u0631\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0646\u0641\u0630\u0647\u0627 \u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 \u0641\u064A \u0627\u0644\u062B\u0627\u0646\u064A\u0629.",
+      "options": [
+        "\u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u0641\u064A \u0627\u0644\u062B\u0627\u0646\u064A\u0629",
+        "\u062C\u064A\u062C\u0627 \u0647\u0631\u062A\u0632",
+        "\u0628\u0627\u064A\u062A",
+        "\u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A"
+      ],
+      "correctAnswer": "\u062C\u064A\u062C\u0627 \u0647\u0631\u062A\u0632",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-3-van",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u0644\u062D\u0644 \u0645\u0634\u0643\u0644\u0629 \u0628\u0637\u0621 \u0627\u0644\u062A\u062D\u0645\u064A\u0644.............",
+      "options": [
+        "\u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
+        "\u062D\u0630\u0641 \u0628\u0631\u0646\u0627\u0645\u062C word",
+        "\u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0646\u0638\u0627\u0645",
+        "\u0625\u064A\u0642\u0627\u0641 \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0634\u0627\u0634\u0629"
+      ],
+      "correctAnswer": "\u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-4-v64",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 ............. \u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0639\u0628\u0631 \u0634\u0628\u0643\u0629 \u0645\u063A\u0644\u0642\u0629\u060C \u0648\u0647\u0648 \u0623\u0643\u062B\u0631 \u0623\u0645\u0627\u0646\u0627\u064B.",
+      "options": [
+        "\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A",
+        "\u0627\u0644\u0625\u0646\u062A\u0631\u0627\u0646\u062A",
+        "\u0627\u0644\u0648\u064A\u0628",
+        "\u0648\u0633\u0627\u0626\u0644 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0627\u0644\u0627\u062C\u062A\u0645\u0627\u0639\u064A"
+      ],
+      "correctAnswer": "\u0627\u0644\u0625\u0646\u062A\u0631\u0627\u0646\u062A",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-5-ppk",
+      "examId": "exam-1787446743699",
+      "questionType": "true_false",
+      "questionText": "WWW \u0647\u0648 \u0627\u062E\u062A\u0635\u0627\u0631 \u0644\u0640 world wide web.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-6-pyf",
+      "examId": "exam-1787446743699",
+      "questionType": "true_false",
+      "questionText": "\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u062A\u0633\u0648\u0642 \u0627\u0644\u0645\u0632\u064A\u0641\u0629 \u062A\u0631\u0633\u0644 \u0644\u0643 \u0627\u0644\u0639\u0646\u0627\u0635\u0631 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0627\u0644\u062A\u064A \u0642\u0645\u062A \u0628\u0634\u0631\u0627\u0626\u0647\u0627.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u062E\u0637\u0623",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-7-22x",
+      "examId": "exam-1787446743699",
+      "questionType": "true_false",
+      "questionText": "\u0648\u0627\u062D\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0643\u0644\u0627\u062A \u0627\u0644\u0634\u0627\u0626\u0639\u0629 \u0627\u0644\u062A\u064A \u062A\u0648\u0627\u062C\u0647\u0647\u0627 \u0639\u0646\u062F \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0647\u064A \u0628\u0637\u0621 \u0627\u0644\u062A\u062D\u0645\u064A\u0644.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-8-xpd",
+      "examId": "exam-1787446743699",
+      "questionType": "true_false",
+      "questionText": "\u064A\u0645\u0643\u0646\u0646\u0627 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0623\u0628\u062C\u062F\u064A\u0627\u064B \u0641\u064A \u0628\u0631\u0646\u0627\u0645\u062C Excel \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062E\u0627\u0635\u064A\u0629 Sort.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-9-n8l",
+      "examId": "exam-1787446743699",
+      "questionType": "true_false",
+      "questionText": "\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u062C\u0648\u0627\u0626\u0632 \u0648\u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A \u062A\u0642\u062F\u0645 \u0639\u0631\u0648\u0636\u0627\u064B \u0645\u0627\u0644\u064A\u0629 \u0643\u0628\u064A\u0631\u0629 \u0648\u062C\u0648\u0627\u0626\u0632 \u063A\u064A\u0631 \u062D\u0642\u064A\u0642\u064A\u0629.",
+      "options": [
+        "\u0635\u062D",
+        "\u062E\u0637\u0623"
+      ],
+      "correctAnswer": "\u0635\u062D",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-10-7gz",
+      "examId": "exam-1787446743699",
+      "questionType": "short_answer",
+      "questionText": "\u0627\u0644\u0628\u0627\u064A\u062A \u0647\u0648 \u0648\u062D\u062F\u0629 \u0642\u064A\u0627\u0633 \u0645\u0633\u0627\u062D\u0629 ............ \u0628\u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631.",
+      "options": [],
+      "correctAnswer": "\u0627\u0644\u062A\u062E\u0632\u064A\u0646",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-11-8lm",
+      "examId": "exam-1787446743699",
+      "questionType": "short_answer",
+      "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 \u0628\u0631\u0646\u0627\u0645\u062C ................ \u0644\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631.",
+      "options": [],
+      "correctAnswer": "Word",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-12-9c7",
+      "examId": "exam-1787446743699",
+      "questionType": "short_answer",
+      "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 ................ \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0644\u0627\u0642\u062A\u062D\u0627\u0645 \u0623\u0646\u0638\u0645\u0629 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0633\u0631\u0642\u0629 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A.",
+      "options": [],
+      "correctAnswer": "\u0627\u0644\u0645\u062E\u062A\u0631\u0642\u0648\u0646",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-13-khg",
+      "examId": "exam-1787446743699",
+      "questionType": "short_answer",
+      "questionText": "\u062A\u0633\u062A\u0646\u062F \u0627\u0644\u0622\u0631\u0627\u0621 \u0625\u0644\u0649 \u0648\u062C\u0647\u0629 ............ \u0627\u0644\u0634\u062E\u0635 \u0648\u062E\u0628\u0631\u0627\u062A\u0647.",
+      "options": [],
+      "correctAnswer": "\u0646\u0638\u0631",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-14-jvs",
+      "examId": "exam-1787446743699",
+      "questionType": "short_answer",
+      "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 \u0628\u0631\u0646\u0627\u0645\u062C ................ \u0644\u0639\u0645\u0644 \u0627\u0644\u062C\u062F\u0627\u0648\u0644 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629.",
+      "options": [],
+      "correctAnswer": "Excel",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-15-k02",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0633\u0627\u0648\u064A:",
+      "options": [
+        "1024 \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A",
+        "1000 \u0628\u0627\u064A\u062A",
+        "1024 \u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A",
+        "8 \u0628\u062A"
+      ],
+      "correctAnswer": "1024 \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-16-2lq",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u0633\u0644\u0643 \u0625\u064A\u062B\u0631\u0646\u062A (Ethernet):",
+      "options": [
+        "\u0647\u0648 \u0633\u0644\u0643 \u064A\u0631\u0628\u0637 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u062C\u0647\u0627\u0632 \u0627\u0644\u062A\u0648\u062C\u064A\u0647 (\u0627\u0644\u0631\u0627\u0648\u062A\u0631)",
+        "\u0647\u064A \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0627\u0644\u062A\u064A \u062A\u0642\u062F\u0645\u0647\u0627 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0627\u0644\u0645\u0635\u0631\u064A\u0629",
+        "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
+        "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631"
+      ],
+      "correctAnswer": "\u0647\u0648 \u0633\u0644\u0643 \u064A\u0631\u0628\u0637 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u062C\u0647\u0627\u0632 \u0627\u0644\u062A\u0648\u062C\u064A\u0647 (\u0627\u0644\u0631\u0627\u0648\u062A\u0631)",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-17-1qr",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u0645\u0632\u0648\u062F \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A (ISP):",
+      "options": [
+        "\u0647\u064A \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0627\u0644\u062A\u064A \u062A\u0642\u062F\u0645\u0647\u0627 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0644\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646",
+        "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
+        "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
+        "\u0648\u062D\u062F\u0629 \u0642\u064A\u0627\u0633 \u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C"
+      ],
+      "correctAnswer": "\u0647\u064A \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0627\u0644\u062A\u064A \u062A\u0642\u062F\u0645\u0647\u0627 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0644\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-18-blv",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u0637\u0631\u064A\u0642\u0629 \u0628\u0631\u0627\u064A\u0644 (Braille):",
+      "options": [
+        "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
+        "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
+        "\u0633\u0644\u0643 \u0644\u0631\u0628\u0637 \u0627\u0644\u0623\u062C\u0647\u0632\u0629",
+        "\u0628\u0631\u0646\u0627\u0645\u062C \u0644\u0644\u062C\u062F\u0627\u0648\u0644 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629"
+      ],
+      "correctAnswer": "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
+      "marks": 5
+    },
+    {
+      "id": "q-1787446743699-19-e3v",
+      "examId": "exam-1787446743699",
+      "questionType": "mcq",
+      "questionText": "\u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0636\u0648\u0626\u064A (Scanner):",
+      "options": [
+        "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
+        "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
+        "\u062E\u062F\u0645\u0629 \u062A\u0632\u0648\u064A\u062F \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A",
+        "\u0648\u062D\u062F\u0629 \u062A\u062E\u0632\u064A\u0646 \u0644\u0644\u0628\u064A\u0627\u0646\u0627\u062A"
+      ],
+      "correctAnswer": "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
+      "marks": 5
+    }
+  ],
+  examResults: [
+    {
+      "id": "res-1787451229685-hea2",
+      "examId": "hw-scan-1787451229685",
+      "traineeId": "trainee-1787361410293-aeko",
+      "traineeName": "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "score": 90,
+      "totalMarks": 100,
+      "percentage": 90,
+      "status": "passed",
+      "rating": "\u0645\u0645\u062A\u0627\u0632",
+      "notes": "\u0623\u062F\u0627\u0621 \u0631\u0627\u0626\u0639 \u0648\u0645\u062A\u0645\u064A\u0632 \u062C\u062F\u0627\u064B! \u062A\u0645 \u0641\u062D\u0635 \u0648\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0627\u0644\u0646\u0642\u0627\u0637 \u0627\u0644\u062A\u0634\u062C\u064A\u0639\u064A\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0644\u0641 \u0628\u0646\u062C\u0627\u062D.",
+      "submittedAt": "2026-08-23T02:13:49.685Z"
+    }
+  ],
+  interactiveSessions: [
+    {
+      "id": "is-1787362644609",
+      "title": "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u062A\u062D\u062F\u064A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A - \u0628\u0627\u064A\u062B\u0648\u0646 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628",
+      "platform": "Kahoot",
+      "url": "https://kahoot.ithttps://kahoot.it/challenge/04274914?challenge-id=6f2f94ac-6722-4128-b6c1-72224d86b6ff_1787362624408",
+      "groupId": "grp-1",
+      "branchId": "branch-1",
+      "sessionDate": "2026-08-22",
+      "notes": "",
+      "questions": [
+        {
+          "id": "q-1787362688971",
+          "text": "\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F",
+          "options": [
+            "useState()",
+            "useEffect()",
+            "useRef()",
+            "useMemo()"
+          ],
+          "correctOptionIndex": 1,
+          "points": 15,
+          "timeLimitSeconds": 30
+        }
+      ],
+      "currentQuestionIndex": 0
+    },
+    {
+      "id": "is-1787362394743",
+      "title": "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u062A\u062D\u062F\u064A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A - \u0628\u0627\u064A\u062B\u0648\u0646 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628",
+      "platform": "Kahoot",
+      "url": "https://kahoot.it",
+      "groupId": "grp-1",
+      "branchId": "branch-1",
+      "sessionDate": "2026-08-22",
+      "notes": ""
+    },
+    {
+      "id": "is-1787362337448",
+      "title": "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u062A\u062D\u062F\u064A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A - \u0628\u0627\u064A\u062B\u0648\u0646 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628",
+      "platform": "Kahoot",
+      "url": "https://kahoot.it",
+      "groupId": "grp-1",
+      "branchId": "branch-1",
+      "sessionDate": "2026-08-22",
+      "notes": "",
+      "questions": [
+        {
+          "id": "q-1787362348311",
+          "text": "\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F",
+          "options": [
+            "useState()",
+            "useEffect()",
+            "useRef()",
+            "useMemo()"
+          ],
+          "correctOptionIndex": 1,
+          "points": 15,
+          "timeLimitSeconds": 30
+        },
+        {
+          "id": "q-1787362373107",
+          "text": "\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F",
+          "options": [
+            "useState()",
+            "useEffect()",
+            "useRef()",
+            "useMemo()"
+          ],
+          "correctOptionIndex": 1,
+          "points": 15,
+          "timeLimitSeconds": 30
+        }
+      ],
+      "currentQuestionIndex": 1
+    }
+  ],
+  deviceCommands: [
+    {
+      "id": "cmd-1787353097554-p0hu",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T22:58:17.554Z"
+    },
+    {
+      "id": "cmd-1787353106454-soht",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T22:58:26.454Z"
+    },
+    {
+      "id": "cmd-1787354001394-29ga",
+      "deviceId": "PC-71",
+      "commandType": "shutdown",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:21.394Z"
+    },
+    {
+      "id": "cmd-1787354006700-aj23",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:26.700Z"
+    },
+    {
+      "id": "cmd-1787354015351-86zr",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:35.351Z"
+    },
+    {
+      "id": "cmd-1787354026862-rr6k",
+      "deviceId": "PC-71",
+      "commandType": "reboot",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:46.862Z"
+    },
+    {
+      "id": "cmd-1787354029696-im13",
+      "deviceId": "PC-71",
+      "commandType": "shutdown",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:49.696Z"
+    },
+    {
+      "id": "cmd-1787354031215-0bch",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:51.215Z"
+    },
+    {
+      "id": "cmd-1787354032145-aecj",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:52.145Z"
+    },
+    {
+      "id": "cmd-1787354032335-4ijw",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:13:52.335Z"
+    },
+    {
+      "id": "cmd-1787354041352-4hy8",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:14:01.352Z"
+    },
+    {
+      "id": "cmd-1787354064072-vh8f",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": "\u064A\u0631\u062C\u0649 \u0627\u0644\u0627\u0646\u062A\u0628\u0627\u0647 \u0644\u0644\u0634\u0631\u062D \u0639\u0644\u0649 \u0634\u0627\u0634\u0629 \u0627\u0644\u0639\u0631\u0636 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 \u0627\u0644\u0622\u0646",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:14:24.072Z"
+    },
+    {
+      "id": "cmd-reinf-1787356276902-vhwg",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0625\u0628\u062F\u0627\u0639 \u0628\u0631\u0645\u062C\u064A!","message":"\u0637\u0631\u064A\u0642\u0629 \u062A\u0641\u0643\u064A\u0631 \u0648\u062D\u0644 \u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A \u064A\u0633\u062A\u062D\u0642 \u0627\u0644\u0625\u0634\u0627\u062F\u0629!","stars":2,"points":21,"icon":"\u{1F4A1}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0625\u062C\u0627\u0628\u0629 \u0630\u0643\u064A\u0629 \u{1F4A1}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787347185722-0aw8","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"\u0645001","points":86,"totalPoints":86,"starsCount":8,"overallRank":1,"totalTrainees":93,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"},"timestamp":1787356276902}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-21T23:51:16.902Z"
+    },
+    {
+      "id": "cmd-1787356296742-0kh6",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"clean_reset"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:51:36.742Z"
+    },
+    {
+      "id": "cmd-reinf-1787356402355-v7bl",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0645\u064A\u0632 \u0644\u0644\u0645\u062A\u062F\u0631\u0628 (\u062C\u0647\u0627\u0632 PC-71) \u{1F31F}","message":"\u0625\u062C\u0627\u0628\u0629 \u0645\u062A\u0642\u0646\u0629 \u0648\u062A\u0637\u0628\u064A\u0642 \u0639\u0645\u0644\u064A \u0645\u062A\u0645\u064A\u0632 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0645\u0631\u064A\u0646!","stars":1,"points":6,"icon":"\u2B50","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0646\u062C\u0645 \u0627\u0644\u062D\u0635\u0629 \u{1F31F}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787347185722-0aw8","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"\u0645001","points":92,"totalPoints":92,"starsCount":9,"overallRank":1,"totalTrainees":93,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"},"timestamp":1787356402355}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-21T23:53:22.355Z"
+    },
+    {
+      "id": "cmd-1787356411197-0s5l",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:53:31.197Z"
+    },
+    {
+      "id": "cmd-1787356414736-jjr2",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-21T23:53:34.736Z"
+    },
+    {
+      "id": "cmd-1787359735524-d1qd",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T00:48:55.524Z"
+    },
+    {
+      "id": "cmd-1787359750791-8wfc",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T00:49:10.791Z"
+    },
+    {
+      "id": "cmd-1787359794426-l3ti",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"start_broadcast","trainerName":"\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u0645\u0644"}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T00:49:54.426Z"
+    },
+    {
+      "id": "cmd-1787359844994-ulcx",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T00:50:44.994Z"
+    },
+    {
+      "id": "cmd-1787359857348-su60",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"clean_reset"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T00:50:57.348Z"
+    },
+    {
+      "id": "cmd-1787359891812-c3rp",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T00:51:31.812Z"
+    },
+    {
+      "id": "cmd-1787359897685-4kor",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T00:51:37.685Z"
+    },
+    {
+      "id": "cmd-1787361823607-h42c",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"start_broadcast","trainerName":"\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u0645\u0644"}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:23:43.607Z"
+    },
+    {
+      "id": "cmd-1787361853660-46fb",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"open_url","url":"https://ekb.eg"}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:24:13.660Z"
+    },
+    {
+      "id": "cmd-1787361946709-9afo",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:25:46.709Z"
+    },
+    {
+      "id": "cmd-1787361949497-kdv9",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:25:49.497Z"
+    },
+    {
+      "id": "cmd-1787361966040-apct",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"open_url","url":"https://ekb.eg"}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:26:06.040Z"
+    },
+    {
+      "id": "cmd-reinf-1787362006056-hcvq",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680}","message":"\u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!","stars":5,"points":51,"icon":"\u{1F31F}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u{1F3C6}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":91,"totalPoints":91,"starsCount":9,"overallRank":1,"totalTrainees":2,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787362006056}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:26:46.056Z"
+    },
+    {
+      "id": "cmd-1787362019251-7w0k",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"start_broadcast","trainerName":"\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u0645\u0644"}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:26:59.251Z"
+    },
+    {
+      "id": "cmd-1787362097808-gd69",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"clean_reset"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:28:17.808Z"
+    },
+    {
+      "id": "cmd-1787362348513-a1gq",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787362348311","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362337448"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:32:28.513Z"
+    },
+    {
+      "id": "cmd-1787362373263-ez7g",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787362373107","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362337448"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:32:53.263Z"
+    },
+    {
+      "id": "cmd-1787362689677-yjfn",
+      "deviceId": "PC-74",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787362688971","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:38:09.677Z"
+    },
+    {
+      "id": "cmd-1787362689678-ea43",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787362688971","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-22T01:38:09.678Z"
+    },
+    {
+      "id": "cmd-reinf-1787362796188-fq1i",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680}","message":"\u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!","stars":5,"points":51,"icon":"\u{1F31F}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u{1F3C6}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361410293-aeko","fullName":"\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A002","points":80,"totalPoints":80,"starsCount":8,"overallRank":2,"totalTrainees":2,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F948}","courseName":"ICT5","groupName":"ICT - p1 - 1"},"timestamp":1787362796188}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:39:56.188Z"
+    },
+    {
+      "id": "cmd-reinf-1787362796188-vx8o",
+      "deviceId": "PC-74",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680}","message":"\u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!","stars":5,"points":51,"icon":"\u{1F31F}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u{1F3C6}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":142,"totalPoints":142,"starsCount":14,"overallRank":1,"totalTrainees":2,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787362796188}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-22T01:39:56.188Z"
+    },
+    {
+      "id": "cmd-1787465198118-7q91",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:38.118Z"
+    },
+    {
+      "id": "cmd-1787465198120-pvb9",
+      "deviceId": "PC-74",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:38.120Z"
+    },
+    {
+      "id": "cmd-1787465198123-ij0i",
+      "deviceId": "PC-83",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:38.123Z"
+    },
+    {
+      "id": "cmd-1787465201407-6aig",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:41.407Z"
+    },
+    {
+      "id": "cmd-1787465201413-919a",
+      "deviceId": "PC-74",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:41.413Z"
+    },
+    {
+      "id": "cmd-1787465201417-a9n3",
+      "deviceId": "PC-83",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:41.417Z"
+    },
+    {
+      "id": "cmd-1787465219889-1xrf",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:59.889Z"
+    },
+    {
+      "id": "cmd-1787465219898-dti6",
+      "deviceId": "PC-74",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:59.898Z"
+    },
+    {
+      "id": "cmd-1787465219906-aue4",
+      "deviceId": "PC-83",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "delivered",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:06:59.906Z"
+    },
+    {
+      "id": "cmd-1787465249309-e2bi",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:07:29.309Z"
+    },
+    {
+      "id": "cmd-1787465249333-45kp",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:07:29.333Z"
+    },
+    {
+      "id": "cmd-1787465249341-is12",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:07:29.341Z"
+    },
+    {
+      "id": "cmd-1787465251082-86ej",
+      "deviceId": "PC-71",
+      "commandType": "lock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:07:31.082Z"
+    },
+    {
+      "id": "cmd-1787465255242-lpet",
+      "deviceId": "PC-71",
+      "commandType": "unlock",
+      "payload": "{}",
+      "status": "pending",
+      "issuedByUserId": "admin",
+      "createdAt": "2026-08-23T06:07:35.242Z"
+    },
+    {
+      "id": "cmd-reinf-1787465508933-i05s",
+      "deviceId": "PC-71",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632!","message":"\u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!","stars":2,"points":16,"icon":"\u{1F91D}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u062A\u0639\u0627\u0648\u0646 \u0645\u062B\u0627\u0644\u064A \u{1F91D}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361410293-aeko","fullName":"\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A002","points":200,"totalPoints":200,"starsCount":20,"overallRank":2,"totalTrainees":3,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0623\u0644\u0642 \u0623\u0633\u0637\u0648\u0631\u064A \u{1F31F}","badgeColor":"bg-amber-500/20 text-amber-300 border-amber-500/40","rankBadge":"\u{1F948}","courseName":"ICT5","groupName":"ICT5 - 1"},"timestamp":1787465508933}',
+      "status": "pending",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-23T06:11:48.933Z"
+    },
+    {
+      "id": "cmd-reinf-1787465508933-sin1",
+      "deviceId": "PC-74",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632!","message":"\u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!","stars":2,"points":16,"icon":"\u{1F91D}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u062A\u0639\u0627\u0648\u0646 \u0645\u062B\u0627\u0644\u064A \u{1F91D}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":383,"totalPoints":383,"starsCount":38,"overallRank":1,"totalTrainees":3,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0623\u0644\u0642 \u0623\u0633\u0637\u0648\u0631\u064A \u{1F31F}","badgeColor":"bg-amber-500/20 text-amber-300 border-amber-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787465508933}',
+      "status": "pending",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-23T06:11:48.933Z"
+    },
+    {
+      "id": "cmd-reinf-1787465508933-1vz5",
+      "deviceId": "PC-83",
+      "commandType": "message",
+      "payload": '{"action":"reinforcement","title":"\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632!","message":"\u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!","stars":2,"points":16,"icon":"\u{1F91D}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u062A\u0639\u0627\u0648\u0646 \u0645\u062B\u0627\u0644\u064A \u{1F91D}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":383,"totalPoints":383,"starsCount":38,"overallRank":1,"totalTrainees":3,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0623\u0644\u0642 \u0623\u0633\u0637\u0648\u0631\u064A \u{1F31F}","badgeColor":"bg-amber-500/20 text-amber-300 border-amber-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787465508933}',
+      "status": "delivered",
+      "issuedByUserId": "trainer",
+      "createdAt": "2026-08-23T06:11:48.933Z"
+    },
+    {
+      "id": "cmd-1787465546210-zzpk",
+      "deviceId": "dev-1787352892067",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787465545797","text":"\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.","options":["A","B","C","D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "issuedByUserId": "trainer-live",
+      "createdAt": "2026-08-23T06:12:26.210Z",
+      "issuedAt": "2026-08-23T06:12:26.211Z",
+      "status": "pending"
+    },
+    {
+      "id": "cmd-1787465546211-41zl",
+      "deviceId": "dev-1787362571450",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787465545797","text":"\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.","options":["A","B","C","D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "issuedByUserId": "trainer-live",
+      "createdAt": "2026-08-23T06:12:26.211Z",
+      "issuedAt": "2026-08-23T06:12:26.211Z",
+      "status": "pending"
+    },
+    {
+      "id": "cmd-1787465546211-4no7",
+      "deviceId": "dev-1787464212308",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787465545797","text":"\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.","options":["A","B","C","D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "issuedByUserId": "trainer-live",
+      "createdAt": "2026-08-23T06:12:26.211Z",
+      "issuedAt": "2026-08-23T06:12:26.211Z",
+      "status": "pending"
+    },
+    {
+      "id": "cmd-1787465607959-4kac",
+      "deviceId": "dev-1787352892067",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787465607546","text":"..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.","options":["word","\u0627\u0644\u0631\u0627\u0648\u062A\u0631","\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A","\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "issuedByUserId": "trainer-live",
+      "createdAt": "2026-08-23T06:13:27.959Z",
+      "issuedAt": "2026-08-23T06:13:27.959Z",
+      "status": "pending"
+    },
+    {
+      "id": "cmd-1787465607959-1z3r",
+      "deviceId": "dev-1787362571450",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787465607546","text":"..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.","options":["word","\u0627\u0644\u0631\u0627\u0648\u062A\u0631","\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A","\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "issuedByUserId": "trainer-live",
+      "createdAt": "2026-08-23T06:13:27.959Z",
+      "issuedAt": "2026-08-23T06:13:27.959Z",
+      "status": "pending"
+    },
+    {
+      "id": "cmd-1787465607959-f87n",
+      "deviceId": "dev-1787464212308",
+      "commandType": "message",
+      "payload": '{"action":"interactive_question","question":{"id":"q-1787465607546","text":"..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.","options":["word","\u0627\u0644\u0631\u0627\u0648\u062A\u0631","\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A","\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
+      "issuedByUserId": "trainer-live",
+      "createdAt": "2026-08-23T06:13:27.959Z",
+      "issuedAt": "2026-08-23T06:13:27.959Z",
+      "status": "pending"
+    }
+  ],
+  certificates: [
+    {
+      "id": "cert-1787450838230",
+      "certificateNumber": "CERT-2026-38230",
+      "serialNumber": "CERT-2026-38230",
+      "traineeId": "trainee-1787361410293-aeko",
+      "traineeName": "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "courseId": "course-1787347401956",
+      "courseName": "ICT4",
+      "branchId": "branch-1",
+      "issueDate": "2026-08-23",
+      "grade": "\u0627\u0645\u062A\u064A\u0627\u0632 \u0645\u0639 \u0645\u0631\u062A\u0628\u0629 \u0627\u0644\u0634\u0631\u0641 (A+)",
+      "durationText": "30 \u0633\u0627\u0639\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0645\u0639\u062A\u0645\u062F\u0629",
+      "qrPayload": '{"certificateNumber":"CERT-2026-38230","traineeName":"\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","courseName":"ICT4","issueDate":"2026-08-23","center":"\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A"}',
+      "trainerName": "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
+      "managerName": "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "templateId": "template-1787450798128"
+    },
+    {
+      "id": "cert-1787347853394",
+      "certificateNumber": "CERT-2026-53394",
+      "serialNumber": "CERT-2026-53394",
+      "traineeId": "trainee-1787347185722-0aw8",
+      "traineeName": "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      "courseId": "course-1787347401956",
+      "courseName": "ICT4",
+      "branchId": "branch-1",
+      "issueDate": "2026-08-21",
+      "grade": "\u0645\u0645\u062A\u0627\u0632 \u0645\u0639 \u0645\u0631\u062A\u0628\u0629 \u0627\u0644\u0634\u0631\u0641",
+      "durationText": "64 \u0633\u0627\u0639\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+      "qrPayload": '{"certificateNumber":"CERT-2026-53394","traineeName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","courseName":"ICT4","issueDate":"2026-08-21","center":"\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A"}',
+      "trainerName": "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
+      "managerName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0645\u0631\u0643\u0632"
+    }
+  ],
+  certificateTemplates: [
+    {
+      id: "template-nagah-official-ar",
+      name: "\u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0627\u0644\u0631\u0633\u0645\u064A\u0629 - \u0639\u0631\u0628\u064A (\u0645\u062C\u0644\u0633 \u0627\u0644\u0627\u0639\u062A\u0645\u0627\u062F)",
+      theme: "classic_gold",
+      primaryColor: "#c59b27",
+      accentColor: "#96741b",
+      titleArabic: "\u0634\u0640\u0640\u0647\u0640\u0640\u0627\u062F\u0629",
+      titleEnglish: "CERTIFICATE",
+      subTitleArabic: "\u062A\u0634\u0647\u062F \u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+      bodyTemplate: "\u0623\u0646 \u0627\u0644\u0645\u0634\u0627\u0631\u0643 \u0642\u062F \u0627\u062C\u062A\u0627\u0632 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A \u0628\u0646\u062C\u0627\u062D \u0648\u0634\u0627\u0631\u0643 \u0628\u062A\u0645\u064A\u0632 \u0648\u0641\u0627\u0639\u0644\u064A\u0629 \u0645\u0639 \u0627\u0644\u062A\u0645\u0646\u064A\u0627\u062A \u0628\u062F\u0648\u0627\u0645 \u0627\u0644\u062A\u0648\u0641\u064A\u0642",
+      sealText: "NGAH T&CN - \u0645\u0639\u062A\u0645\u062F",
+      managerTitle: "\u064A\u0639\u062A\u0645\u062F: \u0645\u062F\u064A\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629",
+      managerName: "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      trainerTitle: "\u0627\u0644\u0645\u062F\u0631\u0628",
+      showQrCode: true,
+      borderStyle: "double",
+      isDefault: true
+    },
+    {
+      id: "template-nagah-official-en",
+      name: "Accredited Official Certificate - English (Accreditation Board)",
+      theme: "classic_gold",
+      primaryColor: "#c59b27",
+      accentColor: "#96741b",
+      titleArabic: "\u0634\u0640\u0640\u0647\u0640\u0640\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0628\u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629",
+      titleEnglish: "CERTIFICATE OF COMPLETION",
+      subTitleArabic: "THIS CERTIFICATE IS PROUDLY PRESENTED TO",
+      bodyTemplate: "Successfully Completed Training Program with Distinction & High Performance",
+      sealText: "NGAH ACCREDITED",
+      managerTitle: "Academy Director",
+      managerName: "Dr. Mohamed Bkeet",
+      trainerTitle: "Trainer",
+      showQrCode: true,
+      borderStyle: "double",
+      isDefault: false
+    },
+    {
+      id: "template-tech",
+      name: "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u0648\u062F\u0631\u0646 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A (Modern Tech)",
+      theme: "modern_tech",
+      primaryColor: "#2563eb",
+      accentColor: "#1d4ed8",
+      titleArabic: "\u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0639\u0644\u0648\u0645 \u0627\u0644\u062D\u0627\u0633\u0628 \u0648\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627",
+      titleEnglish: "NGAH TECH & CONSULTING ACADEMY",
+      subTitleArabic: "\u0634\u0647\u0627\u062F\u0629 \u0643\u0641\u0627\u0621\u0629 \u0648\u0627\u062C\u062A\u064A\u0627\u0632 \u062A\u062F\u0631\u064A\u0628\u064A \u062A\u062E\u0635\u0635\u064A",
+      bodyTemplate: "\u0646\u0642\u0631 \u0628\u0623\u0646 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0642\u062F \u0623\u062A\u0645 \u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u0634\u0627\u0631\u064A\u0639 \u0648\u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u0639\u0645\u0644\u064A\u0629 \u0648\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u0628\u0646\u062C\u0627\u062D \u0648\u062D\u0635\u0644 \u0639\u0644\u0649 \u062F\u0631\u062C\u0629 \u0627\u0644\u0643\u0641\u0627\u0621\u0629 \u0627\u0644\u0639\u0627\u0644\u064A\u0629.",
+      sealText: "\u0645\u0635\u062F\u0642 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B",
+      managerTitle: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062A\u0642\u0646\u064A\u0629",
+      managerName: "\u0625\u062F\u0627\u0631\u0629 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D",
+      trainerTitle: "\u0643\u0628\u064A\u0631 \u0627\u0644\u0645\u062F\u0631\u0628\u064A\u0646 \u0648\u0627\u0644\u0645\u0637\u0648\u0631\u064A\u0646",
+      showQrCode: true,
+      borderStyle: "modern",
+      isDefault: false
+    },
+    {
+      id: "template-emerald",
+      name: "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A \u0627\u0644\u0632\u0645\u0631\u062F\u064A (Academic Emerald)",
+      theme: "royal_emerald",
+      primaryColor: "#059669",
+      accentColor: "#047857",
+      titleArabic: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u0623\u0647\u064A\u0644 \u0648\u0627\u0644\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0645\u0647\u0646\u064A",
+      titleEnglish: "NGAH PROFESSIONAL DEVELOPMENT CENTER",
+      subTitleArabic: "\u0634\u0647\u0627\u062F\u0629 \u062A\u0641\u0648\u0642 \u0648\u062A\u0642\u062F\u064A\u0631 \u0645\u0647\u0646\u064A \u0645\u0639\u062A\u0645\u062F",
+      bodyTemplate: "\u062A\u0642\u062F\u064A\u0631\u0627\u064B \u0644\u0644\u0623\u062F\u0627\u0621 \u0627\u0644\u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A \u0648\u0627\u0644\u0645\u0648\u0627\u0638\u0628\u0629 \u0648\u0627\u0644\u0627\u0646\u0636\u0628\u0627\u0637 \u062A\u0645 \u0645\u0646\u062D \u0647\u0630\u0647 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u0631\u0633\u0645\u064A\u0629 \u0628\u0639\u062F \u0627\u062C\u062A\u064A\u0627\u0632 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u0646\u0638\u0631\u064A\u0629 \u0648\u0627\u0644\u0639\u0645\u0644\u064A\u0629.",
+      sealText: "\u0645\u0639\u062A\u0645\u062F \u0631\u0633\u0645\u064A\u0627\u064B",
+      managerTitle: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u062A\u0646\u0641\u064A\u0630\u064A",
+      managerName: "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      trainerTitle: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
+      showQrCode: true,
+      borderStyle: "ornate",
+      isDefault: false
+    }
+  ],
+  auditLogs: [
+    {
+      id: "log-init",
+      userId: "user-admin",
+      userName: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      action: "\u062A\u0647\u064A\u0626\u0629 \u0627\u0644\u0646\u0638\u0627\u0645",
+      entity: "\u0627\u0644\u0646\u0638\u0627\u0645",
+      details: "\u062A\u0645 \u0628\u062F\u0621 \u062A\u0634\u063A\u064A\u0644 \u0646\u0638\u0627\u0645 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D V7 \u0648\u062A\u0647\u064A\u0626\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0628\u0646\u062C\u0627\u062D",
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    }
+  ],
+  settings: {
+    centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+    centerSubtitle: "Nagah M-S",
+    logoUrl: "/logo.svg",
+    defaultCurrency: "\u062C\u0646\u064A\u0647 \u0645\u0635\u0631\u064A",
+    traineeCodePrefix: "A",
+    autoCodeLength: 3,
+    academicYear: "2026/2027",
+    gradePrefixes: {
+      "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639": "A",
+      "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633": "B",
+      "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633": "C",
+      "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A": "D",
+      "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A": "E",
+      "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A": "F",
+      "ICT4": "A",
+      "ICT5": "B",
+      "ICT6": "C",
+      "ICT-P1": "D",
+      "ICT-P2": "E",
+      "ICT-P3": "F"
+    },
+    defaultTrainerCommission: 40,
+    defaultCenterCommission: 60,
+    serverIp: "127.0.0.1",
+    primaryPhone: "01001500686",
+    phone: "01001500686",
+    vodafoneCash: "01001500686",
+    instapay: "m_bkeet@instapay",
+    email: "info@success-center.eg",
+    address: "\u062C\u0645\u0647\u0648\u0631\u064A\u0629 \u0645\u0635\u0631 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+    pointRules: defaultPointRules,
+    rolePermissions: [
+      {
+        id: "super_admin",
+        title: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0645\u0631\u0643\u0632 (\u0643\u0627\u0645\u0644 \u0627\u0644\u0635\u0644\u0627\u062D\u064A\u0627\u062A)",
+        description: "\u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0643\u0627\u0645\u0644\u0629 \u0648\u063A\u064A\u0631 \u0645\u0642\u064A\u062F\u0629 \u0639\u0644\u0649 \u062C\u0645\u064A\u0639 \u0627\u0644\u0641\u0631\u0648\u0639 \u0648\u0627\u0644\u0646\u0638\u0627\u0645",
+        isSystem: true,
+        permissions: ["dashboard", "trainees", "trainers", "courses", "programs", "groups", "attendance", "finance", "expenses", "points", "exams", "interactive", "devices", "messages", "reports", "certificates", "branches", "audit", "settings"]
+      },
+      {
+        id: "branch_manager",
+        title: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0641\u0631\u0639",
+        description: "\u0625\u062F\u0627\u0631\u0629 \u0634\u0624\u0648\u0646 \u0627\u0644\u0641\u0631\u0639 \u0648\u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u062F\u0648\u0631\u0627\u062A \u0648\u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0648\u0627\u0644\u062A\u0634\u063A\u064A\u0644\u064A\u0629",
+        isSystem: true,
+        permissions: ["dashboard", "trainees", "trainers", "courses", "programs", "groups", "attendance", "finance", "expenses", "points", "exams", "interactive", "devices", "messages", "reports", "certificates"]
+      },
+      {
+        id: "accountant",
+        title: "\u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0627\u0644\u064A",
+        description: "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0648\u0627\u0644\u0648\u0627\u0631\u062F\u0627\u062A \u0648\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A \u0648\u0627\u0644\u0631\u0648\u0627\u062A\u0628 \u0648\u0643\u0634\u0641 \u062D\u0633\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0628\u064A\u0646",
+        isSystem: true,
+        permissions: ["dashboard", "finance", "expenses", "reports"]
+      },
+      {
+        id: "receptionist",
+        title: "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0627\u0633\u062A\u0642\u0628\u0627\u0644 \u0648\u0627\u0644\u0642\u0628\u0648\u0644",
+        description: "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u062D\u0636\u0648\u0631 \u0648\u0627\u0644\u063A\u064A\u0627\u0628 \u0648\u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0648\u0637\u0628\u0627\u0639\u0629 \u0643\u0634\u0648\u0641 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A",
+        isSystem: true,
+        permissions: ["dashboard", "trainees", "courses", "programs", "groups", "attendance", "messages", "certificates"]
+      },
+      {
+        id: "trainer",
+        title: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u062D\u0627\u0636\u0631",
+        description: "\u0625\u062F\u0627\u0631\u0629 \u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0631\u0635\u062F \u0627\u0644\u062D\u0636\u0648\u0631 \u0648\u0627\u0644\u063A\u064A\u0627\u0628 \u0648\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u062A\u062D\u0643\u0645 \u0628\u0627\u0644\u0623\u062C\u0647\u0632\u0629",
+        isSystem: true,
+        permissions: ["trainees", "courses", "groups", "attendance", "points", "exams", "interactive", "devices"]
+      }
+    ]
+  },
+  notifications: [
+    {
+      id: "notif-welcome",
+      type: "course_end",
+      title: "\u0645\u0631\u062D\u0628\u0627\u064B \u0628\u0643 \u0641\u064A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D V7",
+      message: "\u062A\u0645 \u062A\u062C\u0647\u064A\u0632 \u0627\u0644\u0646\u0638\u0627\u0645 \u0644\u0644\u0639\u0645\u0644 \u0628\u0643\u0627\u0645\u0644 \u0627\u0644\u0645\u064A\u0632\u0627\u062A \u0648\u062A\u062E\u0635\u064A\u0635 \u0627\u0644\u0641\u0631\u0639\u064A\u0646 (\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D \u0648\u0641\u0631\u0639 \u0628\u062F\u0631).",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      read: false
+    }
+  ],
+  secretFinancialArchives: [],
+  deletedDeviceIds: [],
+  labSchedules: [
+    {
+      id: "sched-1",
+      branchId: "branch-1",
+      groupName: "\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0627\u062A - A1",
+      courseName: "\u062F\u0628\u0644\u0648\u0645\u0629 \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0627\u0644\u0634\u0627\u0645\u0644\u0629",
+      trainerName: "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      roomName: "\u0642\u0627\u0639\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 (Hall A)",
+      dayOfWeek: "\u0627\u0644\u0633\u0628\u062A",
+      startTime: "16:00",
+      endTime: "17:00",
+      isAutoCreated: true
+    },
+    {
+      id: "sched-2",
+      branchId: "branch-1",
+      groupName: "\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0627\u062A - A1",
+      courseName: "\u062F\u0628\u0644\u0648\u0645\u0629 \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0627\u0644\u0634\u0627\u0645\u0644\u0629",
+      trainerName: "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      roomName: "\u0642\u0627\u0639\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 (Hall A)",
+      dayOfWeek: "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621",
+      startTime: "16:00",
+      endTime: "17:00",
+      isAutoCreated: true
+    }
+  ],
+  traineeBadges: [],
+  traineeEvaluations: [],
+  homeworkSubmissions: [],
+  googleDriveSync: {
+    autoSyncEnabled: true,
+    lastSyncTime: (/* @__PURE__ */ new Date()).toISOString(),
+    syncStatus: "success"
+  },
+  studentPosts: []
+};
+var userPasswordMap = {
+  "user-admin": hashPassword("1234"),
+  "user-accountant": hashPassword("1234"),
+  "user-reception": hashPassword("1234"),
+  "user-trainer": hashPassword("1234"),
+  "user-branch-1": hashPassword("1234"),
+  "user-branch-2": hashPassword("1234")
+};
 function calculateTraineeFeeAndFinancials(t, coursesList = []) {
   const isBadr = t.branchId === "branch-2" || String(t.branchName || "").includes("\u0628\u062F\u0631");
   const gradeStr = String(t.grade || "");
@@ -577,4724 +4966,1180 @@ function calculateTraineeFeeAndFinancials(t, coursesList = []) {
     isExempt
   };
 }
-var isServerless2, ACTUAL_DATA_DIR, BACKUPS_DIR, DB_FILE, BACKUP_FILE, VAULT_FILE, BUNDLED_DB_PATHS, defaultPointRules, initialData, userPasswordMap, DatabaseManager, db;
-var init_db = __esm({
-  "server/db.ts"() {
-    init_firestoreStorage();
-    isServerless2 = Boolean(
-      process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
-    );
-    ACTUAL_DATA_DIR = isServerless2 ? path2.join(os.tmpdir(), "nagah_data") : path2.join(process.cwd(), "data");
-    BACKUPS_DIR = path2.join(ACTUAL_DATA_DIR, "backups");
-    DB_FILE = path2.join(ACTUAL_DATA_DIR, "database.json");
-    BACKUP_FILE = path2.join(ACTUAL_DATA_DIR, "database.backup.json");
-    VAULT_FILE = path2.join(ACTUAL_DATA_DIR, "trainees_vault.json");
-    BUNDLED_DB_PATHS = [path2.join(process.cwd(), "data", "database.json"), path2.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/vercel/path0/data/database.json"];
-    defaultPointRules = [
-      { id: "rule-1", title: "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062D\u0636\u0648\u0631", pointValue: 10, ruleType: "attendance", description: "\u0646\u0642\u0627\u0637 \u0627\u0644\u062D\u0636\u0648\u0631 \u0641\u064A \u0627\u0644\u0645\u0648\u0639\u062F \u0627\u0644\u0645\u062D\u062F\u062F", isActive: true },
-      { id: "rule-2", title: "\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u0627\u0644\u062A\u0641\u0627\u0639\u0644", pointValue: 20, ruleType: "participation", description: "\u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u0627\u0644\u0625\u064A\u062C\u0627\u0628\u064A \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629", isActive: true },
-      { id: "rule-3", title: "\u0625\u0646\u062C\u0627\u0632 \u0627\u0644\u0645\u0647\u0645\u0629 / \u0627\u0644\u0648\u0627\u062C\u0628", pointValue: 30, ruleType: "task", description: "\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u0639\u0645\u0644\u064A\u0629 \u0648\u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A", isActive: true },
-      { id: "rule-4", title: "\u0627\u0644\u062A\u0645\u064A\u0632 \u0648\u0627\u0644\u062A\u0641\u0648\u0642", pointValue: 50, ruleType: "excellence", description: "\u0627\u0644\u062D\u0635\u0648\u0644 \u0639\u0644\u0649 \u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0623\u0648\u0644 \u0623\u0648 \u0639\u0645\u0644 \u0645\u0645\u064A\u0632", isActive: true },
-      { id: "rule-5", title: "\u0645\u062E\u0627\u0644\u0641\u0629 \u0623\u0648 \u062A\u0623\u062E\u064A\u0631", pointValue: -10, ruleType: "violation", description: "\u0627\u0644\u062A\u0623\u062E\u064A\u0631 \u0623\u0648 \u0639\u062F\u0645 \u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645 \u0628\u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0642\u0627\u0639\u0629", isActive: true }
-    ];
-    initialData = {
-      freedTraineeCodes: [],
-      branches: [
-        {
-          id: "branch-1",
-          name: "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
-          code: "NGAH",
-          address: "\u0627\u0644\u0645\u0642\u0631 \u0627\u0644\u0631\u0626\u064A\u0633\u064A - \u0645\u0628\u0646\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628",
-          phone: "01012345678",
-          managerName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "branch-2",
-          name: "\u0641\u0631\u0639 \u0628\u062F\u0631",
-          code: "BADR",
-          address: "\u0641\u0631\u0639 \u0645\u062F\u064A\u0646\u0629 \u0628\u062F\u0631 - \u0633\u0646\u062A\u0631 \u0627\u0644\u062A\u062F\u0631\u064A\u0628",
-          phone: "01087654321",
-          managerName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0628\u062F\u0631",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      ],
-      users: [
-        {
-          id: "user-admin",
-          username: "admin",
-          fullName: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          role: "super_admin",
-          phone: "01000000000",
-          email: "admin@nagah.eg",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "user-accountant",
-          username: "accountant",
-          fullName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A",
-          role: "accountant",
-          branchId: "branch-1",
-          phone: "01055556666",
-          email: "finance@nagah.eg",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "user-reception",
-          username: "reception",
-          fullName: "\u0645\u0633\u0626\u0648\u0644 \u0627\u0644\u062A\u0633\u062C\u064A\u0644",
-          role: "receptionist",
-          branchId: "branch-1",
-          phone: "01077778888",
-          email: "reception@nagah.eg",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "user-trainer",
-          username: "trainer",
-          fullName: "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
-          role: "trainer",
-          branchId: "branch-1",
-          phone: "01099990000",
-          email: "trainer@nagah.eg",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "user-branch-1",
-          username: "manager_ngah",
-          fullName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
-          role: "branch_manager",
-          branchId: "branch-1",
-          phone: "01011112222",
-          email: "ngah@nagah.eg",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        },
-        {
-          id: "user-branch-2",
-          username: "manager_badr",
-          fullName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0628\u062F\u0631",
-          role: "branch_manager",
-          branchId: "branch-2",
-          phone: "01033334444",
-          email: "badr@nagah.eg",
-          status: "active",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      ],
-      trainers: [
-        {
-          "id": "trainer-1787349806643",
-          "name": "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "photoUrl": "",
-          "phone": "01001500686",
-          "email": "M_bkeet@yahoo.com",
-          "branchId": "branch-1",
-          "specialty": "ICT",
-          "courseIds": [
-            "course-1787347401956"
-          ],
-          "programIds": [],
-          "commissionType": "percentage",
-          "commissionRate": 40,
-          "status": "active",
-          "contractDate": "2026-08-21",
-          "notes": "",
-          "totalEarned": 0,
-          "totalPaid": 0,
-          "balanceDue": 0,
-          "commissionValue": 40
-        },
-        {
-          "id": "trainer-1787349870400",
-          "name": "\u062F. \u0639\u0645\u0627\u062F \u062D\u0627\u0645\u062F \u0627\u0628\u0648 \u0627\u0644\u0646\u064A\u0644",
-          "photoUrl": "",
-          "phone": "01066264312",
-          "email": "",
-          "branchId": "branch-2",
-          "specialty": "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0645\u0639\u0644\u0648\u0645\u0627\u062A",
-          "courseIds": [
-            "course-1787347401956"
-          ],
-          "programIds": [],
-          "commissionType": "percentage",
-          "commissionRate": 40,
-          "status": "active",
-          "contractDate": "2026-08-21",
-          "notes": "",
-          "totalEarned": 0,
-          "totalPaid": 0,
-          "balanceDue": 0,
-          "commissionValue": 40
-        }
-      ],
-      trainees: [
-        {
-          "id": "trainee-1787347401956-karm",
-          "code": "A002",
-          "fullName": "\u0643\u0631\u0645\u0647 \u0627\u062D\u0645\u062F \u0639\u0635\u0627\u0645 \u0627\u0628\u0648 \u0627\u0644\u062E\u064A\u0631",
-          "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
-          "nationalId": "",
-          "birthDate": "",
-          "gender": "female",
-          "phone": "01002345678",
-          "parentPhone": "01002345678",
-          "parentName": "\u0627\u062D\u0645\u062F \u0639\u0635\u0627\u0645 \u0627\u0628\u0648 \u0627\u0644\u062E\u064A\u0631",
-          "address": "",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "groupId": "grp-1787350487970",
-          "trainerId": "trainer-1787349806643",
-          "registrationDate": "2026-08-25",
-          "status": "active",
-          "feeAmount": 200,
-          "discountAmount": 0,
-          "netAmount": 200,
-          "paidAmount": 200,
-          "remainingAmount": 0,
-          "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0645\u0633\u062C\u0644\u0629 \u0628\u0643\u0648\u062F A002 \u0627\u0644\u0645\u0631\u062A\u0628",
-          "totalPoints": 95,
-          "ranking": 4,
-          "points": 95,
-          "courseIds": [
-            "course-1787347401956"
-          ]
-        },
-        {
-          "id": "trainee-1787459300939-62ly",
-          "code": "A001",
-          "fullName": "\u0644\u064A\u0646 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
-          "nationalId": "",
-          "birthDate": "",
-          "gender": "female",
-          "phone": "01001500686",
-          "parentPhone": "01001500686",
-          "parentName": "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "address": "",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "groupId": "grp-1787350487970",
-          "trainerId": "trainer-1787349806643",
-          "registrationDate": "2026-08-23",
-          "status": "active",
-          "feeAmount": 0,
-          "discountAmount": 0,
-          "netAmount": 0,
-          "paidAmount": 0,
-          "remainingAmount": 0,
-          "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0625\u0639\u0641\u0627\u0621 \u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629",
-          "totalPoints": 133,
-          "ranking": 3,
-          "points": 133,
-          "courseIds": [
-            "course-1787347401956"
-          ],
-          "isExempt": true,
-          "exemptReason": "management_children",
-          "siblingIds": [
-            "trainee-1787361330810-d1if",
-            "trainee-1787361410293-aeko"
-          ],
-          "siblingNames": [
-            "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-            "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"
-          ]
-        },
-        {
-          "id": "trainee-1787361410293-aeko",
-          "code": "B001",
-          "fullName": "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
-          "nationalId": "",
-          "birthDate": "",
-          "gender": "female",
-          "phone": "01005400325",
-          "parentPhone": "01001500686",
-          "parentName": "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "address": "",
-          "branchId": "branch-1",
-          "courseId": "course-1787347462419",
-          "groupId": "grp-1787431608023",
-          "trainerId": "trainer-1787349806643",
-          "registrationDate": "2026-08-22",
-          "status": "active",
-          "feeAmount": 0,
-          "discountAmount": 0,
-          "netAmount": 0,
-          "paidAmount": 0,
-          "remainingAmount": 0,
-          "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0625\u0639\u0641\u0627\u0621 \u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629",
-          "totalPoints": 200,
-          "ranking": 2,
-          "points": 200,
-          "courseIds": [
-            "course-1787347462419"
-          ],
-          "isExempt": true,
-          "exemptReason": "management_children",
-          "siblingIds": [
-            "trainee-1787361330810-d1if",
-            "trainee-1787459300939-62ly"
-          ],
-          "siblingNames": [
-            "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-            "\u0644\u064A\u0646 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"
-          ]
-        },
-        {
-          "id": "trainee-1787361330810-d1if",
-          "code": "D001",
-          "fullName": "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "grade": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A",
-          "nationalId": "",
-          "birthDate": "",
-          "gender": "female",
-          "phone": "01001500686",
-          "parentPhone": "01001500686",
-          "parentName": "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "address": "",
-          "branchId": "branch-1",
-          "courseId": "course-1787347569318",
-          "groupId": "grp-1787358595611",
-          "trainerId": "trainer-1787349806643",
-          "registrationDate": "2026-08-22",
-          "status": "active",
-          "feeAmount": 0,
-          "discountAmount": 0,
-          "netAmount": 0,
-          "paidAmount": 0,
-          "remainingAmount": 0,
-          "notes": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A - \u0625\u0639\u0641\u0627\u0621 \u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629",
-          "totalPoints": 277,
-          "ranking": 1,
-          "points": 277,
-          "courseIds": [
-            "course-1787347569318"
-          ],
-          "isExempt": true,
-          "exemptReason": "management_children",
-          "siblingIds": [
-            "trainee-1787361410293-aeko",
-            "trainee-1787459300939-62ly"
-          ],
-          "siblingNames": [
-            "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-            "\u0644\u064A\u0646 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"
-          ]
-        }
-      ],
-      courses: [
-        {
-          "id": "course-1787347401956",
-          "code": "CRS-472",
-          "name": "ICT4",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 200,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0645\u0627\u062F\u0629 \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0644\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "course-1787347462419",
-          "code": "CRS-695",
-          "name": "ICT5",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 200,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "course-1787347508908",
-          "code": "CRS-182",
-          "name": "ICT6",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 200,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "course-1787347569318",
-          "code": "CRS-892",
-          "name": "ICT-P1",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 200,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u0627\u0648\u0644 \u0627\u0644\u0627\u0639\u062F\u0627\u062F\u064A",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "crs-1787427719238",
-          "code": "CRS-573",
-          "name": "ICT-P2",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 200,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0627\u0639\u062F\u0627\u062F\u064A",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "crs-1787427763144",
-          "code": "CRS-644",
-          "name": "ICT-P3",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 200,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0627\u0639\u062F\u0627\u062F\u064A",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "crs-1787427970903",
-          "code": "CRS-220",
-          "name": "ICT-S1",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 250,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u0627\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "crs-1787428009076",
-          "code": "CRS-796",
-          "name": "ICT-S2",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 250,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "crs-1787428039994",
-          "code": "CRS-131",
-          "name": "ICT-S3",
-          "branchId": "branch-1",
-          "hoursCount": 8,
-          "lecturesCount": 64,
-          "feeAmount": 250,
-          "trainerPercentage": 40,
-          "centerPercentage": 60,
-          "startDate": "",
-          "endDate": "",
-          "maxTrainees": 20,
-          "status": "active",
-          "description": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0627\u0644\u064A \u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A",
-          "category": "\u062F\u0648\u0631\u0629 \u0645\u0646\u0647\u062C ICT",
-          "billingType": "monthly",
-          "trainerSharePercentage": 50,
-          "centerSharePercentage": 50
-        },
-        {
-          "id": "crs-1787502480417-0ggk",
-          "name": "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A \u0644\u063A\u0627\u062A",
-          "code": "ICT-p1-L",
-          "branchId": "branch-1",
-          "category": "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
-          "hoursCount": 20,
-          "lecturesCount": 10,
-          "feeAmount": 500,
-          "status": "active"
-        },
-        {
-          "id": "crs-1787502489944-bf2a",
-          "name": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A",
-          "code": "ICT-p1",
-          "branchId": "branch-1",
-          "category": "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
-          "hoursCount": 20,
-          "lecturesCount": 10,
-          "feeAmount": 500,
-          "status": "active"
-        },
-        {
-          "id": "crs-1787502587826-q429",
-          "name": "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A \u0644\u063A\u0627\u062A",
-          "code": "ICT-p3-L",
-          "branchId": "branch-1",
-          "category": "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
-          "hoursCount": 20,
-          "lecturesCount": 10,
-          "feeAmount": 500,
-          "status": "active"
-        }
-      ],
-      programs: [],
-      groups: [
-        {
-          "id": "grp-1787350487970",
-          "name": "ICT4 - 1",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "startTime": "15:00",
-          "endTime": "16:00",
-          "maxCapacity": 11,
-          "startDate": "",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787350488774",
-          "name": "ICT4 - 2",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "startTime": "16:00",
-          "endTime": "17:00",
-          "maxCapacity": 11,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787351870532",
-          "name": "ICT4 - 3",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "startTime": "18:00",
-          "endTime": "19:00",
-          "maxCapacity": 11,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787358559234",
-          "name": "ICT - p1 - 1",
-          "branchId": "branch-1",
-          "courseId": "course-1787347569318",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0623\u062D\u062F",
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0623\u062D\u062F",
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "startTime": "15:00",
-          "endTime": "16:00",
-          "maxCapacity": 11,
-          "startDate": "2026-08-22",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787358595611",
-          "name": "ICT - p1 - 2",
-          "branchId": "branch-1",
-          "courseId": "course-1787347569318",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "startTime": "16:00",
-          "endTime": "17:00",
-          "maxCapacity": 11,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787358828709",
-          "name": "ICT - p1 - 3",
-          "branchId": "branch-1",
-          "courseId": "course-1787347569318",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "startTime": "17:00",
-          "endTime": "18:00",
-          "maxCapacity": 11,
-          "startDate": "2026-08-22",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787431608023",
-          "name": "ICT5 - 1",
-          "branchId": "branch-1",
-          "courseId": "course-1787347462419",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0627\u062B\u0646\u064A\u0646",
-            "\u0627\u0644\u062E\u0645\u064A\u0633"
-          ],
-          "startTime": "14:00",
-          "endTime": "15:00",
-          "maxCapacity": 11,
-          "startDate": "2026-08-22",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/FoJVTjwgWDtLNEE4X38Qo3",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787431802246",
-          "name": "ICT6 - 1",
-          "branchId": "branch-1",
-          "courseId": "course-1787347508908",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0623\u062D\u062F",
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0623\u062D\u062F",
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "startTime": "14:00",
-          "endTime": "15:00",
-          "maxCapacity": 11,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/JjcTmBV8vnnKh9nhVTnQD1",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787431825818",
-          "name": "ICT6 - 2",
-          "branchId": "branch-1",
-          "courseId": "course-1787347508908",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0623\u062D\u062F",
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 11,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0623\u062D\u062F",
-            "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"
-          ],
-          "startTime": "17:00",
-          "endTime": "18:00",
-          "maxCapacity": 11,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/JjcTmBV8vnnKh9nhVTnQD1",
-          "notes": ""
-        },
-        {
-          "id": "grp-1787432103884",
-          "name": "ICT4 - B1",
-          "branchId": "branch-2",
-          "courseId": "course-1787347401956",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 12,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "startTime": "18:00",
-          "endTime": "19:00",
-          "maxCapacity": 12,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LbqSa2quIAt3cvKjOTI5rI",
-          "notes": "",
-          "feeAmount": 250
-        },
-        {
-          "id": "grp-1787432635686",
-          "name": "ICT5 - B1",
-          "branchId": "branch-2",
-          "courseId": "course-1787347462419",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 12,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "startTime": "15:00",
-          "endTime": "16:00",
-          "maxCapacity": 12,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/FoJVTjwgWDtLNEE4X38Qo3",
-          "notes": "",
-          "feeAmount": 250
-        },
-        {
-          "id": "grp-1787433082510",
-          "name": "ICT6 - B1",
-          "branchId": "branch-2",
-          "courseId": "course-1787347508908",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 12,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "startTime": "16:00",
-          "endTime": "17:00",
-          "maxCapacity": 12,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/JjcTmBV8vnnKh9nhVTnQD1",
-          "notes": "",
-          "feeAmount": 250
-        },
-        {
-          "id": "grp-1787433160347",
-          "name": "ICT - p1 - B1",
-          "branchId": "branch-2",
-          "courseId": "course-1787347569318",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 12,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "startTime": "17:00",
-          "endTime": "18:00",
-          "maxCapacity": 12,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/LhAXWwUy35uJaFODxXZfdH",
-          "notes": "",
-          "feeAmount": 250
-        },
-        {
-          "id": "grp-1787433234491",
-          "name": "ICT - S1 - B1",
-          "branchId": "branch-2",
-          "courseId": "course-1787347569318",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 12,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "startTime": "14:00",
-          "endTime": "15:00",
-          "maxCapacity": 12,
-          "startDate": "2026-09-01",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/GTFUoMgvlkQ413pntoZAT9",
-          "notes": "",
-          "feeAmount": 250
-        },
-        {
-          "id": "grp-1787433327552",
-          "name": "ICT - S2 - B1",
-          "branchId": "branch-2",
-          "courseId": "course-1787347569318",
-          "trainerId": "trainer-1787349806643",
-          "hallName": "\u0642\u0627\u0639\u0629 1",
-          "days": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645",
-          "maxStudents": 12,
-          "status": "active",
-          "roomName": "\u0642\u0627\u0639\u0629 1",
-          "scheduleDays": [
-            "\u0627\u0644\u0633\u0628\u062A",
-            "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"
-          ],
-          "startTime": "19:00",
-          "endTime": "20:00",
-          "maxCapacity": 12,
-          "startDate": "2026-08-22",
-          "endDate": "",
-          "whatsappGroupLink": "https://chat.whatsapp.com/GTFUoMgvlkQ413pntoZAT9",
-          "notes": "",
-          "feeAmount": 250
-        },
-        {
-          "id": "grp-1787502480417-ltuf",
-          "name": "ICT-p1-L - 1",
-          "branchId": "branch-1",
-          "courseId": "crs-1787502480417-0ggk",
-          "maxStudents": 10,
-          "maxCapacity": 10,
-          "status": "active",
-          "days": [
-            "\u0627\u0644\u062C\u0645\u0639\u0629"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645"
-        },
-        {
-          "id": "grp-1787502489945-o2sh",
-          "name": "ICT-p1 - 1",
-          "branchId": "branch-1",
-          "courseId": "crs-1787502489944-bf2a",
-          "maxStudents": 12,
-          "maxCapacity": 12,
-          "status": "active",
-          "days": [
-            "\u0627\u0644\u062C\u0645\u0639\u0629"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645"
-        },
-        {
-          "id": "grp-1787502587826-wvu7",
-          "name": "ICT-p3-L - 1",
-          "branchId": "branch-1",
-          "courseId": "crs-1787502587826-q429",
-          "maxStudents": 10,
-          "maxCapacity": 10,
-          "status": "active",
-          "days": [
-            "\u0627\u0644\u062C\u0645\u0639\u0629"
-          ],
-          "timeSlot": "04:00 \u0645 - 06:00 \u0645"
-        }
-      ],
-      attendance: [
-        {
-          "id": "att-1787466295224-u89e",
-          "date": "2026-08-23",
-          "time": "\u0660\u0666:\u0662\u0664 \u0635",
-          "branchId": "branch-1",
-          "groupId": "grp-1787350487970",
-          "courseId": "course-1787347401956",
-          "traineeId": "trainee-1787459300939-62ly",
-          "status": "present",
-          "notes": "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83 - IP: ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app)"
-        },
-        {
-          "id": "att-1787464456274-6gb2",
-          "date": "2026-08-23",
-          "time": "\u0660\u0665:\u0665\u0664 \u0635",
-          "branchId": "branch-1",
-          "groupId": "grp-1787358595611",
-          "courseId": "course-1787347569318",
-          "traineeId": "trainee-1787361330810-d1if",
-          "status": "present",
-          "notes": "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0646 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83 - IP: ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app)"
-        }
-      ],
-      payments: [],
-      expenses: [],
-      trainerSettlements: [],
-      pointRules: defaultPointRules,
-      pointTransactions: [
-        {
-          "id": "pt-1787466295224",
-          "traineeId": "trainee-1787459300939-62ly",
-          "groupId": "grp-1787350487970",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-23T06:24:55.224Z"
-        },
-        {
-          "id": "pt-reinf-1787465508933-s3j0",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 16,
-          "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632! - \u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!",
-          "addedByUserId": "trainer",
-          "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
-          "createdAt": "2026-08-23T06:11:48.933Z"
-        },
-        {
-          "id": "pt-1787464456275",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-83)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-23T05:54:16.275Z"
-        },
-        {
-          "id": "pt-1787459955413-444o",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787431608023",
-          "branchId": "branch-1",
-          "points": 100,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-23T04:39:15.413Z"
-        },
-        {
-          "id": "pt-1787459946569-3pse",
-          "traineeId": "trainee-1787459300939-62ly",
-          "groupId": "grp-1787350487970",
-          "branchId": "branch-1",
-          "points": 100,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-23T04:39:06.569Z"
-        },
-        {
-          "id": "pt-1787459938649-2nop",
-          "traineeId": "trainee-1787459300939-62ly",
-          "groupId": "grp-1787350487970",
-          "branchId": "branch-1",
-          "points": 23,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-23T04:38:58.649Z"
-        },
-        {
-          "id": "pt-1787430858701-5izp",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 100,
-          "reason": "\u0625\u0646\u062C\u0627\u0632 \u0623\u0633\u0637\u0648\u0631\u064A \u0648\u062C\u0627\u0626\u0632\u0629 \u0627\u0644\u062A\u0645\u064A\u0632 \u0627\u0644\u0643\u0628\u0631\u0649",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T20:34:18.701Z"
-        },
-        {
-          "id": "pt-reinf-1787362796188-3kij",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 51,
-          "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680} - \u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!",
-          "addedByUserId": "trainer",
-          "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
-          "createdAt": "2026-08-22T01:39:56.188Z"
-        },
-        {
-          "id": "pt-1787362695962-fjl7",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787358559234",
-          "branchId": "branch-1",
-          "points": 15,
-          "reason": "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-22T01:38:15.962Z"
-        },
-        {
-          "id": "pt-1787362526303-m12r",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787358559234",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-22T01:35:26.303Z"
-        },
-        {
-          "id": "pt-1787362380117-64xv",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787358559234",
-          "branchId": "branch-1",
-          "points": 15,
-          "reason": "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-22T01:33:00.117Z"
-        },
-        {
-          "id": "pt-1787362271687",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787358559234",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-22T01:31:11.687Z"
-        },
-        {
-          "id": "pt-reinf-1787362006056-suqi",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 51,
-          "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680} - \u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!",
-          "addedByUserId": "trainer",
-          "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
-          "createdAt": "2026-08-22T01:26:46.056Z"
-        },
-        {
-          "id": "pt-1787361922519",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-22T01:25:22.519Z"
-        },
-        {
-          "id": "pt-1787361433577-8oxr",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787358559234",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0633\u0631\u0639\u0629 \u0628\u062F\u064A\u0647\u0629",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T01:17:13.577Z"
-        },
-        {
-          "id": "pt-1787361426705-x0vc",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0633\u0631\u0639\u0629 \u0628\u062F\u064A\u0647\u0629",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T01:17:06.705Z"
-        },
-        {
-          "id": "pt-1787360877177",
-          "traineeId": "trainee-1787352042655-o2znr",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-22T01:07:57.177Z"
-        },
-        {
-          "id": "pt-1787359878296",
-          "traineeId": "trainee-1787352042655-bkzr9",
-          "groupId": "grp-1787358559234",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-22T00:51:18.296Z"
-        },
-        {
-          "id": "pt-1787359713319",
-          "traineeId": "trainee-1787352042654-aj70e",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-22T00:48:33.319Z"
-        },
-        {
-          "id": "pt-1787356997939-907a",
-          "traineeId": "trainee-1787352054266-40z66",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-59aa",
-          "traineeId": "trainee-1787352054266-s4ys4",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-ubxr",
-          "traineeId": "trainee-1787352054266-jijye",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-pk4l",
-          "traineeId": "trainee-1787352054266-1fxlt",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-5mia",
-          "traineeId": "trainee-1787352054266-te1p2",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-fua0",
-          "traineeId": "trainee-1787352054266-ab5pp",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-r3p6",
-          "traineeId": "trainee-1787352054266-whiuc",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-z7py",
-          "traineeId": "trainee-1787352054265-b1r9p",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-jin9",
-          "traineeId": "trainee-1787352054265-mvg2v",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-k78n",
-          "traineeId": "trainee-1787352054265-e68mx",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-r8hk",
-          "traineeId": "trainee-1787352054265-tnqmk",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-6tg2",
-          "traineeId": "trainee-1787352054265-89sik",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-mehg",
-          "traineeId": "trainee-1787352054265-s3igz",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-v46t",
-          "traineeId": "trainee-1787352054265-jd4tp",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-7ffv",
-          "traineeId": "trainee-1787352054265-hx8no",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-a2vo",
-          "traineeId": "trainee-1787352054265-i39ds",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-p4jl",
-          "traineeId": "trainee-1787352054265-h6wwj",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-b4g6",
-          "traineeId": "trainee-1787352054265-x6x9f",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-rfh1",
-          "traineeId": "trainee-1787352054264-rv552",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-4wwh",
-          "traineeId": "trainee-1787352054264-zxwq0",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997939-1jqb",
-          "traineeId": "trainee-1787352054264-kl9ca",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997938-qyyb",
-          "traineeId": "trainee-1787352054264-0vyqu",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.939Z"
-        },
-        {
-          "id": "pt-1787356997938-e6it",
-          "traineeId": "trainee-1787352054264-b4aee",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-vyhk",
-          "traineeId": "trainee-1787352054264-xkezz",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-khrh",
-          "traineeId": "trainee-1787352054263-tuyfw",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-2n68",
-          "traineeId": "trainee-1787352054263-81qro",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-f7v9",
-          "traineeId": "trainee-1787352054263-wuwwn",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-lkua",
-          "traineeId": "trainee-1787352054263-e6srh",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-qbe5",
-          "traineeId": "trainee-1787352054263-d4hmz",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-tz9l",
-          "traineeId": "trainee-1787352054263-2wlgz",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-leow",
-          "traineeId": "trainee-1787352054263-zrex8",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-i5ym",
-          "traineeId": "trainee-1787352054262-fehxv",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-rhmr",
-          "traineeId": "trainee-1787352054262-hvrlu",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-lvks",
-          "traineeId": "trainee-1787352042663-wgwj3",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-z072",
-          "traineeId": "trainee-1787352042663-jye60",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-g4qj",
-          "traineeId": "trainee-1787352042663-lrb0e",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-ik96",
-          "traineeId": "trainee-1787352042662-kh71r",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-cqb3",
-          "traineeId": "trainee-1787352042662-58hi5",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-216e",
-          "traineeId": "trainee-1787352042662-b5noo",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-k6tj",
-          "traineeId": "trainee-1787352042662-avarj",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-mjlw",
-          "traineeId": "trainee-1787352042662-t70xe",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-07j9",
-          "traineeId": "trainee-1787352042662-b9go0",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-q89t",
-          "traineeId": "trainee-1787352042662-z17c5",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-0cjj",
-          "traineeId": "trainee-1787352042662-3tq3x",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-gme9",
-          "traineeId": "trainee-1787352042661-yss51",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-i9yq",
-          "traineeId": "trainee-1787352042661-vllz8",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-0cc2",
-          "traineeId": "trainee-1787352042661-2h51r",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-n4r6",
-          "traineeId": "trainee-1787352042661-4ky49",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-g88v",
-          "traineeId": "trainee-1787352042661-gatx4",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-yr8d",
-          "traineeId": "trainee-1787352042661-kwgj5",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-fd0x",
-          "traineeId": "trainee-1787352042661-bn13o",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-v49t",
-          "traineeId": "trainee-1787352042661-lazq8",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-985m",
-          "traineeId": "trainee-1787352042661-5wiuu",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-9s5r",
-          "traineeId": "trainee-1787352042660-83zkl",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-lciy",
-          "traineeId": "trainee-1787352042660-3jdfj",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-s8uv",
-          "traineeId": "trainee-1787352042660-rc13v",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-se6g",
-          "traineeId": "trainee-1787352042660-3pzc7",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-5rl3",
-          "traineeId": "trainee-1787352042660-oq0mk",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-4zwj",
-          "traineeId": "trainee-1787352042660-fg0l2",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-xc39",
-          "traineeId": "trainee-1787352042660-tm3jn",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-fon5",
-          "traineeId": "trainee-1787352042660-55ejb",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-00pc",
-          "traineeId": "trainee-1787352042660-fvl4h",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-0d04",
-          "traineeId": "trainee-1787352042660-rhqwa",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-s81f",
-          "traineeId": "trainee-1787352042660-9dlhd",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-s2ix",
-          "traineeId": "trainee-1787352042659-ar42s",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-o6wx",
-          "traineeId": "trainee-1787352042659-gqgsy",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-nz5m",
-          "traineeId": "trainee-1787352042659-jh7kz",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-angs",
-          "traineeId": "trainee-1787352042659-e04f9",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-9tib",
-          "traineeId": "trainee-1787352042659-vjfom",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-yyio",
-          "traineeId": "trainee-1787352042659-evsvu",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-47rb",
-          "traineeId": "trainee-1787352042659-30u4t",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-zkpq",
-          "traineeId": "trainee-1787352042659-6w8y1",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-ajmv",
-          "traineeId": "trainee-1787352042659-iulgm",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-ux8q",
-          "traineeId": "trainee-1787352042658-h207g",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-tndb",
-          "traineeId": "trainee-1787352042658-ftf8i",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-9pqe",
-          "traineeId": "trainee-1787352042658-sthr3",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-q0rl",
-          "traineeId": "trainee-1787352042658-ch8fv",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-zt8u",
-          "traineeId": "trainee-1787352042658-ghc76",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-89ri",
-          "traineeId": "trainee-1787352042658-1n9q9",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-weog",
-          "traineeId": "trainee-1787352042657-1a5h3",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-2e73",
-          "traineeId": "trainee-1787352042657-2qd5a",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-4dp6",
-          "traineeId": "trainee-1787352042657-8fcyh",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-hvnv",
-          "traineeId": "trainee-1787352042657-q46jv",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-125j",
-          "traineeId": "trainee-1787352042656-rv47j",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-bv2g",
-          "traineeId": "trainee-1787352042656-jn14r",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-kag7",
-          "traineeId": "trainee-1787352042656-gud54",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-i9tu",
-          "traineeId": "trainee-1787352042656-l3txa",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-fs6o",
-          "traineeId": "trainee-1787352042655-3lihh",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-1s9h",
-          "traineeId": "trainee-1787352042655-o2znr",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-ft81",
-          "traineeId": "trainee-1787352042655-bkzr9",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-vzcx",
-          "traineeId": "trainee-1787352042654-pluyz",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-ll3o",
-          "traineeId": "trainee-1787352042654-aj70e",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-1787356997938-4g1k",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0633\u0644\u0648\u0643 \u0631\u0627\u0642\u064D \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-22T00:03:17.938Z"
-        },
-        {
-          "id": "pt-reinf-1787356402355-8ix9",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 6,
-          "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0645\u064A\u0632 \u0644\u0644\u0645\u062A\u062F\u0631\u0628 (\u062C\u0647\u0627\u0632 PC-71) \u{1F31F} - \u0625\u062C\u0627\u0628\u0629 \u0645\u062A\u0642\u0646\u0629 \u0648\u062A\u0637\u0628\u064A\u0642 \u0639\u0645\u0644\u064A \u0645\u062A\u0645\u064A\u0632 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0645\u0631\u064A\u0646!",
-          "addedByUserId": "trainer",
-          "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
-          "createdAt": "2026-08-21T23:53:22.355Z"
-        },
-        {
-          "id": "pt-reinf-1787356276902-zudl",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 21,
-          "reason": "[\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0645\u0628\u0627\u0634\u0631]: \u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0625\u0628\u062F\u0627\u0639 \u0628\u0631\u0645\u062C\u064A! - \u0637\u0631\u064A\u0642\u0629 \u062A\u0641\u0643\u064A\u0631 \u0648\u062D\u0644 \u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A \u064A\u0633\u062A\u062D\u0642 \u0627\u0644\u0625\u0634\u0627\u062F\u0629!",
-          "addedByUserId": "trainer",
-          "addedByUserName": "\u0627\u0644\u0645\u062F\u0631\u0628",
-          "createdAt": "2026-08-21T23:51:16.902Z"
-        },
-        {
-          "id": "pt-1787356160111-dw3h",
-          "traineeId": "trainee-1787352042654-pluyz",
-          "branchId": "branch-1",
-          "points": 50,
-          "reason": "\u062A\u0641\u0648\u0642 \u0648\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062A\u0645\u064A\u0632 \u{1F31F}",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-21T23:49:20.111Z"
-        },
-        {
-          "id": "pt-1787356156650-h18e",
-          "traineeId": "trainee-1787352042654-aj70e",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 50,
-          "reason": "\u062A\u0641\u0648\u0642 \u0648\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062A\u0645\u064A\u0632 \u{1F31F}",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-21T23:49:16.650Z"
-        },
-        {
-          "id": "pt-1787355883695-uifc",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 30,
-          "reason": "\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0633\u0631\u0639\u0629 \u0628\u062F\u064A\u0647\u0629",
-          "addedByUserId": "user-admin",
-          "addedByUserName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          "createdAt": "2026-08-21T23:44:43.695Z"
-        },
-        {
-          "id": "pt-1787352904987",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0639\u0628\u0631 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 (\u062C\u0647\u0627\u0632 PC-71)",
-          "ruleId": "rule-1",
-          "addedByUserId": "system",
-          "addedByUserName": "\u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0645\u0639\u0645\u0644",
-          "createdAt": "2026-08-21T22:55:04.987Z"
-        },
-        {
-          "id": "pt-1787352484632-vnjm",
-          "traineeId": "trainee-1787352042654-aj70e",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 15,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-21T22:48:04.632Z"
-        },
-        {
-          "id": "pt-1787352471508-uvf6",
-          "traineeId": "trainee-1787352042654-aj70e",
-          "groupId": "",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-21T22:47:51.508Z"
-        },
-        {
-          "id": "pt-1787350954168-igdw",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-21T22:22:34.168Z"
-        },
-        {
-          "id": "pt-1787349991130-8r97",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "branchId": "branch-1",
-          "points": 15,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-21T22:06:31.130Z"
-        },
-        {
-          "id": "pt-1787349976876-o45n",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "branchId": "branch-1",
-          "points": 10,
-          "reason": "\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0639\u0645\u0644\u064A",
-          "addedByUserId": "admin",
-          "addedByUserName": "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0646\u0642\u0627\u0637",
-          "createdAt": "2026-08-21T22:06:16.876Z"
-        },
-        {
-          "id": "pt-1787446474044",
-          "traineeId": "trainee-1787361330810-d1if",
-          "groupId": "grp-1787358595611",
-          "branchId": "branch-1",
-          "points": 55,
-          "reason": "\u062A\u0633\u0644\u064A\u0645 \u0648\u0627\u062C\u0628: \u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A (\u062A\u0642\u064A\u064A\u0645 \u0630\u0643\u064A: 100%)",
-          "ruleId": "rule-3",
-          "addedByUserId": "ai-engine",
-          "addedByUserName": "\u0646\u0638\u0627\u0645 \u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
-          "createdAt": "2026-08-23T00:54:34.044Z"
-        },
-        {
-          "id": "pt-1787451229685-5xl3",
-          "traineeId": "trainee-1787361410293-aeko",
-          "groupId": "grp-1787431608023",
-          "branchId": "branch-1",
-          "points": 20,
-          "reason": "\u2B50 \u0645\u0643\u0627\u0641\u0623\u0629 \u0625\u062A\u0642\u0627\u0646 (\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 - \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A): \u062F\u0631\u062C\u0629 90/100 (90%)",
-          "addedByUserId": "ai-scanner",
-          "addedByUserName": "\u0645\u0635\u062D\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
-          "createdAt": "2026-08-23T02:13:49.685Z"
-        }
-      ],
-      exams: [
-        {
-          "id": "exam-1787446743699",
-          "title": "\u0627\u0645\u062A\u062D\u0627\u0646 \u0645\u0627\u062F\u0629 \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A - \u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A - \u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u062F\u0631\u0627\u0633\u064A \u0627\u0644\u0623\u0648\u0644",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "examDate": "2026-08-23",
-          "totalMarks": 100,
-          "passingMarks": 50,
-          "durationMinutes": 90,
-          "status": "scheduled",
-          "instructions": "\u0627\u062E\u062A\u0628\u0627\u0631 \u0634\u0627\u0645\u0644 \u0644\u0645\u0627\u062F\u0629 \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u060C \u064A\u063A\u0637\u064A \u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0644\u0634\u0628\u0643\u0627\u062A \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0648\u0627\u0644\u0625\u0646\u062A\u0631\u0627\u0646\u062A\u060C \u0645\u0643\u0648\u0646\u0627\u062A \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0648\u0648\u062D\u062F\u0627\u062A \u0627\u0644\u0642\u064A\u0627\u0633\u060C \u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631\u060C \u0627\u0644\u062A\u0645\u064A\u064A\u0632 \u0628\u064A\u0646 \u0627\u0644\u062D\u0642\u0627\u0626\u0642 \u0648\u0627\u0644\u0622\u0631\u0627\u0621\u060C \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0628\u0631\u0627\u0645\u062C Microsoft Office\u060C \u0648\u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0623\u0645\u0627\u0646 \u0627\u0644\u0631\u0642\u0645\u064A \u0648\u0627\u0644\u062A\u0648\u0635\u064A\u0644."
-        },
-        {
-          "id": "hw-scan-1787451229685",
-          "title": "\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 - \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A",
-          "courseId": "course-1787347401956",
-          "groupId": "grp-1787431608023",
-          "branchId": "branch-1",
-          "examDate": "2026-08-23",
-          "totalMarks": 100,
-          "passingMarks": 60,
-          "durationMinutes": 30,
-          "status": "completed",
-          "instructions": "\u062A\u0635\u062D\u064A\u062D \u0648\u0631\u0642\u064A \u0622\u0644\u064A \u0639\u0628\u0631 \u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0630\u0643\u064A \u0648\u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628"
-        },
-        {
-          "id": "exam-1787463526231",
-          "title": "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0642\u0628\u0644\u064A \u0644\u0644\u062F\u0648\u0631\u0629",
-          "branchId": "branch-1",
-          "courseId": "course-1787347401956",
-          "examDate": "2026-08-23",
-          "totalMarks": 100,
-          "durationMinutes": 60,
-          "status": "scheduled",
-          "instructions": "\u064A\u0631\u062C\u0649 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0639\u0646 \u062C\u0645\u064A\u0639 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0648\u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645 \u0628\u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u062D\u062F\u062F."
-        }
-      ],
-      questions: [
-        {
-          "id": "q-pre-ict4-01",
-          "examId": "exam-1787463526231",
-          "questionType": "mcq",
-          "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 \u0639\u0644\u0645\u0627\u0621 \u0627\u0644\u0622\u062B\u0627\u0631 \u062C\u0647\u0627\u0632 ............ \u0644\u0644\u0628\u062D\u062B \u0639\u0646 \u0627\u0644\u0645\u0639\u0627\u062F\u0646 \u0648\u0627\u0644\u0623\u062C\u0633\u0627\u0645 \u0627\u0644\u0645\u0639\u062F\u0646\u064A\u0629 \u0627\u0644\u0645\u062F\u0641\u0648\u0646\u0629 \u062A\u062D\u062A \u0627\u0644\u0623\u0631\u0636.",
-          "options": [
-            "\u0645\u0642\u064A\u0627\u0633 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A\u0629 (Magnetometer)",
-            "\u0646\u0638\u0627\u0645 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u0639\u0627\u0644\u0645\u064A (GPS)",
-            "\u0627\u0644\u0631\u0627\u062F\u0627\u0631 \u0627\u0644\u0645\u062E\u062A\u0631\u0642 \u0644\u0644\u0623\u0631\u0636 (GPR)",
-            "\u0627\u0644\u0637\u0627\u0628\u0639\u0629 \u062B\u0644\u0627\u062B\u064A\u0629 \u0627\u0644\u0623\u0628\u0639\u0627\u062F"
-          ],
-          "correctAnswer": "\u0645\u0642\u064A\u0627\u0633 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A\u0629 (Magnetometer)",
-          "explanation": "\u0645\u0642\u064A\u0627\u0633 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A\u0629 \u064A\u0642\u064A\u0633 \u0627\u0644\u0645\u062C\u0627\u0644 \u0627\u0644\u0645\u063A\u0646\u0627\u0637\u064A\u0633\u064A \u0648\u064A\u0643\u0634\u0641 \u0639\u0646 \u0627\u0644\u0645\u0639\u0627\u062F\u0646 \u0627\u0644\u0645\u062F\u0641\u0648\u0646\u0629 \u0641\u064A \u0627\u0644\u0623\u0631\u0636.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-02",
-          "examId": "exam-1787463526231",
-          "questionType": "mcq",
-          "questionText": "\u062A\u0639\u062A\u0628\u0631 ............ \u0647\u064A \u0628\u0645\u062B\u0627\u0628\u0629 \u0627\u0644\u0639\u0642\u0644 \u0627\u0644\u0645\u062A\u062D\u0643\u0645 \u0641\u064A \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u062A\u0642\u0648\u0645 \u0628\u0645\u0639\u0627\u0644\u062C\u0629 \u0643\u0627\u0641\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u0627\u0644\u062A\u0639\u0644\u064A\u0645\u0627\u062A.",
-          "options": [
-            "\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 (CPU)",
-            "\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D (Keyboard)",
-            "\u0627\u0644\u0634\u0627\u0634\u0629 (Monitor)",
-            "\u0627\u0644\u0633\u0645\u0627\u0639\u0627\u062A (Speakers)"
-          ],
-          "correctAnswer": "\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 (CPU)",
-          "explanation": "\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 CPU \u0647\u064A \u0627\u0644\u0639\u0642\u0644 \u0627\u0644\u0645\u062F\u0628\u0631 \u0644\u0644\u062D\u0627\u0633\u0648\u0628 \u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u0627\u0644\u0639\u0645\u0644\u064A\u0627\u062A.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-03",
-          "examId": "exam-1787463526231",
-          "questionType": "mcq",
-          "questionText": "\u0646\u0638\u0627\u0645 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u0639\u0627\u0644\u0645\u064A (GPS) \u064A\u0639\u062A\u0645\u062F \u0639\u0644\u0649 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0628\u0640 ............ \u0644\u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0623\u0645\u0627\u0643\u0646 \u0628\u062F\u0642\u0629 \u0641\u0627\u0626\u0642\u0629.",
-          "options": [
-            "\u0627\u0644\u0623\u0642\u0645\u0627\u0631 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 (Satellites)",
-            "\u062C\u0647\u0627\u0632 \u0627\u0644\u0631\u0627\u0648\u062A\u0631 \u0627\u0644\u0645\u0646\u0632\u0644\u064A",
-            "\u0623\u0628\u0631\u0627\u062C \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0621",
-            "\u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0636\u0648\u0626\u064A"
-          ],
-          "correctAnswer": "\u0627\u0644\u0623\u0642\u0645\u0627\u0631 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 (Satellites)",
-          "explanation": "\u064A\u0639\u062A\u0645\u062F GPS \u0639\u0644\u0649 \u0634\u0628\u0643\u0629 \u0645\u0646 \u0627\u0644\u0623\u0642\u0645\u0627\u0631 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 \u062D\u0648\u0644 \u0627\u0644\u0623\u0631\u0636 \u0644\u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0625\u062D\u062F\u0627\u062B\u064A\u0627\u062A.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-04",
-          "examId": "exam-1787463526231",
-          "questionType": "mcq",
-          "questionText": "\u0623\u064A \u0645\u0646 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0641\u064A \u0625\u0639\u062F\u0627\u062F \u0648\u062A\u0642\u062F\u064A\u0645 \u0627\u0644\u0639\u0631\u0648\u0636 \u0627\u0644\u062A\u0642\u062F\u064A\u0645\u064A\u0629 \u0648\u062A\u0635\u0645\u064A\u0645 \u0627\u0644\u0634\u0631\u0627\u0626\u062D \u0648\u0627\u0644\u0645\u0624\u062B\u0631\u0627\u062A \u0627\u0644\u0628\u0635\u0631\u064A\u0629\u061F",
-          "options": [
-            "Microsoft PowerPoint",
-            "Microsoft Excel",
-            "\u0622\u0644\u0629 \u062D\u0627\u0633\u0628\u0629 Calculator",
-            "\u0645\u0641\u0643\u0631\u0629 \u0627\u0644\u0646\u0635\u0648\u0635 Notepad"
-          ],
-          "correctAnswer": "Microsoft PowerPoint",
-          "explanation": "\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u0628\u0627\u0648\u0631\u0628\u0648\u064A\u0646\u062A \u0645\u062E\u0635\u0635 \u0644\u0625\u0639\u062F\u0627\u062F \u0627\u0644\u0639\u0631\u0648\u0636 \u0627\u0644\u062A\u0642\u062F\u064A\u0645\u064A\u0629 \u0648\u0627\u0644\u0634\u0631\u0627\u0626\u062D \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-05",
-          "examId": "exam-1787463526231",
-          "questionType": "mcq",
-          "questionText": "\u0623\u064A \u0645\u0646 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u064A\u064F\u0639\u062A\u0628\u0631 \u0645\u0646 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0625\u062E\u0631\u0627\u062C (Output Unit) \u0641\u064A \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631\u061F",
-          "options": [
-            "\u0645\u0643\u0628\u0631\u0627\u062A \u0627\u0644\u0635\u0648\u062A (Speakers)",
-            "\u0627\u0644\u0641\u0623\u0631\u0629 (Mouse)",
-            "\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D (Keyboard)",
-            "\u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0636\u0648\u0626\u064A (Scanner)"
-          ],
-          "correctAnswer": "\u0645\u0643\u0628\u0631\u0627\u062A \u0627\u0644\u0635\u0648\u062A (Speakers)",
-          "explanation": "\u0627\u0644\u0633\u0645\u0627\u0639\u0627\u062A \u062A\u062E\u0631\u062C \u0627\u0644\u0635\u0648\u062A \u0644\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0628\u064A\u0646\u0645\u0627 \u0627\u0644\u0641\u0623\u0631\u0629 \u0648\u0627\u0644\u0645\u064A\u0643\u0631\u0648\u0641\u0648\u0646 \u0623\u062C\u0647\u0632\u0629 \u0625\u062F\u062E\u0627\u0644.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-06",
-          "examId": "exam-1787463526231",
-          "questionType": "true_false",
-          "questionText": "\u062A\u062A\u0643\u0648\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0642\u0648\u064A\u0629 \u0648\u0627\u0644\u0622\u0645\u0646\u0629 \u0645\u0646 8 \u062E\u0627\u0646\u0627\u062A \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0648\u062A\u062C\u0645\u0639 \u0628\u064A\u0646 \u062D\u0631\u0648\u0641 \u0648\u0623\u0631\u0642\u0627\u0645 \u0648\u0631\u0645\u0648\u0632 \u062E\u0627\u0635\u0629.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "explanation": "\u0643\u0644\u0645\u0627\u062A \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0645\u0639\u0642\u062F\u0629 \u062A\u062D\u0645\u064A \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0645\u0646 \u0627\u0644\u0627\u062E\u062A\u0631\u0627\u0642 \u0648\u0633\u0631\u0642\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0634\u062E\u0635\u064A\u0629.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-07",
-          "examId": "exam-1787463526231",
-          "questionType": "true_false",
-          "questionText": "\u0627\u0644\u062A\u0646\u0645\u0631 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A (Cyberbullying) \u0648\u0646\u0634\u0631 \u0627\u0644\u0634\u0627\u0626\u0639\u0627\u062A \u0633\u0644\u0648\u0643 \u0645\u0642\u0628\u0648\u0644 \u0648\u0645\u0633\u0645\u0648\u062D \u0628\u0647 \u0641\u064A \u0634\u0628\u0643\u0627\u062A \u0627\u0644\u062A\u0648\u0627\u0635\u0644.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u062E\u0637\u0623",
-          "explanation": "\u0627\u0644\u062A\u0646\u0645\u0631 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0633\u0644\u0648\u0643 \u0636\u0627\u0631 \u0648\u063A\u064A\u0631 \u0642\u0627\u0646\u0648\u0646\u064A \u064A\u062C\u0628 \u0627\u0644\u0625\u0628\u0644\u0627\u063A \u0639\u0646\u0647 \u0648\u062A\u062C\u0646\u0628\u0647 \u062A\u0645\u0627\u0645\u0627\u064B.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-08",
-          "examId": "exam-1787463526231",
-          "questionType": "true_false",
-          "questionText": "\u0639\u0646\u062F \u0645\u0648\u0627\u062C\u0647\u0629 \u062A\u062C\u0645\u062F \u0627\u0644\u0634\u0627\u0634\u0629 \u0623\u0648 \u0639\u062F\u0645 \u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0623\u062D\u062F \u0627\u0644\u0628\u0631\u0627\u0645\u062C\u060C \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u062E\u062A\u0635\u0627\u0631 (Ctrl + Alt + Delete).",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "explanation": "\u064A\u0641\u062A\u062D \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631 \u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0647\u0627\u0645 Task Manager \u0644\u0625\u0646\u0647\u0627\u0621 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0639\u0627\u0644\u0642\u0629 \u0648\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0646\u0634\u064A\u0637.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-09",
-          "examId": "exam-1787463526231",
-          "questionType": "mcq",
-          "questionText": "\u0644\u0644\u0628\u062D\u062B \u0628\u062F\u0642\u0629 \u0639\u0646 \u062C\u0645\u0644\u0629 \u0645\u062D\u062F\u062F\u0629 \u0628\u0627\u0644\u0646\u0635 \u0641\u064A \u0645\u062D\u0631\u0643\u0627\u062A \u0627\u0644\u0628\u062D\u062B \u0645\u062B\u0644 Google\u060C \u0646\u0636\u0639 \u0627\u0644\u062C\u0645\u0644\u0629 \u0628\u064A\u0646: ............ ",
-          "options": [
-            '\u0639\u0644\u0627\u0645\u062A\u064A \u062A\u0646\u0635\u064A\u0635 " "',
-            "\u0623\u0642\u0648\u0627\u0633 \u0645\u0631\u0628\u0639\u0629 [ ]",
-            "\u0639\u0644\u0627\u0645\u0629 \u0627\u0644\u0646\u062C\u0645\u0629 * *",
-            "\u0625\u0634\u0627\u0631\u0629 \u0627\u0644\u062C\u0645\u0639 +"
-          ],
-          "correctAnswer": '\u0639\u0644\u0627\u0645\u062A\u064A \u062A\u0646\u0635\u064A\u0635 " "',
-          "explanation": "\u0639\u0644\u0627\u0645\u062A\u0627 \u0627\u0644\u062A\u0646\u0635\u064A\u0635 \u062A\u062D\u0635\u0631 \u0645\u062D\u0631\u0643 \u0627\u0644\u0628\u062D\u062B \u0641\u064A \u0625\u064A\u062C\u0627\u062F \u0627\u0644\u062A\u0637\u0627\u0628\u0642 \u0627\u0644\u062A\u0627\u0645 \u0644\u0644\u062C\u0645\u0644\u0629 \u0627\u0644\u0645\u0643\u062A\u0648\u0628\u0629.",
-          "marks": 10
-        },
-        {
-          "id": "q-pre-ict4-10",
-          "examId": "exam-1787463526231",
-          "questionType": "true_false",
-          "questionText": "\u064A\u062C\u0628 \u0627\u0633\u062A\u0626\u0630\u0627\u0646 \u0635\u0627\u062D\u0628 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0623\u0648 \u0627\u0644\u0635\u0648\u0631\u0629 \u0648\u062A\u0648\u062B\u064A\u0642 \u0627\u0644\u0645\u0635\u062F\u0631 \u0642\u0628\u0644 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647\u0627 \u062A\u0642\u062F\u064A\u0631\u0627\u064B \u0644\u062D\u0642\u0648\u0642 \u0627\u0644\u0645\u0644\u0643\u064A\u0629 \u0627\u0644\u0641\u0643\u0631\u064A\u0629.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "explanation": "\u0627\u062D\u062A\u0631\u0627\u0645 \u062D\u0642\u0648\u0642 \u0627\u0644\u0645\u0644\u0643\u064A\u0629 \u0627\u0644\u0641\u0643\u0631\u064A\u0629 \u0648\u0642\u0648\u0627\u0646\u064A\u0646 \u0627\u0644\u0646\u0634\u0631 \u0648\u0627\u062C\u0628 \u0623\u062E\u0644\u0627\u0642\u064A \u0648\u0642\u0627\u0646\u0648\u0646\u064A \u0641\u064A \u0627\u0644\u0639\u0627\u0644\u0645 \u0627\u0644\u0631\u0642\u0645\u064A.",
-          "marks": 10
-        },
-        {
-          "id": "q-1787446743699-0-m40",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.",
-          "options": [
-            "A",
-            "B",
-            "C",
-            "D"
-          ],
-          "correctAnswer": "C",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-1-0ij",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.",
-          "options": [
-            "word",
-            "\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
-            "\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A",
-            "\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"
-          ],
-          "correctAnswer": "\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-2-rg3",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "........ \u0648\u062D\u062F\u0629 \u0642\u064A\u0627\u0633 \u0644\u0639\u062F\u062F \u0627\u0644\u062F\u0648\u0631\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0646\u0641\u0630\u0647\u0627 \u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0631\u0643\u0632\u064A\u0629 \u0641\u064A \u0627\u0644\u062B\u0627\u0646\u064A\u0629.",
-          "options": [
-            "\u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u0641\u064A \u0627\u0644\u062B\u0627\u0646\u064A\u0629",
-            "\u062C\u064A\u062C\u0627 \u0647\u0631\u062A\u0632",
-            "\u0628\u0627\u064A\u062A",
-            "\u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A"
-          ],
-          "correctAnswer": "\u062C\u064A\u062C\u0627 \u0647\u0631\u062A\u0632",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-3-van",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u0644\u062D\u0644 \u0645\u0634\u0643\u0644\u0629 \u0628\u0637\u0621 \u0627\u0644\u062A\u062D\u0645\u064A\u0644.............",
-          "options": [
-            "\u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
-            "\u062D\u0630\u0641 \u0628\u0631\u0646\u0627\u0645\u062C word",
-            "\u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0646\u0638\u0627\u0645",
-            "\u0625\u064A\u0642\u0627\u0641 \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0634\u0627\u0634\u0629"
-          ],
-          "correctAnswer": "\u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0627\u0644\u0631\u0627\u0648\u062A\u0631",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-4-v64",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 ............. \u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0639\u0628\u0631 \u0634\u0628\u0643\u0629 \u0645\u063A\u0644\u0642\u0629\u060C \u0648\u0647\u0648 \u0623\u0643\u062B\u0631 \u0623\u0645\u0627\u0646\u0627\u064B.",
-          "options": [
-            "\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A",
-            "\u0627\u0644\u0625\u0646\u062A\u0631\u0627\u0646\u062A",
-            "\u0627\u0644\u0648\u064A\u0628",
-            "\u0648\u0633\u0627\u0626\u0644 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0627\u0644\u0627\u062C\u062A\u0645\u0627\u0639\u064A"
-          ],
-          "correctAnswer": "\u0627\u0644\u0625\u0646\u062A\u0631\u0627\u0646\u062A",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-5-ppk",
-          "examId": "exam-1787446743699",
-          "questionType": "true_false",
-          "questionText": "WWW \u0647\u0648 \u0627\u062E\u062A\u0635\u0627\u0631 \u0644\u0640 world wide web.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-6-pyf",
-          "examId": "exam-1787446743699",
-          "questionType": "true_false",
-          "questionText": "\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u062A\u0633\u0648\u0642 \u0627\u0644\u0645\u0632\u064A\u0641\u0629 \u062A\u0631\u0633\u0644 \u0644\u0643 \u0627\u0644\u0639\u0646\u0627\u0635\u0631 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0627\u0644\u062A\u064A \u0642\u0645\u062A \u0628\u0634\u0631\u0627\u0626\u0647\u0627.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u062E\u0637\u0623",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-7-22x",
-          "examId": "exam-1787446743699",
-          "questionType": "true_false",
-          "questionText": "\u0648\u0627\u062D\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0643\u0644\u0627\u062A \u0627\u0644\u0634\u0627\u0626\u0639\u0629 \u0627\u0644\u062A\u064A \u062A\u0648\u0627\u062C\u0647\u0647\u0627 \u0639\u0646\u062F \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0647\u064A \u0628\u0637\u0621 \u0627\u0644\u062A\u062D\u0645\u064A\u0644.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-8-xpd",
-          "examId": "exam-1787446743699",
-          "questionType": "true_false",
-          "questionText": "\u064A\u0645\u0643\u0646\u0646\u0627 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0623\u0628\u062C\u062F\u064A\u0627\u064B \u0641\u064A \u0628\u0631\u0646\u0627\u0645\u062C Excel \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062E\u0627\u0635\u064A\u0629 Sort.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-9-n8l",
-          "examId": "exam-1787446743699",
-          "questionType": "true_false",
-          "questionText": "\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u062C\u0648\u0627\u0626\u0632 \u0648\u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A \u062A\u0642\u062F\u0645 \u0639\u0631\u0648\u0636\u0627\u064B \u0645\u0627\u0644\u064A\u0629 \u0643\u0628\u064A\u0631\u0629 \u0648\u062C\u0648\u0627\u0626\u0632 \u063A\u064A\u0631 \u062D\u0642\u064A\u0642\u064A\u0629.",
-          "options": [
-            "\u0635\u062D",
-            "\u062E\u0637\u0623"
-          ],
-          "correctAnswer": "\u0635\u062D",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-10-7gz",
-          "examId": "exam-1787446743699",
-          "questionType": "short_answer",
-          "questionText": "\u0627\u0644\u0628\u0627\u064A\u062A \u0647\u0648 \u0648\u062D\u062F\u0629 \u0642\u064A\u0627\u0633 \u0645\u0633\u0627\u062D\u0629 ............ \u0628\u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631.",
-          "options": [],
-          "correctAnswer": "\u0627\u0644\u062A\u062E\u0632\u064A\u0646",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-11-8lm",
-          "examId": "exam-1787446743699",
-          "questionType": "short_answer",
-          "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 \u0628\u0631\u0646\u0627\u0645\u062C ................ \u0644\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631.",
-          "options": [],
-          "correctAnswer": "Word",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-12-9c7",
-          "examId": "exam-1787446743699",
-          "questionType": "short_answer",
-          "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 ................ \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0644\u0627\u0642\u062A\u062D\u0627\u0645 \u0623\u0646\u0638\u0645\u0629 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0648\u0633\u0631\u0642\u0629 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A.",
-          "options": [],
-          "correctAnswer": "\u0627\u0644\u0645\u062E\u062A\u0631\u0642\u0648\u0646",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-13-khg",
-          "examId": "exam-1787446743699",
-          "questionType": "short_answer",
-          "questionText": "\u062A\u0633\u062A\u0646\u062F \u0627\u0644\u0622\u0631\u0627\u0621 \u0625\u0644\u0649 \u0648\u062C\u0647\u0629 ............ \u0627\u0644\u0634\u062E\u0635 \u0648\u062E\u0628\u0631\u0627\u062A\u0647.",
-          "options": [],
-          "correctAnswer": "\u0646\u0638\u0631",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-14-jvs",
-          "examId": "exam-1787446743699",
-          "questionType": "short_answer",
-          "questionText": "\u064A\u0633\u062A\u062E\u062F\u0645 \u0628\u0631\u0646\u0627\u0645\u062C ................ \u0644\u0639\u0645\u0644 \u0627\u0644\u062C\u062F\u0627\u0648\u0644 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629.",
-          "options": [],
-          "correctAnswer": "Excel",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-15-k02",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0633\u0627\u0648\u064A:",
-          "options": [
-            "1024 \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A",
-            "1000 \u0628\u0627\u064A\u062A",
-            "1024 \u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A",
-            "8 \u0628\u062A"
-          ],
-          "correctAnswer": "1024 \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-16-2lq",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u0633\u0644\u0643 \u0625\u064A\u062B\u0631\u0646\u062A (Ethernet):",
-          "options": [
-            "\u0647\u0648 \u0633\u0644\u0643 \u064A\u0631\u0628\u0637 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u062C\u0647\u0627\u0632 \u0627\u0644\u062A\u0648\u062C\u064A\u0647 (\u0627\u0644\u0631\u0627\u0648\u062A\u0631)",
-            "\u0647\u064A \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0627\u0644\u062A\u064A \u062A\u0642\u062F\u0645\u0647\u0627 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0627\u0644\u0645\u0635\u0631\u064A\u0629",
-            "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
-            "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631"
-          ],
-          "correctAnswer": "\u0647\u0648 \u0633\u0644\u0643 \u064A\u0631\u0628\u0637 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u062C\u0647\u0627\u0632 \u0627\u0644\u062A\u0648\u062C\u064A\u0647 (\u0627\u0644\u0631\u0627\u0648\u062A\u0631)",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-17-1qr",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u0645\u0632\u0648\u062F \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A (ISP):",
-          "options": [
-            "\u0647\u064A \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0627\u0644\u062A\u064A \u062A\u0642\u062F\u0645\u0647\u0627 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0644\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646",
-            "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
-            "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
-            "\u0648\u062D\u062F\u0629 \u0642\u064A\u0627\u0633 \u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u062C"
-          ],
-          "correctAnswer": "\u0647\u064A \u062E\u062F\u0645\u0629 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0627\u0644\u062A\u064A \u062A\u0642\u062F\u0645\u0647\u0627 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0644\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-18-blv",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u0637\u0631\u064A\u0642\u0629 \u0628\u0631\u0627\u064A\u0644 (Braille):",
-          "options": [
-            "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
-            "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
-            "\u0633\u0644\u0643 \u0644\u0631\u0628\u0637 \u0627\u0644\u0623\u062C\u0647\u0632\u0629",
-            "\u0628\u0631\u0646\u0627\u0645\u062C \u0644\u0644\u062C\u062F\u0627\u0648\u0644 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629"
-          ],
-          "correctAnswer": "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
-          "marks": 5
-        },
-        {
-          "id": "q-1787446743699-19-e3v",
-          "examId": "exam-1787446743699",
-          "questionType": "mcq",
-          "questionText": "\u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0636\u0648\u0626\u064A (Scanner):",
-          "options": [
-            "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
-            "\u062A\u0633\u0627\u0639\u062F \u0627\u0644\u0645\u0643\u0641\u0648\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0627\u0621\u0629",
-            "\u062E\u062F\u0645\u0629 \u062A\u0632\u0648\u064A\u062F \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A",
-            "\u0648\u062D\u062F\u0629 \u062A\u062E\u0632\u064A\u0646 \u0644\u0644\u0628\u064A\u0627\u0646\u0627\u062A"
-          ],
-          "correctAnswer": "\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0631\u0633\u0648\u0645 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
-          "marks": 5
-        }
-      ],
-      examResults: [
-        {
-          "id": "res-1787451229685-hea2",
-          "examId": "hw-scan-1787451229685",
-          "traineeId": "trainee-1787361410293-aeko",
-          "traineeName": "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "score": 90,
-          "totalMarks": 100,
-          "percentage": 90,
-          "status": "passed",
-          "rating": "\u0645\u0645\u062A\u0627\u0632",
-          "notes": "\u0623\u062F\u0627\u0621 \u0631\u0627\u0626\u0639 \u0648\u0645\u062A\u0645\u064A\u0632 \u062C\u062F\u0627\u064B! \u062A\u0645 \u0641\u062D\u0635 \u0648\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0627\u0644\u0646\u0642\u0627\u0637 \u0627\u0644\u062A\u0634\u062C\u064A\u0639\u064A\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0644\u0641 \u0628\u0646\u062C\u0627\u062D.",
-          "submittedAt": "2026-08-23T02:13:49.685Z"
-        }
-      ],
-      interactiveSessions: [
-        {
-          "id": "is-1787362644609",
-          "title": "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u062A\u062D\u062F\u064A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A - \u0628\u0627\u064A\u062B\u0648\u0646 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628",
-          "platform": "Kahoot",
-          "url": "https://kahoot.ithttps://kahoot.it/challenge/04274914?challenge-id=6f2f94ac-6722-4128-b6c1-72224d86b6ff_1787362624408",
-          "groupId": "grp-1",
-          "branchId": "branch-1",
-          "sessionDate": "2026-08-22",
-          "notes": "",
-          "questions": [
-            {
-              "id": "q-1787362688971",
-              "text": "\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F",
-              "options": [
-                "useState()",
-                "useEffect()",
-                "useRef()",
-                "useMemo()"
-              ],
-              "correctOptionIndex": 1,
-              "points": 15,
-              "timeLimitSeconds": 30
-            }
-          ],
-          "currentQuestionIndex": 0
-        },
-        {
-          "id": "is-1787362394743",
-          "title": "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u062A\u062D\u062F\u064A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A - \u0628\u0627\u064A\u062B\u0648\u0646 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628",
-          "platform": "Kahoot",
-          "url": "https://kahoot.it",
-          "groupId": "grp-1",
-          "branchId": "branch-1",
-          "sessionDate": "2026-08-22",
-          "notes": ""
-        },
-        {
-          "id": "is-1787362337448",
-          "title": "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u062A\u062D\u062F\u064A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A - \u0628\u0627\u064A\u062B\u0648\u0646 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628",
-          "platform": "Kahoot",
-          "url": "https://kahoot.it",
-          "groupId": "grp-1",
-          "branchId": "branch-1",
-          "sessionDate": "2026-08-22",
-          "notes": "",
-          "questions": [
-            {
-              "id": "q-1787362348311",
-              "text": "\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F",
-              "options": [
-                "useState()",
-                "useEffect()",
-                "useRef()",
-                "useMemo()"
-              ],
-              "correctOptionIndex": 1,
-              "points": 15,
-              "timeLimitSeconds": 30
-            },
-            {
-              "id": "q-1787362373107",
-              "text": "\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F",
-              "options": [
-                "useState()",
-                "useEffect()",
-                "useRef()",
-                "useMemo()"
-              ],
-              "correctOptionIndex": 1,
-              "points": 15,
-              "timeLimitSeconds": 30
-            }
-          ],
-          "currentQuestionIndex": 1
-        }
-      ],
-      deviceCommands: [
-        {
-          "id": "cmd-1787353097554-p0hu",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T22:58:17.554Z"
-        },
-        {
-          "id": "cmd-1787353106454-soht",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T22:58:26.454Z"
-        },
-        {
-          "id": "cmd-1787354001394-29ga",
-          "deviceId": "PC-71",
-          "commandType": "shutdown",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:21.394Z"
-        },
-        {
-          "id": "cmd-1787354006700-aj23",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:26.700Z"
-        },
-        {
-          "id": "cmd-1787354015351-86zr",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:35.351Z"
-        },
-        {
-          "id": "cmd-1787354026862-rr6k",
-          "deviceId": "PC-71",
-          "commandType": "reboot",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:46.862Z"
-        },
-        {
-          "id": "cmd-1787354029696-im13",
-          "deviceId": "PC-71",
-          "commandType": "shutdown",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:49.696Z"
-        },
-        {
-          "id": "cmd-1787354031215-0bch",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:51.215Z"
-        },
-        {
-          "id": "cmd-1787354032145-aecj",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:52.145Z"
-        },
-        {
-          "id": "cmd-1787354032335-4ijw",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:13:52.335Z"
-        },
-        {
-          "id": "cmd-1787354041352-4hy8",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:14:01.352Z"
-        },
-        {
-          "id": "cmd-1787354064072-vh8f",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": "\u064A\u0631\u062C\u0649 \u0627\u0644\u0627\u0646\u062A\u0628\u0627\u0647 \u0644\u0644\u0634\u0631\u062D \u0639\u0644\u0649 \u0634\u0627\u0634\u0629 \u0627\u0644\u0639\u0631\u0636 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 \u0627\u0644\u0622\u0646",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:14:24.072Z"
-        },
-        {
-          "id": "cmd-reinf-1787356276902-vhwg",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u0625\u062C\u0627\u0628\u0629 \u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0648\u0625\u0628\u062F\u0627\u0639 \u0628\u0631\u0645\u062C\u064A!","message":"\u0637\u0631\u064A\u0642\u0629 \u062A\u0641\u0643\u064A\u0631 \u0648\u062D\u0644 \u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A \u064A\u0633\u062A\u062D\u0642 \u0627\u0644\u0625\u0634\u0627\u062F\u0629!","stars":2,"points":21,"icon":"\u{1F4A1}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0625\u062C\u0627\u0628\u0629 \u0630\u0643\u064A\u0629 \u{1F4A1}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787347185722-0aw8","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"\u0645001","points":86,"totalPoints":86,"starsCount":8,"overallRank":1,"totalTrainees":93,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"},"timestamp":1787356276902}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-21T23:51:16.902Z"
-        },
-        {
-          "id": "cmd-1787356296742-0kh6",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"clean_reset"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:51:36.742Z"
-        },
-        {
-          "id": "cmd-reinf-1787356402355-v7bl",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0645\u064A\u0632 \u0644\u0644\u0645\u062A\u062F\u0631\u0628 (\u062C\u0647\u0627\u0632 PC-71) \u{1F31F}","message":"\u0625\u062C\u0627\u0628\u0629 \u0645\u062A\u0642\u0646\u0629 \u0648\u062A\u0637\u0628\u064A\u0642 \u0639\u0645\u0644\u064A \u0645\u062A\u0645\u064A\u0632 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0645\u0631\u064A\u0646!","stars":1,"points":6,"icon":"\u2B50","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0646\u062C\u0645 \u0627\u0644\u062D\u0635\u0629 \u{1F31F}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787347185722-0aw8","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"\u0645001","points":92,"totalPoints":92,"starsCount":9,"overallRank":1,"totalTrainees":93,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"},"timestamp":1787356402355}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-21T23:53:22.355Z"
-        },
-        {
-          "id": "cmd-1787356411197-0s5l",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:53:31.197Z"
-        },
-        {
-          "id": "cmd-1787356414736-jjr2",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-21T23:53:34.736Z"
-        },
-        {
-          "id": "cmd-1787359735524-d1qd",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T00:48:55.524Z"
-        },
-        {
-          "id": "cmd-1787359750791-8wfc",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T00:49:10.791Z"
-        },
-        {
-          "id": "cmd-1787359794426-l3ti",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"start_broadcast","trainerName":"\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u0645\u0644"}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T00:49:54.426Z"
-        },
-        {
-          "id": "cmd-1787359844994-ulcx",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T00:50:44.994Z"
-        },
-        {
-          "id": "cmd-1787359857348-su60",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"clean_reset"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T00:50:57.348Z"
-        },
-        {
-          "id": "cmd-1787359891812-c3rp",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T00:51:31.812Z"
-        },
-        {
-          "id": "cmd-1787359897685-4kor",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T00:51:37.685Z"
-        },
-        {
-          "id": "cmd-1787361823607-h42c",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"start_broadcast","trainerName":"\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u0645\u0644"}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:23:43.607Z"
-        },
-        {
-          "id": "cmd-1787361853660-46fb",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"open_url","url":"https://ekb.eg"}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:24:13.660Z"
-        },
-        {
-          "id": "cmd-1787361946709-9afo",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:25:46.709Z"
-        },
-        {
-          "id": "cmd-1787361949497-kdv9",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:25:49.497Z"
-        },
-        {
-          "id": "cmd-1787361966040-apct",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"open_url","url":"https://ekb.eg"}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:26:06.040Z"
-        },
-        {
-          "id": "cmd-reinf-1787362006056-hcvq",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680}","message":"\u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!","stars":5,"points":51,"icon":"\u{1F31F}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u{1F3C6}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":91,"totalPoints":91,"starsCount":9,"overallRank":1,"totalTrainees":2,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787362006056}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:26:46.056Z"
-        },
-        {
-          "id": "cmd-1787362019251-7w0k",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"start_broadcast","trainerName":"\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u0645\u0644"}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:26:59.251Z"
-        },
-        {
-          "id": "cmd-1787362097808-gd69",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"clean_reset"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:28:17.808Z"
-        },
-        {
-          "id": "cmd-1787362348513-a1gq",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787362348311","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362337448"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:32:28.513Z"
-        },
-        {
-          "id": "cmd-1787362373263-ez7g",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787362373107","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362337448"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:32:53.263Z"
-        },
-        {
-          "id": "cmd-1787362689677-yjfn",
-          "deviceId": "PC-74",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787362688971","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:38:09.677Z"
-        },
-        {
-          "id": "cmd-1787362689678-ea43",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787362688971","text":"\u0645\u0627 \u0647\u064A \u0627\u0644\u062F\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0624\u0648\u0644\u0629 \u0639\u0646 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0639\u0646\u062F \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0643\u0648\u0646 \u0641\u064A React\u061F","options":["useState()","useEffect()","useRef()","useMemo()"],"correctOptionIndex":1,"points":15,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-22T01:38:09.678Z"
-        },
-        {
-          "id": "cmd-reinf-1787362796188-fq1i",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680}","message":"\u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!","stars":5,"points":51,"icon":"\u{1F31F}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u{1F3C6}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361410293-aeko","fullName":"\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A002","points":80,"totalPoints":80,"starsCount":8,"overallRank":2,"totalTrainees":2,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F948}","courseName":"ICT5","groupName":"ICT - p1 - 1"},"timestamp":1787362796188}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:39:56.188Z"
-        },
-        {
-          "id": "cmd-reinf-1787362796188-vx8o",
-          "deviceId": "PC-74",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u062A\u062D\u064A\u0629 \u0648\u062A\u0634\u062C\u064A\u0639 \u0644\u062C\u0645\u064A\u0639 \u0645\u062A\u062F\u0631\u0628\u064A \u0627\u0644\u0642\u0627\u0639\u0629! \u{1F680}","message":"\u062A\u0641\u0627\u0639\u0644 \u0645\u0645\u062A\u0627\u0632 \u0648\u062C\u0647\u062F \u062C\u0645\u0627\u0639\u064A \u0631\u0627\u0626\u0639 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0645\u0631\u064A\u0646 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A!","stars":5,"points":51,"icon":"\u{1F31F}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u{1F3C6}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":142,"totalPoints":142,"starsCount":14,"overallRank":1,"totalTrainees":2,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0642\u062F\u0645 \u0630\u0647\u0628\u064A \u{1F3C6}","badgeColor":"bg-yellow-500/20 text-yellow-300 border-yellow-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787362796188}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-22T01:39:56.188Z"
-        },
-        {
-          "id": "cmd-1787465198118-7q91",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:38.118Z"
-        },
-        {
-          "id": "cmd-1787465198120-pvb9",
-          "deviceId": "PC-74",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:38.120Z"
-        },
-        {
-          "id": "cmd-1787465198123-ij0i",
-          "deviceId": "PC-83",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:38.123Z"
-        },
-        {
-          "id": "cmd-1787465201407-6aig",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:41.407Z"
-        },
-        {
-          "id": "cmd-1787465201413-919a",
-          "deviceId": "PC-74",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:41.413Z"
-        },
-        {
-          "id": "cmd-1787465201417-a9n3",
-          "deviceId": "PC-83",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:41.417Z"
-        },
-        {
-          "id": "cmd-1787465219889-1xrf",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:59.889Z"
-        },
-        {
-          "id": "cmd-1787465219898-dti6",
-          "deviceId": "PC-74",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:59.898Z"
-        },
-        {
-          "id": "cmd-1787465219906-aue4",
-          "deviceId": "PC-83",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "delivered",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:06:59.906Z"
-        },
-        {
-          "id": "cmd-1787465249309-e2bi",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:07:29.309Z"
-        },
-        {
-          "id": "cmd-1787465249333-45kp",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:07:29.333Z"
-        },
-        {
-          "id": "cmd-1787465249341-is12",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:07:29.341Z"
-        },
-        {
-          "id": "cmd-1787465251082-86ej",
-          "deviceId": "PC-71",
-          "commandType": "lock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:07:31.082Z"
-        },
-        {
-          "id": "cmd-1787465255242-lpet",
-          "deviceId": "PC-71",
-          "commandType": "unlock",
-          "payload": "{}",
-          "status": "pending",
-          "issuedByUserId": "admin",
-          "createdAt": "2026-08-23T06:07:35.242Z"
-        },
-        {
-          "id": "cmd-reinf-1787465508933-i05s",
-          "deviceId": "PC-71",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632!","message":"\u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!","stars":2,"points":16,"icon":"\u{1F91D}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u062A\u0639\u0627\u0648\u0646 \u0645\u062B\u0627\u0644\u064A \u{1F91D}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361410293-aeko","fullName":"\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A002","points":200,"totalPoints":200,"starsCount":20,"overallRank":2,"totalTrainees":3,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0623\u0644\u0642 \u0623\u0633\u0637\u0648\u0631\u064A \u{1F31F}","badgeColor":"bg-amber-500/20 text-amber-300 border-amber-500/40","rankBadge":"\u{1F948}","courseName":"ICT5","groupName":"ICT5 - 1"},"timestamp":1787465508933}',
-          "status": "pending",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-23T06:11:48.933Z"
-        },
-        {
-          "id": "cmd-reinf-1787465508933-sin1",
-          "deviceId": "PC-74",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632!","message":"\u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!","stars":2,"points":16,"icon":"\u{1F91D}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u062A\u0639\u0627\u0648\u0646 \u0645\u062B\u0627\u0644\u064A \u{1F91D}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":383,"totalPoints":383,"starsCount":38,"overallRank":1,"totalTrainees":3,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0623\u0644\u0642 \u0623\u0633\u0637\u0648\u0631\u064A \u{1F31F}","badgeColor":"bg-amber-500/20 text-amber-300 border-amber-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787465508933}',
-          "status": "pending",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-23T06:11:48.933Z"
-        },
-        {
-          "id": "cmd-reinf-1787465508933-1vz5",
-          "deviceId": "PC-83",
-          "commandType": "message",
-          "payload": '{"action":"reinforcement","title":"\u0645\u0634\u0627\u0631\u0643\u0629 \u0648\u062A\u0639\u0627\u0648\u0646 \u0645\u062A\u0645\u064A\u0632!","message":"\u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0632\u0645\u0644\u0627\u0621 \u0641\u064A \u062D\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629!","stars":2,"points":16,"icon":"\u{1F91D}","trainerName":"\u0627\u0644\u0645\u062F\u0631\u0628","badgeText":"\u062A\u0639\u0627\u0648\u0646 \u0645\u062B\u0627\u0644\u064A \u{1F91D}","reinforcementType":"star_award","traineeStats":{"id":"trainee-1787361330810-d1if","fullName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","code":"A001","points":383,"totalPoints":383,"starsCount":38,"overallRank":1,"totalTrainees":3,"groupRank":1,"groupTotal":1,"tierName":"\u0645\u062A\u0623\u0644\u0642 \u0623\u0633\u0637\u0648\u0631\u064A \u{1F31F}","badgeColor":"bg-amber-500/20 text-amber-300 border-amber-500/40","rankBadge":"\u{1F947}","courseName":"ICT-P1","groupName":"ICT - p1 - 2"},"timestamp":1787465508933}',
-          "status": "delivered",
-          "issuedByUserId": "trainer",
-          "createdAt": "2026-08-23T06:11:48.933Z"
-        },
-        {
-          "id": "cmd-1787465546210-zzpk",
-          "deviceId": "dev-1787352892067",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787465545797","text":"\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.","options":["A","B","C","D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "issuedByUserId": "trainer-live",
-          "createdAt": "2026-08-23T06:12:26.210Z",
-          "issuedAt": "2026-08-23T06:12:26.211Z",
-          "status": "pending"
-        },
-        {
-          "id": "cmd-1787465546211-41zl",
-          "deviceId": "dev-1787362571450",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787465545797","text":"\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.","options":["A","B","C","D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "issuedByUserId": "trainer-live",
-          "createdAt": "2026-08-23T06:12:26.211Z",
-          "issuedAt": "2026-08-23T06:12:26.211Z",
-          "status": "pending"
-        },
-        {
-          "id": "cmd-1787465546211-4no7",
-          "deviceId": "dev-1787464212308",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787465545797","text":"\u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u062D\u0631\u0641 ........ \u062F\u0627\u062E\u0644 \u062F\u0627\u0626\u0631\u0629 \u0648\u0647\u0648 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u062D\u0645\u0627\u064A\u0629 \u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631.","options":["A","B","C","D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "issuedByUserId": "trainer-live",
-          "createdAt": "2026-08-23T06:12:26.211Z",
-          "issuedAt": "2026-08-23T06:12:26.211Z",
-          "status": "pending"
-        },
-        {
-          "id": "cmd-1787465607959-4kac",
-          "deviceId": "dev-1787352892067",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787465607546","text":"..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.","options":["word","\u0627\u0644\u0631\u0627\u0648\u062A\u0631","\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A","\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "issuedByUserId": "trainer-live",
-          "createdAt": "2026-08-23T06:13:27.959Z",
-          "issuedAt": "2026-08-23T06:13:27.959Z",
-          "status": "pending"
-        },
-        {
-          "id": "cmd-1787465607959-1z3r",
-          "deviceId": "dev-1787362571450",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787465607546","text":"..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.","options":["word","\u0627\u0644\u0631\u0627\u0648\u062A\u0631","\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A","\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "issuedByUserId": "trainer-live",
-          "createdAt": "2026-08-23T06:13:27.959Z",
-          "issuedAt": "2026-08-23T06:13:27.959Z",
-          "status": "pending"
-        },
-        {
-          "id": "cmd-1787465607959-f87n",
-          "deviceId": "dev-1787464212308",
-          "commandType": "message",
-          "payload": '{"action":"interactive_question","question":{"id":"q-1787465607546","text":"..... \u0647\u064A \u0628\u0648\u0627\u0628\u0629 \u062A\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0648\u0635\u064A\u0644 \u062C\u0647\u0627\u0632 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0628\u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.","options":["word","\u0627\u0644\u0631\u0627\u0648\u062A\u0631","\u0628\u0646\u0643 \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0645\u0635\u0631\u064A","\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D"],"correctOptionIndex":0,"points":5,"timeLimitSeconds":30},"sessionId":"is-1787362644609"}',
-          "issuedByUserId": "trainer-live",
-          "createdAt": "2026-08-23T06:13:27.959Z",
-          "issuedAt": "2026-08-23T06:13:27.959Z",
-          "status": "pending"
-        }
-      ],
-      certificates: [
-        {
-          "id": "cert-1787450838230",
-          "certificateNumber": "CERT-2026-38230",
-          "serialNumber": "CERT-2026-38230",
-          "traineeId": "trainee-1787361410293-aeko",
-          "traineeName": "\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "courseId": "course-1787347401956",
-          "courseName": "ICT4",
-          "branchId": "branch-1",
-          "issueDate": "2026-08-23",
-          "grade": "\u0627\u0645\u062A\u064A\u0627\u0632 \u0645\u0639 \u0645\u0631\u062A\u0628\u0629 \u0627\u0644\u0634\u0631\u0641 (A+)",
-          "durationText": "30 \u0633\u0627\u0639\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0645\u0639\u062A\u0645\u062F\u0629",
-          "qrPayload": '{"certificateNumber":"CERT-2026-38230","traineeName":"\u0631\u0641\u064A\u0641 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","courseName":"ICT4","issueDate":"2026-08-23","center":"\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A"}',
-          "trainerName": "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
-          "managerName": "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "templateId": "template-1787450798128"
-        },
-        {
-          "id": "cert-1787347853394",
-          "certificateNumber": "CERT-2026-53394",
-          "serialNumber": "CERT-2026-53394",
-          "traineeId": "trainee-1787347185722-0aw8",
-          "traineeName": "\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          "courseId": "course-1787347401956",
-          "courseName": "ICT4",
-          "branchId": "branch-1",
-          "issueDate": "2026-08-21",
-          "grade": "\u0645\u0645\u062A\u0627\u0632 \u0645\u0639 \u0645\u0631\u062A\u0628\u0629 \u0627\u0644\u0634\u0631\u0641",
-          "durationText": "64 \u0633\u0627\u0639\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
-          "qrPayload": '{"certificateNumber":"CERT-2026-53394","traineeName":"\u0645\u0631\u0627\u0645 \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A","courseName":"ICT4","issueDate":"2026-08-21","center":"\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A"}',
-          "trainerName": "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
-          "managerName": "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0645\u0631\u0643\u0632"
-        }
-      ],
-      certificateTemplates: [
-        {
-          id: "template-nagah-official-ar",
-          name: "\u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0627\u0644\u0631\u0633\u0645\u064A\u0629 - \u0639\u0631\u0628\u064A (\u0645\u062C\u0644\u0633 \u0627\u0644\u0627\u0639\u062A\u0645\u0627\u062F)",
-          theme: "classic_gold",
-          primaryColor: "#c59b27",
-          accentColor: "#96741b",
-          titleArabic: "\u0634\u0640\u0640\u0647\u0640\u0640\u0627\u062F\u0629",
-          titleEnglish: "CERTIFICATE",
-          subTitleArabic: "\u062A\u0634\u0647\u062F \u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-          bodyTemplate: "\u0623\u0646 \u0627\u0644\u0645\u0634\u0627\u0631\u0643 \u0642\u062F \u0627\u062C\u062A\u0627\u0632 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A \u0628\u0646\u062C\u0627\u062D \u0648\u0634\u0627\u0631\u0643 \u0628\u062A\u0645\u064A\u0632 \u0648\u0641\u0627\u0639\u0644\u064A\u0629 \u0645\u0639 \u0627\u0644\u062A\u0645\u0646\u064A\u0627\u062A \u0628\u062F\u0648\u0627\u0645 \u0627\u0644\u062A\u0648\u0641\u064A\u0642",
-          sealText: "NGAH T&CN - \u0645\u0639\u062A\u0645\u062F",
-          managerTitle: "\u064A\u0639\u062A\u0645\u062F: \u0645\u062F\u064A\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629",
-          managerName: "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          trainerTitle: "\u0627\u0644\u0645\u062F\u0631\u0628",
-          showQrCode: true,
-          borderStyle: "double",
-          isDefault: true
-        },
-        {
-          id: "template-nagah-official-en",
-          name: "Accredited Official Certificate - English (Accreditation Board)",
-          theme: "classic_gold",
-          primaryColor: "#c59b27",
-          accentColor: "#96741b",
-          titleArabic: "\u0634\u0640\u0640\u0647\u0640\u0640\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0628\u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629",
-          titleEnglish: "CERTIFICATE OF COMPLETION",
-          subTitleArabic: "THIS CERTIFICATE IS PROUDLY PRESENTED TO",
-          bodyTemplate: "Successfully Completed Training Program with Distinction & High Performance",
-          sealText: "NGAH ACCREDITED",
-          managerTitle: "Academy Director",
-          managerName: "Dr. Mohamed Bkeet",
-          trainerTitle: "Trainer",
-          showQrCode: true,
-          borderStyle: "double",
-          isDefault: false
-        },
-        {
-          id: "template-tech",
-          name: "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u0648\u062F\u0631\u0646 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A (Modern Tech)",
-          theme: "modern_tech",
-          primaryColor: "#2563eb",
-          accentColor: "#1d4ed8",
-          titleArabic: "\u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0639\u0644\u0648\u0645 \u0627\u0644\u062D\u0627\u0633\u0628 \u0648\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627",
-          titleEnglish: "NGAH TECH & CONSULTING ACADEMY",
-          subTitleArabic: "\u0634\u0647\u0627\u062F\u0629 \u0643\u0641\u0627\u0621\u0629 \u0648\u0627\u062C\u062A\u064A\u0627\u0632 \u062A\u062F\u0631\u064A\u0628\u064A \u062A\u062E\u0635\u0635\u064A",
-          bodyTemplate: "\u0646\u0642\u0631 \u0628\u0623\u0646 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0642\u062F \u0623\u062A\u0645 \u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u0634\u0627\u0631\u064A\u0639 \u0648\u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u0639\u0645\u0644\u064A\u0629 \u0648\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u0628\u0646\u062C\u0627\u062D \u0648\u062D\u0635\u0644 \u0639\u0644\u0649 \u062F\u0631\u062C\u0629 \u0627\u0644\u0643\u0641\u0627\u0621\u0629 \u0627\u0644\u0639\u0627\u0644\u064A\u0629.",
-          sealText: "\u0645\u0635\u062F\u0642 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B",
-          managerTitle: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062A\u0642\u0646\u064A\u0629",
-          managerName: "\u0625\u062F\u0627\u0631\u0629 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D",
-          trainerTitle: "\u0643\u0628\u064A\u0631 \u0627\u0644\u0645\u062F\u0631\u0628\u064A\u0646 \u0648\u0627\u0644\u0645\u0637\u0648\u0631\u064A\u0646",
-          showQrCode: true,
-          borderStyle: "modern",
-          isDefault: false
-        },
-        {
-          id: "template-emerald",
-          name: "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A \u0627\u0644\u0632\u0645\u0631\u062F\u064A (Academic Emerald)",
-          theme: "royal_emerald",
-          primaryColor: "#059669",
-          accentColor: "#047857",
-          titleArabic: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u0623\u0647\u064A\u0644 \u0648\u0627\u0644\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0645\u0647\u0646\u064A",
-          titleEnglish: "NGAH PROFESSIONAL DEVELOPMENT CENTER",
-          subTitleArabic: "\u0634\u0647\u0627\u062F\u0629 \u062A\u0641\u0648\u0642 \u0648\u062A\u0642\u062F\u064A\u0631 \u0645\u0647\u0646\u064A \u0645\u0639\u062A\u0645\u062F",
-          bodyTemplate: "\u062A\u0642\u062F\u064A\u0631\u0627\u064B \u0644\u0644\u0623\u062F\u0627\u0621 \u0627\u0644\u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A \u0648\u0627\u0644\u0645\u0648\u0627\u0638\u0628\u0629 \u0648\u0627\u0644\u0627\u0646\u0636\u0628\u0627\u0637 \u062A\u0645 \u0645\u0646\u062D \u0647\u0630\u0647 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u0631\u0633\u0645\u064A\u0629 \u0628\u0639\u062F \u0627\u062C\u062A\u064A\u0627\u0632 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u0646\u0638\u0631\u064A\u0629 \u0648\u0627\u0644\u0639\u0645\u0644\u064A\u0629.",
-          sealText: "\u0645\u0639\u062A\u0645\u062F \u0631\u0633\u0645\u064A\u0627\u064B",
-          managerTitle: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u062A\u0646\u0641\u064A\u0630\u064A",
-          managerName: "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          trainerTitle: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
-          showQrCode: true,
-          borderStyle: "ornate",
-          isDefault: false
-        }
-      ],
-      auditLogs: [
-        {
-          id: "log-init",
-          userId: "user-admin",
-          userName: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-          action: "\u062A\u0647\u064A\u0626\u0629 \u0627\u0644\u0646\u0638\u0627\u0645",
-          entity: "\u0627\u0644\u0646\u0638\u0627\u0645",
-          details: "\u062A\u0645 \u0628\u062F\u0621 \u062A\u0634\u063A\u064A\u0644 \u0646\u0638\u0627\u0645 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D V7 \u0648\u062A\u0647\u064A\u0626\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0628\u0646\u062C\u0627\u062D",
-          timestamp: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      ],
-      settings: {
-        centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        centerSubtitle: "Nagah M-S",
-        logoUrl: "/logo.svg",
-        defaultCurrency: "\u062C\u0646\u064A\u0647 \u0645\u0635\u0631\u064A",
-        traineeCodePrefix: "A",
-        autoCodeLength: 3,
-        academicYear: "2026/2027",
-        gradePrefixes: {
-          "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639": "A",
-          "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633": "B",
-          "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633": "C",
-          "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A": "D",
-          "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A": "E",
-          "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A": "F",
-          "ICT4": "A",
-          "ICT5": "B",
-          "ICT6": "C",
-          "ICT-P1": "D",
-          "ICT-P2": "E",
-          "ICT-P3": "F"
-        },
-        defaultTrainerCommission: 40,
-        defaultCenterCommission: 60,
-        serverIp: "127.0.0.1",
-        primaryPhone: "01001500686",
-        phone: "01001500686",
-        vodafoneCash: "01001500686",
-        instapay: "m_bkeet@instapay",
-        email: "info@success-center.eg",
-        address: "\u062C\u0645\u0647\u0648\u0631\u064A\u0629 \u0645\u0635\u0631 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
-        pointRules: defaultPointRules,
-        rolePermissions: [
-          {
-            id: "super_admin",
-            title: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0645\u0631\u0643\u0632 (\u0643\u0627\u0645\u0644 \u0627\u0644\u0635\u0644\u0627\u062D\u064A\u0627\u062A)",
-            description: "\u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0643\u0627\u0645\u0644\u0629 \u0648\u063A\u064A\u0631 \u0645\u0642\u064A\u062F\u0629 \u0639\u0644\u0649 \u062C\u0645\u064A\u0639 \u0627\u0644\u0641\u0631\u0648\u0639 \u0648\u0627\u0644\u0646\u0638\u0627\u0645",
-            isSystem: true,
-            permissions: ["dashboard", "trainees", "trainers", "courses", "programs", "groups", "attendance", "finance", "expenses", "points", "exams", "interactive", "devices", "messages", "reports", "certificates", "branches", "audit", "settings"]
-          },
-          {
-            id: "branch_manager",
-            title: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0641\u0631\u0639",
-            description: "\u0625\u062F\u0627\u0631\u0629 \u0634\u0624\u0648\u0646 \u0627\u0644\u0641\u0631\u0639 \u0648\u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u062F\u0648\u0631\u0627\u062A \u0648\u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0648\u0627\u0644\u062A\u0634\u063A\u064A\u0644\u064A\u0629",
-            isSystem: true,
-            permissions: ["dashboard", "trainees", "trainers", "courses", "programs", "groups", "attendance", "finance", "expenses", "points", "exams", "interactive", "devices", "messages", "reports", "certificates"]
-          },
-          {
-            id: "accountant",
-            title: "\u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0627\u0644\u064A",
-            description: "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0648\u0627\u0644\u0648\u0627\u0631\u062F\u0627\u062A \u0648\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A \u0648\u0627\u0644\u0631\u0648\u0627\u062A\u0628 \u0648\u0643\u0634\u0641 \u062D\u0633\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0628\u064A\u0646",
-            isSystem: true,
-            permissions: ["dashboard", "finance", "expenses", "reports"]
-          },
-          {
-            id: "receptionist",
-            title: "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0627\u0633\u062A\u0642\u0628\u0627\u0644 \u0648\u0627\u0644\u0642\u0628\u0648\u0644",
-            description: "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u062D\u0636\u0648\u0631 \u0648\u0627\u0644\u063A\u064A\u0627\u0628 \u0648\u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0648\u0637\u0628\u0627\u0639\u0629 \u0643\u0634\u0648\u0641 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A",
-            isSystem: true,
-            permissions: ["dashboard", "trainees", "courses", "programs", "groups", "attendance", "messages", "certificates"]
-          },
-          {
-            id: "trainer",
-            title: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u062D\u0627\u0636\u0631",
-            description: "\u0625\u062F\u0627\u0631\u0629 \u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0631\u0635\u062F \u0627\u0644\u062D\u0636\u0648\u0631 \u0648\u0627\u0644\u063A\u064A\u0627\u0628 \u0648\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u062A\u062D\u0643\u0645 \u0628\u0627\u0644\u0623\u062C\u0647\u0632\u0629",
-            isSystem: true,
-            permissions: ["trainees", "courses", "groups", "attendance", "points", "exams", "interactive", "devices"]
-          }
-        ]
-      },
-      notifications: [
-        {
-          id: "notif-welcome",
-          type: "course_end",
-          title: "\u0645\u0631\u062D\u0628\u0627\u064B \u0628\u0643 \u0641\u064A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D V7",
-          message: "\u062A\u0645 \u062A\u062C\u0647\u064A\u0632 \u0627\u0644\u0646\u0638\u0627\u0645 \u0644\u0644\u0639\u0645\u0644 \u0628\u0643\u0627\u0645\u0644 \u0627\u0644\u0645\u064A\u0632\u0627\u062A \u0648\u062A\u062E\u0635\u064A\u0635 \u0627\u0644\u0641\u0631\u0639\u064A\u0646 (\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D \u0648\u0641\u0631\u0639 \u0628\u062F\u0631).",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-          read: false
-        }
-      ],
-      secretFinancialArchives: [],
-      deletedDeviceIds: [],
-      labSchedules: [
-        {
-          id: "sched-1",
-          branchId: "branch-1",
-          groupName: "\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0627\u062A - A1",
-          courseName: "\u062F\u0628\u0644\u0648\u0645\u0629 \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0627\u0644\u0634\u0627\u0645\u0644\u0629",
-          trainerName: "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          roomName: "\u0642\u0627\u0639\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 (Hall A)",
-          dayOfWeek: "\u0627\u0644\u0633\u0628\u062A",
-          startTime: "16:00",
-          endTime: "17:00",
-          isAutoCreated: true
-        },
-        {
-          id: "sched-2",
-          branchId: "branch-1",
-          groupName: "\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0627\u062A - A1",
-          courseName: "\u062F\u0628\u0644\u0648\u0645\u0629 \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0627\u0644\u0634\u0627\u0645\u0644\u0629",
-          trainerName: "\u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          roomName: "\u0642\u0627\u0639\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 (Hall A)",
-          dayOfWeek: "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621",
-          startTime: "16:00",
-          endTime: "17:00",
-          isAutoCreated: true
-        }
-      ],
-      traineeBadges: [],
-      traineeEvaluations: [],
-      homeworkSubmissions: [],
-      googleDriveSync: {
-        autoSyncEnabled: true,
-        lastSyncTime: (/* @__PURE__ */ new Date()).toISOString(),
-        syncStatus: "success"
-      },
-      studentPosts: []
+var DatabaseManager = class {
+  constructor() {
+    this.saveTimeout = null;
+    this.hasLocalDbFile = false;
+    this.isFirestoreHydrated = false;
+    this.lastHydrationTime = 0;
+    this.lastHydrationAttemptTime = 0;
+    this.lastRemoteSyncMetaTime = 0;
+    this.lastLocalMutationTime = 0;
+    this.hasSyncedDeltasSinceBoot = false;
+    this.hydrationPromise = null;
+    this.dirtyCollections = /* @__PURE__ */ new Set();
+    this.dirtyFlushTimer = null;
+    this.dirtyFlushPromise = null;
+    this.ensureDataDir();
+    this.data = this.loadData();
+    const savedSyncMeta = Number(this.data?.settings?._lastRemoteSyncMetaTime || 0);
+    if (savedSyncMeta > 0) {
+      this.lastRemoteSyncMetaTime = savedSyncMeta;
+    }
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (this.hasLocalDbFile && !isServerlessRuntime) {
+      this.isFirestoreHydrated = true;
+      setTimeout(() => {
+        this.ensureHydrated(true).catch(() => {
+        });
+      }, 400);
+    } else if (this.hasLocalDbFile && isServerlessRuntime) {
+      this.isFirestoreHydrated = false;
+      this.hydrationPromise = this.ensureHydrated(true);
+    } else {
+      this.hasLocalDbFile = false;
+      this.isFirestoreHydrated = false;
+      this.hydrationPromise = this.ensureHydrated(true);
+    }
+  }
+  deduplicateTrainees(list) {
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const byId = /* @__PURE__ */ new Map();
+    const byCode = /* @__PURE__ */ new Map();
+    const result = [];
+    const normName = (str) => {
+      if (!str) return "";
+      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
     };
-    userPasswordMap = {
-      "user-admin": hashPassword("1234"),
-      "user-accountant": hashPassword("1234"),
-      "user-reception": hashPassword("1234"),
-      "user-trainer": hashPassword("1234"),
-      "user-branch-1": hashPassword("1234"),
-      "user-branch-2": hashPassword("1234")
-    };
-    DatabaseManager = class {
-      constructor() {
-        this.saveTimeout = null;
-        this.isFirestoreHydrated = false;
-        this.lastHydrationTime = 0;
-        this.lastHydrationAttemptTime = 0;
-        this.lastRemoteSyncMetaTime = 0;
-        this.lastLocalMutationTime = 0;
-        this.hydrationPromise = null;
-        this.ensureDataDir();
-        this.data = this.loadData();
-        this.hydrationPromise = this.ensureHydrated();
+    for (const t of list) {
+      if (!t || typeof t !== "object") continue;
+      const id = t.id ? String(t.id).trim() : "";
+      if (!id) continue;
+      if (/__VERIFY_TEST_/i.test(String(t.fullName || ""))) continue;
+      const tNorm = normName(t.fullName);
+      let cleanCode = t.code ? String(t.code).trim().toUpperCase() : "";
+      if (cleanCode && /^[A-Z]\d{3}-[A-Z0-9]{3,4}$/i.test(cleanCode)) {
+        cleanCode = cleanCode.split("-")[0].toUpperCase();
       }
-      deduplicateTrainees(list) {
-        if (!Array.isArray(list) || list.length === 0) return [];
-        const byId = /* @__PURE__ */ new Map();
-        const byCode = /* @__PURE__ */ new Map();
-        const result = [];
-        const normName = (str) => {
-          if (!str) return "";
-          return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
-        };
-        for (const t of list) {
-          if (!t || typeof t !== "object") continue;
-          const id = t.id ? String(t.id).trim() : "";
-          if (!id) continue;
-          const tNorm = normName(t.fullName);
-          let cleanCode = t.code ? String(t.code).trim().toUpperCase() : "";
-          if (cleanCode && /^[A-Z]\d{3}-[A-Z0-9]{3,4}$/i.test(cleanCode)) {
-            cleanCode = cleanCode.split("-")[0].toUpperCase();
-          }
-          let existing = null;
-          if (byId.has(id)) {
-            existing = byId.get(id);
-          } else if (cleanCode && byCode.has(cleanCode)) {
-            const prevWithCode = byCode.get(cleanCode);
-            const prevNorm = normName(prevWithCode.fullName);
-            if (prevNorm === tNorm || !tNorm || prevNorm.includes(tNorm) || tNorm.includes(prevNorm)) {
-              existing = prevWithCode;
+      let existing = null;
+      if (byId.has(id)) {
+        existing = byId.get(id);
+      } else if (cleanCode && byCode.has(cleanCode)) {
+        const prevWithCode = byCode.get(cleanCode);
+        const prevNorm = normName(prevWithCode.fullName);
+        if (prevNorm === tNorm || !tNorm || prevNorm.includes(tNorm) || tNorm.includes(prevNorm)) {
+          existing = prevWithCode;
+        }
+      }
+      if (!existing && tNorm) {
+        for (const prev of result) {
+          const prevNorm = normName(prev.fullName);
+          if (prevNorm === tNorm) {
+            const prevCode = prev.code ? String(prev.code).trim().toUpperCase() : "";
+            if (!cleanCode || !prevCode || prevCode === cleanCode) {
+              existing = prev;
+              break;
             }
           }
-          if (!existing && tNorm) {
-            const tTokens = tNorm.split(" ").filter(Boolean);
-            for (const prev of result) {
-              const prevNorm = normName(prev.fullName);
-              if (prevNorm === tNorm) {
-                existing = prev;
-                break;
-              }
-              if (tTokens.length >= 3) {
-                const prevTokens = prevNorm.split(" ").filter(Boolean);
-                if (prevTokens.length >= 3 && tTokens[0] === prevTokens[0] && tTokens[1] === prevTokens[1] && tTokens[2] === prevTokens[2]) {
-                  existing = prev;
-                  break;
-                }
-              }
-            }
+        }
+      }
+      if (existing) {
+        const mergedTotalPoints = Math.max(
+          Number(existing.totalPoints !== void 0 ? existing.totalPoints : existing.points || 0),
+          Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0)
+        );
+        const mergedPaidAmount = Math.max(Number(existing.paidAmount || 0), Number(t.paidAmount || 0));
+        let bestCode = existing.code || cleanCode;
+        if (bestCode && bestCode.includes("-") && cleanCode && !cleanCode.includes("-")) {
+          bestCode = cleanCode;
+        }
+        Object.assign(existing, {
+          ...t,
+          id: existing.id || t.id,
+          code: bestCode,
+          fullName: existing.fullName || t.fullName,
+          phone: existing.phone || t.phone,
+          parentPhone: existing.parentPhone || t.parentPhone,
+          nationalId: existing.nationalId || t.nationalId,
+          totalPoints: mergedTotalPoints,
+          points: mergedTotalPoints,
+          paidAmount: mergedPaidAmount,
+          notes: existing.notes ? t.notes && !existing.notes.includes(t.notes) ? `${existing.notes} | ${t.notes}` : existing.notes : t.notes || ""
+        });
+      } else {
+        const record = { ...t, code: cleanCode };
+        if (cleanCode && byCode.has(cleanCode)) {
+          const pfx = cleanCode.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || "A";
+          let num = 1;
+          while (byCode.has(`${pfx}${String(num).padStart(3, "0")}`)) {
+            num++;
           }
-          if (existing) {
-            const mergedTotalPoints = Math.max(
-              Number(existing.totalPoints !== void 0 ? existing.totalPoints : existing.points || 0),
-              Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0)
-            );
-            const mergedPaidAmount = Math.max(Number(existing.paidAmount || 0), Number(t.paidAmount || 0));
-            let bestCode = existing.code || cleanCode;
-            if (bestCode && bestCode.includes("-") && cleanCode && !cleanCode.includes("-")) {
-              bestCode = cleanCode;
-            }
-            Object.assign(existing, {
-              ...t,
-              id: existing.id || t.id,
-              code: bestCode,
-              fullName: existing.fullName || t.fullName,
-              phone: existing.phone || t.phone,
-              parentPhone: existing.parentPhone || t.parentPhone,
-              nationalId: existing.nationalId || t.nationalId,
-              totalPoints: mergedTotalPoints,
-              points: mergedTotalPoints,
-              paidAmount: mergedPaidAmount,
-              notes: existing.notes ? t.notes && !existing.notes.includes(t.notes) ? `${existing.notes} | ${t.notes}` : existing.notes : t.notes || ""
-            });
+          record.code = `${pfx}${String(num).padStart(3, "0")}`;
+        }
+        result.push(record);
+        byId.set(id, record);
+        if (record.code) byCode.set(String(record.code).trim().toUpperCase(), record);
+      }
+    }
+    return result;
+  }
+  isHydrated() {
+    return this.isFirestoreHydrated;
+  }
+  getDirtyCollections() {
+    return Array.from(this.dirtyCollections);
+  }
+  async markCollectionsDirty(collections, immediate = false) {
+    const valid = (collections || []).filter((c) => c && CORE_COLLECTION_SET.has(c));
+    if (valid.length === 0) return true;
+    for (const c of valid) {
+      this.dirtyCollections.add(c);
+    }
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (immediate || isServerlessRuntime) {
+      if (this.dirtyFlushTimer) {
+        clearTimeout(this.dirtyFlushTimer);
+        this.dirtyFlushTimer = null;
+      }
+      const res = await this.flushDirtyCollectionsToCloud();
+      return res.failed.length === 0;
+    }
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+    }
+    this.dirtyFlushTimer = setTimeout(() => {
+      this.dirtyFlushTimer = null;
+      this.flushDirtyCollectionsToCloud().catch(() => {
+      });
+    }, 4e3);
+    return true;
+  }
+  async flushDirtyCollectionsToCloud() {
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+      this.dirtyFlushTimer = null;
+    }
+    if (this.dirtyCollections.size === 0) {
+      return { flushed: [], failed: [], totalWrites: 0 };
+    }
+    if (this.dirtyFlushPromise) {
+      await this.dirtyFlushPromise.catch(() => {
+      });
+      if (this.dirtyCollections.size === 0) {
+        return { flushed: [], failed: [], totalWrites: 0 };
+      }
+    }
+    const toFlush = Array.from(this.dirtyCollections);
+    this.dirtyCollections.clear();
+    this.dirtyFlushPromise = (async () => {
+      const flushed = [];
+      const failed = [];
+      const memData = this.data;
+      for (const col of toFlush) {
+        if (memData[col] === void 0) continue;
+        try {
+          const ok = await saveCollectionToFirestore(col, memData[col], false, true);
+          if (ok) {
+            flushed.push(col);
           } else {
-            const record = { ...t, code: cleanCode };
-            if (cleanCode && byCode.has(cleanCode)) {
-              const pfx = cleanCode.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || "A";
-              let num = 1;
-              while (byCode.has(`${pfx}${String(num).padStart(3, "0")}`)) {
-                num++;
-              }
-              record.code = `${pfx}${String(num).padStart(3, "0")}`;
-            }
-            result.push(record);
-            byId.set(id, record);
-            if (record.code) byCode.set(String(record.code).trim().toUpperCase(), record);
+            failed.push(col);
+            this.dirtyCollections.add(col);
           }
+        } catch {
+          failed.push(col);
+          this.dirtyCollections.add(col);
         }
-        return result;
       }
-      async ensureHydrated(force = false) {
+      if (flushed.length > 0) {
+        await updateSyncMetaHeartbeat(flushed, flushed[flushed.length - 1]).catch(() => {
+        });
         const now = Date.now();
-        if (now - this.lastLocalMutationTime < 45e3) {
+        this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, now);
+        if (this.data?.settings) {
+          this.data.settings._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+        }
+      }
+      return { flushed, failed, totalWrites: flushed.length + (flushed.length > 0 ? 1 : 0) };
+    })();
+    try {
+      return await this.dirtyFlushPromise;
+    } finally {
+      this.dirtyFlushPromise = null;
+    }
+  }
+  async ensureHydrated(force = false) {
+    const now = Date.now();
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 8e3) {
+      return;
+    }
+    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 1e3 : 20 * 1e3;
+    if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && now - this.lastHydrationTime < CACHE_TTL_MS) {
+      return;
+    }
+    if (this.hydrationPromise) {
+      return this.hydrationPromise;
+    }
+    this.lastHydrationAttemptTime = now;
+    this.hydrationPromise = (async () => {
+      this.lastHydrationTime = Date.now();
+      try {
+        const meta = await getSyncMeta();
+        const remoteTime = meta?.updatedAt || 0;
+        if (this.hasLocalDbFile && this.hasSyncedDeltasSinceBoot && !force && (!remoteTime || remoteTime <= this.lastRemoteSyncMetaTime)) {
           return;
         }
-        const CACHE_TTL_MS = 1e4;
-        if (!force && this.isFirestoreHydrated && now - this.lastHydrationTime < CACHE_TTL_MS) {
+        if (this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
           return;
         }
-        if (this.hydrationPromise) {
-          return this.hydrationPromise;
-        }
-        this.lastHydrationAttemptTime = now;
-        this.hydrationPromise = (async () => {
-          this.lastHydrationTime = Date.now();
-          try {
-            const meta = await getSyncMeta();
-            const remoteTime = meta?.updatedAt || 0;
-            if (this.isFirestoreHydrated && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
-              return;
+        if (this.hasLocalDbFile || this.isFirestoreHydrated && !force && meta?.lastCollection === "sync_deltas") {
+          const [deltas, remoteDeletedIds] = await Promise.all([
+            loadLiveDeltasFromFirestore(),
+            !this.hasSyncedDeltasSinceBoot || Number(meta?.colVersions?.deletedTraineeIds || 0) > this.lastRemoteSyncMetaTime ? loadCollectionFromFirestore2("deletedTraineeIds").catch(() => null) : Promise.resolve(null)
+          ]);
+          let deltaApplied = false;
+          if (Array.isArray(remoteDeletedIds)) {
+            const combinedDel = Array.from(new Set([
+              ...Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : [],
+              ...remoteDeletedIds
+            ].filter(Boolean)));
+            if (combinedDel.length !== (this.data.deletedTraineeIds || []).length) {
+              this.data.deletedTraineeIds = combinedDel;
+              deltaApplied = true;
             }
-            const remoteData = await loadFullDbFromFirestore();
-            if (remoteData && Object.keys(remoteData).length > 0) {
-              console.log("[DB] Hydrated from Firestore! Collections loaded:", Object.keys(remoteData).length);
-              const current = this.data || {};
-              const merged = { ...current };
-              for (const [key, val] of Object.entries(remoteData)) {
-                if (Array.isArray(val)) {
-                  if (key === "payments") {
-                    const remoteList = Array.isArray(val) ? val : [];
-                    const localList = Array.isArray(merged.payments) ? merged.payments : [];
-                    const localMap = new Map(localList.map((p) => [p.id, p]));
-                    const combinedPayments = [...localList];
-                    for (const remP of remoteList) {
-                      if (remP && remP.id && !localMap.has(remP.id)) {
-                        combinedPayments.push(remP);
-                      } else if (remP && remP.id && localMap.has(remP.id)) {
-                        const locP = localMap.get(remP.id);
-                        const remTime = new Date(remP.updatedAt || remP.createdAt || 0).getTime();
-                        const locTime = new Date(locP.updatedAt || locP.createdAt || 0).getTime();
-                        if (remTime > locTime) {
-                          const idx = combinedPayments.findIndex((p) => p.id === remP.id);
-                          if (idx >= 0) combinedPayments[idx] = remP;
-                        }
-                      }
-                    }
-                    merged.payments = combinedPayments;
-                    if (combinedPayments.length > remoteList.length) {
-                      saveCollectionToFirestore("payments", combinedPayments).catch(() => {
-                      });
-                    }
-                  } else if (key === "trainees") {
-                    const remoteList = Array.isArray(val) ? val : [];
-                    const localList = Array.isArray(merged[key]) ? merged[key] : [];
-                    const localMap = new Map(localList.map((t) => [t.id, t]));
-                    const mergedTrainees = remoteList.map((rem) => {
-                      const loc = localMap.get(rem.id);
-                      if (!loc) return rem;
-                      const remUpdated = new Date(rem.updatedAt || rem.createdAt || 0).getTime();
-                      const locUpdated = new Date(loc.updatedAt || loc.createdAt || 0).getTime();
-                      const higherPaid = Math.max(Number(loc.paidAmount) || 0, Number(rem.paidAmount) || 0);
-                      const higherPoints = Math.max(Number(loc.totalPoints) || 0, Number(rem.totalPoints) || 0);
-                      const base = locUpdated >= remUpdated ? loc : rem;
-                      const cleanLocMonths = (loc.paidMonths || []).filter((m) => m && !/أكتوبر|نوفمبر|ديسمبر|يناير|10|١٠/i.test(m));
-                      const cleanRemMonths = (rem.paidMonths || []).filter((m) => m && !/أكتوبر|نوفمبر|ديسمبر|يناير|10|١٠/i.test(m));
-                      const mergedMonths = Array.from(/* @__PURE__ */ new Set([...cleanLocMonths, ...cleanRemMonths]));
-                      if (mergedMonths.length === 0 && (higherPaid > 0 || loc.paidMonths && loc.paidMonths.length > 0 || rem.paidMonths && rem.paidMonths.length > 0)) {
-                        mergedMonths.push("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
-                      }
-                      return {
-                        ...base,
-                        paidAmount: higherPaid,
-                        totalPoints: higherPoints,
-                        points: higherPoints,
-                        paidMonths: mergedMonths,
-                        lastReceiptNumber: loc.lastReceiptNumber || rem.lastReceiptNumber,
-                        nextPaymentDueDate: loc.nextPaymentDueDate || rem.nextPaymentDueDate,
-                        lastPaymentDate: loc.lastPaymentDate || rem.lastPaymentDate
-                      };
-                    });
-                    const deletedIdsSet = new Set(Array.isArray(merged.deletedTraineeIds) ? merged.deletedTraineeIds : []);
-                    const remoteIdSet = new Set(remoteList.map((t) => t.id).filter(Boolean));
-                    const localOnly = localList.filter((t) => t && t.id && !remoteIdSet.has(t.id));
-                    let diskVaultList = [];
-                    try {
-                      if (fs2.existsSync(VAULT_FILE)) {
-                        const raw = JSON.parse(fs2.readFileSync(VAULT_FILE, "utf-8"));
-                        if (Array.isArray(raw)) diskVaultList = raw;
-                      }
-                    } catch {
-                    }
-                    const vaultOnly = diskVaultList.filter((t) => t && t.id && !remoteIdSet.has(t.id));
-                    const combinedTrainees = [...mergedTrainees, ...localOnly, ...vaultOnly].filter((t) => t && t.id && !deletedIdsSet.has(t.id));
-                    merged[key] = this.deduplicateTrainees(combinedTrainees);
-                  } else if (Array.isArray(merged[key]) && merged[key].length > 0) {
-                    const isAppendOnlyCollection = ["homeworkSubmissions", "examResults", "pointTransactions", "traineeBadges", "portalMessages"].includes(key);
-                    const combined = [...merged[key]];
-                    const localMap = new Map(combined.map((item) => [item && item.id, item]));
-                    for (const remItem of val) {
-                      if (!remItem || !remItem.id) continue;
-                      if (!localMap.has(remItem.id)) {
-                        combined.push(remItem);
-                        localMap.set(remItem.id, remItem);
-                      } else if (!isAppendOnlyCollection) {
-                        const localIdx = combined.findIndex((l) => l && l.id === remItem.id);
-                        if (localIdx >= 0) {
-                          const localItem = combined[localIdx];
-                          const remTime = new Date(remItem.updatedAt || remItem.createdAt || remItem.submittedAt || 0).getTime();
-                          const locTime = new Date(localItem.updatedAt || localItem.createdAt || localItem.submittedAt || 0).getTime();
-                          if (remTime > locTime) {
-                            combined[localIdx] = remItem;
-                          }
-                        }
-                      }
-                    }
-                    merged[key] = combined;
-                  } else {
-                    merged[key] = val;
-                  }
-                } else {
-                  merged[key] = val;
+          }
+          const deletedTraineeSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
+          if (deletedTraineeSet.size > 0 && Array.isArray(this.data.trainees)) {
+            const beforeLen = this.data.trainees.length;
+            this.data.trainees = this.data.trainees.filter((t) => t && !deletedTraineeSet.has(t.id));
+            if (this.data.trainees.length !== beforeLen) deltaApplied = true;
+          }
+          if (Array.isArray(deltas.traineesDelta) && deltas.traineesDelta.length > 0 && Array.isArray(this.data.trainees)) {
+            const tMap = new Map(this.data.trainees.map((t) => [t.id, t]));
+            for (const dt of deltas.traineesDelta) {
+              if (dt && dt.id && !deletedTraineeSet.has(dt.id)) {
+                const prev = tMap.get(dt.id);
+                const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                const dtTime = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+                if (!prev || dtTime >= prevTime) {
+                  const higherPaid = Math.max(Number(prev?.paidAmount || 0), Number(dt.paidAmount || 0));
+                  const locPts = Number(prev?.totalPoints !== void 0 ? prev.totalPoints : prev?.points || 0);
+                  const dtPts = Number(dt.totalPoints !== void 0 ? dt.totalPoints : dt.points || 0);
+                  const bestPts = dtTime > prevTime ? dtPts : Math.max(locPts, dtPts);
+                  tMap.set(dt.id, prev ? { ...prev, ...dt, paidAmount: higherPaid, totalPoints: bestPts, points: bestPts } : dt);
+                  deltaApplied = true;
                 }
               }
-              if (remoteData.settings) {
-                merged.settings = { ...current.settings || {}, ...remoteData.settings };
+            }
+            this.data.trainees = this.deduplicateTrainees(Array.from(tMap.values()));
+          }
+          if (deltas.traineePointsOverrides && Object.keys(deltas.traineePointsOverrides).length > 0 && Array.isArray(this.data.trainees)) {
+            this.data.trainees = this.data.trainees.map((t) => {
+              const pDelta = deltas.traineePointsOverrides?.[t.id];
+              if (!pDelta) return t;
+              const remTime = new Date(pDelta.updatedAt || 0).getTime();
+              const locTime = new Date(t.updatedAt || 0).getTime();
+              const pPts = Number(pDelta.totalPoints !== void 0 ? pDelta.totalPoints : pDelta.points || 0);
+              const locPts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
+              if (remTime > locTime || !this.hasSyncedDeltasSinceBoot && remTime === locTime && pPts !== locPts || remTime === locTime && pPts > locPts) {
+                deltaApplied = true;
+                return { ...t, totalPoints: pPts, points: pPts, updatedAt: pDelta.updatedAt || t.updatedAt };
               }
-              if (Array.isArray(merged.trainees)) {
-                const coursesList = Array.isArray(merged.courses) ? merged.courses : [];
-                const deduplicated = this.deduplicateTrainees(merged.trainees);
-                const paymentsList = Array.isArray(merged.payments) ? merged.payments : [];
-                const validPayments = paymentsList.filter((p) => p && (p.status === "approved" || !p.status && !p.proofImageUrl));
-                const paymentsByTrainee = /* @__PURE__ */ new Map();
-                validPayments.forEach((p) => {
-                  const amt = Number(p.amount) || 0;
-                  if (p.traineeId) paymentsByTrainee.set(p.traineeId, (paymentsByTrainee.get(p.traineeId) || 0) + amt);
-                  if (p.traineeCode) paymentsByTrainee.set(String(p.traineeCode).trim().toUpperCase(), (paymentsByTrainee.get(String(p.traineeCode).trim().toUpperCase()) || 0) + amt);
-                });
-                merged.trainees = deduplicated.map((t) => {
-                  const baseCalc = calculateTraineeFeeAndFinancials(t, coursesList);
-                  const payById = paymentsByTrainee.get(t.id) || 0;
-                  const payByCode = t.code ? paymentsByTrainee.get(String(t.code).trim().toUpperCase()) || 0 : 0;
-                  const totalVouchers = Math.max(payById, payByCode);
-                  const effectivePaid = Math.max(Number(t.paidAmount) || 0, totalVouchers);
-                  const currentNet = baseCalc.netAmount;
-                  const remaining = t.isExempt ? 0 : Math.max(0, currentNet - effectivePaid);
-                  const cleanMonths = (Array.isArray(t.paidMonths) ? t.paidMonths : []).filter((m) => m && !/أكتوبر|نوفمبر|ديسمبر|يناير|10|١٠/i.test(m));
-                  if (cleanMonths.length === 0 && effectivePaid > 0) {
-                    cleanMonths.push("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
+              return t;
+            });
+          }
+          if (Array.isArray(deltas.ptDelta) && deltas.ptDelta.length > 0) {
+            const existingIds = new Set((this.data.pointTransactions || []).map((p) => p.id));
+            const freshPts = deltas.ptDelta.filter((p) => p && p.id && !existingIds.has(p.id));
+            if (freshPts.length > 0) {
+              this.data.pointTransactions = [...freshPts, ...this.data.pointTransactions || []];
+              deltaApplied = true;
+            }
+          }
+          if (deltas.paymentsDelta && (deltas.paymentsDelta.items.length > 0 || deltas.paymentsDelta.deletedIds.length > 0)) {
+            const deletedSet = new Set(deltas.paymentsDelta.deletedIds || []);
+            const nextPayments = (this.data.payments || []).filter((p) => !deletedSet.has(p.id));
+            const pMap = new Map(nextPayments.map((p) => [p.id, p]));
+            for (const dp of deltas.paymentsDelta.items) {
+              if (dp && dp.id && !deletedSet.has(dp.id)) {
+                pMap.set(dp.id, dp);
+              }
+            }
+            this.data.payments = Array.from(pMap.values());
+            deltaApplied = true;
+          }
+          if (deltas.attendanceDelta && (deltas.attendanceDelta.items.length > 0 || deltas.attendanceDelta.deletedIds.length > 0)) {
+            const delAtt = new Set(deltas.attendanceDelta.deletedIds || []);
+            const attMap = /* @__PURE__ */ new Map();
+            for (const a of this.data.attendance || []) {
+              if (a && a.id && !delAtt.has(a.id)) attMap.set(a.id, a);
+            }
+            for (const da of deltas.attendanceDelta.items) {
+              if (da && da.id && !delAtt.has(da.id)) {
+                for (const [k, v] of attMap.entries()) {
+                  if (v && v.traineeId === da.traineeId && v.date === da.date) attMap.delete(k);
+                }
+                attMap.set(da.id, da);
+              }
+            }
+            this.data.attendance = Array.from(attMap.values());
+            deltaApplied = true;
+          }
+          if (deltas.gradesDelta) {
+            const delSg = new Set(deltas.gradesDelta.deletedSessionGradeIds || []);
+            if (deltas.gradesDelta.sessionGrades.length > 0 || delSg.size > 0) {
+              const sgMap = /* @__PURE__ */ new Map();
+              for (const g of this.data.sessionGrades || []) {
+                if (g && g.id && !delSg.has(g.id)) sgMap.set(g.id, g);
+              }
+              for (const dg of deltas.gradesDelta.sessionGrades) {
+                if (dg && dg.id && !delSg.has(dg.id)) {
+                  for (const [k, v] of sgMap.entries()) {
+                    if (v && v.groupId === dg.groupId && v.date === dg.date && v.traineeId === dg.traineeId) sgMap.delete(k);
                   }
+                  sgMap.set(dg.id, dg);
+                }
+              }
+              this.data.sessionGrades = Array.from(sgMap.values());
+              deltaApplied = true;
+            }
+            const delEr = new Set(deltas.gradesDelta.deletedExamResultIds || []);
+            if (deltas.gradesDelta.examResults.length > 0 || delEr.size > 0) {
+              const erMap = /* @__PURE__ */ new Map();
+              for (const r of this.data.examResults || []) {
+                if (r && r.id && !delEr.has(r.id)) erMap.set(r.id, r);
+              }
+              for (const dr of deltas.gradesDelta.examResults) {
+                if (dr && dr.id && !delEr.has(dr.id)) {
+                  for (const [k, v] of erMap.entries()) {
+                    if (v && v.examId === dr.examId && v.traineeId === dr.traineeId) erMap.delete(k);
+                  }
+                  erMap.set(dr.id, dr);
+                }
+              }
+              this.data.examResults = Array.from(erMap.values());
+              deltaApplied = true;
+            }
+          }
+          const changedCoreCols = /* @__PURE__ */ new Set();
+          if (meta?.colVersions && typeof meta.colVersions === "object") {
+            for (const [col, ver] of Object.entries(meta.colVersions)) {
+              if (CORE_COLLECTION_SET.has(col) && Number(ver || 0) > this.lastRemoteSyncMetaTime) {
+                changedCoreCols.add(col);
+              }
+            }
+          }
+          if (meta?.lastCollection && CORE_COLLECTION_SET.has(meta.lastCollection) && remoteTime > this.lastRemoteSyncMetaTime) {
+            changedCoreCols.add(meta.lastCollection);
+          }
+          const targetedCols = Array.from(changedCoreCols).slice(0, 6);
+          if (targetedCols.length > 0) {
+            const loadedPairs = await Promise.all(
+              targetedCols.map(async (col) => ({
+                col,
+                remoteVal: await loadCollectionFromFirestore2(col).catch(() => null)
+              }))
+            );
+            for (const { col, remoteVal } of loadedPairs) {
+              if (remoteVal === null || remoteVal === void 0) continue;
+              if (col === "trainees" && Array.isArray(remoteVal) && remoteVal.length > 0) {
+                const delSet = new Set(Array.isArray(this.data.deletedTraineeIds) ? this.data.deletedTraineeIds : []);
+                const localMap = new Map((this.data.trainees || []).map((lt) => [lt.id, lt]));
+                const mergedMap = /* @__PURE__ */ new Map();
+                for (const rt of remoteVal) {
+                  if (!rt || !rt.id || delSet.has(rt.id)) continue;
+                  const lt = localMap.get(rt.id);
+                  if (!lt) {
+                    mergedMap.set(rt.id, rt);
+                  } else {
+                    const rtTime = new Date(rt.updatedAt || rt.createdAt || 0).getTime();
+                    const ltTime = new Date(lt.updatedAt || lt.createdAt || 0).getTime();
+                    const base = ltTime >= rtTime ? lt : rt;
+                    const higherPaid = Math.max(Number(lt.paidAmount || 0), Number(rt.paidAmount || 0));
+                    const higherPts = Math.max(Number(lt.totalPoints ?? lt.points ?? 0), Number(rt.totalPoints ?? rt.points ?? 0));
+                    mergedMap.set(rt.id, { ...base, paidAmount: higherPaid, totalPoints: higherPts, points: higherPts });
+                  }
+                }
+                for (const lt of this.data.trainees || []) {
+                  if (lt && lt.id && !delSet.has(lt.id) && !mergedMap.has(lt.id)) {
+                    mergedMap.set(lt.id, lt);
+                  }
+                }
+                for (const dt of deltas.traineesDelta || []) {
+                  if (dt && dt.id && !delSet.has(dt.id)) {
+                    const prev = mergedMap.get(dt.id);
+                    const prevT = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                    const dtT = new Date(dt.updatedAt || dt.createdAt || 0).getTime();
+                    if (!prev || dtT >= prevT) {
+                      const higherPaid = Math.max(Number(prev?.paidAmount || 0), Number(dt.paidAmount || 0));
+                      mergedMap.set(dt.id, prev ? { ...prev, ...dt, paidAmount: higherPaid } : dt);
+                    }
+                  }
+                }
+                const tpOverrides = deltas.traineePointsOverrides || {};
+                const withPoints = Array.from(mergedMap.values()).map((t) => {
+                  const ov = t?.id ? tpOverrides[t.id] : void 0;
+                  if (!ov) return t;
+                  const ovT = new Date(ov.updatedAt || 0).getTime();
+                  const curT = new Date(t.updatedAt || 0).getTime();
+                  const ovPts = Number(ov.totalPoints ?? ov.points ?? 0);
+                  const curPts = Number(t.totalPoints ?? t.points ?? 0);
+                  if (ovT > curT || ovT === curT && ovPts > curPts) {
+                    return { ...t, totalPoints: ovPts, points: ovPts, updatedAt: ov.updatedAt || t.updatedAt };
+                  }
+                  return t;
+                });
+                this.data.trainees = this.deduplicateTrainees(withPoints);
+                deltaApplied = true;
+              } else if (col === "settings" && typeof remoteVal === "object" && !Array.isArray(remoteVal)) {
+                this.data.settings = { ...this.data.settings || {}, ...remoteVal };
+                deltaApplied = true;
+              } else if (Array.isArray(remoteVal)) {
+                this.data[col] = remoteVal;
+                deltaApplied = true;
+              }
+            }
+          }
+          this.hasSyncedDeltasSinceBoot = true;
+          if (remoteTime > 0) {
+            this.lastRemoteSyncMetaTime = remoteTime;
+            if (this.data.settings) {
+              this.data.settings._lastRemoteSyncMetaTime = remoteTime;
+            }
+          }
+          if (deltaApplied) {
+            await this.saveLocalOnly().catch(() => {
+            });
+          }
+          return;
+        }
+        const remoteData = await loadFullDbFromFirestore();
+        if (remoteData && Object.keys(remoteData).length > 0) {
+          console.log("[DB] Hydrated from Firestore! Collections loaded:", Object.keys(remoteData).length);
+          const current = this.data || {};
+          const merged = { ...current };
+          for (const [key, val] of Object.entries(remoteData)) {
+            if (Array.isArray(val)) {
+              if (key === "payments") {
+                const remoteList = Array.isArray(val) ? val : [];
+                const localList = Array.isArray(merged.payments) ? merged.payments : [];
+                const localMap = new Map(localList.map((p) => [p.id, p]));
+                const combinedPayments = [...localList];
+                for (const remP of remoteList) {
+                  if (remP && remP.id && !localMap.has(remP.id)) {
+                    combinedPayments.push(remP);
+                  } else if (remP && remP.id && localMap.has(remP.id)) {
+                    const locP = localMap.get(remP.id);
+                    const remTime = new Date(remP.updatedAt || remP.createdAt || 0).getTime();
+                    const locTime = new Date(locP.updatedAt || locP.createdAt || 0).getTime();
+                    if (remTime > locTime) {
+                      const idx = combinedPayments.findIndex((p) => p.id === remP.id);
+                      if (idx >= 0) combinedPayments[idx] = remP;
+                    }
+                  }
+                }
+                merged.payments = combinedPayments;
+              } else if (key === "trainees") {
+                const remoteList = Array.isArray(val) ? val : [];
+                const localList = Array.isArray(merged[key]) ? merged[key] : [];
+                const localMap = new Map(localList.map((t) => [t.id, t]));
+                const mergedTrainees = remoteList.map((rem) => {
+                  const loc = localMap.get(rem.id);
+                  if (!loc) return rem;
+                  const remUpdated = new Date(rem.updatedAt || rem.createdAt || 0).getTime();
+                  const locUpdated = new Date(loc.updatedAt || loc.createdAt || 0).getTime();
+                  const higherPaid = Math.max(Number(loc.paidAmount) || 0, Number(rem.paidAmount) || 0);
+                  const higherPoints = Math.max(Number(loc.totalPoints) || 0, Number(rem.totalPoints) || 0);
+                  const base = locUpdated >= remUpdated ? loc : rem;
+                  const locMonths = Array.isArray(loc.paidMonths) ? loc.paidMonths.filter(Boolean) : [];
+                  const remMonths = Array.isArray(rem.paidMonths) ? rem.paidMonths.filter(Boolean) : [];
+                  const mergedMonths = Array.from(/* @__PURE__ */ new Set([...locMonths, ...remMonths]));
                   return {
-                    ...t,
-                    ...baseCalc,
-                    paidAmount: effectivePaid,
-                    remainingAmount: remaining,
-                    paidMonths: cleanMonths,
-                    startBillingMonth: t.startBillingMonth && /أكتوبر/i.test(t.startBillingMonth) ? "\u0633\u0628\u062A\u0645\u0628\u0631 2026" : t.startBillingMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026"
+                    ...base,
+                    paidAmount: higherPaid,
+                    totalPoints: higherPoints,
+                    points: higherPoints,
+                    paidMonths: mergedMonths,
+                    lastReceiptNumber: loc.lastReceiptNumber || rem.lastReceiptNumber,
+                    nextPaymentDueDate: loc.nextPaymentDueDate || rem.nextPaymentDueDate,
+                    lastPaymentDate: loc.lastPaymentDate || rem.lastPaymentDate
                   };
                 });
-                if (Array.isArray(current.trainees) && Array.isArray(merged.trainees)) {
-                  if (current.trainees.length > merged.trainees.length) {
-                    console.warn(`[DB SafeGuard] Preserving all local trainees: local=${current.trainees.length}, remote=${merged.trainees.length}`);
-                    const localMap = new Map(current.trainees.map((t) => [t.id, t]));
-                    for (const t of merged.trainees) {
-                      localMap.set(t.id, t);
+                const deletedIdsSet = new Set(Array.isArray(merged.deletedTraineeIds) ? merged.deletedTraineeIds : []);
+                const remoteIdSet = new Set(remoteList.map((t) => t.id).filter(Boolean));
+                const localOnly = localList.filter((t) => t && t.id && !remoteIdSet.has(t.id));
+                let diskVaultList = [];
+                try {
+                  if (fs3.existsSync(VAULT_FILE)) {
+                    const raw = JSON.parse(fs3.readFileSync(VAULT_FILE, "utf-8"));
+                    if (Array.isArray(raw)) diskVaultList = raw;
+                  }
+                } catch {
+                }
+                const vaultOnly = diskVaultList.filter((t) => t && t.id && !remoteIdSet.has(t.id));
+                const combinedTrainees = [...mergedTrainees, ...localOnly, ...vaultOnly].filter((t) => t && t.id && !deletedIdsSet.has(t.id));
+                merged[key] = this.deduplicateTrainees(combinedTrainees);
+              } else if (Array.isArray(merged[key]) && merged[key].length > 0) {
+                const isAppendOnlyCollection = [
+                  "homeworkSubmissions",
+                  "examResults",
+                  "pointTransactions",
+                  "traineeBadges",
+                  "badges",
+                  "traineeEvaluations",
+                  "portalMessages",
+                  "ownerWithdrawals",
+                  "secretFinancialArchives"
+                ].includes(key);
+                const combined = [...merged[key]];
+                const localMap = new Map(combined.map((item) => [item && item.id, item]));
+                for (const remItem of val) {
+                  if (!remItem || !remItem.id) continue;
+                  if (!localMap.has(remItem.id)) {
+                    combined.push(remItem);
+                    localMap.set(remItem.id, remItem);
+                  } else if (!isAppendOnlyCollection) {
+                    const localIdx = combined.findIndex((l) => l && l.id === remItem.id);
+                    if (localIdx >= 0) {
+                      const localItem = combined[localIdx];
+                      const remTime = new Date(remItem.updatedAt || remItem.createdAt || remItem.submittedAt || 0).getTime();
+                      const locTime = new Date(localItem.updatedAt || localItem.createdAt || localItem.submittedAt || 0).getTime();
+                      if (remTime > locTime) {
+                        combined[localIdx] = remItem;
+                      }
                     }
-                    merged.trainees = this.deduplicateTrainees(Array.from(localMap.values()));
                   }
                 }
-                try {
-                  if (Array.isArray(merged.trainees) && merged.trainees.length > 0) {
-                    const tempVault = `${VAULT_FILE}.tmp`;
-                    fs2.writeFileSync(tempVault, JSON.stringify(merged.trainees, null, 2), "utf-8");
-                    fs2.renameSync(tempVault, VAULT_FILE);
-                  }
-                } catch (vErr) {
-                  console.warn("[DB] Non-critical vault write notice in ensureHydrated:", vErr);
-                }
-                saveCollectionToFirestore("trainees", merged.trainees).catch(() => {
-                });
-              }
-              this.data = merged;
-              this.isFirestoreHydrated = true;
-              this.lastRemoteSyncMetaTime = remoteTime || Date.now();
-              try {
-                this.ensureDataDir();
-                const jsonStr = JSON.stringify(this.data, null, 2);
-                const tempFile = `${DB_FILE}.tmp`;
-                fs2.writeFileSync(tempFile, jsonStr, "utf-8");
-                fs2.renameSync(tempFile, DB_FILE);
-              } catch (diskErr) {
-                console.warn("[DB] Non-critical disk sync notice after hydration:", diskErr);
-              }
-            }
-          } catch (err) {
-            console.warn("[DB] Firestore hydration notice:", err);
-          } finally {
-            this.isFirestoreHydrated = true;
-            this.hydrationPromise = null;
-          }
-        })();
-        return this.hydrationPromise;
-      }
-      ensureDataDir() {
-        try {
-          if (!fs2.existsSync(ACTUAL_DATA_DIR)) {
-            fs2.mkdirSync(ACTUAL_DATA_DIR, { recursive: true });
-          }
-          if (!fs2.existsSync(BACKUPS_DIR)) {
-            fs2.mkdirSync(BACKUPS_DIR, { recursive: true });
-          }
-        } catch (e) {
-          console.warn("[DB] Non-critical ensureDataDir notice:", e);
-        }
-      }
-      loadData() {
-        try {
-          let rawData = null;
-          if (fs2.existsSync(DB_FILE)) {
-            try {
-              const content = fs2.readFileSync(DB_FILE, "utf-8");
-              if (content && content.trim().length > 10) {
-                rawData = content;
-              }
-            } catch (e) {
-              console.warn("[DB] Error reading primary DB_FILE:", e);
-            }
-          }
-          if (!rawData) {
-            for (const p of BUNDLED_DB_PATHS) {
-              if (fs2.existsSync(p)) {
-                try {
-                  const content = fs2.readFileSync(p, "utf-8");
-                  if (content && content.trim().length > 10) {
-                    console.log("[DB] Loading from bundled database file:", p);
-                    rawData = content;
-                    break;
-                  }
-                } catch (e) {
-                  console.warn("[DB] Error reading BUNDLED_DB_PATH:", p, e);
-                }
-              }
-            }
-          }
-          if (!rawData && fs2.existsSync(BACKUP_FILE)) {
-            try {
-              const content = fs2.readFileSync(BACKUP_FILE, "utf-8");
-              if (content && content.trim().length > 10) {
-                console.log("[DB] Restoring data from BACKUP_FILE");
-                rawData = content;
-              }
-            } catch (e) {
-              console.warn("[DB] Error reading BACKUP_FILE:", e);
-            }
-          }
-          if (!rawData && fs2.existsSync(BACKUPS_DIR)) {
-            try {
-              const backupFiles = fs2.readdirSync(BACKUPS_DIR).filter((f) => f.endsWith(".json")).sort().reverse();
-              if (backupFiles.length > 0) {
-                const latestBackup = path2.join(BACKUPS_DIR, backupFiles[0]);
-                console.log("[DB] Restoring data from latest backup file:", latestBackup);
-                rawData = fs2.readFileSync(latestBackup, "utf-8");
-              }
-            } catch (e) {
-              console.warn("[DB] Error reading rotating backups:", e);
-            }
-          }
-          if (rawData) {
-            const parsed = JSON.parse(rawData);
-            const existingUsers = Array.isArray(parsed.users) ? parsed.users : [];
-            for (const defaultUser of initialData.users) {
-              const match = existingUsers.find((u) => u.username.toLowerCase() === defaultUser.username.toLowerCase());
-              if (!match) {
-                existingUsers.push(defaultUser);
+                merged[key] = combined;
               } else {
-                match.email = defaultUser.email;
-                match.fullName = defaultUser.fullName;
+                merged[key] = val;
               }
+            } else {
+              merged[key] = val;
             }
-            const rawTrainees = Array.isArray(parsed.trainees) ? parsed.trainees : [];
-            let vaultTrainees = [];
-            try {
-              if (fs2.existsSync(VAULT_FILE)) {
-                const rawVault = JSON.parse(fs2.readFileSync(VAULT_FILE, "utf-8"));
-                if (Array.isArray(rawVault)) vaultTrainees = rawVault;
+          }
+          if (remoteData.settings) {
+            merged.settings = { ...current.settings || {}, ...remoteData.settings };
+          }
+          if (Array.isArray(merged.trainees)) {
+            const coursesList = Array.isArray(merged.courses) ? merged.courses : [];
+            const deduplicated = this.deduplicateTrainees(merged.trainees);
+            const paymentsList = Array.isArray(merged.payments) ? merged.payments : [];
+            const validPayments = paymentsList.filter((p) => p && (p.status === "approved" || !p.status && !p.proofImageUrl));
+            const paymentsByTrainee = /* @__PURE__ */ new Map();
+            validPayments.forEach((p) => {
+              const amt = Number(p.amount) || 0;
+              if (p.traineeId) paymentsByTrainee.set(p.traineeId, (paymentsByTrainee.get(p.traineeId) || 0) + amt);
+              if (p.traineeCode) paymentsByTrainee.set(String(p.traineeCode).trim().toUpperCase(), (paymentsByTrainee.get(String(p.traineeCode).trim().toUpperCase()) || 0) + amt);
+            });
+            merged.trainees = deduplicated.map((t) => {
+              const baseCalc = calculateTraineeFeeAndFinancials(t, coursesList);
+              const payById = paymentsByTrainee.get(t.id) || 0;
+              const payByCode = t.code ? paymentsByTrainee.get(String(t.code).trim().toUpperCase()) || 0 : 0;
+              const totalVouchers = Math.max(payById, payByCode);
+              const effectivePaid = Math.max(Number(t.paidAmount) || 0, totalVouchers);
+              const currentNet = baseCalc.netAmount;
+              const remaining = t.isExempt ? 0 : Math.max(0, currentNet - effectivePaid);
+              const preservedMonths = Array.from(new Set(
+                (Array.isArray(t.paidMonths) ? t.paidMonths : []).filter((m) => typeof m === "string" && m.trim().length > 0)
+              ));
+              if (preservedMonths.length === 0 && effectivePaid > 0) {
+                preservedMonths.push("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
               }
-            } catch (e) {
-              console.warn("[DB] Non-critical vault read notice:", e);
-            }
-            const combinedTraineesList = [...rawTrainees];
-            const localIdSet = new Set(rawTrainees.map((t) => t.id));
-            for (const vt of vaultTrainees) {
-              if (vt && vt.id && !localIdSet.has(vt.id)) {
-                combinedTraineesList.push(vt);
-                localIdSet.add(vt.id);
-              }
-            }
-            const coursesList = Array.isArray(parsed.courses) && parsed.courses.length > 0 ? parsed.courses : initialData.courses;
-            const normalizedTrainees = combinedTraineesList.map((t) => {
-              const fin = calculateTraineeFeeAndFinancials(t, coursesList);
               return {
                 ...t,
-                ...fin
+                ...baseCalc,
+                paidAmount: effectivePaid,
+                remainingAmount: remaining,
+                paidMonths: preservedMonths,
+                startBillingMonth: t.startBillingMonth || (t.registrationDate && String(t.registrationDate).slice(0, 7) >= "2026-10" ? "\u0623\u0643\u062A\u0648\u0628\u0631 2026" : "\u0633\u0628\u062A\u0645\u0628\u0631 2026")
               };
             });
-            return {
-              ...initialData,
-              ...parsed,
-              branches: parsed.branches && parsed.branches.length > 0 ? parsed.branches : initialData.branches,
-              trainees: this.deduplicateTrainees(normalizedTrainees.length > 0 ? normalizedTrainees : initialData.trainees),
-              trainers: parsed.trainers && parsed.trainers.length > 0 ? parsed.trainers : initialData.trainers,
-              courses: parsed.courses && parsed.courses.length > 0 ? parsed.courses : initialData.courses,
-              groups: parsed.groups && parsed.groups.length > 0 ? parsed.groups : initialData.groups,
-              attendance: parsed.attendance && parsed.attendance.length > 0 ? parsed.attendance : initialData.attendance || [],
-              certificateTemplates: parsed.certificateTemplates && parsed.certificateTemplates.length > 0 ? parsed.certificateTemplates : initialData.certificateTemplates,
-              exams: parsed.exams && parsed.exams.length > 0 ? parsed.exams : initialData.exams,
-              questions: parsed.questions && parsed.questions.length > 0 ? parsed.questions : initialData.questions,
-              pointTransactions: parsed.pointTransactions && parsed.pointTransactions.length > 0 ? parsed.pointTransactions : initialData.pointTransactions,
-              certificates: parsed.certificates && parsed.certificates.length > 0 ? parsed.certificates : initialData.certificates,
-              trainerAttestations: parsed.trainerAttestations || [],
-              portalMessages: Array.isArray(parsed.portalMessages) ? parsed.portalMessages : [],
-              notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-              homeworkSubmissions: Array.isArray(parsed.homeworkSubmissions) ? parsed.homeworkSubmissions : [],
-              badges: Array.isArray(parsed.badges) ? parsed.badges : [],
-              schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
-              session_attendance_records: Array.isArray(parsed.session_attendance_records) ? parsed.session_attendance_records : [],
-              users: existingUsers,
-              settings: {
-                ...initialData.settings,
-                ...parsed.settings || {},
-                email: parsed.settings?.email !== void 0 ? parsed.settings.email : "info@success-center.eg",
-                address: parsed.settings?.address !== void 0 ? parsed.settings.address : "\u062C\u0645\u0647\u0648\u0631\u064A\u0629 \u0645\u0635\u0631 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
-                vodafoneCash: !parsed.settings?.vodafoneCash || parsed.settings.vodafoneCash === "01012345678" ? "01001500686" : parsed.settings.vodafoneCash,
-                instapay: !parsed.settings?.instapay || parsed.settings.instapay === "nagah@instapay" ? "m_bkeet@instapay" : parsed.settings.instapay,
-                phone: !parsed.settings?.phone || parsed.settings.phone === "01012345678" ? "01001500686" : parsed.settings.phone,
-                primaryPhone: !parsed.settings?.primaryPhone || parsed.settings.primaryPhone === "01012345678" ? "01001500686" : parsed.settings.primaryPhone,
-                rolePermissions: parsed.settings?.rolePermissions?.length ? parsed.settings.rolePermissions : initialData.settings.rolePermissions
-              },
-              pointRules: parsed.pointRules?.length ? parsed.pointRules : defaultPointRules
-            };
-          }
-        } catch (err) {
-          console.warn("[DB] Error loading database, falling back to initialData:", err);
-        }
-        return JSON.parse(JSON.stringify(initialData));
-      }
-      getData() {
-        return this.data;
-      }
-      startTransaction() {
-        return JSON.parse(JSON.stringify(this.data));
-      }
-      commitTransaction(txData) {
-        this.data = txData;
-        this.saveDataDirect(this.data);
-      }
-      async save() {
-        return await this.saveDataDirect(this.data, false);
-      }
-      async saveImmediate() {
-        return await this.saveDataDirect(this.data, true);
-      }
-      async saveDataDirect(data, immediate = false) {
-        this.lastLocalMutationTime = Date.now();
-        if (this.saveTimeout) {
-          clearTimeout(this.saveTimeout);
-          this.saveTimeout = null;
-        }
-        try {
-          this.ensureDataDir();
-          const jsonStr = JSON.stringify(data, null, 2);
-          const tempFile = `${DB_FILE}.tmp`;
-          fs2.writeFileSync(tempFile, jsonStr, "utf-8");
-          fs2.renameSync(tempFile, DB_FILE);
-          try {
-            const tempBackup = `${BACKUP_FILE}.tmp`;
-            fs2.writeFileSync(tempBackup, jsonStr, "utf-8");
-            fs2.renameSync(tempBackup, BACKUP_FILE);
-          } catch (err) {
-            console.warn("[DB] Non-critical BACKUP_FILE write notice:", err);
-          }
-          try {
-            if (Array.isArray(data.trainees) && data.trainees.length > 0) {
-              const tempVault = `${VAULT_FILE}.tmp`;
-              fs2.writeFileSync(tempVault, JSON.stringify(data.trainees, null, 2), "utf-8");
-              fs2.renameSync(tempVault, VAULT_FILE);
-            }
-          } catch (err) {
-            console.warn("[DB] Non-critical VAULT_FILE write notice:", err);
-          }
-          try {
-            const now = /* @__PURE__ */ new Date();
-            const dateStr = now.toISOString().slice(0, 13).replace("T", "_");
-            const rotateFile = path2.join(BACKUPS_DIR, `backup_${dateStr}.json`);
-            fs2.writeFileSync(rotateFile, jsonStr, "utf-8");
-          } catch (err) {
-            console.warn("[DB] Non-critical rotating backup write notice:", err);
-          }
-        } catch (err) {
-          console.warn("[DB] Note: saveDataDirect could not persist to local disk (stateless/read-only environment):", err);
-        }
-        try {
-          await saveFullDbToFirestore2(data, immediate);
-        } catch (err) {
-          console.warn("[DB] Firestore sync non-fatal warning:", err);
-        }
-      }
-      logAudit(log) {
-        const newLog = {
-          ...log,
-          id: "log-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-          timestamp: (/* @__PURE__ */ new Date()).toISOString()
-        };
-        this.data.auditLogs.unshift(newLog);
-        if (this.data.auditLogs.length > 2e3) {
-          this.data.auditLogs = this.data.auditLogs.slice(0, 2e3);
-        }
-        this.save();
-      }
-      addNotification(notification) {
-        const newNotif = {
-          ...notification,
-          id: "notif-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-          read: false
-        };
-        this.data.notifications.unshift(newNotif);
-        if (this.data.notifications.length > 100) {
-          this.data.notifications = this.data.notifications.slice(0, 100);
-        }
-        this.save();
-      }
-      getPrefixForGradeOrCourse(gradeOrCourse) {
-        if (!gradeOrCourse) {
-          return this.data.settings.traineeCodePrefix || "A";
-        }
-        const clean = String(gradeOrCourse).trim();
-        const prefixes = this.data.settings.gradePrefixes || {};
-        if (prefixes[clean]) return prefixes[clean];
-        const norm = clean.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
-        if (norm.includes("\u0627\u0639\u062F\u0627\u062F\u064A") || norm.includes("prep") || norm.includes("ictp") || norm.includes("ict-p") || norm.includes("p1") || norm.includes("p2") || norm.includes("p3")) {
-          if (norm.includes("\u0627\u0648\u0644") || norm.includes("1") || norm.includes("p1")) return "D";
-          if (norm.includes("\u062B\u0627\u0646\u064A") || norm.includes("\u062A\u0627\u0646\u064A") || norm.includes("2") || norm.includes("p2")) return "E";
-          if (norm.includes("\u062B\u0627\u0644\u062B") || norm.includes("\u062A\u0627\u0644\u062A") || norm.includes("3") || norm.includes("p3")) return "F";
-          return "D";
-        }
-        if (norm.includes("\u062B\u0627\u0646\u0648\u064A") || norm.includes("sec") || norm.includes("icts") || norm.includes("ict-s") || norm.includes("s1") || norm.includes("s2") || norm.includes("s3")) {
-          if (norm.includes("\u0627\u0648\u0644") || norm.includes("1") || norm.includes("s1") || norm.includes("sec1")) return "G";
-          if (norm.includes("\u062B\u0627\u0646\u064A") || norm.includes("\u062A\u0627\u0646\u064A") || norm.includes("2") || norm.includes("s2") || norm.includes("sec2")) return "H";
-          if (norm.includes("\u062B\u0627\u0644\u062B") || norm.includes("\u062A\u0627\u0644\u062A") || norm.includes("3") || norm.includes("s3") || norm.includes("sec3")) return "I";
-          return "G";
-        }
-        if (norm.includes("\u0631\u0627\u0628\u0639") || norm.includes("\u0631\u0627\u0628\u0639\u0647") || norm.includes("4\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A4") || norm.includes("ict4") || norm.includes("grade4") || norm.includes("primary4") || norm === "4" || norm === "\u0635\u06414" || norm.includes("\u0627\u0644\u0631\u0627\u0628\u0639")) return "A";
-        if (norm.includes("\u062E\u0627\u0645\u0633") || norm.includes("\u062E\u0627\u0645\u0633\u0647") || norm.includes("5\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A5") || norm.includes("ict5") || norm.includes("grade5") || norm.includes("primary5") || norm === "5" || norm === "\u0635\u06415" || norm.includes("\u0627\u0644\u062E\u0627\u0645\u0633")) return "B";
-        if (norm.includes("\u0633\u0627\u062F\u0633") || norm.includes("\u0633\u0627\u062F\u0633\u0647") || norm.includes("\u0633\u0627\u062A\u0647") || norm.includes("6\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A6") || norm.includes("ict6") || norm.includes("grade6") || norm.includes("primary6") || norm === "6" || norm === "\u0635\u06416" || norm.includes("\u0627\u0644\u0633\u0627\u062F\u0633")) return "C";
-        for (const [k, v] of Object.entries(prefixes)) {
-          const kNorm = k.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
-          if (kNorm === norm) {
-            return v;
-          }
-        }
-        return this.data.settings.traineeCodePrefix || "A";
-      }
-      getNextTraineeCode(prefixOrGrade, groupId) {
-        console.log("[DB] getNextTraineeCode: prefixOrGrade=", prefixOrGrade, "groupId=", groupId);
-        let p = "A";
-        if (prefixOrGrade && prefixOrGrade.length === 1 && /[A-Za-z0-9\u0600-\u06FF]/.test(prefixOrGrade)) {
-          p = prefixOrGrade.toUpperCase();
-        } else if (prefixOrGrade) {
-          p = this.getPrefixForGradeOrCourse(prefixOrGrade);
-        } else {
-          p = this.data.settings.traineeCodePrefix || "A";
-        }
-        const len = this.data.settings.autoCodeLength || 3;
-        const usedCodes = /* @__PURE__ */ new Set();
-        const usedNums = /* @__PURE__ */ new Set();
-        const regex = new RegExp(`^${p}-?(\\d+)$`, "i");
-        for (const t of this.data.trainees || []) {
-          if (t && t.code) {
-            const c = String(t.code).trim().toUpperCase();
-            usedCodes.add(c);
-            const match = c.match(regex);
-            if (match) {
-              const num = parseInt(match[1], 10);
-              if (!isNaN(num)) usedNums.add(num);
-            }
-          }
-        }
-        const freedList = this.data.freedTraineeCodes || [];
-        if (groupId && Array.isArray(freedList)) {
-          const groupFreed = freedList.find(
-            (f) => f && f.code && f.groupId === groupId && (f.prefix?.toUpperCase() === p || f.code.toUpperCase().startsWith(p)) && !usedCodes.has(f.code.toUpperCase())
-          );
-          if (groupFreed) {
-            console.log("[DB] getNextTraineeCode: Reusing group freed code=", groupFreed.code);
-            return groupFreed.code.toUpperCase();
-          }
-        }
-        if (Array.isArray(freedList)) {
-          const prefixFreed = freedList.find(
-            (f) => f && f.code && (f.prefix?.toUpperCase() === p || f.code.toUpperCase().startsWith(p)) && !usedCodes.has(f.code.toUpperCase())
-          );
-          if (prefixFreed) {
-            console.log("[DB] getNextTraineeCode: Reusing prefix freed code=", prefixFreed.code);
-            return prefixFreed.code.toUpperCase();
-          }
-        }
-        let candidateNum = 1;
-        while (usedNums.has(candidateNum)) {
-          candidateNum++;
-        }
-        let candidate = `${p}${String(candidateNum).padStart(len, "0")}`;
-        while (usedCodes.has(candidate.toUpperCase())) {
-          candidateNum++;
-          candidate = `${p}${String(candidateNum).padStart(len, "0")}`;
-        }
-        console.log("[DB] getNextTraineeCode: allocated candidate=", candidate);
-        return candidate;
-      }
-      recalculateTraineeRankings() {
-        try {
-          if (!this.data.trainees || !Array.isArray(this.data.trainees)) return;
-          const validTrainees = this.data.trainees.filter((t) => t && t.id);
-          const sorted = [...validTrainees].sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0));
-          sorted.forEach((t, index) => {
-            const found = this.data.trainees.find((tr) => tr && tr.id === t.id);
-            if (found) {
-              found.ranking = index + 1;
-            }
-          });
-          this.save();
-        } catch (err) {
-          console.warn("[DB] recalculateTraineeRankings notice:", err);
-        }
-      }
-      recalculateTrainerFinances(trainerId) {
-        try {
-          if (!this.data.trainers || !Array.isArray(this.data.trainers)) return;
-          const trainersToUpdate = trainerId ? this.data.trainers.filter((t) => t && t.id === trainerId) : this.data.trainers.filter((t) => Boolean(t && t.id));
-          const coursesList = Array.isArray(this.data.courses) ? this.data.courses : [];
-          const traineesList = Array.isArray(this.data.trainees) ? this.data.trainees : [];
-          const paymentsList = Array.isArray(this.data.payments) ? this.data.payments : [];
-          const settlementsList = Array.isArray(this.data.trainerSettlements) ? this.data.trainerSettlements : [];
-          for (const trainer of trainersToUpdate) {
-            if (!trainer || !trainer.id) continue;
-            const groupsList = Array.isArray(this.data.groups) ? this.data.groups : [];
-            const trainerGroups = groupsList.filter((g) => g && g.trainerId === trainer.id);
-            const trainerGroupIds = new Set(trainerGroups.map((g) => g.id));
-            const trainerGroupCourseIds = new Set(trainerGroups.map((g) => g.courseId).filter(Boolean));
-            const trainerCourses = coursesList.filter((c) => c && (c.trainerId === trainer.id || Array.isArray(trainer.courseIds) && trainer.courseIds.includes(c.id) || trainerGroupCourseIds.has(c.id)));
-            const courseIds = /* @__PURE__ */ new Set([...trainerCourses.map((c) => c.id), ...Array.from(trainerGroupCourseIds)]);
-            const directTrainerPayments = paymentsList.filter((p) => {
-              if (!p) return false;
-              if (p.trainerId === trainer.id) return true;
-              if (p.groupId && trainerGroupIds.has(p.groupId)) return true;
-              if (p.courseId && courseIds.has(p.courseId)) return true;
-              const trainee = traineesList.find((t) => t && t.id === p.traineeId);
-              if (trainee && trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
-              return false;
-            });
-            const totalPaymentsCollected = directTrainerPayments.reduce((sum, p) => sum + (Number(p?.amount) || 0), 0);
-            const rate = trainer.percentage !== void 0 ? Number(trainer.percentage) : trainer.commissionRate !== void 0 ? Number(trainer.commissionRate) : trainer.commissionValue !== void 0 ? Number(trainer.commissionValue) : trainerCourses[0]?.trainerPercentage || 50;
-            let totalEarned = 0;
-            if (trainer.commissionType === "fixed") {
-              totalEarned = Number(trainer.commissionValue || 0);
-            } else {
-              totalEarned = Math.round(totalPaymentsCollected * rate / 100);
-            }
-            const paid = settlementsList.filter((s) => s && s.trainerId === trainer.id).reduce((sum, s) => sum + (Number(s?.amount) || 0), 0);
-            trainer.totalEarned = totalEarned;
-            trainer.totalPaid = paid;
-            trainer.balanceDue = Math.max(0, totalEarned - paid);
-            trainer.remainingDues = trainer.balanceDue;
-          }
-          this.save();
-        } catch (err) {
-          console.warn("[DB] recalculateTrainerFinances notice:", err);
-        }
-      }
-      getPasswordHash(userId) {
-        return userPasswordMap[userId];
-      }
-      setPassword(userId, plainText) {
-        userPasswordMap[userId] = hashPassword(plainText);
-      }
-      restore(snapshot) {
-        this.data = {
-          ...initialData,
-          ...snapshot
-        };
-        this.saveDataDirect(this.data);
-        this.recalculateTraineeRankings();
-        this.recalculateTrainerFinances();
-      }
-      recalculateAll() {
-        for (const trainee of this.data.trainees) {
-          const traineePayments = this.data.payments.filter((p) => p.traineeId === trainee.id);
-          const totalPaid = traineePayments.reduce((sum, p) => sum + (p.amount || 0), 0);
-          trainee.paidAmount = totalPaid;
-          let fee = Number(trainee.feeAmount) || 0;
-          if (fee === 0) {
-            if (trainee.groupId) {
-              const grp = this.data.groups.find((g) => g.id === trainee.groupId);
-              if (grp && grp.feeAmount !== void 0 && grp.feeAmount !== null && Number(grp.feeAmount) > 0) {
-                fee = Number(grp.feeAmount);
+            if (Array.isArray(current.trainees) && Array.isArray(merged.trainees)) {
+              if (current.trainees.length > merged.trainees.length) {
+                console.warn(`[DB SafeGuard] Preserving all local trainees: local=${current.trainees.length}, remote=${merged.trainees.length}`);
+                const localMap = new Map(current.trainees.map((t) => [t.id, t]));
+                for (const t of merged.trainees) {
+                  localMap.set(t.id, t);
+                }
+                merged.trainees = this.deduplicateTrainees(Array.from(localMap.values()));
               }
             }
-            if (fee === 0 && trainee.courseId) {
-              const crs = this.data.courses.find((c) => c.id === trainee.courseId);
-              if (crs && (crs.feeAmount || crs.price)) {
-                fee = Number(crs.feeAmount || crs.price);
+            try {
+              if (Array.isArray(merged.trainees) && merged.trainees.length > 0) {
+                const tempVault = `${VAULT_FILE}.${process.pid}.${Date.now()}.tmp`;
+                fs3.writeFileSync(tempVault, JSON.stringify(merged.trainees, null, 2), "utf-8");
+                fs3.renameSync(tempVault, VAULT_FILE);
               }
+            } catch (vErr) {
+              console.warn("[DB] Non-critical vault write notice in ensureHydrated:", vErr);
             }
-            if (fee === 0) {
-              fee = 500;
-            }
-            trainee.feeAmount = fee;
           }
-          trainee.netAmount = Math.max(0, fee - (trainee.discountAmount || 0));
-          trainee.remainingAmount = Math.max(0, trainee.netAmount - trainee.paidAmount);
-          if (!trainee.courseIds) {
-            trainee.courseIds = trainee.courseId ? [trainee.courseId] : [];
-          } else if (trainee.courseIds.length > 0 && !trainee.courseId) {
-            trainee.courseId = trainee.courseIds?.[0];
+          this.data = merged;
+          this.isFirestoreHydrated = true;
+          this.hasSyncedDeltasSinceBoot = true;
+          this.lastRemoteSyncMetaTime = remoteTime || Date.now();
+          try {
+            this.ensureDataDir();
+            const jsonStr = JSON.stringify(this.data, null, 2);
+            const tempFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
+            fs3.writeFileSync(tempFile, jsonStr, "utf-8");
+            fs3.renameSync(tempFile, DB_FILE);
+          } catch (diskErr) {
+            console.warn("[DB] Non-critical disk sync notice after hydration:", diskErr);
           }
         }
-        this.recalculateTraineeRankings();
-        this.recalculateTrainerFinances();
+      } catch (err) {
+        console.warn("[DB] Firestore hydration notice:", err);
+      } finally {
+        this.isFirestoreHydrated = true;
+        this.hydrationPromise = null;
       }
-      resetData(options) {
-        if (options.fullReset) {
-          const currentUsers = this.data.users?.length ? this.data.users : initialData.users;
-          const currentBranches = this.data.branches?.length ? this.data.branches : initialData.branches;
-          const currentSettings = this.data.settings ? this.data.settings : initialData.settings;
-          const currentTemplates = this.data.certificateTemplates?.length ? this.data.certificateTemplates : initialData.certificateTemplates;
-          const currentPointRules = this.data.pointRules?.length ? this.data.pointRules : initialData.pointRules;
-          this.data = {
-            ...JSON.parse(JSON.stringify(initialData)),
-            users: currentUsers,
-            branches: currentBranches,
-            settings: currentSettings,
-            certificateTemplates: currentTemplates,
-            pointRules: currentPointRules,
-            trainees: [],
-            trainers: [],
-            courses: [],
-            programs: [],
-            groups: [],
-            attendance: [],
-            payments: [],
-            expenses: [],
-            trainerSettlements: [],
-            pointTransactions: [],
-            exams: [],
-            questions: [],
-            examResults: [],
-            interactiveSessions: [],
-            certificates: [],
-            notifications: initialData.notifications || []
+    })();
+    return this.hydrationPromise;
+  }
+  ensureDataDir() {
+    try {
+      if (!fs3.existsSync(ACTUAL_DATA_DIR)) {
+        fs3.mkdirSync(ACTUAL_DATA_DIR, { recursive: true });
+      }
+      if (!fs3.existsSync(BACKUPS_DIR)) {
+        fs3.mkdirSync(BACKUPS_DIR, { recursive: true });
+      }
+    } catch (e) {
+      console.warn("[DB] Non-critical ensureDataDir notice:", e);
+    }
+  }
+  loadData() {
+    try {
+      let rawData = null;
+      if (fs3.existsSync(DB_FILE)) {
+        try {
+          const content = fs3.readFileSync(DB_FILE, "utf-8");
+          if (content && content.trim().length > 10) {
+            rawData = content;
+          }
+        } catch (e) {
+          console.warn("[DB] Error reading primary DB_FILE:", e);
+        }
+      }
+      if (!rawData) {
+        for (const p of BUNDLED_DB_PATHS) {
+          if (fs3.existsSync(p)) {
+            try {
+              const content = fs3.readFileSync(p, "utf-8");
+              if (content && content.trim().length > 10) {
+                console.log("[DB] Loading from bundled database file:", p);
+                rawData = content;
+                break;
+              }
+            } catch (e) {
+              console.warn("[DB] Error reading BUNDLED_DB_PATH:", p, e);
+            }
+          }
+        }
+      }
+      if (!rawData && fs3.existsSync(BACKUP_FILE)) {
+        try {
+          const content = fs3.readFileSync(BACKUP_FILE, "utf-8");
+          if (content && content.trim().length > 10) {
+            console.log("[DB] Restoring data from BACKUP_FILE");
+            rawData = content;
+          }
+        } catch (e) {
+          console.warn("[DB] Error reading BACKUP_FILE:", e);
+        }
+      }
+      if (!rawData && fs3.existsSync(BACKUPS_DIR)) {
+        try {
+          const backupFiles = fs3.readdirSync(BACKUPS_DIR).filter((f) => f.endsWith(".json")).sort().reverse();
+          if (backupFiles.length > 0) {
+            const latestBackup = path3.join(BACKUPS_DIR, backupFiles[0]);
+            console.log("[DB] Restoring data from latest backup file:", latestBackup);
+            rawData = fs3.readFileSync(latestBackup, "utf-8");
+          }
+        } catch (e) {
+          console.warn("[DB] Error reading rotating backups:", e);
+        }
+      }
+      if (rawData) {
+        this.hasLocalDbFile = true;
+        const parsed = JSON.parse(rawData);
+        const existingUsers = Array.isArray(parsed.users) ? parsed.users : [];
+        for (const defaultUser of initialData.users) {
+          const match = existingUsers.find((u) => u.username.toLowerCase() === defaultUser.username.toLowerCase());
+          if (!match) {
+            existingUsers.push(defaultUser);
+          } else {
+            match.email = defaultUser.email;
+            match.fullName = defaultUser.fullName;
+          }
+        }
+        const rawTrainees = Array.isArray(parsed.trainees) ? parsed.trainees : [];
+        let vaultTrainees = [];
+        try {
+          if (fs3.existsSync(VAULT_FILE)) {
+            const rawVault = JSON.parse(fs3.readFileSync(VAULT_FILE, "utf-8"));
+            if (Array.isArray(rawVault)) vaultTrainees = rawVault;
+          }
+        } catch (e) {
+          console.warn("[DB] Non-critical vault read notice:", e);
+        }
+        const combinedTraineesList = [...rawTrainees];
+        const localIdSet = new Set(rawTrainees.map((t) => t.id));
+        for (const vt of vaultTrainees) {
+          if (vt && vt.id && !localIdSet.has(vt.id)) {
+            combinedTraineesList.push(vt);
+            localIdSet.add(vt.id);
+          }
+        }
+        const coursesList = Array.isArray(parsed.courses) && parsed.courses.length > 0 ? parsed.courses : initialData.courses;
+        const normalizedTrainees = combinedTraineesList.map((t) => {
+          const fin = calculateTraineeFeeAndFinancials(t, coursesList);
+          return {
+            ...t,
+            ...fin
           };
-        } else {
-          if (options.trainees) {
-            this.data.trainees = [];
-            this.data.pointTransactions = [];
-            this.data.attendance = [];
-            this.data.examResults = [];
-            this.data.certificates = [];
-            this.data.traineeScreenshots = [];
-          }
-          if (options.payments) {
-            this.data.payments = [];
-          }
-          if (options.expenses) {
-            this.data.expenses = [];
-          }
-          if (options.treasuryNet) {
-            this.data.payments = [];
-            this.data.expenses = [];
-            this.data.trainerSettlements = [];
-          }
-          if (options.trainers) {
-            this.data.trainers = [];
-            this.data.trainerSettlements = [];
-          }
-          if (options.courses) {
-            this.data.courses = [];
-            this.data.programs = [];
-            this.data.groups = [];
-          }
-          if (options.attendance) {
-            this.data.attendance = [];
-          }
-          if (options.exams) {
-            this.data.exams = [];
-            this.data.questions = [];
-            this.data.examResults = [];
-          }
-          if (options.auditLogs) {
-            this.data.auditLogs = [];
+        });
+        return {
+          ...initialData,
+          ...parsed,
+          branches: parsed.branches && parsed.branches.length > 0 ? parsed.branches : initialData.branches,
+          trainees: this.deduplicateTrainees(normalizedTrainees.length > 0 ? normalizedTrainees : initialData.trainees),
+          trainers: parsed.trainers && parsed.trainers.length > 0 ? parsed.trainers : initialData.trainers,
+          courses: parsed.courses && parsed.courses.length > 0 ? parsed.courses : initialData.courses,
+          groups: parsed.groups && parsed.groups.length > 0 ? parsed.groups : initialData.groups,
+          attendance: parsed.attendance && parsed.attendance.length > 0 ? parsed.attendance : initialData.attendance || [],
+          certificateTemplates: parsed.certificateTemplates && parsed.certificateTemplates.length > 0 ? parsed.certificateTemplates : initialData.certificateTemplates,
+          exams: parsed.exams && parsed.exams.length > 0 ? parsed.exams : initialData.exams,
+          questions: parsed.questions && parsed.questions.length > 0 ? parsed.questions : initialData.questions,
+          pointTransactions: parsed.pointTransactions && parsed.pointTransactions.length > 0 ? parsed.pointTransactions : initialData.pointTransactions,
+          certificates: parsed.certificates && parsed.certificates.length > 0 ? parsed.certificates : initialData.certificates,
+          trainerAttestations: parsed.trainerAttestations || [],
+          portalMessages: Array.isArray(parsed.portalMessages) ? parsed.portalMessages : [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          homeworkSubmissions: Array.isArray(parsed.homeworkSubmissions) ? parsed.homeworkSubmissions : [],
+          badges: Array.isArray(parsed.badges) ? parsed.badges : [],
+          schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
+          session_attendance_records: Array.isArray(parsed.session_attendance_records) ? parsed.session_attendance_records : [],
+          sessionGrades: Array.isArray(parsed.sessionGrades) ? parsed.sessionGrades : [],
+          users: existingUsers,
+          settings: {
+            ...initialData.settings,
+            ...parsed.settings || {},
+            email: parsed.settings?.email !== void 0 ? parsed.settings.email : "info@success-center.eg",
+            address: parsed.settings?.address !== void 0 ? parsed.settings.address : "\u062C\u0645\u0647\u0648\u0631\u064A\u0629 \u0645\u0635\u0631 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+            vodafoneCash: !parsed.settings?.vodafoneCash || parsed.settings.vodafoneCash === "01012345678" ? "01001500686" : parsed.settings.vodafoneCash,
+            instapay: !parsed.settings?.instapay || parsed.settings.instapay === "nagah@instapay" ? "m_bkeet@instapay" : parsed.settings.instapay,
+            phone: !parsed.settings?.phone || parsed.settings.phone === "01012345678" ? "01001500686" : parsed.settings.phone,
+            primaryPhone: !parsed.settings?.primaryPhone || parsed.settings.primaryPhone === "01012345678" ? "01001500686" : parsed.settings.primaryPhone,
+            rolePermissions: parsed.settings?.rolePermissions?.length ? parsed.settings.rolePermissions : initialData.settings.rolePermissions
+          },
+          pointRules: parsed.pointRules?.length ? parsed.pointRules : defaultPointRules
+        };
+      }
+    } catch (err) {
+      console.warn("[DB] Error loading database, falling back to initialData:", err);
+    }
+    return JSON.parse(JSON.stringify(initialData));
+  }
+  getData() {
+    return this.data;
+  }
+  startTransaction() {
+    return JSON.parse(JSON.stringify(this.data));
+  }
+  commitTransaction(txData) {
+    this.data = txData;
+    this.saveDataDirect(this.data);
+  }
+  async save() {
+    return await this.saveDataDirect(this.data, false, true);
+  }
+  async saveImmediate() {
+    return await this.saveDataDirect(this.data, true, true);
+  }
+  async saveLocalOnly() {
+    return await this.saveDataDirect(this.data, true, true);
+  }
+  async saveWithCloudSync() {
+    return await this.saveDataDirect(this.data, true, false);
+  }
+  async saveDataDirect(data, immediate = false, skipCloudSync = false) {
+    this.lastLocalMutationTime = Date.now();
+    if (!skipCloudSync) {
+      this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, this.lastLocalMutationTime);
+      if (data?.settings) {
+        data.settings._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+      }
+    }
+    if (this.saveTimeout) {
+      clearTimeout(this.saveTimeout);
+      this.saveTimeout = null;
+    }
+    try {
+      this.ensureDataDir();
+      try {
+        optimizeEmbeddedMediaInObject(data, 4096);
+      } catch (mediaErr) {
+        console.warn("[DB] Media extraction notice:", mediaErr);
+      }
+      const jsonStr = JSON.stringify(data, null, 2);
+      const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+      const tempFile = `${DB_FILE}.${uniqueSuffix}`;
+      fs3.writeFileSync(tempFile, jsonStr, "utf-8");
+      fs3.renameSync(tempFile, DB_FILE);
+      try {
+        const tempBackup = `${BACKUP_FILE}.${uniqueSuffix}`;
+        fs3.writeFileSync(tempBackup, jsonStr, "utf-8");
+        fs3.renameSync(tempBackup, BACKUP_FILE);
+      } catch (err) {
+        console.warn("[DB] Non-critical BACKUP_FILE write notice:", err);
+      }
+      try {
+        if (Array.isArray(data.trainees) && data.trainees.length > 0) {
+          const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
+          fs3.writeFileSync(tempVault, JSON.stringify(data.trainees, null, 2), "utf-8");
+          fs3.renameSync(tempVault, VAULT_FILE);
+        }
+      } catch (err) {
+        console.warn("[DB] Non-critical VAULT_FILE write notice:", err);
+      }
+      try {
+        const now = /* @__PURE__ */ new Date();
+        const dateStr = now.toISOString().slice(0, 13).replace("T", "_");
+        const rotateFile = path3.join(BACKUPS_DIR, `backup_${dateStr}.json`);
+        fs3.writeFileSync(rotateFile, jsonStr, "utf-8");
+        const oldSnapshots = fs3.readdirSync(BACKUPS_DIR).filter((f) => /^backup_.*\.json$/.test(f)).sort().reverse();
+        for (const stale of oldSnapshots.slice(3)) {
+          try {
+            fs3.unlinkSync(path3.join(BACKUPS_DIR, stale));
+          } catch {
           }
         }
-        this.saveDataDirect(this.data);
-        this.recalculateTraineeRankings();
-        this.recalculateTrainerFinances();
+      } catch (err) {
+        console.warn("[DB] Non-critical rotating backup write notice:", err);
       }
+    } catch (err) {
+      console.warn("[DB] Note: saveDataDirect could not persist to local disk (stateless/read-only environment):", err);
+    }
+    if (skipCloudSync) {
+      return;
+    }
+    try {
+      await saveFullDbToFirestore(data, immediate, true);
+    } catch (err) {
+      console.warn("[DB] Firestore sync non-fatal warning:", err);
+    }
+  }
+  logAudit(log) {
+    const newLog = {
+      ...log,
+      id: "log-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
     };
-    db = new DatabaseManager();
-  }
-});
-
-// server/systemQuotaService.ts
-var systemQuotaService_exports = {};
-__export(systemQuotaService_exports, {
-  fetchLiveVercelUsage: () => fetchLiveVercelUsage,
-  getSystemQuotaStatus: () => getSystemQuotaStatus,
-  recordSystemInvocation: () => recordSystemInvocation
-});
-function recordSystemInvocation() {
-  totalInvocations++;
-  const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-  if (today !== lastResetDate) {
-    lastResetDate = today;
-    dailyInvocations = 0;
-  }
-  dailyInvocations++;
-}
-async function fetchLiveVercelUsage(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && cachedVercelData && now - lastVercelFetchTime < 6e4) {
-    return cachedVercelData;
-  }
-  const dbData = db.getData() || {};
-  const settings = dbData.settings || {};
-  const token = (process.env.VERCEL_TOKEN || process.env.VERCEL_API_TOKEN || settings.vercelApiToken || settings.vercelConfig?.token || "").trim();
-  const projectId = (process.env.VERCEL_PROJECT_ID || settings.vercelProjectId || settings.vercelConfig?.projectId || "nagah-training-center").trim();
-  const teamId = (process.env.VERCEL_TEAM_ID || settings.vercelTeamId || settings.vercelConfig?.teamId || "").trim();
-  const defaultUsage = {
-    connected: false,
-    tokenConfigured: Boolean(token),
-    source: "telemetry_estimation",
-    projectName: projectId || "nagah-training-center",
-    deploymentStatus: "READY",
-    billingPeriod: {
-      start: new Date(Date.now() - 15 * 864e5).toISOString(),
-      end: new Date(Date.now() + 15 * 864e5).toISOString(),
-      resetDateFormatted: "\u062A\u062A\u062C\u062F\u062F \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0639\u0644\u0649 \u0641\u064A\u0631\u0633\u064A\u0627\u0644",
-      daysRemaining: 15,
-      hoursRemaining: 12
-    },
-    metrics: {
-      bandwidthUsedGB: Number((totalInvocations * 45e-5).toFixed(2)),
-      bandwidthLimitGB: 100,
-      bandwidthPercentage: Number((totalInvocations * 45e-5 / 100 * 100).toFixed(2)),
-      bandwidthRemainingGB: Math.max(0, Number((100 - totalInvocations * 45e-5).toFixed(2))),
-      executionUsedGBHours: Number((totalInvocations * 15e-5).toFixed(2)),
-      executionLimitGBHours: 100,
-      executionPercentage: Number((totalInvocations * 15e-5 / 100 * 100).toFixed(2)),
-      executionRemainingGBHours: Math.max(0, Number((100 - totalInvocations * 15e-5).toFixed(2))),
-      invocationsUsed: totalInvocations,
-      invocationsLimit: 1e5,
-      invocationsPercentage: Number((totalInvocations / 1e5 * 100).toFixed(2)),
-      invocationsRemaining: Math.max(0, 1e5 - totalInvocations)
+    this.data.auditLogs.unshift(newLog);
+    if (this.data.auditLogs.length > 2e3) {
+      this.data.auditLogs = this.data.auditLogs.slice(0, 2e3);
     }
-  };
-  if (!token) {
-    cachedVercelData = defaultUsage;
-    lastVercelFetchTime = now;
-    return defaultUsage;
+    this.saveLocalOnly().catch(() => {
+    });
   }
-  try {
-    const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
-    const projectUrl = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${teamParam}`;
-    const projectRes = await fetch(projectUrl, {
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json"
-      }
-    });
-    let deploymentStatus = "READY";
-    let latestUrl = "";
-    let projectName = projectId;
-    if (projectRes.ok) {
-      const pJson = await projectRes.json();
-      projectName = pJson.name || projectId;
-      latestUrl = pJson.targets?.production?.url ? `https://${pJson.targets.production.url}` : "";
-      const readyState = pJson.targets?.production?.readyState;
-      if (readyState === "READY") deploymentStatus = "READY";
-      else if (readyState === "ERROR") deploymentStatus = "ERROR";
-      else if (readyState === "BUILDING") deploymentStatus = "BUILDING";
-      else if (readyState === "INITIALIZING") deploymentStatus = "INITIALIZING";
-      else if (pJson.paused) deploymentStatus = "PAUSED";
-    }
-    const usageUrl = `https://api.vercel.com/v2/usage${teamParam}`;
-    const usageRes = await fetch(usageUrl, {
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json"
-      }
-    });
-    let bwGB = 0;
-    let execGBH = 0;
-    let invUsed = totalInvocations;
-    let periodStart = new Date(Date.now() - 15 * 864e5).toISOString();
-    let periodEnd = new Date(Date.now() + 15 * 864e5).toISOString();
-    if (usageRes.ok) {
-      const uJson = await usageRes.json();
-      if (uJson.period?.start && uJson.period?.end) {
-        periodStart = uJson.period.start;
-        periodEnd = uJson.period.end;
-      }
-      if (uJson.bandwidth?.value !== void 0) {
-        bwGB = Number((uJson.bandwidth.value / (1024 * 1024 * 1024)).toFixed(2));
-      }
-      if (uJson.serverlessFunctionExecution?.value !== void 0) {
-        execGBH = Number(uJson.serverlessFunctionExecution.value.toFixed(2));
-      }
-      if (uJson.edgeMiddlewareInvocations?.value !== void 0 || uJson.serverlessFunctionInvocations?.value !== void 0) {
-        invUsed = (uJson.serverlessFunctionInvocations?.value || 0) + (uJson.edgeMiddlewareInvocations?.value || 0);
-      }
-    }
-    const endMs = new Date(periodEnd).getTime();
-    const diffMs = Math.max(0, endMs - now);
-    const daysRemaining = Math.floor(diffMs / 864e5);
-    const hoursRemaining = Math.floor(diffMs % 864e5 / 36e5);
-    const endFormatted = new Date(periodEnd).toLocaleDateString("ar-EG", {
-      day: "numeric",
-      month: "long",
-      year: "numeric"
-    });
-    const result = {
-      connected: true,
-      tokenConfigured: true,
-      source: "official_api",
-      projectName,
-      projectId,
-      deploymentStatus,
-      latestDeploymentUrl: latestUrl,
-      billingPeriod: {
-        start: periodStart,
-        end: periodEnd,
-        resetDateFormatted: `\u062A\u062A\u062C\u062F\u062F \u0627\u0644\u0643\u0648\u062A\u0627 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u064A\u0648\u0645 ${endFormatted} (\u0645\u062A\u0628\u0642\u064A ${daysRemaining} \u064A\u0648\u0645 \u0648 ${hoursRemaining} \u0633\u0627\u0639\u0629)`,
-        daysRemaining,
-        hoursRemaining
-      },
-      metrics: {
-        bandwidthUsedGB: bwGB,
-        bandwidthLimitGB: 100,
-        bandwidthPercentage: Number((bwGB / 100 * 100).toFixed(2)),
-        bandwidthRemainingGB: Math.max(0, Number((100 - bwGB).toFixed(2))),
-        executionUsedGBHours: execGBH,
-        executionLimitGBHours: 100,
-        executionPercentage: Number((execGBH / 100 * 100).toFixed(2)),
-        executionRemainingGBHours: Math.max(0, Number((100 - execGBH).toFixed(2))),
-        invocationsUsed: invUsed,
-        invocationsLimit: 1e5,
-        invocationsPercentage: Number((invUsed / 1e5 * 100).toFixed(2)),
-        invocationsRemaining: Math.max(0, 1e5 - invUsed)
-      }
+  addNotification(notification) {
+    const newNotif = {
+      ...notification,
+      id: "notif-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      read: false
     };
-    cachedVercelData = result;
-    lastVercelFetchTime = now;
-    return result;
-  } catch (err) {
-    console.warn("[SystemQuotaService] Vercel API query warning:", err?.message || err);
-    defaultUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Vercel API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
-    cachedVercelData = defaultUsage;
-    lastVercelFetchTime = now;
-    return defaultUsage;
+    this.data.notifications.unshift(newNotif);
+    if (this.data.notifications.length > 100) {
+      this.data.notifications = this.data.notifications.slice(0, 100);
+    }
+    this.saveLocalOnly().catch(() => {
+    });
   }
-}
-async function getSystemQuotaStatus(forceRefresh = false) {
-  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
-  const mem = process.memoryUsage();
-  const firestoreRaw = getFirestoreQuotaMetrics();
-  const now = /* @__PURE__ */ new Date();
-  const midnightUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
-  const diffMs = midnightUtc.getTime() - now.getTime();
-  const resetCountdownHours = Math.floor(diffMs / (1e3 * 60 * 60));
-  const resetCountdownMinutes = Math.floor(diffMs % (1e3 * 60 * 60) / (1e3 * 60));
-  const firestoreMetrics = {
-    ...firestoreRaw,
-    resetCountdownHours,
-    resetCountdownMinutes,
-    storageUsageNote: "\u0633\u0639\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0643\u0641\u064A \u0644\u0623\u0643\u062B\u0631 \u0645\u0646 50,000 \u0637\u0627\u0644\u0628"
-  };
-  const cloudRunProd = "https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app";
-  const cloudRunDev = "https://ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app";
-  const vercelUsage = await fetchLiveVercelUsage(forceRefresh);
-  const response = {
-    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-    runtime: {
-      platform: isVercel ? "vercel" : process.env.K_SERVICE ? "cloudrun" : "development",
-      isVercel,
-      vercelEnv: process.env.VERCEL_ENV || "production",
-      vercelRegion: process.env.VERCEL_REGION || process.env.AWS_REGION || "europe-west2",
-      nodeVersion: process.version,
-      uptimeSeconds: Math.floor(process.uptime()),
-      memoryRssMB: Math.round(mem.rss / (1024 * 1024)),
-      heapUsedMB: Math.round(mem.heapUsed / (1024 * 1024))
-    },
-    firestore: firestoreMetrics,
-    vercel: vercelUsage,
-    vercelTelemetry: {
-      monthlyInvocationLimit: 1e5,
-      monthlyBandwidthLimitGB: 100,
-      monthlyExecutionLimitGBHours: 100,
-      estimatedInvocationsToday: dailyInvocations,
-      totalTrackedInvocations: totalInvocations,
-      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 \u0641\u064A\u0631\u0633\u064A\u0627\u0644 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 (Hobby Plan) \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0648\u0644\u064A\u0633 \u0623\u0648\u0644 \u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0645\u064A\u0644\u0627\u062F\u064A.",
-      commonBlockReasons: [
-        {
-          code: "402_PAYMENT_REQUIRED",
-          reason: "\u062A\u062C\u0627\u0648\u0632 \u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0623\u0648 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A (GB-Hours)",
-          solution: "\u0627\u0644\u062F\u062E\u0648\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Vercel \u062B\u0645 \u0627\u0644\u0646\u0642\u0631 \u0639\u0644\u0649 Unpause Deployment \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0631\u0627\u0628\u0637 Cloud Run \u0627\u0644\u0628\u062F\u064A\u0644 \u0641\u0648\u0631\u0627\u064B."
-        },
-        {
-          code: "DEPLOYMENT_PAUSED",
-          reason: "\u0625\u064A\u0642\u0627\u0641 \u0645\u0624\u0642\u062A \u064A\u062F\u0648\u064A \u0623\u0648 \u0628\u0633\u0628\u0628 \u062A\u0646\u0628\u064A\u0647 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0643\u0648\u062A\u0627 \u0627\u0644\u0645\u0627\u0644\u064A",
-          solution: "\u0627\u0641\u062A\u062D \u0645\u0634\u0631\u0648\u0639\u0643 \u0639\u0644\u0649 vercel.com -> Settings -> Domains / Deployments \u0648\u0627\u0636\u063A\u0637 Resume."
-        },
-        {
-          code: "FUNCTION_INVOCATION_TIMEOUT",
-          reason: "\u0627\u0633\u062A\u063A\u0631\u0627\u0642 \u0627\u0644\u062F\u0648\u0627\u0644 \u0627\u0644\u062E\u0627\u062F\u0645\u0629 \u0623\u0643\u062B\u0631 \u0645\u0646 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D (10 \u062B\u0648\u0627\u0646\u064D)",
-          solution: "\u062A\u0645 \u062A\u062D\u0633\u064A\u0646 vercel.json \u0648\u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u0645\u0624\u0642\u062A Stale-While-Revalidate \u0644\u062A\u0642\u0644\u064A\u0635 \u0645\u062F\u0629 \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0625\u0644\u0649 \u0623\u062C\u0632\u0627\u0621 \u0645\u0646 \u0627\u0644\u062B\u0627\u0646\u064A\u0629."
+  getPrefixForGradeOrCourse(gradeOrCourse) {
+    if (!gradeOrCourse) {
+      return this.data.settings.traineeCodePrefix || "A";
+    }
+    const clean = String(gradeOrCourse).trim();
+    const prefixes = this.data.settings.gradePrefixes || {};
+    if (prefixes[clean]) return prefixes[clean];
+    const norm = clean.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
+    if (norm.includes("\u0627\u0639\u062F\u0627\u062F\u064A") || norm.includes("prep") || norm.includes("ictp") || norm.includes("ict-p") || norm.includes("p1") || norm.includes("p2") || norm.includes("p3")) {
+      if (norm.includes("\u0627\u0648\u0644") || norm.includes("1") || norm.includes("p1")) return "D";
+      if (norm.includes("\u062B\u0627\u0646\u064A") || norm.includes("\u062A\u0627\u0646\u064A") || norm.includes("2") || norm.includes("p2")) return "E";
+      if (norm.includes("\u062B\u0627\u0644\u062B") || norm.includes("\u062A\u0627\u0644\u062A") || norm.includes("3") || norm.includes("p3")) return "F";
+      return "D";
+    }
+    if (norm.includes("\u062B\u0627\u0646\u0648\u064A") || norm.includes("sec") || norm.includes("icts") || norm.includes("ict-s") || norm.includes("s1") || norm.includes("s2") || norm.includes("s3")) {
+      if (norm.includes("\u0627\u0648\u0644") || norm.includes("1") || norm.includes("s1") || norm.includes("sec1")) return "G";
+      if (norm.includes("\u062B\u0627\u0646\u064A") || norm.includes("\u062A\u0627\u0646\u064A") || norm.includes("2") || norm.includes("s2") || norm.includes("sec2")) return "H";
+      if (norm.includes("\u062B\u0627\u0644\u062B") || norm.includes("\u062A\u0627\u0644\u062A") || norm.includes("3") || norm.includes("s3") || norm.includes("sec3")) return "I";
+      return "G";
+    }
+    if (norm.includes("\u0631\u0627\u0628\u0639") || norm.includes("\u0631\u0627\u0628\u0639\u0647") || norm.includes("4\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A4") || norm.includes("ict4") || norm.includes("grade4") || norm.includes("primary4") || norm === "4" || norm === "\u0635\u06414" || norm.includes("\u0627\u0644\u0631\u0627\u0628\u0639")) return "A";
+    if (norm.includes("\u062E\u0627\u0645\u0633") || norm.includes("\u062E\u0627\u0645\u0633\u0647") || norm.includes("5\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A5") || norm.includes("ict5") || norm.includes("grade5") || norm.includes("primary5") || norm === "5" || norm === "\u0635\u06415" || norm.includes("\u0627\u0644\u062E\u0627\u0645\u0633")) return "B";
+    if (norm.includes("\u0633\u0627\u062F\u0633") || norm.includes("\u0633\u0627\u062F\u0633\u0647") || norm.includes("\u0633\u0627\u062A\u0647") || norm.includes("6\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A6") || norm.includes("ict6") || norm.includes("grade6") || norm.includes("primary6") || norm === "6" || norm === "\u0635\u06416" || norm.includes("\u0627\u0644\u0633\u0627\u062F\u0633")) return "C";
+    for (const [k, v] of Object.entries(prefixes)) {
+      const kNorm = k.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
+      if (kNorm === norm) {
+        return v;
+      }
+    }
+    return this.data.settings.traineeCodePrefix || "A";
+  }
+  getNextTraineeCode(prefixOrGrade, groupId) {
+    console.log("[DB] getNextTraineeCode: prefixOrGrade=", prefixOrGrade, "groupId=", groupId);
+    let p = "A";
+    if (prefixOrGrade && prefixOrGrade.length === 1 && /[A-Za-z0-9\u0600-\u06FF]/.test(prefixOrGrade)) {
+      p = prefixOrGrade.toUpperCase();
+    } else if (prefixOrGrade) {
+      p = this.getPrefixForGradeOrCourse(prefixOrGrade);
+    } else {
+      p = this.data.settings.traineeCodePrefix || "A";
+    }
+    const len = this.data.settings.autoCodeLength || 3;
+    const usedCodes = /* @__PURE__ */ new Set();
+    const usedNums = /* @__PURE__ */ new Set();
+    const regex = new RegExp(`^${p}-?(\\d+)$`, "i");
+    for (const t of this.data.trainees || []) {
+      if (t && t.code) {
+        const c = String(t.code).trim().toUpperCase();
+        usedCodes.add(c);
+        const match = c.match(regex);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (!isNaN(num)) usedNums.add(num);
         }
-      ]
-    },
-    liveMirrors: {
-      cloudRunProduction: cloudRunProd,
-      cloudRunDevelopment: cloudRunDev,
-      recommendedStudentUrl: cloudRunProd,
-      isAlwaysOnline: true
-    },
-    actions: {
-      howToUnpauseVercel: [
-        "1. \u0627\u062F\u062E\u0644 \u0639\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 \u0641\u064A\u0631\u0633\u064A\u0627\u0644 https://vercel.com \u0648\u0627\u0641\u062A\u062D \u0645\u0634\u0631\u0648\u0639 nagah-training-center.",
-        '2. \u0625\u0630\u0627 \u0638\u0647\u0631 \u0634\u0631\u064A\u0637 \u0623\u0635\u0641\u0631 \u0623\u0648 \u0623\u062D\u0645\u0631 \u0645\u0643\u062A\u0648\u0628 \u0639\u0644\u064A\u0647 "Deployment Paused" \u0623\u0648 "Usage Limit Exceeded"\u060C \u0627\u0636\u063A\u0637 \u0639\u0644\u0649 \u0632\u0631 "Unpause" \u0623\u0648 "Resume".',
-        '3. \u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629 \u0627\u0644\u0645\u0643\u062A\u0648\u0628 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 "Usage" (\u0645\u062B\u0644\u0627\u064B: Resets on Oct 14).',
-        "4. \u0623\u0639\u062F \u0646\u0634\u0631 \u0627\u0644\u0643\u0648\u062F (Redeploy) \u0645\u0646 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0628\u0648\u064A\u0628 Deployments -> Redeploy."
-      ],
-      howToReduceVercelQuota: [
-        "\u062A\u0645 \u0636\u0628\u0637 \u0627\u0644\u0643\u0627\u0634 (Cache-Control) \u0644\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u062B\u0627\u0628\u062A\u0629 \u0648\u0627\u0644\u0635\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0628\u0646\u0633\u0628\u0629 95%.",
-        "\u062A\u0645 \u062A\u0641\u0639\u064A\u0644 \u0642\u0631\u0627\u0621\u0629 \u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0628\u062F\u0644\u0627\u064B \u0645\u0646 \u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062A\u0643\u0631\u0631\u0629.",
-        "\u062A\u0645 \u062A\u0632\u0648\u064A\u062F\u0643 \u0628\u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u062D\u0627\u0628\u0629 \u0627\u0644\u0645\u0633\u062A\u0642\u0644 (Cloud Run) \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644 24/7 \u062F\u0648\u0646 \u0623\u064A \u0642\u064A\u0648\u062F \u0639\u0644\u0649 \u0639\u062F\u062F \u0627\u0644\u0637\u0644\u0627\u0628."
-      ]
-    }
-  };
-  try {
-    const curDb = db.getData();
-    if (curDb) {
-      if (!curDb.settings) curDb.settings = {};
-      curDb.settings.lastQuotaSnapshot = {
-        updatedAt: response.timestamp,
-        firestoreReadsToday: firestoreMetrics.readsToday,
-        firestoreWritesToday: firestoreMetrics.writesToday,
-        firestoreReadsRemaining: firestoreMetrics.remaining.reads,
-        vercelBandwidthUsedGB: vercelUsage.metrics.bandwidthUsedGB,
-        vercelExecutionUsedGBHours: vercelUsage.metrics.executionUsedGBHours,
-        vercelInvocationsUsed: vercelUsage.metrics.invocationsUsed,
-        vercelResetDate: vercelUsage.billingPeriod?.resetDateFormatted,
-        deploymentStatus: vercelUsage.deploymentStatus
-      };
-      if (!Array.isArray(curDb.quotaAudit)) {
-        curDb.quotaAudit = [];
       }
-      curDb.quotaAudit.push({
-        timestamp: response.timestamp,
-        reads: firestoreMetrics.readsToday,
-        writes: firestoreMetrics.writesToday,
-        vercelInvocations: vercelUsage.metrics.invocationsUsed
+    }
+    const freedList = this.data.freedTraineeCodes || [];
+    if (groupId && Array.isArray(freedList)) {
+      const groupFreed = freedList.find(
+        (f) => f && f.code && f.groupId === groupId && (f.prefix?.toUpperCase() === p || f.code.toUpperCase().startsWith(p)) && !usedCodes.has(f.code.toUpperCase())
+      );
+      if (groupFreed) {
+        console.log("[DB] getNextTraineeCode: Reusing group freed code=", groupFreed.code);
+        return groupFreed.code.toUpperCase();
+      }
+    }
+    if (Array.isArray(freedList)) {
+      const prefixFreed = freedList.find(
+        (f) => f && f.code && (f.prefix?.toUpperCase() === p || f.code.toUpperCase().startsWith(p)) && !usedCodes.has(f.code.toUpperCase())
+      );
+      if (prefixFreed) {
+        console.log("[DB] getNextTraineeCode: Reusing prefix freed code=", prefixFreed.code);
+        return prefixFreed.code.toUpperCase();
+      }
+    }
+    let candidateNum = 1;
+    while (usedNums.has(candidateNum)) {
+      candidateNum++;
+    }
+    let candidate = `${p}${String(candidateNum).padStart(len, "0")}`;
+    while (usedCodes.has(candidate.toUpperCase())) {
+      candidateNum++;
+      candidate = `${p}${String(candidateNum).padStart(len, "0")}`;
+    }
+    console.log("[DB] getNextTraineeCode: allocated candidate=", candidate);
+    return candidate;
+  }
+  recalculateTraineeRankings() {
+    try {
+      if (!this.data.trainees || !Array.isArray(this.data.trainees)) return;
+      const validTrainees = this.data.trainees.filter((t) => t && t.id);
+      const sorted = [...validTrainees].sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0));
+      sorted.forEach((t, index) => {
+        const found = this.data.trainees.find((tr) => tr && tr.id === t.id);
+        if (found) {
+          found.ranking = index + 1;
+        }
       });
-      if (curDb.quotaAudit.length > 50) {
-        curDb.quotaAudit = curDb.quotaAudit.slice(-50);
+      this.saveLocalOnly().catch(() => {
+      });
+    } catch (err) {
+      console.warn("[DB] recalculateTraineeRankings notice:", err);
+    }
+  }
+  recalculateTrainerFinances(trainerId) {
+    try {
+      if (!this.data.trainers || !Array.isArray(this.data.trainers)) return;
+      const trainersToUpdate = trainerId ? this.data.trainers.filter((t) => t && t.id === trainerId) : this.data.trainers.filter((t) => Boolean(t && t.id));
+      const coursesList = Array.isArray(this.data.courses) ? this.data.courses : [];
+      const traineesList = Array.isArray(this.data.trainees) ? this.data.trainees : [];
+      const paymentsList = Array.isArray(this.data.payments) ? this.data.payments : [];
+      const settlementsList = Array.isArray(this.data.trainerSettlements) ? this.data.trainerSettlements : [];
+      for (const trainer of trainersToUpdate) {
+        if (!trainer || !trainer.id) continue;
+        const groupsList = Array.isArray(this.data.groups) ? this.data.groups : [];
+        const trainerGroups = groupsList.filter((g) => g && g.trainerId === trainer.id);
+        const trainerGroupIds = new Set(trainerGroups.map((g) => g.id));
+        const trainerGroupCourseIds = new Set(trainerGroups.map((g) => g.courseId).filter(Boolean));
+        const trainerCourses = coursesList.filter((c) => c && (c.trainerId === trainer.id || Array.isArray(trainer.courseIds) && trainer.courseIds.includes(c.id) || trainerGroupCourseIds.has(c.id)));
+        const courseIds = /* @__PURE__ */ new Set([...trainerCourses.map((c) => c.id), ...Array.from(trainerGroupCourseIds)]);
+        const directTrainerPayments = paymentsList.filter((p) => {
+          if (!p) return false;
+          if (p.trainerId === trainer.id) return true;
+          if (p.groupId && trainerGroupIds.has(p.groupId)) return true;
+          if (p.courseId && courseIds.has(p.courseId)) return true;
+          const trainee = traineesList.find((t) => t && t.id === p.traineeId);
+          if (trainee && trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
+          return false;
+        });
+        const totalPaymentsCollected = directTrainerPayments.reduce((sum, p) => sum + (Number(p?.amount) || 0), 0);
+        const rate = trainer.percentage !== void 0 ? Number(trainer.percentage) : trainer.commissionRate !== void 0 ? Number(trainer.commissionRate) : trainer.commissionValue !== void 0 ? Number(trainer.commissionValue) : trainerCourses[0]?.trainerPercentage || 50;
+        let totalEarned = 0;
+        if (trainer.commissionType === "fixed") {
+          totalEarned = Number(trainer.commissionValue || 0);
+        } else {
+          totalEarned = Math.round(totalPaymentsCollected * rate / 100);
+        }
+        const paid = settlementsList.filter((s) => s && s.trainerId === trainer.id).reduce((sum, s) => sum + (Number(s?.amount) || 0), 0);
+        trainer.totalEarned = totalEarned;
+        trainer.totalPaid = paid;
+        trainer.balanceDue = Math.max(0, totalEarned - paid);
+        trainer.remainingDues = trainer.balanceDue;
+      }
+      this.saveLocalOnly().catch(() => {
+      });
+    } catch (err) {
+      console.warn("[DB] recalculateTrainerFinances notice:", err);
+    }
+  }
+  getPasswordHash(userId) {
+    return userPasswordMap[userId];
+  }
+  setPassword(userId, plainText) {
+    userPasswordMap[userId] = hashPassword(plainText);
+  }
+  restore(snapshot) {
+    this.data = {
+      ...initialData,
+      ...snapshot
+    };
+    this.saveDataDirect(this.data);
+    this.recalculateTraineeRankings();
+    this.recalculateTrainerFinances();
+  }
+  recalculateAll() {
+    for (const trainee of this.data.trainees) {
+      const traineePayments = this.data.payments.filter((p) => p.traineeId === trainee.id);
+      const totalPaid = traineePayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+      trainee.paidAmount = totalPaid;
+      let fee = Number(trainee.feeAmount) || 0;
+      if (fee === 0) {
+        if (trainee.groupId) {
+          const grp = this.data.groups.find((g) => g.id === trainee.groupId);
+          if (grp && grp.feeAmount !== void 0 && grp.feeAmount !== null && Number(grp.feeAmount) > 0) {
+            fee = Number(grp.feeAmount);
+          }
+        }
+        if (fee === 0 && trainee.courseId) {
+          const crs = this.data.courses.find((c) => c.id === trainee.courseId);
+          if (crs && (crs.feeAmount || crs.price)) {
+            fee = Number(crs.feeAmount || crs.price);
+          }
+        }
+        if (fee === 0) {
+          fee = 500;
+        }
+        trainee.feeAmount = fee;
+      }
+      trainee.netAmount = Math.max(0, fee - (trainee.discountAmount || 0));
+      trainee.remainingAmount = Math.max(0, trainee.netAmount - trainee.paidAmount);
+      if (!trainee.courseIds) {
+        trainee.courseIds = trainee.courseId ? [trainee.courseId] : [];
+      } else if (trainee.courseIds.length > 0 && !trainee.courseId) {
+        trainee.courseId = trainee.courseIds?.[0];
       }
     }
-  } catch (e) {
+    this.recalculateTraineeRankings();
+    this.recalculateTrainerFinances();
   }
-  return response;
-}
-var totalInvocations, lastResetDate, dailyInvocations, cachedVercelData, lastVercelFetchTime;
-var init_systemQuotaService = __esm({
-  "server/systemQuotaService.ts"() {
-    init_firestoreStorage();
-    init_db();
-    totalInvocations = 0;
-    lastResetDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    dailyInvocations = 0;
-    cachedVercelData = null;
-    lastVercelFetchTime = 0;
+  resetData(options) {
+    if (options.fullReset) {
+      const currentUsers = this.data.users?.length ? this.data.users : initialData.users;
+      const currentBranches = this.data.branches?.length ? this.data.branches : initialData.branches;
+      const currentSettings = this.data.settings ? this.data.settings : initialData.settings;
+      const currentTemplates = this.data.certificateTemplates?.length ? this.data.certificateTemplates : initialData.certificateTemplates;
+      const currentPointRules = this.data.pointRules?.length ? this.data.pointRules : initialData.pointRules;
+      this.data = {
+        ...JSON.parse(JSON.stringify(initialData)),
+        users: currentUsers,
+        branches: currentBranches,
+        settings: currentSettings,
+        certificateTemplates: currentTemplates,
+        pointRules: currentPointRules,
+        trainees: [],
+        trainers: [],
+        courses: [],
+        programs: [],
+        groups: [],
+        attendance: [],
+        payments: [],
+        expenses: [],
+        trainerSettlements: [],
+        pointTransactions: [],
+        exams: [],
+        questions: [],
+        examResults: [],
+        interactiveSessions: [],
+        certificates: [],
+        notifications: initialData.notifications || []
+      };
+    } else {
+      if (options.trainees) {
+        this.data.trainees = [];
+        this.data.pointTransactions = [];
+        this.data.attendance = [];
+        this.data.examResults = [];
+        this.data.certificates = [];
+        this.data.traineeScreenshots = [];
+      }
+      if (options.payments) {
+        this.data.payments = [];
+      }
+      if (options.expenses) {
+        this.data.expenses = [];
+      }
+      if (options.treasuryNet) {
+        this.data.payments = [];
+        this.data.expenses = [];
+        this.data.trainerSettlements = [];
+      }
+      if (options.trainers) {
+        this.data.trainers = [];
+        this.data.trainerSettlements = [];
+      }
+      if (options.courses) {
+        this.data.courses = [];
+        this.data.programs = [];
+        this.data.groups = [];
+      }
+      if (options.attendance) {
+        this.data.attendance = [];
+      }
+      if (options.exams) {
+        this.data.exams = [];
+        this.data.questions = [];
+        this.data.examResults = [];
+      }
+      if (options.auditLogs) {
+        this.data.auditLogs = [];
+      }
+    }
+    this.saveDataDirect(this.data);
+    this.recalculateTraineeRankings();
+    this.recalculateTrainerFinances();
   }
-});
-
-// server/api-entry.ts
-import express3 from "express";
-import cors from "cors";
-
-// server/versionRouter.ts
-import { Router as Router2 } from "express";
+};
+var db = new DatabaseManager();
 
 // server/firebaseAdmin.ts
-init_db();
-import * as crypto3 from "crypto";
 function generateId() {
-  return crypto3.randomUUID().replace(/-/g, "").substring(0, 20);
+  return crypto4.randomUUID().replace(/-/g, "").substring(0, 20);
 }
 function getCollectionStore(collectionName) {
   const data = db.getData();
@@ -5523,14 +6368,21 @@ var AdminDbMock = class {
 };
 var adminDb = new AdminDbMock();
 
+// server/securityMiddleware.ts
+import crypto5 from "crypto";
+import fs4 from "fs";
+import path4 from "path";
+import os3 from "os";
+
 // server/data/index.ts
-init_db();
-init_firestoreStorage();
 function createRepo(key) {
   return {
     async getAll(forceFresh = false) {
       if (forceFresh) {
-        db.ensureHydrated(true).catch(() => {
+        await db.ensureHydrated(true).catch(() => {
+        });
+      } else if (!db.isHydrated()) {
+        await db.ensureHydrated(false).catch(() => {
         });
       }
       const memData = db.getData();
@@ -5608,17 +6460,26 @@ function createRepo(key) {
         if (key === "trainees" && Array.isArray(memData.trainees)) {
           memData.trainees = db.deduplicateTrainees(memData.trainees);
         }
-        db.saveImmediate();
-        const isServerless5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-        if (isServerless5) {
-          try {
-            await saveCollectionToFirestore(key, memData[key], true);
-          } catch (fsErr) {
-            console.warn(`[Repo ${key}] Serverless Firestore sync error:`, fsErr);
+        await db.saveLocalOnly();
+        try {
+          if (key === "trainees") {
+            await Promise.all([
+              syncTraineeDeltaToFirestore(fullItem),
+              syncTraineesBaseSnapshotToFirestore(memData.trainees)
+            ]);
+          } else if (key === "payments") {
+            await syncPaymentDeltaToFirestore(fullItem);
+          } else if (key === "pointTransactions") {
+            await syncPointsDeltaToFirestore([], [fullItem]);
+          } else if (key === "attendance") {
+            await syncAttendanceDeltaToFirestore([fullItem]);
+          } else if (key === "examResults") {
+            await syncGradesDeltaToFirestore({ examResults: [fullItem] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
-        } else {
-          saveCollectionToFirestore(key, memData[key], true).catch(() => {
-          });
+        } catch (fsErr) {
+          console.warn(`[Repo ${key}] Firestore delta create sync notice:`, fsErr);
         }
       }
       return fullItem;
@@ -5634,17 +6495,29 @@ function createRepo(key) {
         const idx = list.findIndex((i) => i.id === docId);
         if (idx >= 0) list[idx] = updatedItem;
         else list.push(updatedItem);
-        db.saveImmediate();
-        const isServerless5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-        if (isServerless5) {
-          try {
-            await saveCollectionToFirestore(key, memData[key], true);
-          } catch (fsErr) {
-            console.warn(`[Repo ${key}] Serverless Firestore sync error:`, fsErr);
+        await db.saveLocalOnly();
+        try {
+          if (key === "trainees") {
+            const onlyPointsKeys = Object.keys(updates || {}).every((k) => ["totalPoints", "points", "updatedAt"].includes(k));
+            if (onlyPointsKeys) {
+              await syncPointsDeltaToFirestore([updatedItem], []);
+            } else {
+              await Promise.all([
+                syncTraineeDeltaToFirestore(updatedItem),
+                syncTraineesBaseSnapshotToFirestore(memData.trainees)
+              ]);
+            }
+          } else if (key === "payments") {
+            await syncPaymentDeltaToFirestore(updatedItem);
+          } else if (key === "attendance") {
+            await syncAttendanceDeltaToFirestore([updatedItem]);
+          } else if (key === "examResults") {
+            await syncGradesDeltaToFirestore({ examResults: [updatedItem] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
-        } else {
-          saveCollectionToFirestore(key, memData[key], true).catch(() => {
-          });
+        } catch (fsErr) {
+          console.warn(`[Repo ${key}] Firestore delta update sync notice:`, fsErr);
         }
       }
       return updatedItem;
@@ -5655,17 +6528,19 @@ function createRepo(key) {
         const list = memData[key];
         const idx = list.findIndex((i) => i.id === id);
         if (idx >= 0) list.splice(idx, 1);
-        db.saveImmediate();
-        const isServerless5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-        if (isServerless5) {
-          try {
-            await saveCollectionToFirestore(key, memData[key], true);
-          } catch (fsErr) {
-            console.warn(`[Repo ${key}] Serverless Firestore sync error:`, fsErr);
+        await db.saveLocalOnly();
+        try {
+          if (key === "payments") {
+            await syncPaymentDeltaToFirestore(void 0, id);
+          } else if (key === "attendance") {
+            await syncAttendanceDeltaToFirestore([], [id]);
+          } else if (key === "examResults") {
+            await syncGradesDeltaToFirestore({ deletedExamResultIds: [id] });
+          } else {
+            await db.markCollectionsDirty([key]);
           }
-        } else {
-          saveCollectionToFirestore(key, memData[key], true).catch(() => {
-          });
+        } catch (fsErr) {
+          console.warn(`[Repo ${key}] Firestore delta delete sync notice:`, fsErr);
         }
       }
       return true;
@@ -5708,8 +6583,14 @@ var DeviceCommandRepo = createRepo("deviceCommands");
 var ComputerLabRepo = createRepo("computerLabs");
 var InteractiveSessionRepo = createRepo("interactiveSessions");
 var TraineeScreenshotRepo = createRepo("traineeScreenshots");
+var TraineeEvaluationRepo = createRepo("traineeEvaluations");
+var OwnerWithdrawalRepo = createRepo("ownerWithdrawals");
 var SettingRepo = {
   async get() {
+    if (!db.isHydrated()) {
+      await db.ensureHydrated(false).catch(() => {
+      });
+    }
     return db.getData().settings || {};
   },
   async update(updates) {
@@ -5717,7 +6598,8 @@ var SettingRepo = {
     const finalSettings = { ...current, ...updates };
     const data = db.getData();
     data.settings = finalSettings;
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["settings"]);
     return finalSettings;
   }
 };
@@ -5739,53 +6621,237 @@ var AuditLogRepo = {
 };
 
 // server/securityMiddleware.ts
-function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
-  const roleHeader = req.headers["x-user-role"];
-  const userIdHeader = req.headers["x-user-id"];
-  const branchIdHeader = req.headers["x-branch-id"];
-  const trainerIdHeader = req.headers["x-trainer-id"];
-  const traineeIdHeader = req.headers["x-trainee-id"];
-  let role = roleHeader || "super_admin";
-  let userId = userIdHeader || "system-admin";
-  let branchId = branchIdHeader || "all";
-  let trainerId = trainerIdHeader || void 0;
-  let traineeId = traineeIdHeader || void 0;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.substring(7);
-    if (token.includes("trainer")) {
-      role = "trainer";
-    } else if (token.includes("manager")) {
-      role = "branch_manager";
-      branchId = "branch-1";
-    } else if (token.includes("student")) {
-      role = "student";
-    } else if (token.includes("parent")) {
-      role = "parent";
-    } else if (token.includes("fallback_admin") || token.includes("jwt_mock")) {
-      role = "super_admin";
+function loadOrCreateSessionSecret() {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 24) {
+    return process.env.SESSION_SECRET;
+  }
+  const secretCandidates = [
+    path4.join(process.cwd(), "data", ".session_secret"),
+    path4.join(os3.tmpdir(), "nagah_session_secret")
+  ];
+  for (const p of secretCandidates) {
+    try {
+      if (fs4.existsSync(p)) {
+        const existing = fs4.readFileSync(p, "utf-8").trim();
+        if (existing.length >= 32) return existing;
+      }
+    } catch {
     }
   }
-  req.user = {
-    id: userId,
-    username: userId,
-    role,
-    branchId,
-    trainerId,
-    traineeId,
-    fullName: "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645"
+  const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+  let projectSeed = "booming-list-379600:ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
+  try {
+    const cfgPath = path4.join(process.cwd(), "firebase-applet-config.json");
+    if (fs4.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs4.readFileSync(cfgPath, "utf-8"));
+      if (cfg?.projectId && cfg?.firestoreDatabaseId) {
+        projectSeed = `${cfg.projectId}:${cfg.firestoreDatabaseId}:${cfg.appId || ""}`;
+      }
+    }
+  } catch {
+  }
+  const generated = isServerlessRuntime ? crypto5.createHmac("sha256", `nagah_serverless_hmac_v1:${process.env.ADMIN_PASSCODE || "2026"}`).update(projectSeed).digest("hex") + crypto5.createHmac("sha256", projectSeed).update(`nagah_salt_v2:${process.env.VERCEL_PROJECT_ID || "nagah"}`).digest("hex") : crypto5.randomBytes(48).toString("hex");
+  for (const p of secretCandidates) {
+    try {
+      const dir = path4.dirname(p);
+      if (!fs4.existsSync(dir)) fs4.mkdirSync(dir, { recursive: true });
+      fs4.writeFileSync(p, generated, { mode: 384 });
+      break;
+    } catch {
+    }
+  }
+  return generated;
+}
+var SESSION_SECRET = loadOrCreateSessionSecret();
+var TOKEN_TTL_MS = 1e3 * 60 * 60 * 24 * 14;
+function toBase64Url(str) {
+  return Buffer.from(str, "utf8").toString("base64url");
+}
+function fromBase64Url(b64) {
+  return Buffer.from(b64, "base64url").toString("utf8");
+}
+function normalizeRole(role) {
+  const r = String(role || "").toLowerCase().trim();
+  if (r === "super_admin" || r === "admin" || r === "general_manager") return "super_admin";
+  if (r === "branch_manager") return "branch_manager";
+  if (r === "admin_staff") return "admin_staff";
+  if (r === "accountant") return "accountant";
+  if (r === "receptionist") return "receptionist";
+  if (r === "trainer") return "trainer";
+  if (r === "student" || r === "trainee") return "student";
+  if (r === "parent") return "parent";
+  return "student";
+}
+function signSessionToken(user) {
+  const now = Date.now();
+  const payload = {
+    id: String(user.id || ""),
+    username: String(user.username || user.id || ""),
+    role: normalizeRole(user.role),
+    branchId: user.branchId || "all",
+    trainerId: user.trainerId || void 0,
+    traineeId: user.traineeId || void 0,
+    allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : void 0,
+    fullName: user.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+    iat: now,
+    exp: now + TOKEN_TTL_MS
   };
+  const encodedPayload = toBase64Url(JSON.stringify(payload));
+  const sig = crypto5.createHmac("sha256", SESSION_SECRET).update(`nagah_v1.${encodedPayload}`).digest("base64url");
+  return `nagah_v1.${encodedPayload}.${sig}`;
+}
+function verifySessionToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "nagah_v1") return null;
+  const [, encodedPayload, providedSig] = parts;
+  const expectedSig = crypto5.createHmac("sha256", SESSION_SECRET).update(`nagah_v1.${encodedPayload}`).digest("base64url");
+  try {
+    const a = Buffer.from(providedSig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto5.timingSafeEqual(a, b)) {
+      return null;
+    }
+    const parsed = JSON.parse(fromBase64Url(encodedPayload));
+    if (!parsed || typeof parsed !== "object") return null;
+    if (typeof parsed.exp === "number" && Date.now() > parsed.exp) {
+      return null;
+    }
+    return {
+      id: String(parsed.id || ""),
+      username: String(parsed.username || parsed.id || ""),
+      role: normalizeRole(parsed.role),
+      branchId: parsed.branchId || "all",
+      trainerId: parsed.trainerId,
+      traineeId: parsed.traineeId,
+      allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : void 0,
+      fullName: parsed.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645"
+    };
+  } catch {
+    return null;
+  }
+}
+function authMiddleware(req, _res, next) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.substring(7).trim();
+    const verified = verifySessionToken(token);
+    if (verified) {
+      req.user = verified;
+    }
+  }
   next();
+}
+function requireAuth(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      error: "\u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u062E\u062F\u0645\u0629 (401 Unauthorized)"
+    });
+  }
+  return next();
 }
 function requireRole(allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B" });
+      return res.status(401).json({
+        success: false,
+        error: "401 Unauthorized: \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B"
+      });
     }
-    if (allowedRoles.includes("all") || allowedRoles.includes(req.user.role)) {
+    const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
+    if (normalizedAllowed.includes("all") || req.user.role === "super_admin" || normalizedAllowed.includes(req.user.role)) {
       return next();
     }
-    return res.status(403).json({ success: false, error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0631\u062F" });
+    return res.status(403).json({
+      success: false,
+      error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0631\u062F"
+    });
+  };
+}
+var STAFF_ROLES = ["super_admin", "admin", "branch_manager", "admin_staff", "accountant", "receptionist", "trainer"];
+var ADMIN_FINANCE_ROLES = ["super_admin", "admin", "branch_manager", "accountant"];
+function isStaffUser(req) {
+  return Boolean(req.user && STAFF_ROLES.includes(req.user.role));
+}
+function requirePortalOrStaff(expectedRole, getTargetId) {
+  return (req, res, next) => {
+    const user = req.user;
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        error: "401 Unauthorized: \u0627\u0646\u062A\u0647\u062A \u062C\u0644\u0633\u0629 \u0627\u0644\u0628\u0648\u0627\u0628\u0629\u060C \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B"
+      });
+    }
+    if (STAFF_ROLES.includes(user.role) && user.role !== "trainer") {
+      return next();
+    }
+    if (user.role === "trainer" && expectedRole !== "trainer") {
+      return next();
+    }
+    if (user.role !== expectedRole) {
+      return res.status(403).json({
+        success: false,
+        error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0633\u0627\u0628"
+      });
+    }
+    const targetId = getTargetId ? String(getTargetId(req) || "").trim() : "";
+    if (targetId) {
+      if (expectedRole === "student") {
+        const owns = user.traineeId === targetId || user.id === targetId || user.username.toLowerCase() === targetId.toLowerCase() || Boolean(user.allowedTraineeIds?.includes(targetId));
+        if (!owns) {
+          return res.status(403).json({
+            success: false,
+            error: "403 Forbidden: \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u062A\u0639\u062F\u064A\u0644 \u0623\u0648 \u0639\u0631\u0636 \u0628\u064A\u0627\u0646\u0627\u062A \u0637\u0627\u0644\u0628 \u0622\u062E\u0631"
+          });
+        }
+      } else if (expectedRole === "parent") {
+        const owns = user.traineeId === targetId || Boolean(user.allowedTraineeIds?.includes(targetId));
+        if (!owns) {
+          return res.status(403).json({
+            success: false,
+            error: "403 Forbidden: \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u062D\u0633\u0627\u0628 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u062D\u0627\u0644\u064A"
+          });
+        }
+      } else if (expectedRole === "trainer") {
+        const owns = user.trainerId === targetId || user.id === targetId || user.username.toLowerCase() === targetId.toLowerCase();
+        if (!owns) {
+          return res.status(403).json({
+            success: false,
+            error: "403 Forbidden: \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062F\u0631\u0628 \u0622\u062E\u0631"
+          });
+        }
+      }
+    }
+    return next();
+  };
+}
+function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1e3) {
+  const buckets = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket?.remoteAddress || "unknown";
+    const key = `${req.path}:${ip}`;
+    const now = Date.now();
+    const existing = buckets.get(key);
+    if (!existing || now > existing.resetAt) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      if (buckets.size > 2e3) {
+        for (const [k, v] of buckets.entries()) {
+          if (now > v.resetAt) buckets.delete(k);
+        }
+      }
+      return next();
+    }
+    existing.count += 1;
+    if (existing.count > maxRequests) {
+      const retrySec = Math.max(1, Math.ceil((existing.resetAt - now) / 1e3));
+      res.setHeader("Retry-After", String(retrySec));
+      return res.status(429).json({
+        success: false,
+        error: `\u062A\u0645 \u062A\u062C\u0627\u0648\u0632 \u0639\u062F\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627. \u064A\u0631\u062C\u0649 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631 ${retrySec} \u062B\u0627\u0646\u064A\u0629 \u0648\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B.`
+      });
+    }
+    return next();
   };
 }
 function sanitizeTraineeDTO(trainee, role) {
@@ -5839,7 +6905,7 @@ async function runDataIntegrityAudit() {
       }
       if (t.birthDate) {
         const birthYear = new Date(t.birthDate).getFullYear();
-        const currentYear = 2026;
+        const currentYear = (/* @__PURE__ */ new Date()).getFullYear();
         const age = currentYear - birthYear;
         const gradeName = (t.grade || "").toLowerCase();
         if (gradeName.includes("\u0627\u0644\u0631\u0627\u0628\u0639") && (age < 8 || age > 13) || gradeName.includes("\u0627\u0644\u062B\u0627\u0646\u0648\u064A") && age < 13) {
@@ -5861,7 +6927,6 @@ async function runDataIntegrityAudit() {
         remainingAmount: remaining
       });
     }
-    console.log(`[DataIntegrityAudit] Completed: Total=${trainees.length}, Valid=${validCount}, Test=${testCount}, NeedsReview=${reviewCount}, FinancialDiscrepancies=${financialDiscrepancies}`);
     return {
       total: trainees.length,
       validCount,
@@ -5875,11 +6940,7 @@ async function runDataIntegrityAudit() {
   }
 }
 
-// server/routes.ts
-init_firestoreStorage();
-
 // server/registerLogic.ts
-init_firestoreStorage();
 function resolveGradePrefix(gradeOrCourse) {
   if (!gradeOrCourse) return "A";
   const clean = String(gradeOrCourse).trim();
@@ -6214,24 +7275,21 @@ async function handlePublicTrainerRegister(req, res) {
 
 // server/routes.ts
 import express2 from "express";
-import os3 from "os";
-import fs4 from "fs";
-import path4 from "path";
+import os5 from "os";
+import fs6 from "fs";
+import path6 from "path";
+import crypto7 from "crypto";
 
 // server/migrationRoutes.ts
 import { Router } from "express";
 
 // server/migrationService.ts
-import fs3 from "fs";
-import path3 from "path";
-import crypto4 from "crypto";
-import os2 from "os";
+import fs5 from "fs";
+import path5 from "path";
+import crypto6 from "crypto";
+import os4 from "os";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
-init_db();
-
-// server/data/phase2b.ts
-init_db();
 
 // src/domain/studentCodeEngine.ts
 function formatStudentCode(letter, sequenceNumber) {
@@ -6565,14 +7623,14 @@ async function executeDatabaseImport(data, mode = "merge", options) {
 var isServerless3 = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
-var DATA_BASE_DIR = isServerless3 ? path3.join(os2.tmpdir(), "nagah_data") : path3.join(process.cwd(), "data");
-var MIGRATION_DIR = isServerless3 ? path3.join(os2.tmpdir(), "nagah_migration") : path3.join(process.cwd(), "migration-package");
-var BACKUPS_DIR2 = path3.join(DATA_BASE_DIR, "backups");
-var HISTORY_FILE = path3.join(BACKUPS_DIR2, "backup_history.json");
+var DATA_BASE_DIR = isServerless3 ? path5.join(os4.tmpdir(), "nagah_data") : path5.join(process.cwd(), "data");
+var MIGRATION_DIR = isServerless3 ? path5.join(os4.tmpdir(), "nagah_migration") : path5.join(process.cwd(), "migration-package");
+var BACKUPS_DIR2 = path5.join(DATA_BASE_DIR, "backups");
+var HISTORY_FILE = path5.join(BACKUPS_DIR2, "backup_history.json");
 function ensureDirectory(dir) {
   try {
-    if (!fs3.existsSync(dir)) {
-      fs3.mkdirSync(dir, { recursive: true });
+    if (!fs5.existsSync(dir)) {
+      fs5.mkdirSync(dir, { recursive: true });
     }
   } catch (err) {
     console.warn(`[MigrationService] Notice: Could not create directory ${dir}:`, err);
@@ -6584,10 +7642,10 @@ var MigrationService = class {
     ensureDirectory(BACKUPS_DIR2);
   }
   static getDeltaSyncHistory() {
-    const filePath = path3.join(process.cwd(), "server", "data", "delta_sync_history.json");
-    if (fs3.existsSync(filePath)) {
+    const filePath = path5.join(process.cwd(), "server", "data", "delta_sync_history.json");
+    if (fs5.existsSync(filePath)) {
       try {
-        return JSON.parse(fs3.readFileSync(filePath, "utf8"));
+        return JSON.parse(fs5.readFileSync(filePath, "utf8"));
       } catch (e) {
       }
     }
@@ -6599,8 +7657,8 @@ var MigrationService = class {
   }
   static saveDeltaSyncHistory(historyData) {
     try {
-      const filePath = path3.join(process.cwd(), "server", "data", "delta_sync_history.json");
-      fs3.writeFileSync(filePath, JSON.stringify(historyData, null, 2), "utf8");
+      const filePath = path5.join(process.cwd(), "server", "data", "delta_sync_history.json");
+      fs5.writeFileSync(filePath, JSON.stringify(historyData, null, 2), "utf8");
     } catch (err) {
       console.warn("[MigrationService] saveDeltaSyncHistory notice (read-only filesystem):", err);
     }
@@ -6608,24 +7666,24 @@ var MigrationService = class {
   static getHistory() {
     this.ensureDirs();
     let history = [];
-    if (fs3.existsSync(HISTORY_FILE)) {
+    if (fs5.existsSync(HISTORY_FILE)) {
       try {
-        history = JSON.parse(fs3.readFileSync(HISTORY_FILE, "utf8"));
+        history = JSON.parse(fs5.readFileSync(HISTORY_FILE, "utf8"));
       } catch {
         history = [];
       }
     }
-    if (fs3.existsSync(BACKUPS_DIR2)) {
-      const files = fs3.readdirSync(BACKUPS_DIR2).filter((f) => f.endsWith(".json") && f !== "backup_history.json");
+    if (fs5.existsSync(BACKUPS_DIR2)) {
+      const files = fs5.readdirSync(BACKUPS_DIR2).filter((f) => f.endsWith(".json") && f !== "backup_history.json");
       const existingFilenames = new Set(history.map((h) => h.filename));
       for (const file of files) {
         if (!existingFilenames.has(file)) {
-          const fullPath = path3.join(BACKUPS_DIR2, file);
-          const stat = fs3.statSync(fullPath);
+          const fullPath = path5.join(BACKUPS_DIR2, file);
+          const stat = fs5.statSync(fullPath);
           try {
-            const content = fs3.readFileSync(fullPath, "utf8");
+            const content = fs5.readFileSync(fullPath, "utf8");
             const parsed = JSON.parse(content);
-            const sha256 = crypto4.createHash("sha256").update(content).digest("hex").substring(0, 16);
+            const sha256 = crypto6.createHash("sha256").update(content).digest("hex").substring(0, 16);
             const traineesCount = Array.isArray(parsed.trainees) ? parsed.trainees.length : Array.isArray(parsed.students) ? parsed.students.length : 0;
             history.push({
               id: `bk-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
@@ -6661,7 +7719,7 @@ var MigrationService = class {
       const history = this.getHistory();
       const filtered = history.filter((h) => h.id !== entry.id && h.filename !== entry.filename);
       filtered.unshift(entry);
-      fs3.writeFileSync(HISTORY_FILE, JSON.stringify(filtered.slice(0, 50), null, 2), "utf8");
+      fs5.writeFileSync(HISTORY_FILE, JSON.stringify(filtered.slice(0, 50), null, 2), "utf8");
     } catch (err) {
       console.warn("[MigrationService] recordHistoryEntry notice (read-only filesystem):", err);
     }
@@ -7356,7 +8414,7 @@ var MigrationService = class {
     };
     pkgFolder.file("manifest.json", JSON.stringify(manifest, null, 2));
     const zipBuffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
-    const checksum = `sha256:${crypto4.createHash("sha256").update(zipBuffer).digest("hex").substring(0, 16)}`;
+    const checksum = `sha256:${crypto6.createHash("sha256").update(zipBuffer).digest("hex").substring(0, 16)}`;
     this.recordHistoryEntry({
       id: `mig-${Date.now().toString(36)}`,
       filename,
@@ -7586,7 +8644,7 @@ var MigrationService = class {
     };
     pkgFolder.file("manifest.json", JSON.stringify(manifest, null, 2));
     const zipBuffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
-    const checksum = `sha256:${crypto4.createHash("sha256").update(zipBuffer).digest("hex")}`;
+    const checksum = `sha256:${crypto6.createHash("sha256").update(zipBuffer).digest("hex")}`;
     historyObj.lastSyncId = batchId;
     historyObj.lastSyncTimestamp = now.getTime();
     historyObj.history.push({
@@ -7612,11 +8670,11 @@ var MigrationService = class {
     const dateFormatted = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
     const filename = `nagah_full_backup_${dateFormatted}.json`;
     const jsonStr = JSON.stringify(rawData, null, 2);
-    const checksum = `sha256:${crypto4.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
+    const checksum = `sha256:${crypto6.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
     this.ensureDirs();
-    const filePath = path3.join(BACKUPS_DIR2, filename);
+    const filePath = path5.join(BACKUPS_DIR2, filename);
     try {
-      fs3.writeFileSync(filePath, jsonStr, "utf8");
+      fs5.writeFileSync(filePath, jsonStr, "utf8");
     } catch (err) {
       console.warn("[MigrationService] buildFullBackup file write notice (read-only filesystem):", err);
     }
@@ -7766,7 +8824,7 @@ var MigrationService = class {
       });
     }
     const jsonStr = JSON.stringify(data);
-    const checksum = `sha256:${crypto4.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
+    const checksum = `sha256:${crypto6.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
     return {
       isValid: score >= 70,
       score: Math.max(0, score),
@@ -7829,22 +8887,22 @@ var MigrationService = class {
     let groups = [];
     let trainers = [];
     try {
-      const sRaw = fs3.readFileSync(path3.join(pkgDir, "01-students", "students.json"), "utf8");
+      const sRaw = fs5.readFileSync(path5.join(pkgDir, "01-students", "students.json"), "utf8");
       students = JSON.parse(sRaw);
     } catch {
     }
     try {
-      const cRaw = fs3.readFileSync(path3.join(pkgDir, "07-courses", "courses-raw.json"), "utf8");
+      const cRaw = fs5.readFileSync(path5.join(pkgDir, "07-courses", "courses-raw.json"), "utf8");
       courses = JSON.parse(cRaw);
     } catch {
     }
     try {
-      const gRaw = fs3.readFileSync(path3.join(pkgDir, "08-groups", "groups-raw.json"), "utf8");
+      const gRaw = fs5.readFileSync(path5.join(pkgDir, "08-groups", "groups-raw.json"), "utf8");
       groups = JSON.parse(gRaw);
     } catch {
     }
     try {
-      const tRaw = fs3.readFileSync(path3.join(pkgDir, "02-trainers", "trainers.json"), "utf8");
+      const tRaw = fs5.readFileSync(path5.join(pkgDir, "02-trainers", "trainers.json"), "utf8");
       trainers = JSON.parse(tRaw);
     } catch {
     }
@@ -8187,9 +9245,6 @@ migrationRouter.get("/legacy-export-json", async (req, res) => {
     res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 JSON: " + err.message });
   }
 });
-
-// server/routes.ts
-init_db();
 
 // server/gemini.ts
 import { GoogleGenAI, Type } from "@google/genai";
@@ -9456,6 +10511,31 @@ var GEMINI_MODEL_CASCADE = [
   "gemini-2.5-pro",
   "gemini-flash-latest"
 ];
+var ttsCache = /* @__PURE__ */ new Map();
+var MAX_TTS_CACHE_ITEMS = 300;
+var textGenCache = /* @__PURE__ */ new Map();
+var MAX_TEXT_CACHE_ITEMS = 400;
+var totalAiRequests = 0;
+var cachedAiHits = 0;
+var ttsRequests = 0;
+var cachedTtsHits = 0;
+var lastAiCallTimestamp = 0;
+function getAiQuotaMetrics() {
+  const totalCalls = totalAiRequests + ttsRequests;
+  const totalCached = cachedAiHits + cachedTtsHits;
+  const savingsPct = totalCalls > 0 ? Math.round(totalCached / totalCalls * 100) : 0;
+  return {
+    totalAiCalls: totalCalls,
+    cachedHits: totalCached,
+    liveCalls: totalCalls - totalCached,
+    savingsPercentage: savingsPct,
+    ttsCacheSize: ttsCache.size,
+    textCacheSize: textGenCache.size,
+    lastCall: lastAiCallTimestamp ? new Date(lastAiCallTimestamp).toISOString() : null,
+    smartFallbackActive: true,
+    status: "OPTIMIZED"
+  };
+}
 function createWavFromPcm(pcmData, sampleRate = 24e3, numChannels = 1, bitsPerSample = 16) {
   if (pcmData.length >= 12 && pcmData.toString("ascii", 0, 4) === "RIFF" && pcmData.toString("ascii", 8, 12) === "WAVE") {
     return pcmData;
@@ -9480,13 +10560,27 @@ function createWavFromPcm(pcmData, sampleRate = 24e3, numChannels = 1, bitsPerSa
   return Buffer.concat([header, pcmData]);
 }
 async function generateGeminiSpeechAudio(params) {
+  ttsRequests++;
+  const voice = params.voiceName || "Puck";
+  const cleanText = (params.text || "").trim();
+  const cacheKey = `${voice}:::${cleanText}:::${params.promptStyle || ""}`;
+  if (ttsCache.has(cacheKey)) {
+    cachedTtsHits++;
+    const item = ttsCache.get(cacheKey);
+    return {
+      success: true,
+      audioBase64: item.audioBase64,
+      mimeType: item.mimeType,
+      cached: true
+    };
+  }
   if (!process.env.GEMINI_API_KEY) {
     return { success: false, error: "GEMINI_API_KEY is not configured" };
   }
+  lastAiCallTimestamp = Date.now();
   const ai = getAI();
-  const voice = params.voiceName || "Puck";
   const prompt = params.promptStyle ? `${params.promptStyle}
-${params.text}` : `\u0627\u0646\u0637\u0642 \u0647\u0630\u0647 \u0627\u0644\u0639\u0628\u0627\u0631\u0629 \u0628\u0635\u0648\u062A \u0645\u0630\u064A\u0639 \u0625\u0630\u0627\u0639\u064A \u0645\u0635\u0631\u064A \u062D\u0645\u0627\u0633\u064A\u060C \u062F\u0627\u0641\u0626 \u0648\u0645\u0628\u0647\u062C \u0648\u0637\u0628\u064A\u0639\u064A \u062C\u062F\u0627\u064B \u0628\u0646\u0628\u0631\u0629 \u0627\u062D\u062A\u0641\u0627\u0644\u064A\u0629 \u062D\u0642\u064A\u0642\u064A\u0629 \u0648\u0628\u0644\u0647\u062C\u0629 \u0645\u0635\u0631\u064A\u0629 \u0623\u0635\u064A\u0644\u0629 \u0648\u0627\u0636\u062D\u0629: "${params.text}"`;
+${cleanText}` : `\u0627\u0646\u0637\u0642 \u0647\u0630\u0647 \u0627\u0644\u0639\u0628\u0627\u0631\u0629 \u0628\u0635\u0648\u062A \u0645\u0630\u064A\u0639 \u0625\u0630\u0627\u0639\u064A \u0645\u0635\u0631\u064A \u062D\u0645\u0627\u0633\u064A\u060C \u062F\u0627\u0641\u0626 \u0648\u0645\u0628\u0647\u062C \u0648\u0637\u0628\u064A\u0639\u064A \u062C\u062F\u0627\u064B \u0628\u0646\u0628\u0631\u0629 \u0627\u062D\u062A\u0641\u0627\u0644\u064A\u0629 \u062D\u0642\u064A\u0642\u064A\u0629 \u0648\u0628\u0644\u0647\u062C\u0629 \u0645\u0635\u0631\u064A\u0629 \u0623\u0635\u064A\u0644\u0629 \u0648\u0627\u0636\u062D\u0629: "${cleanText}"`;
   try {
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
@@ -9505,9 +10599,19 @@ ${params.text}` : `\u0627\u0646\u0637\u0642 \u0647\u0630\u0647 \u0627\u0644\u063
     if (rawData) {
       const rawBuf = Buffer.from(rawData, "base64");
       const wavBuf = createWavFromPcm(rawBuf, 24e3, 1, 16);
+      const resultBase64 = wavBuf.toString("base64");
+      if (ttsCache.size >= MAX_TTS_CACHE_ITEMS) {
+        const oldestKey = ttsCache.keys().next().value;
+        if (oldestKey) ttsCache.delete(oldestKey);
+      }
+      ttsCache.set(cacheKey, {
+        audioBase64: resultBase64,
+        mimeType: "audio/wav",
+        timestamp: Date.now()
+      });
       return {
         success: true,
-        audioBase64: wavBuf.toString("base64"),
+        audioBase64: resultBase64,
         mimeType: "audio/wav"
       };
     }
@@ -9754,6 +10858,7 @@ function generateSmartFallbackKnowledge(prompt) {
 * **\u0627\u0644\u062A\u0648\u062C\u064A\u0647 \u0627\u0644\u062A\u0631\u0628\u0648\u064A:** \u0627\u062D\u0631\u0635 \u062F\u0627\u0626\u0645\u0627\u064B \u0639\u0644\u0649 \u0645\u0631\u0627\u062C\u0639\u0629 \u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u0645\u0642\u0631\u0631\u0629 \u0644\u0635\u0641\u0643 \u0627\u0644\u062F\u0631\u0627\u0633\u064A \u0648\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0645\u0635\u0637\u0644\u062D\u0627\u062A \u0628\u0627\u0644\u0644\u063A\u062A\u064A\u0646 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0648\u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629 \u0644\u062A\u0631\u0633\u064A\u062E \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0627\u0644\u0631\u0642\u0645\u064A\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629.`;
 }
 async function generateWithModelCascade(params) {
+  totalAiRequests++;
   let extractedPrompt = "";
   try {
     if (params.contents && params.contents[0]?.parts && params.contents[0].parts[0]?.text) {
@@ -9761,7 +10866,14 @@ async function generateWithModelCascade(params) {
     }
   } catch (e) {
   }
+  const cacheKey = extractedPrompt.trim();
+  if (cacheKey && textGenCache.has(cacheKey)) {
+    cachedAiHits++;
+    const hit = textGenCache.get(cacheKey);
+    return { text: hit.text, modelUsed: `${hit.modelUsed} (cached)` };
+  }
   if (process.env.GEMINI_API_KEY) {
+    lastAiCallTimestamp = Date.now();
     const ai = getAI();
     for (const modelName of GEMINI_MODEL_CASCADE) {
       try {
@@ -9772,7 +10884,19 @@ async function generateWithModelCascade(params) {
         });
         const text = response.text;
         if (text && text.trim().length > 0) {
-          return { text: text.trim(), modelUsed: modelName };
+          const cleanResult = text.trim();
+          if (cacheKey && cacheKey.length < 800) {
+            if (textGenCache.size >= MAX_TEXT_CACHE_ITEMS) {
+              const oldest = textGenCache.keys().next().value;
+              if (oldest) textGenCache.delete(oldest);
+            }
+            textGenCache.set(cacheKey, {
+              text: cleanResult,
+              modelUsed: modelName,
+              timestamp: Date.now()
+            });
+          }
+          return { text: cleanResult, modelUsed: modelName };
         }
       } catch (err) {
         console.warn(`[Gemini Cascade] Model ${modelName} fallback check:`, err?.message || err);
@@ -12406,9 +13530,380 @@ languageLabRouter.get("/parent/:studentId", async (req, res) => {
   }
 });
 
+// server/systemQuotaService.ts
+var totalInvocations = 0;
+var lastResetDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+var dailyInvocations = 0;
+function recordSystemInvocation() {
+  totalInvocations++;
+  const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  if (today !== lastResetDate) {
+    lastResetDate = today;
+    dailyInvocations = 0;
+  }
+  dailyInvocations++;
+}
+var cachedVercelData = null;
+var lastVercelFetchTime = 0;
+async function fetchLiveVercelUsage(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedVercelData && now - lastVercelFetchTime < 6e4) {
+    return cachedVercelData;
+  }
+  const dbData = db.getData() || {};
+  const settings = dbData.settings || {};
+  const token = (process.env.VERCEL_TOKEN || process.env.VERCEL_API_TOKEN || settings.vercelApiToken || settings.vercelConfig?.token || "").trim();
+  const projectId = (process.env.VERCEL_PROJECT_ID || settings.vercelProjectId || settings.vercelConfig?.projectId || "nagah-training-center").trim();
+  const teamId = (process.env.VERCEL_TEAM_ID || settings.vercelTeamId || settings.vercelConfig?.teamId || "").trim();
+  const defaultUsage = {
+    connected: false,
+    tokenConfigured: Boolean(token),
+    source: "telemetry_estimation",
+    projectName: projectId || "nagah-training-center",
+    deploymentStatus: "READY",
+    billingPeriod: {
+      start: new Date(Date.now() - 15 * 864e5).toISOString(),
+      end: new Date(Date.now() + 15 * 864e5).toISOString(),
+      resetDateFormatted: "\u062A\u062A\u062C\u062F\u062F \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0639\u0644\u0649 \u0641\u064A\u0631\u0633\u064A\u0627\u0644",
+      daysRemaining: 15,
+      hoursRemaining: 12
+    },
+    metrics: {
+      bandwidthUsedGB: Number((totalInvocations * 45e-5).toFixed(2)),
+      bandwidthLimitGB: 100,
+      bandwidthPercentage: Number((totalInvocations * 45e-5 / 100 * 100).toFixed(2)),
+      bandwidthRemainingGB: Math.max(0, Number((100 - totalInvocations * 45e-5).toFixed(2))),
+      executionUsedGBHours: Number((totalInvocations * 15e-5).toFixed(2)),
+      executionLimitGBHours: 100,
+      executionPercentage: Number((totalInvocations * 15e-5 / 100 * 100).toFixed(2)),
+      executionRemainingGBHours: Math.max(0, Number((100 - totalInvocations * 15e-5).toFixed(2))),
+      invocationsUsed: totalInvocations,
+      invocationsLimit: 1e5,
+      invocationsPercentage: Number((totalInvocations / 1e5 * 100).toFixed(2)),
+      invocationsRemaining: Math.max(0, 1e5 - totalInvocations)
+    }
+  };
+  if (!token) {
+    cachedVercelData = defaultUsage;
+    lastVercelFetchTime = now;
+    return defaultUsage;
+  }
+  try {
+    const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+    const projectUrl = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${teamParam}`;
+    const projectRes = await fetch(projectUrl, {
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json"
+      }
+    });
+    let deploymentStatus = "READY";
+    let latestUrl = "";
+    let projectName = projectId;
+    if (projectRes.ok) {
+      const pJson = await projectRes.json();
+      projectName = pJson.name || projectId;
+      latestUrl = pJson.targets?.production?.url ? `https://${pJson.targets.production.url}` : "";
+      const readyState = pJson.targets?.production?.readyState;
+      if (readyState === "READY") deploymentStatus = "READY";
+      else if (readyState === "ERROR") deploymentStatus = "ERROR";
+      else if (readyState === "BUILDING") deploymentStatus = "BUILDING";
+      else if (readyState === "INITIALIZING") deploymentStatus = "INITIALIZING";
+      else if (pJson.paused) deploymentStatus = "PAUSED";
+    }
+    const usageUrl = `https://api.vercel.com/v2/usage${teamParam}`;
+    const usageRes = await fetch(usageUrl, {
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json"
+      }
+    });
+    let bwGB = 0;
+    let execGBH = 0;
+    let invUsed = totalInvocations;
+    let periodStart = new Date(Date.now() - 15 * 864e5).toISOString();
+    let periodEnd = new Date(Date.now() + 15 * 864e5).toISOString();
+    if (usageRes.ok) {
+      const uJson = await usageRes.json();
+      if (uJson.period?.start && uJson.period?.end) {
+        periodStart = uJson.period.start;
+        periodEnd = uJson.period.end;
+      }
+      if (uJson.bandwidth?.value !== void 0) {
+        bwGB = Number((uJson.bandwidth.value / (1024 * 1024 * 1024)).toFixed(2));
+      }
+      if (uJson.serverlessFunctionExecution?.value !== void 0) {
+        execGBH = Number(uJson.serverlessFunctionExecution.value.toFixed(2));
+      }
+      if (uJson.edgeMiddlewareInvocations?.value !== void 0 || uJson.serverlessFunctionInvocations?.value !== void 0) {
+        invUsed = (uJson.serverlessFunctionInvocations?.value || 0) + (uJson.edgeMiddlewareInvocations?.value || 0);
+      }
+    }
+    const endMs = new Date(periodEnd).getTime();
+    const diffMs = Math.max(0, endMs - now);
+    const daysRemaining = Math.floor(diffMs / 864e5);
+    const hoursRemaining = Math.floor(diffMs % 864e5 / 36e5);
+    const endFormatted = new Date(periodEnd).toLocaleDateString("ar-EG", {
+      day: "numeric",
+      month: "long",
+      year: "numeric"
+    });
+    const result = {
+      connected: true,
+      tokenConfigured: true,
+      source: "official_api",
+      projectName,
+      projectId,
+      deploymentStatus,
+      latestDeploymentUrl: latestUrl,
+      billingPeriod: {
+        start: periodStart,
+        end: periodEnd,
+        resetDateFormatted: `\u062A\u062A\u062C\u062F\u062F \u0627\u0644\u0643\u0648\u062A\u0627 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u064A\u0648\u0645 ${endFormatted} (\u0645\u062A\u0628\u0642\u064A ${daysRemaining} \u064A\u0648\u0645 \u0648 ${hoursRemaining} \u0633\u0627\u0639\u0629)`,
+        daysRemaining,
+        hoursRemaining
+      },
+      metrics: {
+        bandwidthUsedGB: bwGB,
+        bandwidthLimitGB: 100,
+        bandwidthPercentage: Number((bwGB / 100 * 100).toFixed(2)),
+        bandwidthRemainingGB: Math.max(0, Number((100 - bwGB).toFixed(2))),
+        executionUsedGBHours: execGBH,
+        executionLimitGBHours: 100,
+        executionPercentage: Number((execGBH / 100 * 100).toFixed(2)),
+        executionRemainingGBHours: Math.max(0, Number((100 - execGBH).toFixed(2))),
+        invocationsUsed: invUsed,
+        invocationsLimit: 1e5,
+        invocationsPercentage: Number((invUsed / 1e5 * 100).toFixed(2)),
+        invocationsRemaining: Math.max(0, 1e5 - invUsed)
+      }
+    };
+    cachedVercelData = result;
+    lastVercelFetchTime = now;
+    return result;
+  } catch (err) {
+    console.warn("[SystemQuotaService] Vercel API query warning:", err?.message || err);
+    defaultUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Vercel API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
+    cachedVercelData = defaultUsage;
+    lastVercelFetchTime = now;
+    return defaultUsage;
+  }
+}
+async function getSystemQuotaStatus(forceRefresh = false) {
+  const isVercel2 = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const mem = process.memoryUsage();
+  const firestoreRaw = getFirestoreQuotaMetrics();
+  const now = /* @__PURE__ */ new Date();
+  const midnightUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+  const diffMs = midnightUtc.getTime() - now.getTime();
+  const resetCountdownHours = Math.floor(diffMs / (1e3 * 60 * 60));
+  const resetCountdownMinutes = Math.floor(diffMs % (1e3 * 60 * 60) / (1e3 * 60));
+  const firestoreMetrics = {
+    ...firestoreRaw,
+    resetCountdownHours,
+    resetCountdownMinutes,
+    storageUsageNote: "\u0633\u0639\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0643\u0641\u064A \u0644\u0623\u0643\u062B\u0631 \u0645\u0646 50,000 \u0637\u0627\u0644\u0628"
+  };
+  const cloudRunProd = "https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app";
+  const cloudRunDev = "https://ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app";
+  const vercelUsage = await fetchLiveVercelUsage(forceRefresh);
+  const response = {
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    runtime: {
+      platform: isVercel2 ? "vercel" : process.env.K_SERVICE ? "cloudrun" : "development",
+      isVercel: isVercel2,
+      vercelEnv: process.env.VERCEL_ENV || "production",
+      vercelRegion: process.env.VERCEL_REGION || process.env.AWS_REGION || "europe-west2",
+      nodeVersion: process.version,
+      uptimeSeconds: Math.floor(process.uptime()),
+      memoryRssMB: Math.round(mem.rss / (1024 * 1024)),
+      heapUsedMB: Math.round(mem.heapUsed / (1024 * 1024))
+    },
+    firestore: firestoreMetrics,
+    geminiAi: getAiQuotaMetrics(),
+    vercel: vercelUsage,
+    vercelTelemetry: {
+      monthlyInvocationLimit: 1e5,
+      monthlyBandwidthLimitGB: 100,
+      monthlyExecutionLimitGBHours: 100,
+      estimatedInvocationsToday: dailyInvocations,
+      totalTrackedInvocations: totalInvocations,
+      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 \u0641\u064A\u0631\u0633\u064A\u0627\u0644 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 (Hobby Plan) \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0648\u0644\u064A\u0633 \u0623\u0648\u0644 \u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0645\u064A\u0644\u0627\u062F\u064A.",
+      commonBlockReasons: [
+        {
+          code: "402_PAYMENT_REQUIRED",
+          reason: "\u062A\u062C\u0627\u0648\u0632 \u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0623\u0648 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A (GB-Hours)",
+          solution: "\u0627\u0644\u062F\u062E\u0648\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Vercel \u062B\u0645 \u0627\u0644\u0646\u0642\u0631 \u0639\u0644\u0649 Unpause Deployment \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0631\u0627\u0628\u0637 Cloud Run \u0627\u0644\u0628\u062F\u064A\u0644 \u0641\u0648\u0631\u0627\u064B."
+        },
+        {
+          code: "DEPLOYMENT_PAUSED",
+          reason: "\u0625\u064A\u0642\u0627\u0641 \u0645\u0624\u0642\u062A \u064A\u062F\u0648\u064A \u0623\u0648 \u0628\u0633\u0628\u0628 \u062A\u0646\u0628\u064A\u0647 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0643\u0648\u062A\u0627 \u0627\u0644\u0645\u0627\u0644\u064A",
+          solution: "\u0627\u0641\u062A\u062D \u0645\u0634\u0631\u0648\u0639\u0643 \u0639\u0644\u0649 vercel.com -> Settings -> Domains / Deployments \u0648\u0627\u0636\u063A\u0637 Resume."
+        },
+        {
+          code: "FUNCTION_INVOCATION_TIMEOUT",
+          reason: "\u0627\u0633\u062A\u063A\u0631\u0627\u0642 \u0627\u0644\u062F\u0648\u0627\u0644 \u0627\u0644\u062E\u0627\u062F\u0645\u0629 \u0623\u0643\u062B\u0631 \u0645\u0646 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D (10 \u062B\u0648\u0627\u0646\u064D)",
+          solution: "\u062A\u0645 \u062A\u062D\u0633\u064A\u0646 vercel.json \u0648\u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u0645\u0624\u0642\u062A Stale-While-Revalidate \u0644\u062A\u0642\u0644\u064A\u0635 \u0645\u062F\u0629 \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0625\u0644\u0649 \u0623\u062C\u0632\u0627\u0621 \u0645\u0646 \u0627\u0644\u062B\u0627\u0646\u064A\u0629."
+        }
+      ]
+    },
+    liveMirrors: {
+      cloudRunProduction: cloudRunProd,
+      cloudRunDevelopment: cloudRunDev,
+      recommendedStudentUrl: cloudRunProd,
+      isAlwaysOnline: true
+    },
+    actions: {
+      howToUnpauseVercel: [
+        "1. \u0627\u062F\u062E\u0644 \u0639\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 \u0641\u064A\u0631\u0633\u064A\u0627\u0644 https://vercel.com \u0648\u0627\u0641\u062A\u062D \u0645\u0634\u0631\u0648\u0639 nagah-training-center.",
+        '2. \u0625\u0630\u0627 \u0638\u0647\u0631 \u0634\u0631\u064A\u0637 \u0623\u0635\u0641\u0631 \u0623\u0648 \u0623\u062D\u0645\u0631 \u0645\u0643\u062A\u0648\u0628 \u0639\u0644\u064A\u0647 "Deployment Paused" \u0623\u0648 "Usage Limit Exceeded"\u060C \u0627\u0636\u063A\u0637 \u0639\u0644\u0649 \u0632\u0631 "Unpause" \u0623\u0648 "Resume".',
+        '3. \u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629 \u0627\u0644\u0645\u0643\u062A\u0648\u0628 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 "Usage" (\u0645\u062B\u0644\u0627\u064B: Resets on Oct 14).',
+        "4. \u0623\u0639\u062F \u0646\u0634\u0631 \u0627\u0644\u0643\u0648\u062F (Redeploy) \u0645\u0646 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0628\u0648\u064A\u0628 Deployments -> Redeploy."
+      ],
+      howToReduceVercelQuota: [
+        "\u062A\u0645 \u0636\u0628\u0637 \u0627\u0644\u0643\u0627\u0634 (Cache-Control) \u0644\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u062B\u0627\u0628\u062A\u0629 \u0648\u0627\u0644\u0635\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0628\u0646\u0633\u0628\u0629 95%.",
+        "\u062A\u0645 \u062A\u0641\u0639\u064A\u0644 \u0642\u0631\u0627\u0621\u0629 \u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0628\u062F\u0644\u0627\u064B \u0645\u0646 \u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062A\u0643\u0631\u0631\u0629.",
+        "\u062A\u0645 \u062A\u0632\u0648\u064A\u062F\u0643 \u0628\u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u062D\u0627\u0628\u0629 \u0627\u0644\u0645\u0633\u062A\u0642\u0644 (Cloud Run) \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644 24/7 \u062F\u0648\u0646 \u0623\u064A \u0642\u064A\u0648\u062F \u0639\u0644\u0649 \u0639\u062F\u062F \u0627\u0644\u0637\u0644\u0627\u0628."
+      ]
+    }
+  };
+  try {
+    const curDb = db.getData();
+    if (curDb) {
+      if (!curDb.settings) curDb.settings = {};
+      curDb.settings.lastQuotaSnapshot = {
+        updatedAt: response.timestamp,
+        firestoreReadsToday: firestoreMetrics.readsToday,
+        firestoreWritesToday: firestoreMetrics.writesToday,
+        firestoreReadsRemaining: firestoreMetrics.remaining.reads,
+        vercelBandwidthUsedGB: vercelUsage.metrics.bandwidthUsedGB,
+        vercelExecutionUsedGBHours: vercelUsage.metrics.executionUsedGBHours,
+        vercelInvocationsUsed: vercelUsage.metrics.invocationsUsed,
+        vercelResetDate: vercelUsage.billingPeriod?.resetDateFormatted,
+        deploymentStatus: vercelUsage.deploymentStatus
+      };
+      if (!Array.isArray(curDb.quotaAudit)) {
+        curDb.quotaAudit = [];
+      }
+      curDb.quotaAudit.push({
+        timestamp: response.timestamp,
+        reads: firestoreMetrics.readsToday,
+        writes: firestoreMetrics.writesToday,
+        vercelInvocations: vercelUsage.metrics.invocationsUsed
+      });
+      if (curDb.quotaAudit.length > 50) {
+        curDb.quotaAudit = curDb.quotaAudit.slice(-50);
+      }
+    }
+  } catch (e) {
+  }
+  return response;
+}
+
 // server/routes.ts
-init_systemQuotaService();
 var apiRouter = express2.Router();
+var authRateLimiter = createRateLimiter(15, 5 * 60 * 1e3);
+var passcodeRateLimiter = createRateLimiter(10, 5 * 60 * 1e3);
+var portalAuthRateLimiter = createRateLimiter(20, 5 * 60 * 1e3);
+var FINANCE_OPS_ROLES = ["super_admin", "admin", "branch_manager", "accountant", "receptionist", "admin_staff"];
+function buildGroupScheduleSummary(group) {
+  if (!group) return [];
+  const daysArr = Array.isArray(group.scheduleDays) && group.scheduleDays.length > 0 ? group.scheduleDays : Array.isArray(group.days) ? group.days : [];
+  const timeText = [group.startTime, group.endTime].filter(Boolean).join(" - ") || group.timeSlot || group.time || "\u062D\u0633\u0628 \u062C\u062F\u0648\u0644 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629";
+  const roomName = group.roomName || group.labName || "\u0642\u0627\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628";
+  if (daysArr.length === 0) {
+    return [{
+      id: `grp-sch-${group.id}`,
+      title: `\u062D\u0635\u0629 ${group.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629"}`,
+      dayName: group.scheduleText || "\u0623\u0633\u0628\u0648\u0639\u064A\u0627\u064B",
+      startTime: timeText,
+      time: timeText,
+      room: roomName,
+      roomName,
+      status: "upcoming"
+    }];
+  }
+  return daysArr.map((day, idx) => ({
+    id: `grp-sch-${group.id}-${idx}`,
+    title: `\u062D\u0635\u0629 ${group.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629"}`,
+    dayName: day,
+    startTime: timeText,
+    time: `${day} - ${timeText}`,
+    room: roomName,
+    roomName,
+    status: "upcoming"
+  }));
+}
+function buildTraineeSessionSummary(traineeId, traineeCode) {
+  const data = db.getData();
+  const normCode = traineeCode ? String(traineeCode).trim().toLowerCase() : "";
+  const trainee = (data.trainees || []).find(
+    (t) => t.id === traineeId || normCode && t.code && String(t.code).trim().toLowerCase() === normCode
+  );
+  const tid = trainee?.id || traineeId;
+  const tCode = (trainee?.code || traineeCode || "").trim().toLowerCase();
+  const attRecords = (data.attendance || []).filter(
+    (a) => a.traineeId === tid || a.studentId === tid || a.student_id === tid || tCode && a.student_code && String(a.student_code).trim().toLowerCase() === tCode
+  ).sort((a, b) => String(b.date || b.recordedAt || "").localeCompare(String(a.date || a.recordedAt || "")));
+  const latestAttendance = attRecords[0] ? {
+    date: attRecords[0].date || "",
+    status: attRecords[0].status || "present",
+    notes: attRecords[0].notes || "",
+    groupId: attRecords[0].groupId || ""
+  } : null;
+  const gradeRecords = (Array.isArray(data.sessionGrades) ? data.sessionGrades : []).filter((g) => g.traineeId === tid).sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
+  const latestSessionGrade = gradeRecords[0] ? {
+    date: gradeRecords[0].date || "",
+    score: Number(gradeRecords[0].score || 0),
+    maxScore: Number(gradeRecords[0].maxScore || 10),
+    note: gradeRecords[0].note || "",
+    updatedAt: gradeRecords[0].updatedAt || ""
+  } : null;
+  const recentPointAwards = (data.pointTransactions || []).filter(
+    (pt) => pt.traineeId === tid || tCode && pt.traineeCode && String(pt.traineeCode).trim().toLowerCase() === tCode
+  ).sort((a, b) => new Date(b.createdAt || b.date || 0).getTime() - new Date(a.createdAt || a.date || 0).getTime()).slice(0, 10).map((pt) => ({
+    id: pt.id,
+    points: Number(pt.points || 0),
+    reason: pt.reason || "\u062A\u0645\u064A\u0632 \u0648\u062A\u0641\u0627\u0639\u0644 \u0641\u064A \u0627\u0644\u062D\u0635\u0629",
+    date: pt.createdAt || pt.date || "",
+    addedByUserName: pt.addedByUserName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631"
+  }));
+  const rawPts = Number(trainee?.totalPoints ?? trainee?.points ?? 0);
+  const totalTxPts = (data.pointTransactions || []).filter((pt) => pt.traineeId === tid).reduce((acc, cur) => acc + (Number(cur.points) || 0), 0);
+  return {
+    traineeId: tid,
+    totalPoints: Math.max(rawPts, totalTxPts),
+    latestAttendance,
+    latestSessionGrade,
+    recentPointAwards,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+apiRouter.use(authMiddleware);
+apiRouter.get("/portal/session-summary/:traineeId", requireAuth, (req, res) => {
+  const user = req.user;
+  const targetId = String(req.params.traineeId || "").trim();
+  if (!targetId) {
+    return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+  }
+  const allowed = isStaffUser(req) || user.role === "student" && (user.traineeId === targetId || user.id === targetId || Boolean(user.allowedTraineeIds?.includes(targetId))) || user.role === "parent" && (user.traineeId === targetId || Boolean(user.allowedTraineeIds?.includes(targetId)));
+  if (!allowed) {
+    return res.status(403).json({ success: false, error: "403 Forbidden: \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u0639\u0631\u0636 \u0645\u0644\u062E\u0635 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628" });
+  }
+  return res.json({
+    success: true,
+    summary: buildTraineeSessionSummary(targetId)
+  });
+});
+apiRouter.get("/media/:filename", (req, res) => {
+  const resolved = resolveSafeMediaFile(req.params.filename);
+  if (!resolved) {
+    return res.status(404).json({ error: "\u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+  }
+  res.setHeader("Content-Type", resolved.mimeType);
+  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  return res.sendFile(resolved.filePath);
+});
 apiRouter.use((req, res, next) => {
   recordSystemInvocation();
   next();
@@ -12438,7 +13933,7 @@ apiRouter.get("/health", (req, res) => {
     }
   });
 });
-apiRouter.get("/system/quota-status", async (req, res) => {
+apiRouter.get(["/system/quota-status", "/system/quota"], async (req, res) => {
   try {
     const forceRefresh = req.query.forceRefresh === "true" || req.query.fresh === "true";
     const status = await getSystemQuotaStatus(forceRefresh);
@@ -12455,7 +13950,7 @@ apiRouter.post("/system/quota-refresh", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/system/quota-config", async (req, res) => {
+apiRouter.post("/system/quota-config", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
     const { token, projectId, teamId } = req.body || {};
     const curDb = db.getData();
@@ -12474,22 +13969,115 @@ apiRouter.post("/system/quota-config", async (req, res) => {
     res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Vercel: " + err.message });
   }
 });
+apiRouter.get("/system/diagnostics", requireRole(STAFF_ROLES), (_req, res) => {
+  try {
+    const data = db.getData();
+    const dbFilePath = path6.join(process.cwd(), "data", "database.json");
+    const dbFileBytes = fs6.existsSync(dbFilePath) ? fs6.statSync(dbFilePath).size : 0;
+    const mediaStats = getMediaStorageStats();
+    const collections = Object.entries(data || {}).map(([key, val]) => {
+      const serialized = JSON.stringify(val ?? null);
+      const base64Count = (serialized.match(/data:image\/|data:audio\/|base64,/g) || []).length;
+      return {
+        name: key,
+        count: Array.isArray(val) ? val.length : val && typeof val === "object" ? Object.keys(val).length : 1,
+        bytes: serialized.length,
+        base64Count
+      };
+    }).sort((a, b) => b.bytes - a.bytes);
+    const trainees = Array.isArray(data?.trainees) ? data.trainees : [];
+    const seenCodes = /* @__PURE__ */ new Map();
+    const seenNames = /* @__PURE__ */ new Map();
+    let financialDiscrepancies = 0;
+    for (const t of trainees) {
+      const code = String(t.code || "").trim().toUpperCase();
+      const name = String(t.fullName || "").trim().replace(/\s+/g, " ");
+      if (code) seenCodes.set(code, (seenCodes.get(code) || 0) + 1);
+      if (name) seenNames.set(name, (seenNames.get(name) || 0) + 1);
+      const fee = Number(t.feeAmount) || 0;
+      const disc = Number(t.discountAmount) || 0;
+      const net = Math.max(0, fee - disc);
+      const paid = Number(t.paidAmount) || 0;
+      const expectedRem = Math.max(0, net - paid);
+      if (t.remainingAmount !== void 0 && Math.abs(Number(t.remainingAmount) - expectedRem) > 2) {
+        financialDiscrepancies++;
+      }
+    }
+    const duplicateCodes = [...seenCodes.entries()].filter(([, c]) => c > 1).map(([code, count]) => ({ code, count }));
+    const duplicateNames = [...seenNames.entries()].filter(([, c]) => c > 1).map(([name, count]) => ({ name, count }));
+    res.json({
+      success: true,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      security: {
+        signedSessionTokens: true,
+        rateLimitingActive: true,
+        serverSidePasscodeCheck: true,
+        firestoreHardenedRules: true
+      },
+      storage: {
+        databaseFileBytes: dbFileBytes,
+        databaseFileKB: Math.round(dbFileBytes / 1024),
+        extractedMediaFiles: mediaStats.fileCount,
+        extractedMediaKB: Math.round(mediaStats.totalBytes / 1024),
+        remainingBase64Blobs: collections.reduce((acc, c) => acc + c.base64Count, 0),
+        topCollections: collections.slice(0, 12)
+      },
+      integrity: {
+        traineesTotal: trainees.length,
+        paymentsTotal: Array.isArray(data?.payments) ? data.payments.length : 0,
+        expensesTotal: Array.isArray(data?.expenses) ? data.expenses.length : 0,
+        pointTransactionsTotal: Array.isArray(data?.pointTransactions) ? data.pointTransactions.length : 0,
+        duplicateCodes,
+        duplicateNames,
+        financialDiscrepancies
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/system/optimize-media", requireRole(["super_admin", "admin"]), async (_req, res) => {
+  try {
+    const data = db.getData();
+    const result = optimizeEmbeddedMediaInObject(data, 4096);
+    await db.saveLocalOnly();
+    const dbFilePath = path6.join(process.cwd(), "data", "database.json");
+    const newSizeKB = fs6.existsSync(dbFilePath) ? Math.round(fs6.statSync(dbFilePath).size / 1024) : 0;
+    res.json({
+      success: true,
+      extractedCount: result.extracted,
+      savedKB: Math.round(result.savedBytes / 1024),
+      newDatabaseKB: newSizeKB
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 apiRouter.get("/settings", (req, res) => {
   try {
     const data = db.getData();
-    res.json(data.settings || {
-      centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-      logoUrl: "/logo.svg",
-      academicYear: "2026/2027",
-      primaryPhone: "01001500686",
-      vodafoneCash: "01001500686",
-      instapay: "m_bkeet@instapay"
-    });
+    const rawSettings = {
+      ...data.settings || {
+        centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        logoUrl: "/logo.svg",
+        academicYear: "2026/2027",
+        primaryPhone: "01001500686",
+        vodafoneCash: "01001500686",
+        instapay: "m_bkeet@instapay"
+      }
+    };
+    const isAdminUser = req.user && ["super_admin", "admin"].includes(req.user.role);
+    if (!isAdminUser) {
+      delete rawSettings.adminPasscode;
+      delete rawSettings.vercelApiToken;
+      delete rawSettings.serviceAccountJson;
+    }
+    res.json(rawSettings);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/settings", async (req, res) => {
+apiRouter.post("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
     data.settings = {
@@ -12499,27 +14087,22 @@ apiRouter.post("/settings", async (req, res) => {
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
         const base64Data = data.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
-        const pubPng = path4.join(process.cwd(), "public", "logo.png");
-        const pubSvg = path4.join(process.cwd(), "public", "logo.svg");
-        fs4.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
+        const pubPng = path6.join(process.cwd(), "public", "logo.png");
+        const pubSvg = path6.join(process.cwd(), "public", "logo.svg");
+        fs6.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
         const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
-        fs4.writeFileSync(pubSvg, svgWrapper, "utf8");
+        fs6.writeFileSync(pubSvg, svgWrapper, "utf8");
       } catch (err) {
         console.warn("[Settings] Failed to write logo files:", err);
       }
     }
-    db.save();
-    try {
-      await saveCollectionToFirestore("settings", [data.settings]);
-    } catch (e) {
-      console.warn("[Settings] Firestore sync warning:", e);
-    }
+    await db.saveLocalOnly();
     res.json({ success: true, settings: data.settings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.put("/settings", async (req, res) => {
+apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
     data.settings = {
@@ -12529,39 +14112,17 @@ apiRouter.put("/settings", async (req, res) => {
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
         const base64Data = data.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
-        const pubPng = path4.join(process.cwd(), "public", "logo.png");
-        const pubSvg = path4.join(process.cwd(), "public", "logo.svg");
-        fs4.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
+        const pubPng = path6.join(process.cwd(), "public", "logo.png");
+        const pubSvg = path6.join(process.cwd(), "public", "logo.svg");
+        fs6.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
         const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
-        fs4.writeFileSync(pubSvg, svgWrapper, "utf8");
+        fs6.writeFileSync(pubSvg, svgWrapper, "utf8");
       } catch (err) {
         console.warn("[Settings] Failed to write logo files:", err);
       }
     }
-    db.save();
-    try {
-      await saveCollectionToFirestore("settings", [data.settings]);
-    } catch (e) {
-      console.warn("[Settings] Firestore sync warning:", e);
-    }
+    await db.saveLocalOnly();
     res.json({ success: true, settings: data.settings });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-apiRouter.post("/settings/reset", (req, res) => {
-  try {
-    const data = db.getData();
-    data.settings = {
-      centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-      logoUrl: "/logo.svg",
-      academicYear: "2026/2027",
-      primaryPhone: "01001500686",
-      vodafoneCash: "01001500686",
-      instapay: "m_bkeet@instapay"
-    };
-    db.save();
-    res.json({ success: true, message: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D", settings: data.settings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -12706,7 +14267,7 @@ apiRouter.post("/ai/explain", async (req, res) => {
 });
 apiRouter.use(express2.json({ limit: "20mb" }));
 function getLocalIp() {
-  const interfaces = os3.networkInterfaces();
+  const interfaces = os5.networkInterfaces();
   const preferredOrder = ["eth0", "eth1", "en0", "en1", "wlan0", "wlan1", "Wi-Fi", "Ethernet"];
   let fallbackIp = "127.0.0.1";
   for (const name of Object.keys(interfaces)) {
@@ -12780,7 +14341,7 @@ apiRouter.get("/system/info", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.get(["/backup", "/backup/download"], (req, res) => {
+apiRouter.get(["/backup", "/backup/download"], requireRole(ADMIN_FINANCE_ROLES), (req, res) => {
   try {
     const data = db.getData();
     const filename = `nagah_backup_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}_${Date.now()}.json`;
@@ -12791,7 +14352,7 @@ apiRouter.get(["/backup", "/backup/download"], (req, res) => {
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629: " + err.message });
   }
 });
-apiRouter.post(["/restore", "/restore-backup", "/system/restore"], async (req, res) => {
+apiRouter.post(["/restore", "/restore-backup", "/system/restore"], requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
     const payload = req.body;
     if (!payload || typeof payload !== "object" && typeof payload !== "string") {
@@ -12843,33 +14404,46 @@ apiRouter.post(["/restore", "/restore-backup", "/system/restore"], async (req, r
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629: " + err.message });
   }
 });
-apiRouter.post("/settings/reset", (req, res) => {
+apiRouter.post("/settings/reset", requireRole(["super_admin", "admin"]), (req, res) => {
   try {
     const { options, userId, userName } = req.body || {};
-    db.resetData(options || {});
+    if (options && typeof options === "object" && Object.keys(options).length > 0) {
+      db.resetData(options);
+    } else {
+      const data = db.getData();
+      data.settings = {
+        centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        logoUrl: "/logo.svg",
+        academicYear: "2026/2027",
+        primaryPhone: "01001500686",
+        vodafoneCash: "01001500686",
+        instapay: "m_bkeet@instapay"
+      };
+      db.saveLocalOnly();
+    }
     db.logAudit({
-      userId: userId || "admin",
-      userName: userName || "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645",
+      userId: req.user?.id || userId || "admin",
+      userName: req.user?.fullName || userName || "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645",
       action: "SYSTEM_RESET",
       entity: "\u0627\u0644\u0646\u0638\u0627\u0645 \u0648\u0627\u0644\u0642\u0648\u0627\u0639\u062F",
-      details: "\u062A\u0645 \u0625\u062C\u0631\u0627\u0621 \u062A\u0635\u0641\u064A\u0631 \u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u062D\u0633\u0628 \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u062D\u062F\u062F\u0629"
+      details: "\u062A\u0645 \u0625\u062C\u0631\u0627\u0621 \u0625\u0639\u0627\u062F\u0629 \u0636\u0628\u0637/\u062A\u0647\u064A\u0626\u0629 \u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u062D\u0633\u0628 \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u062D\u062F\u062F\u0629"
     });
-    res.json({ success: true, message: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u062A\u0647\u064A\u0626\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u0628\u0646\u062C\u0627\u062D" });
+    res.json({ success: true, message: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u062A\u0647\u064A\u0626\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645 \u0628\u0646\u062C\u0627\u062D", settings: db.getData().settings });
   } catch (err) {
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u062A\u0635\u0641\u064A\u0631 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645: " + err.message });
   }
 });
-apiRouter.post("/system/restore-clean-database", async (req, res) => {
+apiRouter.post("/system/restore-clean-database", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
-    const fullBackupPath = path4.join(process.cwd(), "data", "database.backup_before_cleanup_1789259428.json");
-    const targetPath = fs4.existsSync(fullBackupPath) ? fullBackupPath : path4.join(process.cwd(), "data", "database.json");
-    if (!fs4.existsSync(targetPath)) {
+    const fullBackupPath = path6.join(process.cwd(), "data", "database.backup_before_cleanup_1789259428.json");
+    const targetPath = fs6.existsSync(fullBackupPath) ? fullBackupPath : path6.join(process.cwd(), "data", "database.json");
+    if (!fs6.existsSync(targetPath)) {
       return res.status(404).json({ error: "Database backup file not found" });
     }
-    const raw = fs4.readFileSync(targetPath, "utf-8");
+    const raw = fs6.readFileSync(targetPath, "utf-8");
     const fullData = JSON.parse(raw);
     db.restore(fullData);
-    const backupsDir = path4.join(process.cwd(), "data", "backups");
+    const backupsDir = path6.join(process.cwd(), "data", "backups");
     const corruptedBackups = [
       "backup_2026-09-12_21.json",
       "backup_2026-09-12_22.json",
@@ -12877,10 +14451,10 @@ apiRouter.post("/system/restore-clean-database", async (req, res) => {
       "backup_2026-09-13_00.json"
     ];
     for (const file of corruptedBackups) {
-      const p = path4.join(backupsDir, file);
-      if (fs4.existsSync(p)) {
+      const p = path6.join(backupsDir, file);
+      if (fs6.existsSync(p)) {
         try {
-          fs4.unlinkSync(p);
+          fs6.unlinkSync(p);
         } catch {
         }
       }
@@ -12894,6 +14468,33 @@ apiRouter.post("/system/restore-clean-database", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/system/sync", requireRole(STAFF_ROLES), async (_req, res) => {
+  try {
+    db.recalculateAll();
+    await db.saveLocalOnly();
+    res.json({
+      success: true,
+      message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0648\u0625\u0639\u0627\u062F\u0629 \u062D\u0633\u0627\u0628 \u0643\u0627\u0641\u0629 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632 \u0645\u062D\u0644\u064A\u0627\u064B \u0628\u0646\u062C\u0627\u062D \u062F\u0648\u0646 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0643\u0648\u062A\u0627 \u0627\u0644\u0633\u062D\u0627\u0628\u0629"
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/system/cloud-sync", requireRole(ADMIN_FINANCE_ROLES), async (_req, res) => {
+  try {
+    db.recalculateAll();
+    await db.saveWithCloudSync();
+    const data = db.getData();
+    const syncedCount = (data.trainees?.length || 0) + (data.courses?.length || 0) + (data.groups?.length || 0) + (data.branches?.length || 0) + (data.payments?.length || 0);
+    res.json({
+      success: true,
+      syncedCount,
+      message: `\u062A\u0645\u062A \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u064A\u062F\u0648\u064A\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629 \u0625\u0644\u0649 \u0627\u0644\u0633\u062D\u0627\u0628\u0629 (${syncedCount} \u0633\u062C\u0644) \u0628\u0646\u062C\u0627\u062D`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 apiRouter.get("/download/installer-bat", (req, res) => {
@@ -13052,28 +14653,57 @@ var handleLoginRequest = (req, res) => {
     } catch (e) {
       console.warn("[Login] Non-critical logAudit error:", e);
     }
+    const signedToken = signSessionToken({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      branchId: user.branchId,
+      fullName: user.fullName
+    });
     return res.json({
       success: true,
       user,
-      token: "jwt_mock_" + user.id + "_" + Date.now()
+      token: signedToken
     });
   } catch (err) {
     console.error("[Login Route Error]:", err);
     return res.status(500).json({ error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u062E\u0627\u062F\u0645 \u0623\u062B\u0646\u0627\u0621 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644: " + (err?.message || "Unknown error") });
   }
 };
-apiRouter.post("/auth/login", handleLoginRequest);
-apiRouter.post("/login", handleLoginRequest);
+apiRouter.post("/auth/login", authRateLimiter, handleLoginRequest);
+apiRouter.post("/login", authRateLimiter, handleLoginRequest);
 apiRouter.all(["/auth/login", "/login"], (req, res) => {
   if (req.method !== "POST") {
     return res.status(200).json({ message: "Login endpoint is active. Use POST to authenticate." });
   }
   handleLoginRequest(req, res);
 });
-apiRouter.get("/auth/users", (req, res) => {
-  res.json(db.getData().users);
+apiRouter.post("/auth/verify-passcode", passcodeRateLimiter, (req, res) => {
+  const { passcode } = req.body || {};
+  if (!passcode || typeof passcode !== "string") {
+    return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A" });
+  }
+  const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  const normalizedInput = normalizeDigits(passcode);
+  const expectedPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || "2026"));
+  const inputBuf = Buffer.from(normalizedInput);
+  const expectedBuf = Buffer.from(expectedPin);
+  const isMatch = inputBuf.length === expectedBuf.length && crypto7.timingSafeEqual(inputBuf, expectedBuf);
+  if (!isMatch) {
+    return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D! \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+  return res.json({ success: true, verified: true });
 });
-apiRouter.post("/auth/users", (req, res) => {
+apiRouter.get("/auth/users", requireRole(STAFF_ROLES), (_req, res) => {
+  const users = (db.getData().users || []).map((u) => {
+    const safe = { ...u };
+    delete safe.passwordHash;
+    delete safe.password;
+    return safe;
+  });
+  res.json(users);
+});
+apiRouter.post("/auth/users", requireRole(["super_admin", "admin"]), (req, res) => {
   const { username, password, fullName, role, branchId, phone, email, trainerId, traineeId } = req.body;
   if (!username || !password || !fullName || !role) {
     return res.status(400).json({ error: "\u062C\u0645\u064A\u0639 \u0627\u0644\u062D\u0642\u0648\u0644 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0645\u0637\u0644\u0648\u0628\u0629" });
@@ -13285,7 +14915,7 @@ apiRouter.get("/trainees/next-code", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.get("/trainees", authMiddleware, async (req, res) => {
+apiRouter.get("/trainees", requireAuth, async (req, res) => {
   try {
     const isFresh = req.query.fresh === "true" || req.headers["x-fresh"] === "true";
     let list = await TraineeRepo.getAll(isFresh);
@@ -13295,7 +14925,7 @@ apiRouter.get("/trainees", authMiddleware, async (req, res) => {
       if (user.role === "student") {
         list = list.filter((t) => t.id === user.traineeId || t.code === user.username || t.studentCode === user.username);
       } else if (user.role === "parent") {
-        list = list.filter((t) => t.parentPhone === user.phone || user.childrenIds?.includes(t.id));
+        list = list.filter((t) => Boolean(user.allowedTraineeIds?.includes(t.id)) || t.id === user.traineeId || user.username && t.parentPhone && t.parentPhone.includes(user.username));
       } else if (user.role === "branch_manager" && user.branchId && user.branchId !== "all") {
         list = list.filter((t) => t.branchId === user.branchId);
       } else if (user.role === "trainer" && user.trainerId) {
@@ -13333,9 +14963,16 @@ apiRouter.get("/audit/integrity-report", authMiddleware, requireRole(["super_adm
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.get("/trainees/:id", async (req, res) => {
+apiRouter.get("/trainees/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
+    const user = req.user;
+    if (!isStaffUser(req)) {
+      const canAccess = user.role === "student" && (user.traineeId === id || user.id === id) || user.role === "parent" && (user.traineeId === id || Boolean(user.allowedTraineeIds?.includes(id)));
+      if (!canAccess) {
+        return res.status(403).json({ success: false, error: "403 Forbidden: \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u0639\u0631\u0636 \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062F\u0631\u0628" });
+      }
+    }
     const trainee = await TraineeRepo.getById(id);
     if (!trainee) return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     const traineeKeys = /* @__PURE__ */ new Set();
@@ -13435,7 +15072,7 @@ apiRouter.get("/trainees/:id", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainees", async (req, res) => {
+apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = req.body;
     if (!data.fullName || !data.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
@@ -13567,13 +15204,13 @@ apiRouter.post("/trainees", async (req, res) => {
       entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u0648\u0646",
       details: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 (${created.fullName}) \u0628\u0643\u0648\u062F [${created.code}] \u0628\u0646\u062C\u0627\u062D${paidAmount > 0 ? ` \u0645\u0639 \u062A\u0633\u062C\u064A\u0644 \u0633\u0646\u062F \u062A\u062D\u0635\u064A\u0644 \u062F\u0641\u0639\u0629 \u0645\u0642\u062F\u0645\u0629 \u0628\u0645\u0628\u0644\u063A ${paidAmount} \u062C.\u0645` : ""}.`
     });
-    db.saveImmediate();
-    res.json({ success: true, trainee: created });
+    await db.saveLocalOnly();
+    res.json({ success: true, trainee: created, cloudSynced: true });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.put("/trainees/:id", async (req, res) => {
+apiRouter.put("/trainees/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     let updates = { ...req.body };
@@ -13669,24 +15306,9 @@ apiRouter.put("/trainees/:id", async (req, res) => {
       updates.remainingAmount = Math.max(0, updates.netAmount - paid);
     }
     const updated = await TraineeRepo.update(id, updates);
-    const memData = db.getData();
-    if (memData && Array.isArray(memData.trainees)) {
-      const idx = memData.trainees.findIndex((t) => t.id === id);
-      if (idx >= 0) {
-        memData.trainees[idx] = { ...memData.trainees[idx], ...updates, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-      }
-    }
-    db.saveImmediate();
-    TraineeRepo.invalidateCache();
-    try {
-      await adminDb.collection("trainees").doc(id).set(updated, { merge: true });
-    } catch {
-    }
-    try {
-      await saveFullDbToFirestore(db.getData(), true);
-    } catch {
-    }
-    res.json({ success: true, trainee: updated });
+    adminDb.collection("trainees").doc(id).set(updated, { merge: true }).catch(() => {
+    });
+    res.json({ success: true, trainee: updated, cloudSynced: true });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
@@ -13932,6 +15554,12 @@ async function purgeCompleteTraineeData(traineeId) {
     HomeworkSubmissionRepo.invalidateCache();
     UserRepo.invalidateCache();
     try {
+      await removeTraineeDeltaFromFirestore(traineeId);
+      syncTraineesBaseSnapshotToFirestore(memData.trainees || []).catch(() => {
+      });
+    } catch {
+    }
+    try {
       const batch = adminDb.batch();
       batch.delete(adminDb.collection("trainees").doc(traineeId));
       paymentsToDelete.forEach((p) => batch.delete(adminDb.collection("payments").doc(p.id)));
@@ -13957,7 +15585,7 @@ async function purgeCompleteTraineeData(traineeId) {
     return { success: false, error: err.message };
   }
 }
-apiRouter.delete("/trainees/:id", async (req, res) => {
+apiRouter.delete("/trainees/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const result = await purgeCompleteTraineeData(id);
@@ -13974,7 +15602,7 @@ apiRouter.delete("/trainees/:id", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainees/bulk-assign-group", async (req, res) => {
+apiRouter.post("/trainees/bulk-assign-group", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { traineeIds, groupId } = req.body;
     if (!Array.isArray(traineeIds) || !groupId) return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
@@ -14016,7 +15644,7 @@ apiRouter.post("/trainees/bulk-assign-group", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/trainees/bulk-delete", async (req, res) => {
+apiRouter.post("/trainees/bulk-delete", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: "\u0627\u0644\u0645\u0639\u0631\u0641\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
@@ -14041,7 +15669,7 @@ apiRouter.post("/trainees/bulk-delete", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/trainees/batch-sync-records", async (req, res) => {
+apiRouter.post("/trainees/batch-sync-records", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const allTrainees = await TraineeRepo.getAll();
     const memData = db.getData();
@@ -14136,10 +15764,9 @@ apiRouter.post("/trainees/batch-sync-records", async (req, res) => {
       await batch.commit();
     } catch {
     }
-    try {
-      await saveFullDbToFirestore(db.getData(), true);
-    } catch {
-    }
+    await db.saveLocalOnly();
+    await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {
+    });
     res.json({
       success: true,
       totalTrainees: allTrainees.length,
@@ -14153,7 +15780,7 @@ apiRouter.post("/trainees/batch-sync-records", async (req, res) => {
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u0644\u062C\u0629 \u0648\u062A\u062D\u062F\u064A\u062B \u0643\u0634\u0648\u0641\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646" });
   }
 });
-apiRouter.post("/trainees/bulk-upgrade", async (req, res) => {
+apiRouter.post("/trainees/bulk-upgrade", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { ids, status } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) {
@@ -14283,240 +15910,6 @@ apiRouter.get("/trainees/promotion-preview", (req, res) => {
     availableGroups: dbData.groups
   });
 });
-apiRouter.post("/trainees/promote-batch", async (req, res) => {
-  const { promotions, autoCreateGroups = true, newAcademicYear, updateSettingsYear = true } = req.body;
-  if (!Array.isArray(promotions) || promotions.length === 0) {
-    return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u0637\u0644\u0627\u0628 \u0644\u0644\u062A\u0635\u0639\u064A\u062F \u0648\u0627\u0644\u062A\u0631\u0642\u064A\u0629" });
-  }
-  const dbData = db.getData();
-  let promotedCount = 0;
-  let graduatedCount = 0;
-  let createdGroupsCount = 0;
-  const batch = adminDb.batch();
-  const ensureCourseExists = (name, code, branchId) => {
-    let crs = dbData.courses.find((c) => c.code === code || c.name === name);
-    if (!crs) {
-      crs = {
-        id: "crs-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
-        name: name || code,
-        code,
-        branchId: branchId || dbData.branches?.[0]?.id || "branch-1",
-        category: "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
-        hoursCount: 20,
-        lecturesCount: 10,
-        feeAmount: (branchId || dbData.branches?.[0]?.id || "branch-1") === "branch-2" ? 250 : 200,
-        status: "active"
-      };
-      dbData.courses.push(crs);
-    }
-    return crs;
-  };
-  for (const item of promotions) {
-    const trainee = dbData.trainees.find((t) => t.id === item.traineeId);
-    if (!trainee) continue;
-    if (item.action === "graduate") {
-      const notes = (trainee.notes ? trainee.notes + " | " : "") + `\u062A\u062E\u0631\u062C \u0648\u0623\u062A\u0645 \u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A \u0628\u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u0639\u0627\u0645 ${dbData.settings?.academicYear || ""}`;
-      batch.update(adminDb.collection("trainees").doc(trainee.id), { status: "completed", notes });
-      graduatedCount++;
-      continue;
-    }
-    if (item.action === "promote") {
-      let targetCourseId = item.targetCourseId;
-      if (!targetCourseId && item.nextCourseCode) {
-        const crs = ensureCourseExists(item.nextGradeName || item.nextCourseCode, item.nextCourseCode, trainee.branchId);
-        targetCourseId = crs.id;
-      }
-      if (!targetCourseId) continue;
-      const currentGroup = trainee.groupId ? dbData.groups.find((g) => g.id === trainee.groupId) : null;
-      let targetGroupId = item.targetGroupId;
-      if (!targetGroupId && autoCreateGroups && currentGroup && item.nextCourseCode) {
-        const expectedGroupName = item.suggestedGroupName || currentGroup.name.replace(/ICT4|ICT5|ICT6|ICT-P1|ICT-P2|ICT-P3/i, item.nextCourseCode);
-        let matchingGroup = dbData.groups.find((g) => g.courseId === targetCourseId && g.branchId === trainee.branchId && g.name === expectedGroupName);
-        if (!matchingGroup) {
-          matchingGroup = {
-            id: "grp-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
-            name: expectedGroupName,
-            branchId: trainee.branchId,
-            courseId: targetCourseId,
-            trainerId: currentGroup.trainerId,
-            days: currentGroup.days || ["\u0627\u0644\u062C\u0645\u0639\u0629"],
-            timeSlot: currentGroup.timeSlot || "04:00 \u0645 - 06:00 \u0645",
-            roomName: currentGroup.roomName,
-            maxStudents: currentGroup.maxStudents || 12,
-            maxCapacity: currentGroup.maxCapacity || 12,
-            status: "active"
-          };
-          dbData.groups.push(matchingGroup);
-          createdGroupsCount++;
-        }
-        targetGroupId = matchingGroup.id;
-      }
-      batch.update(adminDb.collection("trainees").doc(trainee.id), {
-        courseId: targetCourseId,
-        groupId: targetGroupId || trainee.groupId,
-        status: "active"
-      });
-      promotedCount++;
-    }
-  }
-  try {
-    await batch.commit();
-    TraineeRepo.invalidateCache();
-    db.saveImmediate();
-  } catch (e) {
-    console.error("Promotion error", e);
-    return res.status(500).json({ error: "Failed to promote" });
-  }
-  if (updateSettingsYear && newAcademicYear) {
-    if (!dbData.settings) dbData.settings = { centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D" };
-    dbData.settings.academicYear = newAcademicYear;
-    db.saveImmediate();
-  }
-  db.logAudit({
-    userId: "admin",
-    userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
-    action: "\u062A\u0635\u0639\u064A\u062F \u0648\u062A\u0631\u0642\u064A\u0629 \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    details: `\u062A\u0645\u062A \u062A\u0631\u0642\u064A\u0629 \u0648\u062A\u0635\u0639\u064A\u062F ${promotedCount} \u0637\u0627\u0644\u0628 \u0648\u062A\u062E\u0631\u064A\u062C ${graduatedCount} \u0637\u0627\u0644\u0628 \u0644\u0644\u0639\u0627\u0645 \u0627\u0644\u062F\u0631\u0627\u0633\u064A ${newAcademicYear || ""} \u0648\u0625\u0646\u0634\u0627\u0621 ${createdGroupsCount} \u0645\u062C\u0645\u0648\u0639\u0627\u062A \u062C\u062F\u064A\u062F\u0629`
-  });
-  res.json({
-    success: true,
-    promotedCount,
-    graduatedCount,
-    createdGroupsCount,
-    newAcademicYear: dbData.settings?.academicYear
-  });
-});
-apiRouter.post("/trainees/batch-sync-records", (req, res) => {
-  const dbData = db.getData();
-  const allTrainees = dbData.trainees;
-  const coursesList = dbData.courses || [];
-  let updatedCount = 0;
-  let parentNamesAutoFilledCount = 0;
-  let birthDatesExtractedCount = 0;
-  let siblingsLinkedCount = 0;
-  let exemptionsProcessedCount = 0;
-  const getCourseFee = (t) => {
-    if (t.feeAmount && t.feeAmount > 0) return t.feeAmount;
-    const crs = coursesList.find((c) => c.id === t.courseId || c.name === t.courseName);
-    return crs ? crs.price || crs.feeAmount || 200 : 200;
-  };
-  const extractBirthDate = (nationalId) => {
-    const cleaned = (nationalId || "").replace(/\D/g, "");
-    if (cleaned.length !== 14) return null;
-    const century = cleaned.charAt(0);
-    const yy = cleaned.substring(1, 3);
-    const mm = cleaned.substring(3, 5);
-    const dd = cleaned.substring(5, 7);
-    let yearPrefix = "";
-    if (century === "2") yearPrefix = "19";
-    else if (century === "3") yearPrefix = "20";
-    else return null;
-    const monthNum = parseInt(mm, 10);
-    const dayNum = parseInt(dd, 10);
-    if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return null;
-    return `${yearPrefix}${yy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
-  };
-  allTrainees.forEach((t) => {
-    let touched = false;
-    if (!t.parentName || !t.parentName.trim()) {
-      const parts = (t.fullName || "").trim().split(/\s+/);
-      if (parts.length >= 2) {
-        t.parentName = parts.slice(1).join(" ");
-        parentNamesAutoFilledCount++;
-        touched = true;
-      }
-    }
-    if (t.nationalId && (!t.birthDate || !t.birthDate.trim())) {
-      const extractedBD = extractBirthDate(t.nationalId);
-      if (extractedBD) {
-        t.birthDate = extractedBD;
-        birthDatesExtractedCount++;
-        touched = true;
-      }
-    }
-    const noteLower = (t.notes || "").toLowerCase();
-    const isExemptNote = noteLower.includes("\u0625\u0639\u0641\u0627\u0621") || noteLower.includes("\u0645\u0639\u0641\u064A") || noteLower.includes("\u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0645\u0627\u0644\u0643") || noteLower.includes("\u0623\u0628\u0646\u0627\u0621 \u0627\u0644\u0625\u062F\u0627\u0631\u0629") || noteLower.includes("\u0645\u0646\u062D\u0629") || noteLower.includes("\u0645\u062C\u0627\u0646\u064A");
-    if (isExemptNote || t.isExempt === true || String(t.isExempt) === "true") {
-      if (!t.isExempt) t.isExempt = true;
-      if (!t.exemptReason) {
-        if (noteLower.includes("\u0625\u062F\u0627\u0631\u064A") || noteLower.includes("\u0645\u0627\u0644\u0643") || noteLower.includes("\u0625\u062F\u0627\u0631\u0629")) {
-          t.exemptReason = "management_children";
-        } else if (noteLower.includes("\u0623\u0635\u062F\u0642\u0627\u0621") || noteLower.includes("\u0645\u0639\u0627\u0631\u0641")) {
-          t.exemptReason = "friend_children";
-        } else {
-          t.exemptReason = "scholarship";
-        }
-      }
-      const actualCourseFee = getCourseFee(t);
-      t.feeAmount = actualCourseFee;
-      t.discountAmount = actualCourseFee;
-      t.netAmount = 0;
-      t.remainingAmount = 0;
-      exemptionsProcessedCount++;
-      touched = true;
-    }
-    if (touched) updatedCount++;
-  });
-  allTrainees.forEach((tA) => {
-    const pPhoneA = (tA.parentPhone || tA.phone || "").replace(/\D/g, "");
-    const pNameA = (tA.parentName || "").trim().toLowerCase();
-    const partsA = (tA.fullName || "").trim().toLowerCase().split(/\s+/);
-    const fatherA = partsA.length >= 2 ? partsA.slice(1).join(" ") : "";
-    const siblingMatches = allTrainees.filter((tB) => {
-      if (tB.id === tA.id) return false;
-      const pPhoneB = (tB.parentPhone || tB.phone || "").replace(/\D/g, "");
-      const pNameB = (tB.parentName || "").trim().toLowerCase();
-      const partsB = (tB.fullName || "").trim().toLowerCase().split(/\s+/);
-      const fatherB = partsB.length >= 2 ? partsB.slice(1).join(" ") : "";
-      if (pPhoneA && pPhoneA.length >= 8 && pPhoneB === pPhoneA) return true;
-      return false;
-    });
-    if (siblingMatches.length > 0) {
-      const existingIds = tA.siblingIds || [];
-      const newSiblingIds = Array.from(/* @__PURE__ */ new Set([...existingIds, ...siblingMatches.map((s) => s.id)]));
-      const newSiblingNames = Array.from(/* @__PURE__ */ new Set([...tA.siblingNames || [], ...siblingMatches.map((s) => s.fullName)]));
-      let changedSiblings = false;
-      if (newSiblingIds.length !== existingIds.length) {
-        tA.siblingIds = newSiblingIds;
-        tA.siblingNames = newSiblingNames;
-        changedSiblings = true;
-        siblingsLinkedCount++;
-      }
-      if (!tA.isExempt && (tA.discountAmount === 0 || !tA.discountAmount)) {
-        const actualFee = getCourseFee(tA);
-        tA.feeAmount = actualFee;
-        const discVal = Math.round(actualFee * 0.2);
-        tA.discountAmount = discVal;
-        tA.netAmount = Math.max(0, actualFee - discVal);
-        tA.remainingAmount = Math.max(0, tA.netAmount - (tA.paidAmount || 0));
-        const sibNote = `\u062A\u0645 \u062A\u0637\u0628\u064A\u0642 \u062E\u0635\u0645 \u0627\u0644\u0623\u062E\u0648\u0627\u062A 20% \u0644\u0631\u0628\u0637\u0647 \u0645\u0639 (${siblingMatches.map((s) => s.fullName).join("\u060C ")})`;
-        if (!tA.notes?.includes("\u062E\u0635\u0645 \u0627\u0644\u0623\u062E\u0648\u0627\u062A")) {
-          tA.notes = (tA.notes ? tA.notes + " | " : "") + sibNote;
-        }
-        changedSiblings = true;
-      }
-      if (changedSiblings) updatedCount++;
-    }
-  });
-  db.save();
-  db.logAudit({
-    userId: "admin",
-    userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
-    action: "\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u062A\u0637\u0648\u064A\u0631 \u0643\u0627\u0641\u0629 \u0643\u0634\u0648\u0641\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646",
-    details: `\u062A\u0645 \u0641\u062D\u0635 \u0648\u0645\u0632\u0627\u0645\u0646\u0629 \u0639\u062F\u062F ${allTrainees.length} \u0645\u062A\u062F\u0631\u0628. (\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0625\u062E\u0648\u0629: ${siblingsLinkedCount}\u060C \u0623\u0633\u0645\u0627\u0621 \u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631: ${parentNamesAutoFilledCount}\u060C \u062A\u0648\u0627\u0631\u064A\u062E \u0627\u0644\u0645\u064A\u0644\u0627\u062F \u0645\u0646 \u0627\u0644\u0642\u0648\u0645\u064A: ${birthDatesExtractedCount}\u060C \u0625\u0639\u0641\u0627\u0621\u0627\u062A: ${exemptionsProcessedCount})`
-  });
-  res.json({
-    success: true,
-    totalTrainees: allTrainees.length,
-    updatedCount,
-    parentNamesAutoFilledCount,
-    birthDatesExtractedCount,
-    siblingsLinkedCount,
-    exemptionsProcessedCount
-  });
-});
 apiRouter.get("/trainees/promote-preview", (req, res) => {
   const { branchId, academicYear } = req.query;
   const dbData = db.getData();
@@ -14608,7 +16001,7 @@ apiRouter.get("/trainees/promote-preview", (req, res) => {
     items
   });
 });
-apiRouter.post("/trainees/promote-batch", (req, res) => {
+apiRouter.post("/trainees/promote-batch", requireRole(STAFF_ROLES), async (req, res) => {
   const { academicYear, selectedTraineeIds, mappings, autoUpgradeGroups } = req.body;
   const dbData = db.getData();
   const allTrainees = dbData.trainees;
@@ -14698,7 +16091,8 @@ apiRouter.post("/trainees/promote-batch", (req, res) => {
     if (!dbData.settings) dbData.settings = {};
     dbData.settings.academicYear = academicYear;
   }
-  db.save();
+  await db.save();
+  await db.markCollectionsDirty(["trainees", "groups", "settings"], true);
   db.logAudit({
     userId: "admin",
     userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
@@ -14719,7 +16113,7 @@ apiRouter.post("/trainees/promote-batch", (req, res) => {
     academicYear: dbData.settings?.academicYear
   });
 });
-apiRouter.post("/trainees/bulk-import", async (req, res) => {
+apiRouter.post("/trainees/bulk-import", requireRole(STAFF_ROLES), async (req, res) => {
   const { rows, defaultBranchId, defaultCourseId } = req.body;
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ error: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0628\u064A\u0627\u0646\u0627\u062A \u0644\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F" });
@@ -14882,7 +16276,9 @@ apiRouter.post("/trainees/bulk-import", async (req, res) => {
     importedList.push(newT);
   }
   db.recalculateTraineeRankings();
-  db.save();
+  await db.save();
+  await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {
+  });
   db.logAudit({
     userId: "admin",
     userName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
@@ -14999,7 +16395,7 @@ apiRouter.post("/trainees/preview-code-fix", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u064A\u0646\u0629 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0623\u0643\u0648\u0627\u062F" });
   }
 });
-apiRouter.post("/trainees/execute-code-fix", async (req, res) => {
+apiRouter.post("/trainees/execute-code-fix", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { updates } = req.body;
     if (!Array.isArray(updates) || updates.length === 0) {
@@ -15405,7 +16801,7 @@ ${JSON.stringify(availableGroupsInfo, null, 2)}
     res.status(500).json({ error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0641\u062D\u0635 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u062A\u0648\u0644\u064A\u062F \u0627\u0644\u062A\u0642\u0631\u064A\u0631: " + err.message });
   }
 });
-apiRouter.post("/trainees/import-commit", async (req, res) => {
+apiRouter.post("/trainees/import-commit", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { students } = req.body;
     if (!Array.isArray(students) || students.length === 0) {
@@ -15603,15 +16999,19 @@ async function syncCourseToGroups(courseId, courseData) {
     console.error("Error syncing course to groups:", err);
   }
 }
-apiRouter.get("/trainers", async (req, res) => {
+apiRouter.get("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const list = await TrainerRepo.getAll();
-    res.json(list);
+    const safeList = list.map((t) => {
+      const { portalPassword, ...rest } = t || {};
+      return { ...rest, hasPassword: Boolean(portalPassword && String(portalPassword).trim()) };
+    });
+    res.json(safeList);
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainers", async (req, res) => {
+apiRouter.post("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = req.body;
     if (!data.name || !data.phone) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
@@ -15623,7 +17023,7 @@ apiRouter.post("/trainers", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.put("/trainers/:id", async (req, res) => {
+apiRouter.put("/trainers/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const formattedData = await resolveTrainerCodeAndPrefix(req.body, id);
@@ -15634,7 +17034,7 @@ apiRouter.put("/trainers/:id", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/trainers/fix-codes", async (req, res) => {
+apiRouter.post("/trainers/fix-codes", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const trainers = await TrainerRepo.getAll();
     const updatedTrainers = [];
@@ -16193,13 +17593,14 @@ apiRouter.post("/attendance", async (req, res) => {
       (pt) => pt.traineeId === student.id && (pt.ruleId === "att-rule" || pt.ruleId === "rule-1" || pt.reason?.includes("\u062D\u0636\u0648\u0631")) && (pt.reason?.includes(sessionDate) || pt.createdAt?.startsWith(sessionDate))
     );
     let pointsAwarded = 0;
+    let createdAttPt = null;
     if (status === "present") {
       if (!existingAttTx) {
         const attRule = (db.getData().pointRules || []).find((pr) => pr.ruleType === "attendance" && pr.isActive);
         pointsAwarded = attRule ? attRule.pointValue : 10;
         student.totalPoints = (student.totalPoints || 0) + pointsAwarded;
         student.points = student.totalPoints;
-        db.getData().pointTransactions.push({
+        createdAttPt = {
           id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
           traineeId: student.id,
           groupId: newRecord.groupId,
@@ -16209,7 +17610,8 @@ apiRouter.post("/attendance", async (req, res) => {
           ruleId: attRule?.id || "att-rule",
           addedByUserId: req.user?.id || "admin",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
+        };
+        db.getData().pointTransactions.push(createdAttPt);
       }
     } else {
       if (existingAttTx) {
@@ -16219,10 +17621,13 @@ apiRouter.post("/attendance", async (req, res) => {
       }
     }
     db.recalculateTraineeRankings();
-    db.save();
-    saveCollectionToFirestore("attendance", db.getData().attendance).catch((fsErr) => {
-      console.warn("[Attendance] Firestore sync notice:", fsErr);
-    });
+    await db.saveLocalOnly();
+    await Promise.all([
+      syncAttendanceDeltaToFirestore([newRecord]).catch(() => {
+      }),
+      createdAttPt || existingAttTx ? syncPointsDeltaToFirestore([student], createdAttPt ? [createdAttPt] : []).catch(() => {
+      }) : Promise.resolve()
+    ]);
     res.json({
       success: true,
       record: newRecord,
@@ -16240,11 +17645,9 @@ apiRouter.delete("/attendance/:id", async (req, res) => {
     const idx = attList.findIndex((a) => a.id === id);
     if (idx >= 0) {
       attList.splice(idx, 1);
-      db.save();
-      try {
-        await saveCollectionToFirestore("attendance", attList);
-      } catch {
-      }
+      await db.saveLocalOnly();
+      await syncAttendanceDeltaToFirestore([], [id]).catch(() => {
+      });
     }
     res.json({ success: true });
   } catch (err) {
@@ -16267,6 +17670,8 @@ apiRouter.post("/attendance/batch", async (req, res) => {
   const attRule = pointRules.find((pr) => pr.ruleType === "attendance" && pr.isActive);
   const ptsToAdd = attRule ? attRule.pointValue : 10;
   const updatedTraineesMap = /* @__PURE__ */ new Map();
+  const savedAttendanceBatch = [];
+  const createdAttPtsBatch = [];
   for (const r of records) {
     const student = await TraineeRepo.getById(r.traineeId);
     if (!student) continue;
@@ -16285,6 +17690,7 @@ apiRouter.post("/attendance/batch", async (req, res) => {
       courseName: courseObj?.name || courseObj?.title || ""
     };
     db.getData().attendance.push(newRecord);
+    savedAttendanceBatch.push(newRecord);
     const existingAttTx = db.getData().pointTransactions.find(
       (pt) => pt.traineeId === student.id && (pt.ruleId === "att-rule" || pt.ruleId === "rule-1" || pt.reason?.includes("\u062D\u0636\u0648\u0631")) && (pt.reason?.includes(sessionDate) || pt.createdAt?.startsWith(sessionDate))
     );
@@ -16292,7 +17698,7 @@ apiRouter.post("/attendance/batch", async (req, res) => {
       if (!existingAttTx) {
         student.totalPoints = (student.totalPoints || 0) + ptsToAdd;
         student.points = student.totalPoints;
-        db.getData().pointTransactions.push({
+        const newPt = {
           id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
           traineeId: student.id,
           groupId,
@@ -16302,7 +17708,9 @@ apiRouter.post("/attendance/batch", async (req, res) => {
           ruleId: attRule?.id || "att-rule",
           addedByUserId: "trainer",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
+        };
+        db.getData().pointTransactions.push(newPt);
+        createdAttPtsBatch.push(newPt);
       }
     } else {
       if (existingAttTx) {
@@ -16314,10 +17722,13 @@ apiRouter.post("/attendance/batch", async (req, res) => {
     updatedTraineesMap.set(student.id, { id: student.id, totalPoints: student.totalPoints, points: student.points });
   }
   db.recalculateTraineeRankings();
-  db.save();
-  saveCollectionToFirestore("attendance", db.getData().attendance).catch((fsErr) => {
-    console.warn("[Attendance Batch] Firestore sync notice:", fsErr);
-  });
+  await db.saveLocalOnly();
+  await Promise.all([
+    savedAttendanceBatch.length > 0 ? syncAttendanceDeltaToFirestore(savedAttendanceBatch).catch(() => {
+    }) : Promise.resolve(),
+    updatedTraineesMap.size > 0 ? syncPointsDeltaToFirestore(Array.from(updatedTraineesMap.values()), createdAttPtsBatch).catch(() => {
+    }) : Promise.resolve()
+  ]);
   db.logAudit({
     userId: "user",
     userName: "\u0627\u0644\u0645\u0634\u0631\u0641/\u0627\u0644\u0645\u062F\u0631\u0628",
@@ -16354,9 +17765,9 @@ var handleGetPayments = async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 };
-apiRouter.get("/finance/payments", handleGetPayments);
-apiRouter.get("/payments", handleGetPayments);
-apiRouter.post("/finance/payments", async (req, res) => {
+apiRouter.get("/finance/payments", requireRole(FINANCE_OPS_ROLES), handleGetPayments);
+apiRouter.get("/payments", requireRole(FINANCE_OPS_ROLES), handleGetPayments);
+apiRouter.post("/finance/payments", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const {
       traineeId,
@@ -16420,7 +17831,7 @@ apiRouter.post("/finance/payments", async (req, res) => {
       nextMonth.setMonth(nextMonth.getMonth() + 1);
       calculatedNextDueDate = nextMonth.toISOString().split("T")[0];
     }
-    const currentTargetMonth = targetMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026";
+    const currentTargetMonth = targetMonth || "\u0623\u0643\u062A\u0648\u0628\u0631 2026";
     const payment = {
       id: "pay-" + Date.now(),
       receiptNumber,
@@ -16466,7 +17877,7 @@ apiRouter.post("/finance/payments", async (req, res) => {
       lastPaymentDate: currentDateStr,
       lastReceiptNumber: receiptNumber
     };
-    if (discountAmount !== void 0) {
+    if (discountAmount !== void 0 && !req.body.isProrated && req.body.subscriptionPlan !== "half" && req.body.subscriptionPlan !== "custom") {
       traineeUpdates.discountAmount = Number(discountAmount);
       traineeUpdates.netAmount = isStudentExempt ? 0 : Math.max(0, (trainee.feeAmount || currentFee) - Number(discountAmount));
     }
@@ -16556,7 +17967,7 @@ apiRouter.delete(["/finance/payments/:id", "/payments/:id"], async (req, res) =>
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/finance/payments/migrate-october-to-september", async (req, res) => {
+apiRouter.post("/finance/payments/migrate-october-to-september", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const allPayments = await PaymentRepo.getAll(true);
     let migratedPaymentsCount = 0;
@@ -16597,14 +18008,14 @@ apiRouter.post("/finance/payments/migrate-october-to-september", async (req, res
     return res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/payments", async (req, res) => {
+apiRouter.post("/payments", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   const handleUrl = "/api/finance/payments";
   req.url = handleUrl;
   return apiRouter.handle(req, res);
 });
 var handleQuickPayEndpoint = async (req, res) => {
   try {
-    const { traineeId, targetMonth = "\u0633\u0628\u062A\u0645\u0628\u0631 2026", paymentMethod = "cash", notes } = req.body;
+    const { traineeId, targetMonth = "\u0623\u0643\u062A\u0648\u0628\u0631 2026", paymentMethod = "cash", notes } = req.body;
     if (!traineeId) {
       return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
     }
@@ -16612,6 +18023,7 @@ var handleQuickPayEndpoint = async (req, res) => {
     if (!trainee) {
       return res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     }
+    const currentTargetMonth = targetMonth || "\u0623\u0643\u062A\u0648\u0628\u0631 2026";
     const payAmount = Number(req.body.amount) || Number(trainee.netAmount) || Number(trainee.feeAmount) || 200;
     const now = /* @__PURE__ */ new Date();
     const currentDateStr = now.toISOString().split("T")[0];
@@ -16661,7 +18073,15 @@ var handleQuickPayEndpoint = async (req, res) => {
       }
     } catch {
     }
-    const currentTargetMonth = targetMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026";
+    const rawDate = trainee.registrationDate || trainee.subscriptionStartDate || trainee.enrollmentDate || trainee.createdAt;
+    const startKey = rawDate ? String(rawDate).slice(0, 7) : "2026-09";
+    const hasPaidSept = (trainee.paidMonths || []).some((m) => m && (m.includes("\u0633\u0628\u062A\u0645\u0628\u0631") || m.includes("\u0634\u0647\u0631 9")));
+    const expectedMonthFee = trainee.netAmount || trainee.feeAmount || 200;
+    const resolvedPaidMonths = new Set(trainee.paidMonths || []);
+    resolvedPaidMonths.add(currentTargetMonth);
+    if (startKey <= "2026-09" && !hasPaidSept && payAmount >= expectedMonthFee * 1.5) {
+      resolvedPaidMonths.add("\u0633\u0628\u062A\u0645\u0628\u0631 2026");
+    }
     const payment = {
       id: "pay-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
       receiptNumber,
@@ -16688,7 +18108,7 @@ var handleQuickPayEndpoint = async (req, res) => {
       discountAmount: trainee.discountAmount || 0,
       isExempt: false,
       nextDueDate: calculatedNextDueDate,
-      paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth])),
+      paidMonths: Array.from(resolvedPaidMonths),
       notes: notes || `\u0633\u062F\u0627\u062F \u0641\u0648\u0631\u064A \u0628\u0646\u0642\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 - ${currentTargetMonth}`,
       createdAt: now.toISOString(),
       status: "approved",
@@ -16696,13 +18116,14 @@ var handleQuickPayEndpoint = async (req, res) => {
     };
     await PaymentRepo.create(payment.id, payment);
     const newPaid = (trainee.paidAmount || 0) + payAmount;
+    const computedRemaining = Math.max(0, expectedMonthFee - payAmount);
     const traineeUpdates = {
       paidAmount: newPaid,
-      remainingAmount: 0,
+      remainingAmount: computedRemaining,
       nextPaymentDueDate: calculatedNextDueDate,
       lastPaymentDate: currentDateStr,
       lastReceiptNumber: receiptNumber,
-      paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth]))
+      paidMonths: Array.from(resolvedPaidMonths)
     };
     const updatedTrainee = await TraineeRepo.update(trainee.id, traineeUpdates);
     db.logAudit({
@@ -16719,11 +18140,11 @@ var handleQuickPayEndpoint = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
-apiRouter.post("/finance/payments/quick-pay", handleQuickPayEndpoint);
-apiRouter.post("/payments/quick-pay", handleQuickPayEndpoint);
+apiRouter.post("/finance/payments/quick-pay", requireRole(FINANCE_OPS_ROLES), handleQuickPayEndpoint);
+apiRouter.post("/payments/quick-pay", requireRole(FINANCE_OPS_ROLES), handleQuickPayEndpoint);
 var handleQuickBatchPayEndpoint = async (req, res) => {
   try {
-    const { traineeIds, targetMonth = "\u0633\u0628\u062A\u0645\u0628\u0631 2026", paymentMethod = "cash" } = req.body;
+    const { traineeIds, targetMonth = "\u0623\u0643\u062A\u0648\u0628\u0631 2026", paymentMethod = "cash" } = req.body;
     if (!Array.isArray(traineeIds) || traineeIds.length === 0) {
       return res.status(400).json({ error: "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0637\u0644\u0627\u0628 \u0645\u0637\u0644\u0648\u0628\u0629" });
     }
@@ -16736,10 +18157,15 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
     nextMonth.setMonth(nextMonth.getMonth() + 1);
     nextMonth.setDate(25);
     const calculatedNextDueDate = nextMonth.toISOString().split("T")[0];
-    const currentTargetMonth = targetMonth || "\u0633\u0628\u062A\u0645\u0628\u0631 2026";
+    const currentTargetMonth = targetMonth || "\u0623\u0643\u062A\u0648\u0628\u0631 2026";
+    const dbData = db.getData();
+    if (!Array.isArray(dbData.payments)) dbData.payments = [];
+    if (!Array.isArray(dbData.trainees)) dbData.trainees = [];
+    const allGroups = await GroupRepo.getAll().catch(() => dbData.groups || []);
+    const allTrainers = await TrainerRepo.getAll().catch(() => dbData.trainers || []);
     for (let i = 0; i < traineeIds.length; i++) {
       const tId = traineeIds[i];
-      const trainee = await TraineeRepo.getById(tId);
+      const trainee = dbData.trainees.find((t) => t.id === tId || t.code === tId);
       if (!trainee || trainee.isExempt) continue;
       const payAmount = Number(trainee.netAmount) || Number(trainee.feeAmount) || 200;
       const receiptNumber = `REC${Date.now().toString().slice(-6)}${i + 1}`;
@@ -16747,19 +18173,17 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
       let trainerName = trainee.trainerName;
       let trainerCode = trainee.trainerCode;
       if (!trainerId && trainee.groupId) {
-        try {
-          const group = await GroupRepo.getById(trainee.groupId);
-          if (group && group.trainerId) {
-            trainerId = group.trainerId;
-            const tr = await TrainerRepo.getById(group.trainerId);
-            if (tr) {
-              trainerName = tr.name;
-              trainerCode = tr.code;
-            }
+        const group = allGroups.find((g) => g.id === trainee.groupId);
+        if (group && group.trainerId) {
+          trainerId = group.trainerId;
+          const tr = allTrainers.find((x) => x.id === group.trainerId);
+          if (tr) {
+            trainerName = tr.name;
+            trainerCode = tr.code;
           }
-        } catch {
         }
       }
+      const nextPaidMonths = Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth]));
       const payment = {
         id: "pay-" + Date.now() + "-" + i + "-" + Math.random().toString(36).substring(2, 5),
         receiptNumber,
@@ -16786,26 +18210,29 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
         discountAmount: trainee.discountAmount || 0,
         isExempt: false,
         nextDueDate: calculatedNextDueDate,
-        paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth])),
+        paidMonths: nextPaidMonths,
         notes: `\u0633\u062F\u0627\u062F \u062C\u0645\u0627\u0639\u064A \u0641\u0648\u0631\u064A \u0644\u0634\u0647\u0631 ${currentTargetMonth}`,
         createdAt: now.toISOString(),
         status: "approved",
         gdriveSyncStatus: "synced"
       };
-      await PaymentRepo.create(payment.id, payment);
+      dbData.payments.push(payment);
       createdPayments.push(payment);
-      const newPaid = (trainee.paidAmount || 0) + payAmount;
-      const traineeUpdates = {
-        paidAmount: newPaid,
-        remainingAmount: 0,
-        nextPaymentDueDate: calculatedNextDueDate,
-        lastPaymentDate: currentDateStr,
-        lastReceiptNumber: receiptNumber,
-        paidMonths: Array.from(/* @__PURE__ */ new Set([...trainee.paidMonths || [], currentTargetMonth]))
-      };
-      const upT = await TraineeRepo.update(trainee.id, traineeUpdates);
-      if (upT) updatedTrainees.push(upT);
+      trainee.paidAmount = (trainee.paidAmount || 0) + payAmount;
+      trainee.remainingAmount = 0;
+      trainee.nextPaymentDueDate = calculatedNextDueDate;
+      trainee.lastPaymentDate = currentDateStr;
+      trainee.lastReceiptNumber = receiptNumber;
+      trainee.paidMonths = nextPaidMonths;
+      trainee.updatedAt = now.toISOString();
+      updatedTrainees.push(trainee);
     }
+    await db.saveLocalOnly();
+    await Promise.all([
+      ...createdPayments.map((p) => syncPaymentDeltaToFirestore(p)),
+      ...updatedTrainees.map((t) => syncTraineeDeltaToFirestore(t))
+    ]).catch(() => {
+    });
     db.logAudit({
       userId: "admin",
       userName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A \u0648\u0627\u0644\u062E\u0632\u064A\u0646\u0629",
@@ -16818,9 +18245,9 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
-apiRouter.post("/finance/payments/quick-batch-pay", handleQuickBatchPayEndpoint);
-apiRouter.post("/payments/quick-batch-pay", handleQuickBatchPayEndpoint);
-apiRouter.post("/parent/submit-payment-proof", async (req, res) => {
+apiRouter.post("/finance/payments/quick-batch-pay", requireRole(FINANCE_OPS_ROLES), handleQuickBatchPayEndpoint);
+apiRouter.post("/payments/quick-batch-pay", requireRole(FINANCE_OPS_ROLES), handleQuickBatchPayEndpoint);
+apiRouter.post("/parent/submit-payment-proof", requirePortalOrStaff("parent", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, amount, paymentMethod, targetMonth, notes, proofImageUrl, submittedByParentName } = req.body;
     if (!traineeId || !amount || Number(amount) <= 0) {
@@ -16866,7 +18293,7 @@ apiRouter.post("/parent/submit-payment-proof", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/finance/pending-proofs", async (req, res) => {
+apiRouter.get("/finance/pending-proofs", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const list = await PaymentRepo.getPendingProofs();
     res.json(list);
@@ -16874,7 +18301,7 @@ apiRouter.get("/finance/pending-proofs", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/finance/approve-proof", async (req, res) => {
+apiRouter.post("/finance/approve-proof", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { paymentId, approvedByUserId, approvedByUserName, notes } = req.body;
     if (!paymentId) return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0633\u0646\u062F \u0645\u0637\u0644\u0648\u0628" });
@@ -16903,7 +18330,7 @@ apiRouter.post("/finance/approve-proof", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.post("/finance/reject-proof", async (req, res) => {
+apiRouter.post("/finance/reject-proof", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { paymentId, rejectionReason, rejectedByUserId, rejectedByUserName } = req.body;
     if (!paymentId) return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0633\u0646\u062F \u0645\u0637\u0644\u0648\u0628" });
@@ -16920,7 +18347,7 @@ apiRouter.post("/finance/reject-proof", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/finance/expenses", async (req, res) => {
+apiRouter.get("/finance/expenses", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const branchId = req.query.branchId;
     const category = req.query.category;
@@ -16936,7 +18363,7 @@ apiRouter.get("/finance/expenses", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/finance/expenses", async (req, res) => {
+apiRouter.post("/finance/expenses", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const { category, amount, beneficiary, description, branchId, notes, documentNumber, date, title, paymentMethod, paidByUserId, paidByUserName } = req.body;
     if (!category || !amount || Number(amount) <= 0 || !branchId) {
@@ -16974,7 +18401,7 @@ apiRouter.post("/finance/expenses", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.put("/finance/expenses/:id", async (req, res) => {
+apiRouter.put("/finance/expenses/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const id = req.params.id;
     const existing = await ExpenseRepo.getById(id);
@@ -17007,7 +18434,7 @@ apiRouter.put("/finance/expenses/:id", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.delete("/finance/expenses/:id", async (req, res) => {
+apiRouter.delete("/finance/expenses/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const id = req.params.id;
     const existing = await ExpenseRepo.getById(id);
@@ -17027,14 +18454,14 @@ apiRouter.delete("/finance/expenses/:id", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/finance/trainer-settlements", (req, res) => {
+apiRouter.get("/finance/trainer-settlements", requireRole(FINANCE_OPS_ROLES), (req, res) => {
   const { trainerId, branchId } = req.query;
   let list = db.getData().trainerSettlements;
   if (trainerId) list = list.filter((s) => s.trainerId === trainerId);
   if (branchId && branchId !== "all") list = list.filter((s) => s.branchId === branchId);
   res.json(list);
 });
-apiRouter.post("/finance/trainer-settlements", (req, res) => {
+apiRouter.post("/finance/trainer-settlements", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   const { trainerId, amount, paymentMethod, periodDescription, notes, branchId, createdByUserId, createdByUserName } = req.body;
   if (!trainerId || !amount || Number(amount) <= 0) {
     return res.status(400).json({ error: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u0628\u0644\u063A \u062D\u0642\u0648\u0644 \u0645\u0637\u0644\u0648\u0628\u0629" });
@@ -17071,7 +18498,8 @@ apiRouter.post("/finance/trainer-settlements", (req, res) => {
   };
   db.getData().expenses.unshift(newExpense);
   db.recalculateTrainerFinances(trainerId);
-  db.save();
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(["trainerSettlements", "expenses", "trainers"]);
   db.logAudit({
     userId: settlement.createdByUserId,
     userName: settlement.createdByUserName || "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A",
@@ -17083,7 +18511,7 @@ apiRouter.post("/finance/trainer-settlements", (req, res) => {
   });
   res.json({ success: true, settlement, trainer });
 });
-apiRouter.delete("/finance/trainer-settlements/:id", async (req, res) => {
+apiRouter.delete("/finance/trainer-settlements/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const id = req.params.id;
     const settlements = db.getData().trainerSettlements || [];
@@ -17101,7 +18529,8 @@ apiRouter.delete("/finance/trainer-settlements/:id", async (req, res) => {
       expenses.splice(expIdx, 1);
     }
     db.recalculateTrainerFinances(settlement.trainerId);
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["trainerSettlements", "expenses", "trainers"]);
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0648\u0625\u0644\u063A\u0627\u0621 \u0633\u0646\u062F \u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -17133,10 +18562,13 @@ apiRouter.get("/reports/financial_summary", async (req, res) => {
       settlements = settlements.filter((s) => s.date <= String(endDate));
     }
     payments = (payments || []).filter((p) => p.status === "approved" || !p.status && !p.proofImageUrl && !p.proofUrl);
+    const generalExpenses = expenses.filter(
+      (e) => e.category !== "trainers" && !String(e.id || "").startsWith("exp-tr-") && !String(e.id || "").startsWith("exp-reset-") && !settlements.some((s) => s.receiptNumber && e.notes?.includes(s.receiptNumber))
+    );
     const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const netTreasury = totalRevenue - totalExpenses - totalTrainerPayouts;
+    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts);
     const activeFilteredTrainees = (trainees || []).filter(
       (t) => t.status === "active" && Boolean(t.groupId) && t.groupId.trim() !== "" && t.groupId !== "unassigned" && !t.isExempt
     );
@@ -17317,7 +18749,7 @@ apiRouter.get("/public/registration-status", async (req, res) => {
     res.json({ success: true, allowOnlineRegistration: true, isRegistrationOpen: true });
   }
 });
-apiRouter.post("/public/toggle-registration-status", async (req, res) => {
+apiRouter.post("/public/toggle-registration-status", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const settings = await SettingRepo.get();
     const current = settings.allowOnlineRegistration !== false;
@@ -17330,7 +18762,7 @@ apiRouter.post("/public/toggle-registration-status", async (req, res) => {
 });
 apiRouter.post(["/public/register", "/public/register/"], handlePublicRegister);
 apiRouter.post(["/public/register-trainer", "/public/register-trainer/"], handlePublicTrainerRegister);
-apiRouter.get("/finance/summary", async (req, res) => {
+apiRouter.get("/finance/summary", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
   try {
     const { branchId, startDate, endDate, fresh } = req.query;
     const isFresh = fresh === "true";
@@ -17402,11 +18834,38 @@ apiRouter.get("/finance/summary", async (req, res) => {
       withdrawals = withdrawals.filter((w) => w.date <= String(endDate));
     }
     const generalExpenses = expenses.filter((e) => e.category !== "trainers" && !e.id?.startsWith("exp-tr-") && !settlements.some((s) => s.receiptNumber && e.notes?.includes(s.receiptNumber)));
-    const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const totalOwnerWithdrawals = withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalOwnerWithdrawals);
+    const cumulativeRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const cumulativeExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const cumulativeTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const cumulativeOwnerWithdrawals = withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const cumulativeNetTreasury = Math.max(0, cumulativeRevenue - cumulativeExpenses - cumulativeTrainerPayouts - cumulativeOwnerWithdrawals);
+    const currentMonthPayments = payments.filter((p) => {
+      const pMonth = p.targetMonth || "";
+      return pMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || pMonth.includes("\u0634\u0647\u0631 10");
+    });
+    const currentMonthExpensesList = generalExpenses.filter((e) => {
+      const eMonth = e.targetMonth || "";
+      return eMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || eMonth.includes("\u0634\u0647\u0631 10") || e.notes && (e.notes.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || e.notes.includes("\u0634\u0647\u0631 10"));
+    });
+    const currentMonthSettlements = settlements.filter((s) => {
+      const sMonth = s.targetMonth || "";
+      return sMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || sMonth.includes("\u0634\u0647\u0631 10") || s.notes && (s.notes.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || s.notes.includes("\u0634\u0647\u0631 10"));
+    });
+    const currentMonthWithdrawals = withdrawals.filter((w) => {
+      const wMonth = w.targetMonth || "";
+      return wMonth.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || wMonth.includes("\u0634\u0647\u0631 10") || w.notes && (w.notes.includes("\u0623\u0643\u062A\u0648\u0628\u0631") || w.notes.includes("\u0634\u0647\u0631 10"));
+    });
+    const currentMonthRevenue = currentMonthPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const currentMonthExpenses = currentMonthExpensesList.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const currentMonthTrainerPayouts = currentMonthSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const currentMonthOwnerWithdrawals = currentMonthWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const currentMonthNetTreasury = Math.max(0, currentMonthRevenue - currentMonthExpenses - currentMonthTrainerPayouts - currentMonthOwnerWithdrawals);
+    const isAllTime = req.query.period === "all_time" || req.query.scope === "annual";
+    const totalRevenue = isAllTime ? cumulativeRevenue : currentMonthRevenue;
+    const totalExpenses = isAllTime ? cumulativeExpenses : currentMonthExpenses;
+    const totalTrainerPayouts = isAllTime ? cumulativeTrainerPayouts : currentMonthTrainerPayouts;
+    const totalOwnerWithdrawals = isAllTime ? cumulativeOwnerWithdrawals : currentMonthOwnerWithdrawals;
+    const netTreasury = isAllTime ? cumulativeNetTreasury : currentMonthNetTreasury;
     const activeSelectedTrainees = trainees.filter((t) => t.status === "active" && Boolean(t.groupId) && t.groupId.trim() !== "" && t.groupId !== "unassigned" && !t.isExempt);
     const totalTraineeRemaining = activeSelectedTrainees.reduce((sum, t) => sum + (Number(t.remainingAmount) || 0), 0);
     const totalExpectedRevenue = activeSelectedTrainees.reduce((sum, t) => sum + (Number(t.netAmount) || 0), 0);
@@ -17424,6 +18883,20 @@ apiRouter.get("/finance/summary", async (req, res) => {
       totalTrainerPayouts,
       totalOwnerWithdrawals,
       netTreasury,
+      currentMonthName: "\u0623\u0643\u062A\u0648\u0628\u0631 2026",
+      currentMonthRevenue,
+      currentMonthExpenses,
+      currentMonthTrainerPayouts,
+      currentMonthOwnerWithdrawals,
+      currentMonthNetTreasury,
+      cumulativeRevenue,
+      cumulativeExpenses,
+      cumulativeTrainerPayouts,
+      cumulativeOwnerWithdrawals,
+      cumulativeNetTreasury,
+      annualRevenue: cumulativeRevenue,
+      annualExpenses: cumulativeExpenses,
+      annualTreasury: cumulativeNetTreasury,
       totalTraineeRemaining,
       totalExpectedRevenue,
       totalTrainerDues,
@@ -17435,15 +18908,15 @@ apiRouter.get("/finance/summary", async (req, res) => {
       todayAllTotal,
       todayAllPaymentsCount: todayAllPayments.length,
       branchBreakdowns,
-      paymentsCount: payments.length,
-      expensesCount: expenses.length,
-      ownerWithdrawalsCount: withdrawals.length
+      paymentsCount: isAllTime ? payments.length : currentMonthPayments.length,
+      expensesCount: isAllTime ? expenses.length : currentMonthExpensesList.length,
+      ownerWithdrawalsCount: isAllTime ? withdrawals.length : currentMonthWithdrawals.length
     });
   } catch (err) {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u062E\u0644\u0627\u0635\u0629 \u0627\u0644\u0645\u0627\u0644\u064A\u0629: " + err.message });
   }
 });
-apiRouter.get("/finance/owner-withdrawals", async (req, res) => {
+apiRouter.get("/finance/owner-withdrawals", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { branchId } = req.query;
     let list = db.getData().ownerWithdrawals || [];
@@ -17455,7 +18928,7 @@ apiRouter.get("/finance/owner-withdrawals", async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0645\u0633\u062D\u0648\u0628\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u0643: " + err.message });
   }
 });
-apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
+apiRouter.post("/finance/owner-withdrawal", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { amount, date, notes, paymentMethod, branchId, withdrawnByUserId, withdrawnByUserName } = req.body;
     const withdrawAmount = Number(amount);
@@ -17466,7 +18939,9 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
       db.getData().ownerWithdrawals = [];
     }
     const allPayments = (db.getData().payments || []).filter((p) => p.status === "approved" || !p.status && !p.proofImageUrl);
-    const allExpenses = (db.getData().expenses || []).filter((e) => !String(e.id || "").startsWith("exp-reset-"));
+    const allExpenses = (db.getData().expenses || []).filter(
+      (e) => !String(e.id || "").startsWith("exp-reset-") && e.category !== "trainers" && !String(e.id || "").startsWith("exp-tr-")
+    );
     const allSettlements = db.getData().trainerSettlements || [];
     const priorWithdrawals = db.getData().ownerWithdrawals || [];
     const isSpecificBranch = branchId && branchId !== "all" && branchId !== "undefined";
@@ -17479,17 +18954,16 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
     const totalSet = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
     const totalPriorWith = branchPriorWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
     const treasuryBefore = Math.max(0, totalRev - totalExp - totalSet - totalPriorWith);
-    if (withdrawAmount > treasuryBefore && treasuryBefore <= 0) {
-      const globalRev = allPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-      const globalExp = allExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const globalSet = allSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-      const globalPrior = priorWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-      const globalTreasury = Math.max(0, globalRev - globalExp - globalSet - globalPrior);
-      if (withdrawAmount > globalTreasury && globalTreasury <= 0) {
-        return res.status(400).json({
-          error: `\u0639\u0630\u0631\u0627\u064B\u060C \u0627\u0644\u0631\u0635\u064A\u062F \u0627\u0644\u0646\u0642\u062F\u064A \u0627\u0644\u0645\u062A\u0648\u0641\u0631 \u062D\u0627\u0644\u064A\u0627\u064B \u0628\u0627\u0644\u062E\u0632\u0646\u0629 \u0647\u0648 (${treasuryBefore.toLocaleString()} \u062C.\u0645). \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0648\u0631\u064A\u062F \u0645\u0642\u0628\u0648\u0636\u0627\u062A \u0646\u0642\u062F\u064A\u0629 \u0623\u0648\u0644\u0627\u064B \u0642\u0628\u0644 \u0627\u0644\u0635\u0631\u0641.`
-        });
-      }
+    const globalRev = allPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const globalExp = allExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const globalSet = allSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const globalPrior = priorWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const globalTreasury = Math.max(0, globalRev - globalExp - globalSet - globalPrior);
+    const effectiveAvailableTreasury = isSpecificBranch ? Math.max(treasuryBefore, globalTreasury) : globalTreasury;
+    if (withdrawAmount > effectiveAvailableTreasury) {
+      return res.status(400).json({
+        error: `\u0639\u0630\u0631\u0627\u064B\u060C \u0627\u0644\u0631\u0635\u064A\u062F \u0627\u0644\u0646\u0642\u062F\u064A \u0627\u0644\u0645\u062A\u0648\u0641\u0631 \u062D\u0627\u0644\u064A\u0627\u064B \u0628\u0627\u0644\u062E\u0632\u0646\u0629 \u0647\u0648 (${effectiveAvailableTreasury.toLocaleString()} \u062C.\u0645). \u0627\u0644\u0645\u0628\u0644\u063A \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0635\u0631\u0641\u0647 (${withdrawAmount.toLocaleString()} \u062C.\u0645) \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u0631\u0635\u064A\u062F \u0627\u0644\u0645\u062A\u0627\u062D.`
+      });
     }
     const receiptNumber = `OWNER-WITH-${Date.now().toString().slice(-6)}`;
     const newWithdrawal = {
@@ -17506,7 +18980,8 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     db.getData().ownerWithdrawals.push(newWithdrawal);
-    db.saveImmediate();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["ownerWithdrawals"]);
     db.logAudit({
       userId: withdrawnByUserId || "owner",
       userName: withdrawnByUserName || "\u0635\u0627\u062D\u0628 \u0627\u0644\u0645\u0631\u0643\u0632",
@@ -17525,7 +19000,7 @@ apiRouter.post("/finance/owner-withdrawal", async (req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0646\u0641\u064A\u0630 \u0635\u0631\u0641 \u062D\u0635\u0629 \u0627\u0644\u0645\u0631\u0643\u0632: " + err.message });
   }
 });
-apiRouter.delete("/finance/owner-withdrawal/:id", async (req, res) => {
+apiRouter.delete("/finance/owner-withdrawal/:id", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     if (!db.getData().ownerWithdrawals) return res.status(404).json({ error: "\u0627\u0644\u0633\u0646\u062F \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
@@ -17534,13 +19009,14 @@ apiRouter.delete("/finance/owner-withdrawal/:id", async (req, res) => {
     if (db.getData().ownerWithdrawals.length === initialLen) {
       return res.status(404).json({ error: "\u0627\u0644\u0633\u0646\u062F \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     }
-    db.saveImmediate();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["ownerWithdrawals"]);
     res.json({ success: true, message: "\u062A\u0645 \u0625\u0644\u063A\u0627\u0621 \u0633\u0646\u062F \u0635\u0631\u0641 \u062D\u0635\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0625\u0644\u063A\u0627\u0621 \u0627\u0644\u0633\u0646\u062F: " + err.message });
   }
 });
-apiRouter.post("/finance/reset-and-archive", async (req, res) => {
+apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), async (req, res) => {
   try {
     const { archiveTitle, pin, userId, userName } = req.body;
     const MASTER_PIN = "1234";
@@ -17554,10 +19030,13 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
     ]);
     const settlements = db.getData().trainerSettlements || [];
     const attendance = db.getData().attendance || [];
+    const ownerWithdrawals = db.getData().ownerWithdrawals || [];
+    const generalExpenses = expenses.filter((e) => e.category !== "trainers" && !e.id?.startsWith("exp-tr-") && !settlements.some((s) => s.receiptNumber && e.notes?.includes(s.receiptNumber)));
     const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const netTreasury = totalRevenue - totalExpenses - totalTrainerPayouts;
+    const totalPriorWithdrawals = ownerWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalPriorWithdrawals);
     const activeArchiveTrainees = (trainees || []).filter(
       (t) => t.status === "active" && Boolean(t.groupId) && t.groupId.trim() !== "" && t.groupId !== "unassigned" && !t.isExempt
     );
@@ -17568,7 +19047,7 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
       trainers = db.getData().trainers || [];
     }
     const totalTrainerDues = trainers.reduce((sum, t) => sum + (Number(t.balanceDue) || 0), 0);
-    const totalCenterShare = Math.max(0, totalRevenue - totalTrainerPayouts);
+    const totalCenterShare = Math.max(0, totalRevenue - totalTrainerPayouts - totalExpenses);
     const archiveId = "arch-" + Date.now();
     const newArchive = {
       id: archiveId,
@@ -17582,53 +19061,42 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
         totalTrainerDues,
         totalCenterShare,
         totalTraineeRemaining,
-        totalExpectedRevenue
+        totalExpectedRevenue,
+        totalPriorWithdrawals
       },
       paymentsCount: payments.length,
-      expensesCount: expenses.length,
+      expensesCount: generalExpenses.length,
       traineesCount: trainees.length,
       attendanceCount: attendance.length,
       adminName: userName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0639\u0627\u0645",
       rawPayments: JSON.parse(JSON.stringify(payments.slice(0, 50))),
-      // Save last 50 for reference safely
-      rawExpenses: JSON.parse(JSON.stringify(expenses.slice(0, 50)))
+      rawExpenses: JSON.parse(JSON.stringify(generalExpenses.slice(0, 50)))
     };
     const dbData = db.getData();
     if (!dbData.secretFinancialArchives) {
       dbData.secretFinancialArchives = [];
     }
     dbData.secretFinancialArchives.unshift(newArchive);
-    db.saveImmediate();
     if (netTreasury > 0) {
-      const resetExpense = {
-        id: "exp-reset-" + Date.now(),
-        documentNumber: "RESET-" + Date.now(),
-        category: "other",
+      const receiptNumber = `OWNER-ARCHIVE-${Date.now().toString().slice(-6)}`;
+      const archiveWithdrawal = {
+        id: `ow-archive-${Date.now()}`,
+        receiptNumber,
+        date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
         amount: netTreasury,
-        beneficiary: "\u062A\u0633\u0648\u064A\u0629 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A\u0629",
-        description: archiveTitle || "\u062A\u0635\u0641\u064A\u0631 \u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u062F\u0648\u0631\u064A \u0645\u0639 \u0627\u0644\u062D\u0641\u0638 \u0648\u0627\u0644\u0623\u0631\u0634\u0641\u0629",
-        date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
         branchId: "branch-1",
-        notes: "\u062A\u0633\u0648\u064A\u0629 \u062D\u0633\u0627\u0628\u064A\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0644\u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u0644\u062D\u0638\u064A\u0629 \u0628\u0634\u0643\u0644 \u0622\u0645\u0646 \u062F\u0648\u0646 \u0627\u0644\u0645\u0633\u0627\u0633 \u0628\u0627\u0644\u0633\u062C\u0644\u0627\u062A \u0627\u0644\u062A\u0627\u0631\u064A\u062E\u064A\u0629 \u0644\u0644\u0637\u0644\u0627\u0628 \u0623\u0648 \u0627\u0644\u0625\u064A\u0631\u0627\u062F\u0627\u062A",
-        createdAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      await ExpenseRepo.create(resetExpense.id, resetExpense);
-    } else if (netTreasury < 0) {
-      const resetPayment = {
-        id: "pay-reset-" + Date.now(),
-        receiptNumber: "REC-RESET-" + Date.now(),
-        traineeId: "trainee-system-adjustment",
-        amount: Math.abs(netTreasury),
+        withdrawnByUserId: userId || "owner",
+        withdrawnByUserName: userName || "\u0635\u0627\u062D\u0628 \u0627\u0644\u0645\u0631\u0643\u0632 (\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645)",
         paymentMethod: "cash",
-        notes: "\u062A\u0633\u0648\u064A\u0629 \u062D\u0633\u0627\u0628\u064A\u0629 \u0644\u062A\u0635\u0641\u064A\u0631 \u0631\u0635\u064A\u062F \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0627\u0644\u0633\u0627\u0644\u0628 \u0628\u0634\u0643\u0644 \u0622\u0645\u0646",
-        date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
-        receivedByUserId: userId || "admin",
-        receivedByUserName: userName || "\u0627\u0644\u0645\u062F\u064A\u0631",
-        branchId: "branch-1",
+        notes: `\u062A\u0631\u062D\u064A\u0644 \u0648\u062A\u0635\u0641\u064A\u0631 \u062F\u0648\u0631\u064A \u0644\u0623\u0631\u0628\u0627\u062D \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0625\u0644\u0649 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0644\u0644\u0645\u062F\u064A\u0631 (${archiveTitle || "\u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u0634\u0647\u0631"})`,
+        remainingTreasuryAfter: 0,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      await PaymentRepo.create(resetPayment.id, resetPayment);
+      if (!dbData.ownerWithdrawals) dbData.ownerWithdrawals = [];
+      dbData.ownerWithdrawals.push(archiveWithdrawal);
     }
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["secretFinancialArchives", "ownerWithdrawals"], true);
     db.logAudit({
       userId: userId || "admin",
       userName: userName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0631\u0643\u0632",
@@ -17641,13 +19109,13 @@ apiRouter.post("/finance/reset-and-archive", async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u064A\u0646\u0629 \u0645\u062D\u0627\u0633\u0628\u064A\u0627\u064B: " + err.message });
   }
 });
-apiRouter.post("/finance/secret-archives", async (req, res) => {
+apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
-    const { pin, role, userRole } = req.body;
-    const MASTER_PIN = "1234";
-    const isMasterPin = pin === MASTER_PIN || pin === "admin" || pin === "0000";
-    const isAdminRole = role === "admin" || userRole === "admin";
-    if (!isMasterPin && !isAdminRole) {
+    const { pin } = req.body;
+    const MASTER_PIN = process.env.SECRET_TREASURY_PASSCODE || "1234";
+    const isMasterPin = String(pin || "") === String(MASTER_PIN);
+    const isAdminUser = req.user?.role === "super_admin" || req.user?.role === "admin";
+    if (!isMasterPin && !isAdminUser) {
       return res.status(403).json({ error: "403 FORBIDDEN: \u0627\u0644\u0627\u0637\u0644\u0627\u0639 \u0639\u0644\u0649 \u0627\u0644\u0633\u062C\u0644 \u0627\u0644\u0645\u0627\u0644\u064A \u0627\u0644\u0633\u0631\u064A \u0645\u062A\u0627\u062D \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0631\u0643\u0632 \u0641\u0642\u0637." });
     }
     const fsArchivesSnap = await adminDb.collection("secretFinancialArchives").orderBy("date", "desc").get();
@@ -17667,15 +19135,15 @@ apiRouter.post("/finance/secret-archives", async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0627\u0644\u0623\u0631\u0634\u064A\u0641 \u0627\u0644\u0633\u0631\u064A: " + err.message });
   }
 });
-apiRouter.post("/finance/reset-secret-treasury", async (req, res) => {
+apiRouter.post("/finance/reset-secret-treasury", requireRole(["super_admin", "admin"]), passcodeRateLimiter, async (req, res) => {
   try {
-    const { pin, userId, userName, userRole, role } = req.body;
-    const MASTER_PIN = "1234";
-    const isMasterPin = pin === MASTER_PIN || pin === "admin" || pin === "0000";
-    const isAdminRole = role === "admin" || userRole === "admin";
-    if (!isAdminRole && !isMasterPin) {
+    const { pin, userId, userName } = req.body;
+    const MASTER_PIN = process.env.SECRET_TREASURY_PASSCODE || "1234";
+    const isMasterPin = String(pin || "") === String(MASTER_PIN);
+    const isAdminUser = req.user?.role === "super_admin" || req.user?.role === "admin";
+    if (!isAdminUser || !isMasterPin) {
       return res.status(403).json({
-        error: "403 FORBIDDEN: \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0645\u062A\u0627\u062D \u062D\u0635\u0631\u064A\u0627\u064B \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 (Administrator)."
+        error: "403 FORBIDDEN: \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0645\u062A\u0627\u062D \u062D\u0635\u0631\u064A\u0627\u064B \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 \u0645\u0639 \u0631\u0645\u0632 \u0627\u0644\u0623\u0645\u0627\u0646 \u0627\u0644\u0635\u062D\u064A\u062D."
       });
     }
     const secretTreasuryRef = adminDb.collection("system").doc("secretTreasury");
@@ -17837,10 +19305,12 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
     }
   }
   if (!student) return null;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const currentPts = Number(student.totalPoints !== void 0 ? student.totalPoints : student.points || 0);
   const newTotal = Math.max(0, currentPts + pVal);
   student.totalPoints = newTotal;
   student.points = newTotal;
+  student.updatedAt = nowIso;
   if (Array.isArray(dbData.trainees)) {
     const memIdx = dbData.trainees.findIndex(
       (t) => t.id === student.id || t.code && student.code && String(t.code).trim().toUpperCase() === String(student.code).trim().toUpperCase() || t.id === studentIdentifier || t.code && studentIdentifier && String(t.code).trim().toUpperCase() === String(studentIdentifier).trim().toUpperCase()
@@ -17848,8 +19318,9 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
     if (memIdx >= 0) {
       dbData.trainees[memIdx].totalPoints = newTotal;
       dbData.trainees[memIdx].points = newTotal;
+      dbData.trainees[memIdx].updatedAt = nowIso;
     } else {
-      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal });
+      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, updatedAt: nowIso });
     }
     dbData.trainees = db.deduplicateTrainees(dbData.trainees);
   }
@@ -17891,14 +19362,14 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
       });
     });
   }
-  db.saveImmediate();
-  saveCollectionToFirestore("trainees", dbData.trainees, false).catch(() => {
-  });
-  saveCollectionToFirestore("pointTransactions", dbData.pointTransactions, false).catch(() => {
-  });
+  await db.saveLocalOnly();
+  if (!meta?.skipCloudSync) {
+    await syncPointsDeltaToFirestore([student], [pt]).catch(() => {
+    });
+  }
   return { student, newTotal, pt };
 }
-apiRouter.post("/points/add", async (req, res) => {
+apiRouter.post("/points/add", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     let { traineeIds, traineeId, points, reason, ruleId, branchId, addedByUserId, addedByUserName } = req.body;
     if (!Array.isArray(traineeIds)) {
@@ -17910,14 +19381,19 @@ apiRouter.post("/points/add", async (req, res) => {
     }
     const pVal = Number(points);
     const createdList = [];
+    const affectedTrainees = [];
     for (const tid of traineeIds) {
       const resAward = await awardTraineePoints(tid, pVal, reason || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A \u0648\u062A\u0641\u0627\u0639\u0644 \u0628\u0627\u0644\u0645\u0639\u0645\u0644", {
         addedByUserId: addedByUserId || "admin",
         addedByUserName: addedByUserName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
-        ruleId
+        ruleId,
+        skipCloudSync: true
       });
       if (resAward && resAward.pt) {
         createdList.push(resAward.pt);
+      }
+      if (resAward && resAward.student) {
+        affectedTrainees.push(resAward.student);
       }
     }
     const dbData = db.getData();
@@ -17932,13 +19408,12 @@ apiRouter.post("/points/add", async (req, res) => {
     };
     masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     db.recalculateTraineeRankings();
-    db.save();
+    await db.saveLocalOnly();
     TraineeRepo.invalidateCache();
     try {
-      await saveCollectionToFirestore("trainees", dbData.trainees, false);
-      await saveCollectionToFirestore("pointTransactions", dbData.pointTransactions, false);
+      await syncPointsDeltaToFirestore(affectedTrainees, createdList);
     } catch (fsErr) {
-      console.warn("[Points] Firestore cloud sync warning:", fsErr);
+      console.warn("[Points] Firestore delta cloud sync warning:", fsErr);
     }
     db.logAudit({
       userId: addedByUserId || "admin",
@@ -18389,8 +19864,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       if (!data.exams) data.exams = [];
       data.exams.push(newExamItem);
       targetExamId = newExamItem.id;
-      ExamRepo.create(newExamItem.id, newExamItem).catch(() => {
-      });
     }
     const examResultId = "res-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
     const newResult = {
@@ -18408,8 +19881,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
     };
     if (!data.examResults) data.examResults = [];
     data.examResults.unshift(newResult);
-    ExamResultRepo.create(newResult.id, newResult).catch(() => {
-    });
     const newSubmission = {
       id: "sub-" + Date.now() + "-" + Math.random().toString(36).substr(2, 5),
       assignmentId: targetExamId,
@@ -18455,8 +19926,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       data.homeworkSubmissions = [];
     }
     data.homeworkSubmissions.unshift(newSubmission);
-    HomeworkSubmissionRepo.create(newSubmission.id, newSubmission).catch(() => {
-    });
     if (!Array.isArray(data.assignments)) data.assignments = [];
     let assignment = data.assignments.find((a) => a.id === targetExamId);
     if (!assignment) {
@@ -18477,8 +19946,6 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         gradedCount: 1
       };
       data.assignments.unshift(assignment);
-      AssignmentRepo.create(assignment.id, assignment).catch(() => {
-      });
     } else {
       assignment.status = "graded";
       assignment.gradedCount = (assignment.gradedCount || 0) + 1;
@@ -18518,7 +19985,8 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         {
           addedByUserId: "ai-scanner",
           addedByUserName: "\u0645\u0635\u062D\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
-          ruleId: "rule-scan"
+          ruleId: "rule-scan",
+          skipCloudSync: true
         }
       );
       if (awardRes && awardRes.pt) {
@@ -18542,7 +20010,13 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       read: false
     });
-    db.saveImmediate();
+    await db.saveLocalOnly();
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: [newResult] }).catch(() => {
+      }),
+      pointTx ? syncPointsDeltaToFirestore([trainee], [pointTx]).catch(() => {
+      }) : Promise.resolve()
+    ]);
     res.json({
       success: true,
       message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0646\u062A\u064A\u062C\u0629 \u0648\u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0627\u0644\u0646\u0642\u0627\u0637 \u0644\u0633\u062C\u0644 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0628\u0646\u062C\u0627\u062D \u{1F389}",
@@ -18799,16 +20273,16 @@ apiRouter.post("/homeworks/batch-grade", async (req, res) => {
         if (tid) {
           await awardTraineePoints(tid, pts, `\u{1F31F} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0628 (${sub.taskTitle || "\u0648\u0627\u062C\u0628"})`, {
             addedByUserId: "trainer",
-            addedByUserName: "\u0627\u0644\u0645\u062F\u0631\u0628"
+            addedByUserName: "\u0627\u0644\u0645\u062F\u0631\u0628",
+            skipCloudSync: false
           });
         }
       }
       updatedCount++;
     }
   }
-  db.saveImmediate();
-  saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-  });
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(["homeworkSubmissions"], true);
   res.json({ success: true, updatedCount, message: `\u062A\u0645 \u062A\u0635\u062D\u064A\u062D ${updatedCount} \u0648\u0627\u062C\u0628\u0627\u062A \u062C\u0645\u0627\u0639\u064A\u0627\u064B \u0648\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0628\u0646\u062C\u0627\u062D` });
 });
 apiRouter.get(["/homeworks", "/homeworks/"], (req, res) => {
@@ -18883,7 +20357,8 @@ apiRouter.put("/homeworks/:id", async (req, res) => {
       if (tid) {
         await awardTraineePoints(tid, pts, `\u{1F31F} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0625\u0636\u0627\u0641\u064A\u0629 \u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0628 (${sub.taskTitle || "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0645\u0628\u0627\u0634\u0631"})`, {
           addedByUserId: "trainer",
-          addedByUserName: "\u0627\u0644\u0645\u0639\u0644\u0645/\u0627\u0644\u0625\u062F\u0627\u0631\u0629"
+          addedByUserName: "\u0627\u0644\u0645\u0639\u0644\u0645/\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+          skipCloudSync: false
         });
       }
     }
@@ -18903,9 +20378,8 @@ apiRouter.put("/homeworks/:id", async (req, res) => {
         metadata: { traineeId: trainee.id, submissionId: sub.id, grade: sub.grade }
       });
     }
-    db.saveImmediate();
-    saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-    });
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["homeworkSubmissions"], true);
     res.json(sub);
   } catch (err) {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0639\u0644\u0649 \u0627\u0644\u062A\u0642\u0631\u064A\u0631: " + err.message });
@@ -19165,15 +20639,16 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
     if (student?.id) {
       try {
         const bonusPoints = passed ? percentage >= 90 ? 25 : 15 : 5;
-        const currentPts = student.currentPoints || student.points || 0;
+        const currentPts = student.totalPoints ?? student.currentPoints ?? student.points ?? 0;
+        const nextPts = currentPts + bonusPoints;
         await TraineeRepo.update(student.id, {
-          currentPoints: currentPts + bonusPoints,
-          points: currentPts + bonusPoints
+          totalPoints: nextPts,
+          points: nextPts
         });
       } catch (ptsErr) {
       }
     }
-    db.save();
+    await db.save();
     res.json({
       success: true,
       result: newResult,
@@ -19406,6 +20881,7 @@ apiRouter.post("/exams/:id/results/batch", async (req, res) => {
         else if (percentage >= 60) earnedPoints = 20;
         tr.points = (Number(tr.points) || 0) + earnedPoints;
         tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
+        tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         if (!db.getData().pointTransactions) db.getData().pointTransactions = [];
         db.getData().pointTransactions.push({
           id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -19426,17 +20902,16 @@ apiRouter.post("/exams/:id/results/batch", async (req, res) => {
             date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0]
           });
         }
-        try {
-          await TraineeRepo.update(tr.id, { points: tr.points, totalPoints: tr.totalPoints });
-        } catch (e) {
-        }
-      }
-      try {
-        await ExamResultRepo.create(newResult.id, newResult);
-      } catch (err) {
       }
     }
-    db.save();
+    await db.saveLocalOnly();
+    const affectedExamTrainees = createdResults.map((cr) => trainees.find((t) => t.id === cr.traineeId)).filter(Boolean);
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: createdResults }).catch(() => {
+      }),
+      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {
+      }) : Promise.resolve()
+    ]);
     db.logAudit({
       userId: "trainer",
       userName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631/\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
@@ -19552,15 +21027,9 @@ apiRouter.put(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], a
       target.attendanceStatus = attendanceStatus || "present";
       data.examResults.push(target);
     }
-    try {
-      await ExamResultRepo.update(resultId, target);
-    } catch (e) {
-      try {
-        await ExamResultRepo.create(resultId, target);
-      } catch (err2) {
-      }
-    }
-    db.save();
+    await db.saveLocalOnly();
+    await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => {
+    });
     db.logAudit({
       userId: req.user?.id || "admin",
       userName: req.user?.name || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645",
@@ -19621,10 +21090,12 @@ apiRouter.post("/exams/clear-trainee-results", async (req, res) => {
     const { traineeId, traineeCode, traineeName } = req.body;
     const data = db.getData();
     let count = 0;
+    let removedResultIds = [];
     if (data.examResults) {
       const orig = data.examResults.length;
       data.examResults = data.examResults.filter((r) => {
         const matches = traineeId && r.traineeId === traineeId || traineeCode && r.traineeCode === traineeCode || traineeName && r.traineeName?.toLowerCase().includes(String(traineeName).toLowerCase());
+        if (matches && r.id) removedResultIds.push(r.id);
         return !matches;
       });
       count = orig - data.examResults.length;
@@ -19635,7 +21106,12 @@ apiRouter.post("/exams/clear-trainee-results", async (req, res) => {
         return !(matches && c.grade === "\u0631\u0627\u0633\u0628");
       });
     }
-    db.save();
+    await db.save();
+    if (removedResultIds.length > 0) {
+      await syncGradesDeltaToFirestore({ deletedExamResultIds: removedResultIds }).catch(() => {
+      });
+    }
+    await db.markCollectionsDirty(["examResults", "certificates"]);
     res.json({ success: true, count, message: `\u062A\u0645 \u062D\u0630\u0641 \u0648\u062A\u0635\u0641\u064A\u0631 \u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0644\u0644\u0637\u0627\u0644\u0628 (${traineeName || traineeCode || traineeId || ""}) \u0628\u0646\u062C\u0627\u062D` });
   } catch (err) {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u0635\u0641\u064A\u0631 \u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628" });
@@ -20162,7 +21638,8 @@ apiRouter.get("/devices", (req, res) => {
   devices = devices.filter((d) => !d.id?.startsWith("dev-auto-"));
   devices.forEach((d) => {
     const last = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
-    const isRecent = now - last < 25e3;
+    const sessionTimeoutMs = d.currentTraineeId || d.currentTraineeCode ? 90 * 60 * 1e3 : 10 * 60 * 1e3;
+    const isRecent = now - last < sessionTimeoutMs;
     d.isOnline = isRecent;
     if (!isRecent) {
       d.currentTraineeName = void 0;
@@ -20179,21 +21656,31 @@ apiRouter.get("/devices", (req, res) => {
 });
 apiRouter.post("/devices/clear-all", (req, res) => {
   db.getData().devices = [];
-  db.save();
+  db.saveLocalOnly().catch(() => {
+  });
   res.json({ success: true, message: "\u062A\u0645 \u0645\u0633\u062D \u0648\u062D\u0630\u0641 \u062C\u0645\u064A\u0639 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D" });
 });
 apiRouter.post("/agent/leave", (req, res) => {
-  const { deviceId } = req.body || {};
-  if (deviceId) {
-    const dev = db.getData().devices.find((d) => d.deviceId === deviceId || d.id === deviceId);
-    if (dev) {
+  const { deviceId, studentCode, traineeId } = req.body || {};
+  const devices = db.getData().devices || [];
+  let changed = false;
+  devices.forEach((dev) => {
+    const matchDevice = deviceId && (dev.deviceId === deviceId || dev.id === deviceId);
+    const matchTrainee = traineeId && dev.currentTraineeId === traineeId || studentCode && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === String(studentCode).trim().toUpperCase();
+    if (matchDevice || matchTrainee) {
       dev.isOnline = false;
+      dev.status = "idle";
       dev.currentTraineeName = void 0;
       dev.currentTraineeId = void 0;
       dev.currentTraineeCode = void 0;
       dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
       dev.lastHeartbeat = (/* @__PURE__ */ new Date(0)).toISOString();
+      changed = true;
     }
+  });
+  if (changed) {
+    db.saveLocalOnly().catch(() => {
+    });
   }
   res.json({ success: true, message: "Device disconnected successfully" });
 });
@@ -20548,7 +22035,7 @@ function findAllTraineesMatch(trainees, queryStr) {
   if (!Array.isArray(trainees) || !queryStr) return [];
   return trainees.filter((t) => Boolean(findTraineeMatch([t], queryStr)));
 }
-apiRouter.post("/student/login", async (req, res) => {
+apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
   const { codeOrPhone, password } = req.body;
   if (!codeOrPhone) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
@@ -20573,8 +22060,8 @@ apiRouter.post("/student/login", async (req, res) => {
   const groups = db.getData().groups || [];
   const trainers = db.getData().trainers || [];
   const course = courses.find((c) => c.id === trainee.courseId) || courses[0];
-  const group = groups.find((g) => g.id === trainee.groupId) || groups[0];
-  const trainer = group ? trainers.find((tr) => tr.id === group.trainerId) : trainers[0];
+  const group = groups.find((g) => g.id === trainee.groupId) || null;
+  const trainer = group ? trainers.find((tr) => tr.id === group.trainerId) : null;
   const rawPts = Number(trainee.totalPoints !== void 0 ? trainee.totalPoints : trainee.points !== void 0 ? trainee.points : 0);
   const studentTx = (db.getData().pointTransactions || []).filter((pt) => pt.traineeId === trainee.id);
   const sumTx = studentTx.reduce((acc, cur) => acc + (Number(cur.points) || 0), 0);
@@ -20582,26 +22069,34 @@ apiRouter.post("/student/login", async (req, res) => {
   if (effectivePoints !== trainee.totalPoints || effectivePoints !== trainee.points) {
     trainee.totalPoints = effectivePoints;
     trainee.points = effectivePoints;
-    await TraineeRepo.update(trainee.id, { totalPoints: effectivePoints, points: effectivePoints });
+    await db.saveLocalOnly();
   }
+  const portalToken = signSessionToken({
+    id: trainee.id,
+    username: trainee.code || trainee.id,
+    role: "student",
+    branchId: trainee.branchId || "branch-1",
+    traineeId: trainee.id,
+    allowedTraineeIds: [trainee.id],
+    fullName: trainee.fullName || "\u0637\u0627\u0644\u0628 \u0645\u062A\u0645\u064A\u0632"
+  });
   const studentData = {
     id: trainee.id,
     code: trainee.code || (codeOrPhone ? String(codeOrPhone).toUpperCase() : ""),
     fullName: trainee.fullName || "\u0637\u0627\u0644\u0628 \u0645\u062A\u0645\u064A\u0632",
     phone: trainee.phone || "",
-    nationalId: trainee.nationalId || "",
     photoUrl: trainee.photoUrl || "",
     points: effectivePoints,
     totalPoints: effectivePoints,
     courseName: course?.name || "\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0627\u0644\u062D\u062F\u064A\u062B\u0629",
-    groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629",
+    groupName: group?.name || "\u063A\u064A\u0631 \u0645\u0633\u0643\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0639\u062F",
     grade: trainee.grade || trainee.schoolGrade || trainee.stage || "",
     stage: trainee.stage || trainee.grade || "",
     schoolGrade: trainee.schoolGrade || trainee.grade || "",
     courseId: trainee.courseId || course?.id || "",
     groupId: trainee.groupId || group?.id || "",
     branchId: trainee.branchId || "branch-1",
-    portalPassword: trainee.portalPassword || "",
+    hasPassword: Boolean(trainee.portalPassword && trainee.portalPassword.trim()),
     groupDetails: group,
     socialLinks: trainee.socialLinks
   };
@@ -20612,14 +22107,14 @@ apiRouter.post("/student/login", async (req, res) => {
     specialization: trainer.specialization || "\u0645\u064F\u062D\u0627\u0636\u0631 \u0645\u0639\u062A\u0645\u062F"
   } : {
     name: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641",
-    phone: "01001500686",
+    phone: db.getData().settings?.phone || "01001500686",
     email: "trainer@nagah.ms",
     specialization: "\u062E\u0628\u064A\u0631 \u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0648\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627"
   };
   const dbAssignments = (db.getData().assignments || []).filter(
     (a) => !a.courseId || a.courseId === trainee.courseId || a.courseName && studentData.courseName && a.courseName.toLowerCase() === studentData.courseName.toLowerCase() || !a.groupId || a.groupId === trainee.groupId
   );
-  const groupTasks = dbAssignments.length > 0 ? dbAssignments.map((a) => ({
+  const groupTasks = dbAssignments.map((a) => ({
     id: a.id,
     title: a.title,
     courseName: a.courseName || studentData.courseName,
@@ -20628,30 +22123,25 @@ apiRouter.post("/student/login", async (req, res) => {
     assignmentType: a.assignmentType,
     quizGame: a.quizGame,
     evaluationSource: a.evaluationSource
-  })) : [
-    { id: "task-1", title: "\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0623\u0633\u0628\u0648\u0639\u064A", courseName: studentData.courseName, maxPoints: 50 },
-    { id: "task-2", title: "\u062D\u0644 \u062A\u0645\u0627\u0631\u064A\u0646 \u0643\u062A\u0627\u0628 \u0627\u0644\u0623\u0646\u0634\u0637\u0629 \u0648\u062A\u0635\u0648\u064A\u0631 \u0627\u0644\u0635\u0641\u062D\u0629", courseName: studentData.courseName, maxPoints: 30 },
-    { id: "task-3", title: "\u062A\u062D\u062F\u064A \u0627\u0644\u0645\u0639\u0631\u0641\u0629 \u0648\u0627\u0644\u0627\u0628\u062A\u0643\u0627\u0631 \u0627\u0644\u0630\u0627\u062A\u064A", courseName: studentData.courseName, maxPoints: 50 }
-  ];
-  const allStudentHW = (db.getData().homeworkSubmissions || []).filter(
+  }));
+  const studentHomeworks = (db.getData().homeworkSubmissions || []).filter(
     (h) => h.traineeId === trainee.id || h.studentId === trainee.id || h.traineeCode && trainee.code && String(h.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || h.studentCode && trainee.code && String(h.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
   );
-  const studentHomeworks = allStudentHW.length > 0 ? allStudentHW : [];
   const allStudentMsgs = (db.getData().portalMessages || []).filter(
     (m) => m.traineeId === trainee.id || m.traineeCode && trainee.code && String(m.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || m.recipientId === trainee.id || m.recipientId === trainee.groupId || m.recipientType === "all" || m.recipientType === "students"
   );
-  const rawBadges = (db.getData().badges || db.getData().traineeBadges || []).filter(
+  const studentBadges = (db.getData().badges || db.getData().traineeBadges || []).filter(
     (b) => b.traineeId === trainee.id || b.studentId === trainee.id
   );
-  const studentBadges = rawBadges.length > 0 ? rawBadges : [
-    { id: "b-1", title: "\u0645\u0628\u0631\u0645\u062C \u0627\u0644\u0645\u0633\u062A\u0642\u0628\u0644", description: "\u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u062A\u0645\u0627\u0631\u064A\u0646 \u0627\u0644\u0623\u0648\u0644\u0649 \u0628\u062A\u0641\u0648\u0642", icon: "\u{1F3C6}", date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0] },
-    { id: "b-2", title: "\u0646\u062C\u0645 \u0627\u0644\u062D\u0636\u0648\u0631 \u0648\u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645", description: "\u0627\u0644\u0627\u0644\u062A\u0632\u0627\u0645 \u0628\u062D\u0636\u0648\u0631 \u0627\u0644\u062D\u0635\u0635 \u0648\u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u0627\u0644\u0645\u062A\u0645\u064A\u0632", icon: "\u2B50", date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0] }
-  ];
   const studentCerts = (db.getData().certificates || []).filter(
     (c) => c.traineeId === trainee.id || c.studentId === trainee.id || c.traineeName && trainee.fullName && String(c.traineeName).trim().toLowerCase() === String(trainee.fullName).trim().toLowerCase() || c.studentName && trainee.fullName && String(c.studentName).trim().toLowerCase() === String(trainee.fullName).trim().toLowerCase() || c.traineeCode && trainee.code && String(c.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || c.studentCode && trainee.code && String(c.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
   );
+  const realLabSchedules = (db.getData().labSchedules || []).filter((s) => s.groupId && s.groupId === trainee.groupId);
+  const labSchedules = realLabSchedules.length > 0 ? realLabSchedules : buildGroupScheduleSummary(group);
+  const latestSessionSummary = buildTraineeSessionSummary(trainee.id, trainee.code);
   res.json({
     success: true,
+    token: portalToken,
     student: studentData,
     trainer: trainerData,
     badges: studentBadges,
@@ -20659,14 +22149,11 @@ apiRouter.post("/student/login", async (req, res) => {
     exams: (db.getData().examResults || []).filter(
       (er) => er.traineeId === trainee.id || er.traineeCode && trainee.code && String(er.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
     ),
-    labSchedules: [
-      { id: "lab-1", title: "\u062D\u0635\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0627\u0644\u0639\u0645\u0644\u064A", time: "\u0627\u0644\u0633\u0628\u062A 10:00 \u0635", room: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A (1)", status: "upcoming" }
-    ],
+    labSchedules,
     groupTasks,
-    certificates: studentCerts.length > 0 ? studentCerts : [
-      { id: "cert-1", title: `\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u062A\u062D\u0627\u0642 \u0648\u062A\u0641\u0648\u0642 \u0641\u064A ${studentData.courseName}`, issueDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0], grade: "\u0645\u0645\u062A\u0627\u0632" }
-    ],
-    portalMessages: allStudentMsgs
+    certificates: studentCerts,
+    portalMessages: allStudentMsgs,
+    latestSessionSummary
   });
 });
 function evaluateGroupLectureWindow(group, checkDate = /* @__PURE__ */ new Date()) {
@@ -20845,7 +22332,8 @@ apiRouter.post("/lab/evaluate-lecture-attendance", async (req, res) => {
   res.json(result);
 });
 apiRouter.get("/agent/student-refresh", async (req, res) => {
-  const code = String(req.query.code || "").trim();
+  const rawCode = String(req.query.code || "").trim();
+  const code = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
   if (!code) {
     return res.status(400).json({ error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
   }
@@ -20853,6 +22341,15 @@ apiRouter.get("/agent/student-refresh", async (req, res) => {
   const trainee = findTraineeMatch(trainees, code);
   if (!trainee) {
     return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628" });
+  }
+  const qDeviceId = String(req.query.deviceId || "").trim();
+  const devices = db.getData().devices || [];
+  const activeDev = devices.find(
+    (d) => qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId) || d.currentTraineeId === trainee.id
+  );
+  if (activeDev) {
+    activeDev.isOnline = true;
+    activeDev.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
   }
   const stats = getTraineeRankAndStats(trainee.id);
   res.json({
@@ -20866,7 +22363,8 @@ apiRouter.get("/agent/student-refresh", async (req, res) => {
   });
 });
 apiRouter.post("/agent/student-login", async (req, res) => {
-  const { codeOrPhone, deviceId, deviceName, ipAddress } = req.body;
+  const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body;
+  const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
   if (!codeOrPhone) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
   }
@@ -20905,12 +22403,6 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       attRecord.status = "present";
       attRecord.time = currentTime;
       attRecord.notes = "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644";
-      await AttendanceRepo.update(attRecord.id, {
-        status: "present",
-        time: currentTime,
-        notes: attRecord.notes
-      }).catch(() => {
-      });
     } else {
       attRecord = {
         id: "att-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -20924,12 +22416,8 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         notes: "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644"
       };
       db.getData().attendance.push(attRecord);
-      await AttendanceRepo.create(attRecord.id, attRecord).catch(() => {
-      });
     }
     const newTotal = (trainee.totalPoints || trainee.points || 0) + pts;
-    await TraineeRepo.update(trainee.id, { totalPoints: newTotal, points: newTotal }).catch(() => {
-    });
     trainee.totalPoints = newTotal;
     trainee.points = newTotal;
     if (!Array.isArray(db.getData().pointTransactions)) {
@@ -20949,8 +22437,59 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     });
     attendanceResultStatus = "present";
     attendanceMessage = `\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631\u0643 \u0628\u0646\u062C\u0627\u062D \u0648\u0645\u0646\u062D\u0643 +${pts} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0648\u062D\u0636\u0648\u0631 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648! \u{1F31F}`;
-    db.saveImmediate();
+    await db.saveLocalOnly();
   }
+  if (!Array.isArray(db.getData().devices)) {
+    db.getData().devices = [];
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
+  const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
+  db.getData().devices.forEach((d) => {
+    if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+      d.currentTraineeId = void 0;
+      d.currentTraineeCode = void 0;
+      d.currentTraineeName = void 0;
+      d.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+      d.isOnline = false;
+    }
+  });
+  let registeredDevice = db.getData().devices.find(
+    (d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
+  );
+  if (registeredDevice) {
+    registeredDevice.name = resolvedDeviceName;
+    registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || "branch-1";
+    registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || "";
+    registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || "";
+    registeredDevice.isOnline = true;
+    registeredDevice.status = "online";
+    registeredDevice.currentTraineeId = trainee.id;
+    registeredDevice.currentTraineeCode = trainee.code || "";
+    registeredDevice.currentTraineeName = trainee.fullName;
+    registeredDevice.assignedUser = trainee.fullName;
+    registeredDevice.lastHeartbeat = nowIso;
+    registeredDevice.loggedInAt = nowIso;
+  } else {
+    registeredDevice = {
+      id: resolvedDeviceId,
+      deviceId: resolvedDeviceId,
+      name: resolvedDeviceName,
+      branchId: trainee.branchId || "branch-1",
+      groupId: trainee.groupId || "",
+      ipAddress: ipAddress || "",
+      isOnline: true,
+      status: "online",
+      currentTraineeId: trainee.id,
+      currentTraineeCode: trainee.code || "",
+      currentTraineeName: trainee.fullName,
+      assignedUser: trainee.fullName,
+      lastHeartbeat: nowIso,
+      loggedInAt: nowIso
+    };
+    db.getData().devices.push(registeredDevice);
+  }
+  await db.saveLocalOnly();
   const stats = getTraineeRankAndStats(trainee.id);
   res.json({
     success: true,
@@ -20972,19 +22511,20 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       totalPoints: trainee.totalPoints || trainee.points || 0,
       courseName: course?.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
       groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+      groupId: trainee.groupId || "",
       remainingAmount: trainee.remainingAmount || 0,
       stats
     },
     device: {
-      id: "dev-" + (trainee.code || "1"),
-      deviceId: "PC-" + (trainee.code || "1"),
-      name: `\u062C\u0647\u0627\u0632 \u0627\u0644\u0637\u0627\u0644\u0628 (${trainee.fullName})`
+      id: registeredDevice.id,
+      deviceId: registeredDevice.deviceId,
+      name: registeredDevice.name
     },
     attendance: attRecord,
     lectureWindow
   });
 });
-apiRouter.post("/agent/send-reinforcement", (req, res) => {
+apiRouter.post("/agent/send-reinforcement", async (req, res) => {
   const {
     targetDeviceIds,
     targetTraineeIds,
@@ -21028,6 +22568,7 @@ apiRouter.post("/agent/send-reinforcement", (req, res) => {
     if (tr) {
       tr.points = (tr.points || 0) + pts;
       tr.totalPoints = (tr.totalPoints || 0) + pts;
+      tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       affectedTrainees.push(tr);
       db.getData().pointTransactions.unshift({
         id: "pt-reinf-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -21073,7 +22614,10 @@ apiRouter.post("/agent/send-reinforcement", (req, res) => {
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  db.save();
+  await db.saveLocalOnly();
+  const createdReinfTxs = db.getData().pointTransactions.slice(0, affectedTrainees.length);
+  await syncPointsDeltaToFirestore(affectedTrainees, createdReinfTxs).catch(() => {
+  });
   db.logAudit({
     userId: "trainer",
     userName: tTrainer,
@@ -21125,6 +22669,49 @@ var activeLabStatus = {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   }
 };
+apiRouter.get("/kiosk/pulse", (req, res) => {
+  const branchId = req.query.branchId || "global";
+  const qDeviceId = String(req.query.deviceId || "").trim();
+  const qStudentCode = String(req.query.studentCode || "").trim().toUpperCase();
+  if (qDeviceId || qStudentCode) {
+    const devices = db.getData().devices || [];
+    const matchedDev = devices.find(
+      (d) => qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId) || qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
+    );
+    if (matchedDev) {
+      matchedDev.isOnline = true;
+      matchedDev.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
+    }
+  }
+  const labStatus = activeLabStatus[branchId] || activeLabStatus["global"] || {
+    isOpen: true,
+    trainerName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
+    roomName: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const isTeacher = isStaffUser(req);
+  let quickQuestion = activeLabQuickQuestion;
+  if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
+    quickQuestion = {
+      ...activeLabQuickQuestion,
+      correctAnswer: void 0,
+      answers: Object.fromEntries(
+        Object.entries(activeLabQuickQuestion.answers).map(([k, v]) => [
+          k,
+          { ...v, isCorrect: void 0 }
+        ])
+      )
+    };
+  }
+  const externalActivity = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  res.json({
+    success: true,
+    labStatus,
+    quickQuestion,
+    externalActivity,
+    timestamp: Date.now()
+  });
+});
 apiRouter.get("/lab/status", (req, res) => {
   const branchId = req.query.branchId || "global";
   const status = activeLabStatus[branchId] || activeLabStatus["global"] || {
@@ -21135,7 +22722,7 @@ apiRouter.get("/lab/status", (req, res) => {
   };
   res.json({ success: true, ...status });
 });
-apiRouter.post("/lab/status", (req, res) => {
+apiRouter.post("/lab/status", requireRole(STAFF_ROLES), (req, res) => {
   const { isOpen, branchId = "global", trainerName = "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641", roomName = "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A" } = req.body;
   const statusObj = {
     isOpen: Boolean(isOpen),
@@ -21153,14 +22740,14 @@ apiRouter.post("/lab/status", (req, res) => {
         d.status = isOpen ? "active" : "locked";
       }
     });
-    db.save();
+    db.saveLocalOnly();
   } catch (e) {
   }
   res.json({ success: true, ...statusObj });
 });
 apiRouter.get("/lab/quick-question", (req, res) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
-  const isTeacher = req.query.isTeacher === "true" || req.query.role === "admin" || req.query.role === "trainer";
+  const isTeacher = isStaffUser(req);
   let dataToSend = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
     dataToSend = {
@@ -21180,7 +22767,7 @@ apiRouter.get("/lab/quick-question", (req, res) => {
     externalActivity: external
   });
 });
-apiRouter.post("/lab/quick-question/broadcast", (req, res) => {
+apiRouter.post("/lab/quick-question/broadcast", requireRole(STAFF_ROLES), (req, res) => {
   const { type, questionText, correctAnswer, options } = req.body;
   activeLabQuickQuestion = {
     id: "q-" + Date.now(),
@@ -21195,13 +22782,13 @@ apiRouter.post("/lab/quick-question/broadcast", (req, res) => {
   };
   res.json({ success: true, question: activeLabQuickQuestion });
 });
-apiRouter.post("/lab/quick-question/close", (req, res) => {
+apiRouter.post("/lab/quick-question/close", requireRole(STAFF_ROLES), (req, res) => {
   if (activeLabQuickQuestion) {
     activeLabQuickQuestion.closed = true;
   }
   res.json({ success: true, question: activeLabQuickQuestion });
 });
-apiRouter.post("/lab/quick-question/reveal", async (req, res) => {
+apiRouter.post("/lab/quick-question/reveal", requireRole(STAFF_ROLES), async (req, res) => {
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0633\u0624\u0627\u0644 \u0646\u0634\u0637 \u0644\u0643\u0634\u0641 \u0625\u062C\u0627\u0628\u062A\u0647" });
   }
@@ -21239,7 +22826,7 @@ apiRouter.post("/lab/quick-question/reveal", async (req, res) => {
     awardedPoints: pts
   });
 });
-apiRouter.post("/lab/quick-question/clear", (req, res) => {
+apiRouter.post("/lab/quick-question/clear", requireRole(STAFF_ROLES), (req, res) => {
   activeLabQuickQuestion = null;
   res.json({ success: true });
 });
@@ -21266,7 +22853,7 @@ apiRouter.get("/lab/active-activity", (req, res) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
   res.json({ success: true, activity: external });
 });
-apiRouter.post("/lab/active-activity/broadcast", (req, res) => {
+apiRouter.post("/lab/active-activity/broadcast", requireRole(STAFF_ROLES), (req, res) => {
   const { title, platform, url, gamePin, clear } = req.body;
   if (clear || !url && !gamePin) {
     activeLabExternalActivity = null;
@@ -21450,7 +23037,7 @@ apiRouter.post("/devices/bulk-command", (req, res) => {
   res.json({ success: true, executedCount: count, message: `\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0623\u0645\u0631 \u0628\u0646\u062C\u0627\u062D \u0625\u0644\u0649 ${count} \u062C\u0647\u0627\u0632` });
 });
 apiRouter.post("/devices/enroll", (req, res) => {
-  const { enrollmentKey, pcName, branchId, labName, macAddress, os: os5, agentVersion } = req.body;
+  const { enrollmentKey, pcName, branchId, labName, macAddress, os: os8, agentVersion } = req.body;
   if (!pcName || !branchId) {
     return res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0648\u0631\u0642\u0645 \u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646 \u0644\u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u0631\u0628\u0637" });
   }
@@ -21472,14 +23059,14 @@ apiRouter.post("/devices/enroll", (req, res) => {
       status: "active"
     };
     existing.macAddress = macAddress || "00:1A:2B:3C:4D:5E";
-    existing.os = os5 || "Windows 11 Pro 23H2";
+    existing.os = os8 || "Windows 11 Pro 23H2";
     existing.agentVersion = agentVersion || "v2.4.1";
     existing.enrollmentKey = enrollmentKey || "NAGAH-CERT-2026";
     devices.push(existing);
   } else {
     existing.isOnline = true;
     existing.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
-    if (os5) existing.os = os5;
+    if (os8) existing.os = os8;
     if (agentVersion) existing.agentVersion = agentVersion;
   }
   db.save();
@@ -21768,11 +23355,7 @@ apiRouter.post(["/messages/clear-all", "/messages/clear-all/"], async (req, res)
   try {
     const data = db.getData();
     data.portalMessages = [];
-    db.saveImmediate();
-    try {
-      await saveCollectionToFirestore("portalMessages", []);
-    } catch (e) {
-    }
+    await db.saveLocalOnly();
     res.json({ success: true, message: "\u062A\u0645 \u0645\u0633\u062D \u0648\u062A\u0635\u0641\u064A\u0631 \u0643\u0627\u0641\u0629 \u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0645\u0633\u062D \u0627\u0644\u0631\u0633\u0627\u0626\u0644: " + err.message });
@@ -21786,11 +23369,7 @@ apiRouter.delete("/messages/thread/:traineeId", async (req, res) => {
       data.portalMessages = data.portalMessages.filter(
         (m) => m && m.traineeId !== traineeId && m.recipientId !== traineeId
       );
-      db.saveImmediate();
-      try {
-        await saveCollectionToFirestore("portalMessages", data.portalMessages);
-      } catch (e) {
-      }
+      await db.saveLocalOnly();
     }
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
@@ -22147,9 +23726,12 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], async 
       entity: "\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628",
       details: `\u062A\u0645 \u062A\u0633\u0644\u064A\u0645 ${isVoiceSubmission ? "\u062A\u0633\u062C\u064A\u0644 \u0635\u0648\u062A\u064A" : "\u0648\u0627\u062C\u0628 (" + pagesList.length + " \u0635\u0641\u062D\u0627\u062A)"} "${effectiveTaskTitle}" \u0644\u0644\u0637\u0627\u0644\u0628 ${trainee.fullName} \u0648\u062A\u0635\u062D\u064A\u062D\u0647 \u0628\u0646\u062C\u0627\u062D \u0628\u062F\u0631\u062C\u0629 ${finalGrade}/100 \u0648\u0645\u0646\u062D\u0647 ${totalPointsToAward} \u0646\u0642\u0637\u0629.`
     });
-    db.saveImmediate();
-    saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-    });
+    await db.saveLocalOnly();
+    await Promise.all([
+      db.markCollectionsDirty(["homeworkSubmissions"]),
+      totalPointsToAward > 0 ? syncPointsDeltaToFirestore([trainee], []).catch(() => {
+      }) : Promise.resolve()
+    ]);
     res.json({
       success: true,
       submission: newSubmission,
@@ -22805,15 +24387,14 @@ apiRouter.post("/trainer/analyze-book", async (req, res) => {
     res.status(500).json({ success: false, error: error.message || "\u0641\u0634\u0644 \u062A\u062D\u0644\u064A\u0644 \u0645\u0644\u0641 \u0627\u0644\u0643\u062A\u0627\u0628" });
   }
 });
-apiRouter.post("/parent/login", async (req, res) => {
+apiRouter.post("/parent/login", portalAuthRateLimiter, async (req, res) => {
   try {
-    const { phone, codeOrPhone, code } = req.body;
+    const { phone, codeOrPhone, code, password } = req.body;
     const inputVal = String(codeOrPhone || phone || code || "").trim();
     if (!inputVal) {
       return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631" });
     }
     const cleanInputDigits = inputVal.replace(/\D/g, "");
-    const cleanInputCode = inputVal.toUpperCase();
     const data = db.getData();
     const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     let initialMatched = findAllTraineesMatch(trainees, inputVal);
@@ -22850,6 +24431,17 @@ apiRouter.post("/parent/login", async (req, res) => {
       if (tPName && parentNameSet.has(tPName)) return true;
       return false;
     });
+    const configuredParentPasswords = matched.map((m) => String(m.parentPortalPassword || "").trim()).filter(Boolean);
+    if (configuredParentPasswords.length > 0) {
+      const providedPwd = String(password || "").trim();
+      if (!providedPwd || !configuredParentPasswords.includes(providedPwd)) {
+        return res.status(401).json({
+          success: false,
+          requiresPassword: true,
+          error: "\u26A0\uFE0F \u062D\u0633\u0627\u0628 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0645\u062D\u0645\u064A \u0628\u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631. \u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0635\u062D\u064A\u062D\u0629."
+        });
+      }
+    }
     const allCourses = data.courses || [];
     const allGroups = data.groups || [];
     const allTrainers = data.trainers || [];
@@ -22866,8 +24458,9 @@ apiRouter.post("/parent/login", async (req, res) => {
         (a) => a.student_id === t.id || a.studentId === t.id || a.traineeId === t.id || a.student_code === t.code
       );
       const childSched = allSchedules.filter(
-        (s) => s.groupId === t.groupId || s.courseId === t.courseId || s.branchId === t.branchId
+        (s) => s.groupId === t.groupId || s.courseId === t.courseId
       );
+      const resolvedSchedules = childSched.length > 0 ? childSched : buildGroupScheduleSummary(group);
       const childBadges = (data.badges || []).filter(
         (b) => b.traineeId === t.id || b.studentId === t.id || b.traineeCode && t.code && String(b.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()
       );
@@ -22946,27 +24539,28 @@ apiRouter.post("/parent/login", async (req, res) => {
         if (target.includes("\u0625\u0639\u062F\u0627\u062F\u064A") && rGrade.includes("\u0625\u0639\u062F\u0627\u062F\u064A")) return true;
         return false;
       });
+      const safeTrainee = sanitizeTraineeDTO(t, "parent");
+      delete safeTrainee.portalPassword;
+      delete safeTrainee.parentPortalPassword;
       return {
-        ...t,
+        ...safeTrainee,
+        hasParentPassword: Boolean(t.parentPortalPassword && String(t.parentPortalPassword).trim()),
         courseName: course?.name || "\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A \u0627\u0644\u0639\u0627\u0645",
-        groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
-        badges: childBadges.length > 0 ? childBadges : [
-          { id: "b-1", title: "\u0645\u0628\u0631\u0645\u062C \u0627\u0644\u0645\u0633\u062A\u0642\u0628\u0644", badgeTitle: "\u0645\u0628\u0631\u0645\u062C \u0627\u0644\u0645\u0633\u062A\u0642\u0628\u0644", description: "\u0627\u0644\u062A\u0641\u0648\u0642 \u0648\u0627\u0644\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0645\u0633\u062A\u0645\u0631", icon: "\u{1F3C6}", date: (/* @__PURE__ */ new Date()).toISOString() }
-        ],
+        groupName: group?.name || "\u063A\u064A\u0631 \u0645\u0633\u0643\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0639\u062F",
+        badges: childBadges,
         certificates: childCerts,
         evaluations: childEvals,
         attendance: childAtt,
         attendanceCount: childAtt.filter((a) => a.status === "present" || a.status === "\u062D\u0627\u0636\u0631").length,
-        totalAttendance: Math.max(childAtt.length, 8),
-        schedules: childSched.length > 0 ? childSched : [
-          { id: "sch-1", title: "\u0627\u0644\u0648\u0631\u0634\u0629 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629 \u0627\u0644\u0623\u0633\u0628\u0648\u0639\u064A\u0629", dayName: "\u0627\u0644\u0633\u0628\u062A", startTime: "10:00 \u0635", roomName: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A (1)" }
-        ],
+        totalAttendance: childAtt.length,
+        schedules: resolvedSchedules,
         payments: childPay,
         messages: childMsgs,
         assignments: childAssignments,
         homeworks: childHWList,
         homeworkSubmissions: childHWList,
         recaps: childRecaps,
+        latestSessionSummary: buildTraineeSessionSummary(t.id, t.code),
         groupDetails: group,
         trainer: trainer ? {
           id: trainer.id,
@@ -22978,13 +24572,24 @@ apiRouter.post("/parent/login", async (req, res) => {
       };
     });
     const parentName = matched[0].parentName || `\u0648\u0644\u064A \u0623\u0645\u0631 \u0627\u0644\u0637\u0627\u0644\u0628 ${matched[0].fullName}`;
+    const parentPhoneVal = cleanInputDigits || matched[0].parentPhone || matched[0].phone;
+    const parentToken = signSessionToken({
+      id: `parent-${matched[0].id}`,
+      username: parentPhoneVal || matched[0].id,
+      role: "parent",
+      branchId: matched[0].branchId || "branch-1",
+      traineeId: matched[0].id,
+      allowedTraineeIds: matched.map((m) => m.id),
+      fullName: parentName
+    });
     res.json({
       success: true,
+      token: parentToken,
       parentName,
-      parentPhone: cleanInputDigits || matched[0].parentPhone || matched[0].phone,
+      parentPhone: parentPhoneVal,
       parent: {
         name: parentName,
-        phone: cleanInputDigits || matched[0].parentPhone || matched[0].phone,
+        phone: parentPhoneVal,
         studentCount: matched.length
       },
       children: enrichedChildren,
@@ -22994,7 +24599,7 @@ apiRouter.post("/parent/login", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/parent/link-child", async (req, res) => {
+apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req, res) => {
   try {
     const { studentCodeOrPhone, parentPhone } = req.body;
     const query = String(studentCodeOrPhone || "").trim();
@@ -23068,16 +24673,30 @@ apiRouter.post("/parent/link-child", async (req, res) => {
         specialty: trainer.specialty || "\u0645\u062D\u0627\u0636\u0631 \u0648\u062A\u062F\u0631\u064A\u0628 \u0639\u0645\u0644\u064A"
       } : null
     };
+    const updatedAllowedIds = Array.from(/* @__PURE__ */ new Set([...req.user?.allowedTraineeIds || [], targetStudent.id]));
+    const refreshedToken = req.user?.role === "parent" ? signSessionToken({
+      id: req.user.id,
+      username: req.user.username,
+      role: "parent",
+      branchId: req.user.branchId,
+      traineeId: req.user.traineeId || targetStudent.id,
+      allowedTraineeIds: updatedAllowedIds,
+      fullName: req.user.fullName
+    }) : void 0;
     res.json({
       success: true,
+      token: refreshedToken,
       message: `\u062A\u0645 \u0631\u0628\u0637 \u0627\u0644\u0627\u0628\u0646 (${targetStudent.fullName}) \u0628\u0646\u062C\u0627\u062D! \u{1F389}`,
-      child: enriched
+      child: {
+        ...enriched,
+        latestSessionSummary: buildTraineeSessionSummary(targetStudent.id, targetStudent.code)
+      }
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/login", async (req, res) => {
+apiRouter.post("/trainer-portal/login", portalAuthRateLimiter, async (req, res) => {
   try {
     const { identifier, phoneOrCode, password } = req.body;
     const input = (identifier || phoneOrCode || "").trim().toLowerCase();
@@ -23099,16 +24718,30 @@ apiRouter.post("/trainer-portal/login", async (req, res) => {
       if (!password || password.trim() !== trainer.portalPassword.trim()) {
         return res.status(401).json({
           success: false,
+          requiresPassword: true,
           error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0623\u0648 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0644\u0627\u0633\u062A\u0631\u062C\u0627\u0639\u0647."
         });
       }
     }
-    res.json({ success: true, trainer });
+    const trainerToken = signSessionToken({
+      id: trainer.id,
+      username: trainer.code || trainer.phone || trainer.id,
+      role: "trainer",
+      branchId: trainer.branchId || "all",
+      trainerId: trainer.id,
+      fullName: trainer.name || "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F"
+    });
+    const { portalPassword, ...safeTrainer } = trainer;
+    res.json({
+      success: true,
+      token: trainerToken,
+      trainer: { ...safeTrainer, hasPassword: Boolean(portalPassword && String(portalPassword).trim()) }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.get("/trainer-portal/data/:trainerId", async (req, res) => {
+apiRouter.get("/trainer-portal/data/:trainerId", requirePortalOrStaff("trainer", (req) => req.params.trainerId), async (req, res) => {
   try {
     const { trainerId } = req.params;
     const trainers = await TrainerRepo.getAll();
@@ -23150,12 +24783,13 @@ apiRouter.get("/trainer-portal/data/:trainerId", async (req, res) => {
     const trainerMessages = allMsgs.filter(
       (m) => trainerTraineeIds.has(m.traineeId) || m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase()) || m.recipientId === trainer.id || m.recipientType === "trainer" || m.recipientType === "all"
     );
+    const { portalPassword: _trPwd, ...safeTrainer } = trainer;
     res.json({
       success: true,
-      trainer,
+      trainer: { ...safeTrainer, hasPassword: Boolean(_trPwd && String(_trPwd).trim()) },
       groups: trainerGroups,
       courses: trainerCourses,
-      trainees: trainerTrainees,
+      trainees: trainerTrainees.map((t) => sanitizeTraineeDTO(t, "trainer")),
       attendance: trainerAttendance,
       homeworkSubmissions: trainerHomeworks,
       exams: trainerExams,
@@ -23167,7 +24801,7 @@ apiRouter.get("/trainer-portal/data/:trainerId", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/update-credentials", async (req, res) => {
+apiRouter.post("/trainer-portal/update-credentials", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { trainerId, name, phone, email, portalPassword } = req.body;
     if (!trainerId) {
@@ -23183,20 +24817,24 @@ apiRouter.post("/trainer-portal/update-credentials", async (req, res) => {
     if (email) updates.email = email;
     if (portalPassword !== void 0) updates.portalPassword = portalPassword;
     const updated = await TrainerRepo.update(trainerId, updates);
-    res.json({ success: true, trainer: updated || { ...trainer, ...updates } });
+    const { portalPassword: _pwd, ...safeUpdated } = updated || { ...trainer, ...updates };
+    res.json({ success: true, trainer: { ...safeUpdated, hasPassword: Boolean(_pwd && String(_pwd).trim()) } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/attendance", async (req, res) => {
+apiRouter.post("/trainer-portal/attendance", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { trainerId, groupId, date, records } = req.body;
     if (!groupId || !date || !Array.isArray(records)) {
       return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0636\u0648\u0631 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
     }
+    const data = db.getData();
+    if (!Array.isArray(data.attendance)) data.attendance = [];
+    const savedRecords = [];
     for (const rec of records) {
       const attId = `att-${groupId}-${rec.studentId}-${date}`;
-      await AttendanceRepo.create(attId, {
+      const entry = {
         id: attId,
         groupId,
         traineeId: rec.studentId,
@@ -23206,14 +24844,22 @@ apiRouter.post("/trainer-portal/attendance", async (req, res) => {
         notes: rec.notes || "",
         recordedBy: trainerId || "trainer",
         recordedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      data.attendance = data.attendance.filter((a) => !(a.id === attId || a.traineeId === rec.studentId && a.date === date));
+      data.attendance.unshift(entry);
+      savedRecords.push(entry);
+    }
+    await db.saveLocalOnly();
+    if (savedRecords.length > 0) {
+      await syncAttendanceDeltaToFirestore(savedRecords).catch(() => {
       });
     }
-    res.json({ success: true });
+    res.json({ success: true, count: savedRecords.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/review-homework", async (req, res) => {
+apiRouter.post("/trainer-portal/review-homework", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { submissionId, trainerId, grade, trainerFeedback, pointsToAward, trainerNotes, stars } = req.body;
     const data = db.getData();
@@ -23263,15 +24909,14 @@ apiRouter.post("/trainer-portal/review-homework", async (req, res) => {
       read: false,
       metadata: { traineeId: trainee?.id || sub.traineeId, submissionId: sub.id, grade: sub.grade }
     });
-    db.saveImmediate();
-    saveCollectionToFirestore("homeworkSubmissions", data.homeworkSubmissions, false).catch(() => {
-    });
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["homeworkSubmissions"], true);
     res.json({ success: true, submission: sub, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0648\u0627\u062C\u0628 \u0648\u0631\u0635\u062F \u0627\u0644\u0646\u0642\u0627\u0637 \u0648\u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/trainer-portal/upload-photo", async (req, res) => {
+apiRouter.post("/trainer-portal/upload-photo", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
   try {
     const { trainerId, photoUrl } = req.body;
     if (!trainerId || !photoUrl) {
@@ -23693,10 +25338,7 @@ apiRouter.post(["/ai/facebook-webhook", "/ai/facebook-webhook/"], async (req, re
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0633\u062A\u0641\u0633\u0627\u0631 \u0641\u064A\u0633\u0628\u0648\u0643" });
   }
 });
-apiRouter.post(["/ai/publish-social", "/ai/publish-social/"], async (req, res) => {
-  res.json({ success: true, message: "\u062A\u0645 \u0646\u0634\u0631 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0639\u0628\u0631 \u0642\u0646\u0648\u0627\u062A \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0627\u0644\u0627\u062C\u062A\u0645\u0627\u0639\u064A \u0628\u0646\u062C\u0627\u062D!" });
-});
-apiRouter.post("/parent/update-full-profile", async (req, res) => {
+apiRouter.post("/parent/update-full-profile", requirePortalOrStaff("parent", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, parentPhone, parentName, parentNationalId, parentEmail, address, parentPortalPassword, parentPhotoUrl } = req.body || {};
     if (!traineeId) {
@@ -23722,7 +25364,7 @@ apiRouter.post("/parent/update-full-profile", async (req, res) => {
       const idx = memData.trainees.findIndex((t) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        db.save();
+        await db.saveLocalOnly();
       }
     }
     res.json({ success: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0644\u0641 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0628\u0646\u062C\u0627\u062D" });
@@ -23730,7 +25372,7 @@ apiRouter.post("/parent/update-full-profile", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/parent/update-student", async (req, res) => {
+apiRouter.post("/parent/update-student", requirePortalOrStaff("parent", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, nationalId, phone, photoUrl } = req.body || {};
     if (!traineeId) {
@@ -23751,7 +25393,7 @@ apiRouter.post("/parent/update-student", async (req, res) => {
       const idx = memData.trainees.findIndex((t) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        db.save();
+        await db.saveLocalOnly();
       }
     }
     res.json({ success: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D" });
@@ -23759,7 +25401,7 @@ apiRouter.post("/parent/update-student", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/student/update-profile", async (req, res) => {
+apiRouter.post("/student/update-profile", requirePortalOrStaff("student", (req) => req.body?.traineeId), async (req, res) => {
   try {
     const { traineeId, portalPassword, socialLinks } = req.body || {};
     if (!traineeId) {
@@ -23779,29 +25421,47 @@ apiRouter.post("/student/update-profile", async (req, res) => {
       const idx = memData.trainees.findIndex((t) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        db.save();
+        await db.saveLocalOnly();
       }
     }
-    res.json({ success: true, student: { ...trainee, ...updates } });
+    const safeMerged = sanitizeTraineeDTO({ ...trainee, ...updates }, "student");
+    delete safeMerged.portalPassword;
+    delete safeMerged.parentPortalPassword;
+    res.json({
+      success: true,
+      student: { ...safeMerged, hasPassword: Boolean((updates.portalPassword ?? trainee.portalPassword)?.trim()) }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/student/forgot-password", async (req, res) => {
+apiRouter.post("/student/forgot-password", portalAuthRateLimiter, async (req, res) => {
   try {
     const { codeOrPhone } = req.body || {};
     if (!codeOrPhone) {
       return res.status(400).json({ error: "\u0627\u0644\u0631\u062C\u0627\u0621 \u0643\u062A\u0627\u0628\u0629 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0623\u0648\u0644\u0627\u064B" });
     }
-    const trainees = await TraineeRepo.getAll();
+    const data = db.getData();
+    const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     const trainee = findTraineeMatch(trainees, codeOrPhone);
-    if (!trainee) {
-      return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641." });
+    if (trainee) {
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
+        id: "notif-pwd-reset-" + Date.now(),
+        type: "system",
+        title: `\u{1F510} \u0637\u0644\u0628 \u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628: ${trainee.fullName}`,
+        message: `\u0637\u0644\u0628 \u0627\u0644\u0637\u0627\u0644\u0628 (${trainee.code || trainee.fullName}) \u0645\u0633\u0627\u0639\u062F\u0629 \u0644\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0627\u0644\u0628\u0648\u0627\u0628\u0629. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646\u0647\u0627.`,
+        linkView: "trainees",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+        read: false,
+        metadata: { traineeId: trainee.id }
+      });
+      await db.saveLocalOnly();
     }
-    const pwd = trainee.portalPassword || "123456";
+    const centerPhone = data.settings?.phone || "01001500686";
     res.json({
       success: true,
-      message: `\u062A\u0645 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u062D\u0633\u0627\u0628 \u0627\u0644\u0637\u0627\u0644\u0628 (${trainee.fullName}): \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062E\u0627\u0635\u0629 \u0628\u0628\u0648\u0627\u0628\u062A\u0643 \u0647\u064A (${pwd})\u060C \u0648\u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647\u0627 \u0628\u0639\u062F \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A.`
+      message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629 \u0628\u0623\u0645\u0627\u0646 \u0648\u0625\u0634\u0639\u0627\u0631 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632. \u062D\u0641\u0627\u0638\u0627\u064B \u0639\u0644\u0649 \u0633\u0631\u064A\u0629 \u062D\u0633\u0627\u0628\u0643\u060C \u0644\u0627 \u062A\u064F\u0639\u0631\u0636 \u0643\u0644\u0645\u0627\u062A \u0627\u0644\u0645\u0631\u0648\u0631 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u2014 \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0639\u0644\u0649 \u0627\u0644\u0631\u0642\u0645 (${centerPhone}) \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631.`
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -23993,6 +25653,92 @@ apiRouter.get("/drive/media/:fileId", async (req, res) => {
     res.sendStatus(500);
   }
 });
+apiRouter.get("/sessions/grades", (req, res) => {
+  try {
+    const { groupId, date, traineeId } = req.query;
+    const data = db.getData();
+    let list = Array.isArray(data.sessionGrades) ? data.sessionGrades : [];
+    if (groupId) list = list.filter((g) => g.groupId === String(groupId));
+    if (date) list = list.filter((g) => g.date === String(date));
+    if (traineeId) list = list.filter((g) => g.traineeId === String(traineeId));
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/sessions/grades/batch", requireRole(STAFF_ROLES), async (req, res) => {
+  try {
+    const { groupId, date, maxScore = 10, records, updatedBy } = req.body || {};
+    if (!groupId || !Array.isArray(records)) {
+      return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0627\u0644\u062C\u0645\u0627\u0639\u064A\u0629 \u0644\u0644\u062C\u0644\u0633\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+    }
+    const sessionDate = String(date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+    const data = db.getData();
+    if (!Array.isArray(data.sessionGrades)) data.sessionGrades = [];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const savedRecords = [];
+    const deletedGradeIds = [];
+    for (const rec of records) {
+      if (!rec || !rec.traineeId) continue;
+      if (rec.score === "" || rec.score === null || rec.score === void 0) {
+        const toRemove = data.sessionGrades.filter(
+          (g) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
+        );
+        toRemove.forEach((g) => {
+          if (g?.id) deletedGradeIds.push(g.id);
+        });
+        data.sessionGrades = data.sessionGrades.filter(
+          (g) => !(g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId)
+        );
+        continue;
+      }
+      const numericScore = Number(rec.score);
+      if (isNaN(numericScore)) continue;
+      const numericMax = Number(rec.maxScore || maxScore || 10) || 10;
+      const existingIdx = data.sessionGrades.findIndex(
+        (g) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
+      );
+      const entry = {
+        id: existingIdx >= 0 ? data.sessionGrades[existingIdx].id : `sg-${groupId}-${sessionDate}-${rec.traineeId}`,
+        traineeId: String(rec.traineeId),
+        groupId: String(groupId),
+        date: sessionDate,
+        score: numericScore,
+        maxScore: numericMax,
+        note: rec.note ? String(rec.note) : "",
+        updatedAt: nowIso,
+        updatedBy: updatedBy ? String(updatedBy) : "trainer"
+      };
+      if (existingIdx >= 0) {
+        data.sessionGrades[existingIdx] = entry;
+      } else {
+        data.sessionGrades.unshift(entry);
+      }
+      savedRecords.push(entry);
+    }
+    await db.saveLocalOnly();
+    const cloudSynced = await syncGradesDeltaToFirestore({
+      sessionGrades: savedRecords,
+      deletedSessionGradeIds: deletedGradeIds
+    }).catch(() => false);
+    res.json({ success: true, count: savedRecords.length, grades: savedRecords, cloudSynced });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/system/flush-pending-sync", async (_req, res) => {
+  try {
+    const result = await db.flushDirtyCollectionsToCloud();
+    res.json({
+      success: result.failed.length === 0,
+      flushed: result.flushed,
+      failed: result.failed,
+      totalWrites: result.totalWrites
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "Flush sync failed" });
+  }
+});
 
 // server/versionRouter.ts
 var versionRouter = Router2();
@@ -24021,13 +25767,12 @@ versionRouter.use(["/v1", "/v1/"], (req, res, next) => {
 versionRouter.use("/", apiRouter);
 
 // server/secureDbConnection.ts
-init_db();
-import path5 from "path";
+import path7 from "path";
 var SecureDbConnector = class {
   constructor() {
     const env = process.env.NODE_ENV || "development";
     const isStaging = env === "development" || env === "staging";
-    const dbPath = process.env.STAGING_DB_PATH || process.env.PRODUCTION_DB_PATH || path5.join(process.cwd(), "data", "database.json");
+    const dbPath = process.env.STAGING_DB_PATH || process.env.PRODUCTION_DB_PATH || path7.join(process.cwd(), "data", "database.json");
     this.config = {
       env,
       dbPath,
@@ -24059,26 +25804,26 @@ var SecureDbConnector = class {
 var secureDb = new SecureDbConnector();
 
 // server/migrationManager.ts
-import fs5 from "fs";
-import path6 from "path";
-import os4 from "os";
+import fs7 from "fs";
+import path8 from "path";
+import os6 from "os";
 var MigrationManager = class {
   constructor(historyFilePath) {
     const isServerless5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    const dataDir = isServerless5 ? path6.join(os4.tmpdir(), "nagah_data") : path6.join(process.cwd(), "data");
+    const dataDir = isServerless5 ? path8.join(os6.tmpdir(), "nagah_data") : path8.join(process.cwd(), "data");
     try {
-      if (!fs5.existsSync(dataDir)) {
-        fs5.mkdirSync(dataDir, { recursive: true });
+      if (!fs7.existsSync(dataDir)) {
+        fs7.mkdirSync(dataDir, { recursive: true });
       }
     } catch (e) {
       console.warn("[MigrationManager] Non-critical dataDir creation notice:", e);
     }
-    this.historyFilePath = historyFilePath || path6.join(dataDir, "migrations_history.json");
+    this.historyFilePath = historyFilePath || path8.join(dataDir, "migrations_history.json");
   }
   getHistory() {
     try {
-      if (fs5.existsSync(this.historyFilePath)) {
-        const raw = fs5.readFileSync(this.historyFilePath, "utf-8");
+      if (fs7.existsSync(this.historyFilePath)) {
+        const raw = fs7.readFileSync(this.historyFilePath, "utf-8");
         return JSON.parse(raw);
       }
     } catch (err) {
@@ -24088,7 +25833,7 @@ var MigrationManager = class {
   }
   saveHistory(records) {
     try {
-      fs5.writeFileSync(this.historyFilePath, JSON.stringify(records, null, 2), "utf-8");
+      fs7.writeFileSync(this.historyFilePath, JSON.stringify(records, null, 2), "utf-8");
     } catch (err) {
       console.warn("[MigrationManager] Non-critical error writing migration history:", err);
     }
@@ -24115,7 +25860,7 @@ var MigrationManager = class {
         newAppliedCount++;
       }
     }
-    if (newAppliedCount > 0 || !fs5.existsSync(this.historyFilePath)) {
+    if (newAppliedCount > 0 || !fs7.existsSync(this.historyFilePath)) {
       this.saveHistory(history);
       console.log(`[MigrationManager] Successfully recorded ${newAppliedCount} new migration(s). Total applied: ${history.length}`);
     } else {
@@ -24126,7 +25871,6 @@ var MigrationManager = class {
 var migrationManager = new MigrationManager();
 
 // server/api-entry.ts
-init_db();
 var app = express3();
 app.use((req, res, next) => {
   if (req.url && req.url.length > 1) {
@@ -24154,30 +25898,27 @@ if (!isServerless4) {
     console.warn("[Serverless Startup Notice]", e?.message || e);
   }
 }
-app.get(["/health", "/api/health"], async (req, res) => {
+app.get(["/health", "/api/health"], async (_req, res) => {
   let hasBundledData = false;
   let hasTmpData = false;
   let tmpDataSize = 0;
   let bundledDataSize = 0;
   let memDataKeys = [];
   try {
-    const fs6 = await import("fs");
-    const path7 = await import("path");
-    const bPath = path7.join(process.cwd(), "data", "database.json");
-    const tPath = path7.join(await import("os").then((os5) => os5.tmpdir()), "nagah_data", "database.json");
-    if (fs6.existsSync(bPath)) {
+    const bPath = path9.join(process.cwd(), "data", "database.json");
+    const tPath = path9.join(os7.tmpdir(), "nagah_data", "database.json");
+    if (fs8.existsSync(bPath)) {
       hasBundledData = true;
-      bundledDataSize = fs6.statSync(bPath).size;
+      bundledDataSize = fs8.statSync(bPath).size;
     }
-    if (fs6.existsSync(tPath)) {
+    if (fs8.existsSync(tPath)) {
       hasTmpData = true;
-      tmpDataSize = fs6.statSync(tPath).size;
+      tmpDataSize = fs8.statSync(tPath).size;
     }
-    const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    if (db2) {
-      memDataKeys = Object.keys(db2.getData() || {});
+    if (db) {
+      memDataKeys = Object.keys(db.getData() || {});
     }
-  } catch (e) {
+  } catch {
   }
   res.json({
     status: "ok",
@@ -24196,18 +25937,16 @@ app.get(["/health", "/api/health"], async (req, res) => {
 });
 app.get(["/system/quota-status", "/api/system/quota-status"], async (req, res) => {
   try {
-    const { getSystemQuotaStatus: getSystemQuotaStatus2 } = await Promise.resolve().then(() => (init_systemQuotaService(), systemQuotaService_exports));
     const forceRefresh = req.query.forceRefresh === "true" || req.query.fresh === "true";
-    const status = await getSystemQuotaStatus2(forceRefresh);
+    const status = await getSystemQuotaStatus(forceRefresh);
     res.json(status);
   } catch (err) {
     res.status(500).json({ error: "Failed to retrieve quota status: " + err.message });
   }
 });
-app.post(["/system/quota-refresh", "/api/system/quota-refresh"], async (req, res) => {
+app.post(["/system/quota-refresh", "/api/system/quota-refresh"], async (_req, res) => {
   try {
-    const { getSystemQuotaStatus: getSystemQuotaStatus2 } = await Promise.resolve().then(() => (init_systemQuotaService(), systemQuotaService_exports));
-    const status = await getSystemQuotaStatus2(true);
+    const status = await getSystemQuotaStatus(true);
     res.json({ success: true, status });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -24215,15 +25954,13 @@ app.post(["/system/quota-refresh", "/api/system/quota-refresh"], async (req, res
 });
 app.post(["/system/quota-config", "/api/system/quota-config"], async (req, res) => {
   try {
-    const { getSystemQuotaStatus: getSystemQuotaStatus2 } = await Promise.resolve().then(() => (init_systemQuotaService(), systemQuotaService_exports));
-    const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
     const { token, projectId, teamId } = req.body || {};
-    const curDb = db2.getData();
+    const curDb = db.getData();
     if (!curDb.settings) curDb.settings = {};
     curDb.settings.vercelApiToken = (token || "").trim();
     if (projectId) curDb.settings.vercelProjectId = (projectId || "").trim();
     if (teamId !== void 0) curDb.settings.vercelTeamId = (teamId || "").trim();
-    const updatedStatus = await getSystemQuotaStatus2(true);
+    const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
       message: updatedStatus.vercel.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Vercel \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
@@ -24256,21 +25993,14 @@ app.use((req, res, next) => {
 app.use(express3.urlencoded({ extended: true, limit: "50mb" }));
 app.use((req, res, next) => {
   if (req.method === "GET" && !req.url.includes("/export") && !req.url.includes("/backup")) {
-    res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=30");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   }
   next();
 });
-var hasHydratedOnce = false;
-var lastHydrationTime = 0;
 app.use(async (req, res, next) => {
   try {
     const isFresh = req.query?.fresh === "true" || req.headers?.["x-fresh"] === "true";
-    const now = Date.now();
-    if (!hasHydratedOnce || isFresh || now - lastHydrationTime > 3e5) {
-      await db.ensureHydrated(isFresh);
-      hasHydratedOnce = true;
-      lastHydrationTime = now;
-    }
+    await db.ensureHydrated(isFresh);
   } catch (e) {
     console.warn("[Hydration Middleware Notice]", e);
   }
