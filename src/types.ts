@@ -101,6 +101,7 @@ export interface Trainee {
   trainerId?: string;
   registrationDate: string;
   subscriptionStartDate?: string; // تاريخ بدء الاشتراك / الحضور الفعلي وحساب المصروفات
+  firstAttendanceDate?: string; // تاريخ أول حضور فعلي للطالب في المنصة
   startBillingMonth?: string; // شهر بدء الاستحقاق المالي (مثال: "سبتمبر 2026" أو "أكتوبر 2026")
   createdAt?: string;
   status: 'active' | 'completed' | 'dropped' | 'suspended';
@@ -216,6 +217,9 @@ export interface Trainer {
   branchId: string;
   specialty: string;
   portalPassword?: string;
+  portalPasswordHash?: string;
+  hasPassword?: boolean;
+  mustChangePassword?: boolean;
   courseIds: string[];
   programIds?: string[];
   commissionType: 'percentage' | 'fixed_per_session' | 'fixed_per_hour' | 'per_trainee' | 'per_hour';
@@ -294,6 +298,9 @@ export interface Group {
   courseId: string;
   programId?: string;
   trainerId?: string;
+  trainerName?: string;
+  trainerIds?: string[];
+  trainerNames?: string[];
   hallName?: string;
   roomName?: string;
   days?: string[];

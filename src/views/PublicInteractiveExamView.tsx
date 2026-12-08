@@ -25,15 +25,50 @@ import confetti from 'canvas-confetti';
 import { api } from '../services/api';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
 
+// Seeded PRNG + Fisher-Yates Shuffle for Per-Student Anti-Cheat Ordering
+function hashSeedString(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function seededShuffle<T>(arr: T[], seedStr: string): T[] {
+  const copy = [...arr];
+  let seed = hashSeedString(seedStr) || 123456789;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function isLikelyEnglish(text?: string): boolean {
+  if (!text) return false;
+  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  const arabic = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  return latin > arabic && latin >= 3;
+}
+
 interface PublicInteractiveExamViewProps {
   directExamId?: string;
   isPreviewMode?: boolean;
+  initialStudentCode?: string;
   onBack?: () => void;
 }
 
 export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps> = ({
   directExamId,
   isPreviewMode: isPreviewProp,
+  initialStudentCode,
   onBack
 }) => {
   // Theme state: defaults to Light Mode (الوضع النهاري المريح)
@@ -74,6 +109,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // Student identification state
   const [studentCodeInput, setStudentCodeInput] = useState<string>(() => {
     if (isPreviewMode) return 'DEMO-PREVIEW';
+    if (initialStudentCode) return initialStudentCode;
+    const urlCode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('code') : '';
+    if (urlCode) return urlCode;
     return typeof localStorage !== 'undefined' ? localStorage.getItem('student_session_code') || '' : '';
   });
   const [studentNameInput, setStudentNameInput] = useState<string>(() => {
@@ -88,6 +126,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [studentAnswers, setStudentAnswers] = useState<Record<string, string>>({});
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number>(1800); // 30 mins default
   const [startTime, setStartTime] = useState<number>(0);
+  const [confirmUnansweredOpen, setConfirmUnansweredOpen] = useState<boolean>(false);
+  const [shuffleActiveBadge, setShuffleActiveBadge] = useState<boolean>(false);
 
   // Result state
   const [submissionResult, setSubmissionResult] = useState<any>(null);
@@ -224,7 +264,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           if (matched) {
             handleSelectLobbyExam(matched);
           } else {
-            setErrorMessage(res.error || `عذراً، لم يتم العثور على اختبار بهذا الكود (${examId}). يرجى التأكد من الرابط أو اختيار اختبار من القائمة.`);
+            setErrorMessage((res as any)?.error || `عذراً، لم يتم العثور على اختبار بهذا الكود (${examId}). يرجى التأكد من الرابط أو اختيار اختبار من القائمة.`);
             setPhase('error');
           }
         }
@@ -255,10 +295,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     setIsLookingUp(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await api.lookupTraineeByCode(code);
-        if (res.success && res.trainee) {
+        const res = await api.lookupPublicTrainee(code);
+        if ((res?.found || (res as any)?.success) && res?.trainee) {
           setMatchedStudent(res.trainee);
-          setStudentNameInput(res.trainee.fullName);
+          setStudentNameInput(res.trainee.fullName || res.trainee.name || '');
         } else {
           setMatchedStudent(null);
         }
@@ -290,7 +330,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     return () => clearInterval(interval);
   }, [phase]);
 
-  // Start Exam
+  // Start Exam (Apply per-student Anti-Cheat Randomization for questions & MCQ options)
   const handleStartExam = () => {
     const code = studentCodeInput.trim();
     const name = (matchedStudent?.fullName || studentNameInput).trim();
@@ -304,20 +344,55 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       localStorage.setItem('student_session_code', code);
     }
 
+    const policy = examData?.policy || { shuffleQuestions: true, shuffleOptions: true };
+    const shouldShuffleQuestions = policy.shuffleQuestions !== false;
+    const shouldShuffleOptions = policy.shuffleOptions !== false;
+
+    if ((shouldShuffleQuestions || shouldShuffleOptions) && !isPreviewMode && questions.length > 0) {
+      let sessionEntropy = '';
+      try {
+        const storageKey = `nagah_exam_seed_${examId}`;
+        sessionEntropy = sessionStorage.getItem(storageKey) || '';
+        if (!sessionEntropy) {
+          sessionEntropy = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          sessionStorage.setItem(storageKey, sessionEntropy);
+        }
+      } catch {
+        sessionEntropy = String(Date.now());
+      }
+
+      const studentSeed = `${examId}::${code || name || sessionEntropy}::${sessionEntropy}`;
+      let nextQuestions = shouldShuffleQuestions ? seededShuffle(questions, studentSeed) : [...questions];
+      if (shouldShuffleOptions) {
+        nextQuestions = nextQuestions.map((q, i) => {
+          if (q.questionType === 'mcq' && Array.isArray(q.options) && q.options.length > 1) {
+            return { ...q, options: seededShuffle(q.options, `${studentSeed}::q${q.id || i}`) };
+          }
+          return q;
+        });
+      }
+      setQuestions(nextQuestions);
+      setShuffleActiveBadge(true);
+    } else {
+      setShuffleActiveBadge(false);
+    }
+
     setStartTime(Date.now());
     setCurrentIndex(0);
+    setConfirmUnansweredOpen(false);
     setPhase('testing');
   };
 
   // Submit Exam
-  const handleSubmitExam = async () => {
+  const handleSubmitExam = async (forceSubmit = false) => {
     if (phase === 'submitting') return;
 
-    const unansweredCount = questions.length - Object.keys(studentAnswers).length;
-    if (unansweredCount > 0 && timeLeftSeconds > 10) {
-      const confirmSubmit = window.confirm(`لديك ${unansweredCount} سؤال لم تجب عليه بعد. هل أنت متأكد من تسليم الاختبار الآن؟`);
-      if (!confirmSubmit) return;
+    const unansweredCount = questions.length - Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
+    if (!forceSubmit && unansweredCount > 0 && timeLeftSeconds > 10) {
+      setConfirmUnansweredOpen(true);
+      return;
     }
+    setConfirmUnansweredOpen(false);
 
     setPhase('submitting');
     const timeSpent = Math.max(1, Math.round((Date.now() - startTime) / 1000));
@@ -808,8 +883,26 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // ----------------------------------------------------
   const currentQ = questions[currentIndex];
   const isLastQuestion = currentIndex === questions.length - 1;
-  const answeredCount = Object.keys(studentAnswers).length;
+  const answeredCount = Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
   const progressPercent = Math.round((answeredCount / Math.max(questions.length, 1)) * 100);
+  const currentQIsEn = examData?.language === 'en' || isLikelyEnglish(currentQ?.questionText);
+  const qTypeLabel =
+    currentQ?.questionType === 'true_false'
+      ? currentQIsEn ? 'True & False' : 'صح أم خطأ'
+      : currentQ?.questionType === 'mcq'
+      ? currentQIsEn ? 'Choose the correct answer' : 'اختر الإجابة الصحيحة'
+      : currentQ?.questionType === 'fill_blanks'
+      ? currentQIsEn ? 'Complete the sentence' : 'أكمل الفراغ'
+      : currentQIsEn ? 'Answer the question' : 'أجب عن السؤال';
+
+  const tfOptions: string[] =
+    currentQ?.questionType === 'true_false'
+      ? Array.isArray(currentQ.options) && currentQ.options.length >= 2
+        ? currentQ.options
+        : currentQIsEn
+        ? ['True', 'False']
+        : ['صح', 'خطأ']
+      : [];
 
   if (phase === 'testing' && currentQ) {
     return (
@@ -823,6 +916,11 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 {isPreviewMode && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 shrink-0">
                     معاينة
+                  </span>
+                )}
+                {shuffleActiveBadge && (
+                  <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-400/30 shrink-0">
+                    🔀 نموذج عشوائي آمن
                   </span>
                 )}
               </div>
@@ -881,24 +979,87 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         {/* Question Area */}
         <main className="flex-1 max-w-3xl w-full mx-auto p-3 sm:p-6 pb-28 sm:pb-12 flex flex-col justify-between space-y-4 sm:space-y-6">
           <div className="space-y-4 sm:space-y-6">
+            {/* Inline Incomplete Submission Confirmation */}
+            {confirmUnansweredOpen && (
+              <div className="p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
+                <div className="text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>لديك أسئلة لم تجب عليها بعد ({questions.length - answeredCount} سؤال). هل تريد تسليم الاختبار الآن؟</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUnansweredOpen(false)}
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    مراجعة الأسئلة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitExam(true)}
+                    className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    تأكيد التسليم الآن
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Question Card */}
             <div className={`${cardClasses} border rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-3 sm:space-y-4 shadow-xl`}>
-              <div className="flex items-center justify-between">
-                <span className="px-3 py-1 bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold rounded-xl text-xs">
-                  السؤال {currentIndex + 1} من {questions.length}
-                </span>
-                <span className={`text-xs font-bold ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold rounded-xl text-xs tabular-nums">
+                    السؤال {currentIndex + 1} من {questions.length}
+                  </span>
+                  <span className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold rounded-xl text-[11px] border border-indigo-200/60 dark:border-indigo-800/50">
+                    {qTypeLabel}
+                  </span>
+                </div>
+                <span className={`text-xs font-bold tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
                   {currentQ.marks || 10} درجات
                 </span>
               </div>
 
-              <h3 className="text-sm sm:text-lg font-bold leading-relaxed pt-1 sm:pt-2">
+              <h3
+                dir={currentQIsEn ? 'ltr' : 'rtl'}
+                className={`text-sm sm:text-lg font-bold leading-relaxed pt-1 sm:pt-2 ${currentQIsEn ? 'text-left' : 'text-right'}`}
+              >
                 {currentQ.questionText}
               </h3>
 
-              {/* Options */}
-              {Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
-                <div className="space-y-2 sm:space-y-2.5 pt-2 sm:pt-4">
+              {/* TYPE 1: True & False */}
+              {currentQ.questionType === 'true_false' && (
+                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="grid grid-cols-2 gap-3 pt-2 sm:pt-4">
+                  {tfOptions.map((opt, optIdx) => {
+                    const isSelected = studentAnswers[currentQ.id] === opt;
+                    const isTrueChoice = ['true', 'صح', 'صواب'].includes(opt.toLowerCase());
+                    return (
+                      <button
+                        type="button"
+                        key={optIdx}
+                        onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }))}
+                        className={`p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] ${
+                          isSelected
+                            ? isTrueChoice
+                              ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-500/25'
+                              : 'bg-rose-600 border-rose-500 text-white shadow-lg shadow-rose-500/25'
+                            : isDarkMode
+                            ? 'bg-slate-850 hover:bg-slate-800 border-slate-750 text-slate-200'
+                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                        }`}
+                      >
+                        <span className="text-lg">{isTrueChoice ? '✓' : '✗'}</span>
+                        <span>{opt}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* TYPE 2: Choose (MCQ) */}
+              {currentQ.questionType !== 'true_false' && currentQ.questionType !== 'fill_blanks' && Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
+                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-2 sm:space-y-2.5 pt-2 sm:pt-4">
                   {currentQ.options.map((opt: string, optIdx: number) => {
                     const isSelected = studentAnswers[currentQ.id] === opt;
                     return (
@@ -908,7 +1069,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         onClick={() => {
                           setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }));
                         }}
-                        className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border text-right font-medium text-xs sm:text-sm transition-all flex items-center justify-between cursor-pointer active:scale-[0.99] ${
+                        className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border font-medium text-xs sm:text-sm transition-all flex items-center justify-between cursor-pointer active:scale-[0.99] ${
+                          currentQIsEn ? 'text-left' : 'text-right'
+                        } ${
                           isSelected
                             ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-500/20'
                             : isDarkMode
@@ -928,19 +1091,63 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                           </span>
                           <span className="leading-snug">{opt}</span>
                         </div>
-                        {isSelected && <Check className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0 mr-1" />}
+                        {isSelected && <Check className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />}
                       </button>
                     );
                   })}
                 </div>
               )}
 
-              {/* Short Answer / Fill Blanks Input */}
-              {(!currentQ.options || currentQ.options.length === 0) && (
-                <div className="pt-2 sm:pt-4">
+              {/* TYPE 3: Complete (Fill in the Blanks with optional Word Bank chips) */}
+              {currentQ.questionType === 'fill_blanks' && (
+                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-3 pt-2 sm:pt-4">
+                  {Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className={`text-[11px] font-bold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                        {currentQIsEn ? 'Word Bank (click a word or type below):' : 'بنك الكلمات (اضغط على الكلمة لاختيارها أو اكتبها):'}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {currentQ.options.map((word: string, wIdx: number) => {
+                          const isWordSelected = (studentAnswers[currentQ.id] || '').trim().toLowerCase() === word.trim().toLowerCase();
+                          return (
+                            <button
+                              type="button"
+                              key={wIdx}
+                              onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: word }))}
+                              className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                isWordSelected
+                                  ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                                  : isDarkMode
+                                  ? 'bg-slate-850 border-slate-700 text-slate-200 hover:border-blue-500'
+                                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-blue-400'
+                              }`}
+                            >
+                              {word}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <input
+                    type="text"
+                    dir={currentQIsEn ? 'ltr' : 'rtl'}
+                    placeholder={currentQIsEn ? 'Type the missing word(s) to complete...' : 'اكتب الكلمة الناقصة لإكمال الجملة...'}
+                    value={studentAnswers[currentQ.id] || ''}
+                    onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
+                    className={`w-full p-3.5 rounded-xl sm:rounded-2xl border text-sm font-bold ${inputClasses} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                  />
+                </div>
+              )}
+
+              {/* TYPE 4: Answer / Essay (Short Answer) */}
+              {currentQ.questionType !== 'true_false' && currentQ.questionType !== 'fill_blanks' && (!currentQ.options || currentQ.options.length === 0) && (
+                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="pt-2 sm:pt-4">
                   <textarea
-                    rows={3}
-                    placeholder="اكتب إجابتك هنا بوضوح..."
+                    rows={4}
+                    dir={currentQIsEn ? 'ltr' : 'rtl'}
+                    placeholder={currentQIsEn ? 'Write your answer clearly here...' : 'اكتب إجابتك هنا بوضوح...'}
                     value={studentAnswers[currentQ.id] || ''}
                     onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
                     className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border text-xs sm:text-sm font-medium ${inputClasses} focus:outline-none focus:ring-2 focus:ring-blue-500`}
@@ -975,7 +1182,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               {isLastQuestion ? (
                 <button
                   type="button"
-                  onClick={handleSubmitExam}
+                  onClick={() => handleSubmitExam(false)}
                   className="px-5 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
                 >
                   <Send className="w-4 h-4" />

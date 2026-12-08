@@ -5,7 +5,7 @@ import {
   X, Sparkles, CheckCircle2, ShieldCheck, User, Calendar, 
   BookOpen, Eye, Check, Send, QrCode as QrIcon, Users, 
   MessageSquare, Copy, ExternalLink, Image as ImageIcon,
-  ZoomIn, ZoomOut, Maximize2, Type, Sliders, Palette
+  ZoomIn, ZoomOut, Maximize2, Type, Sliders, Palette, Link as LinkIcon, Edit3
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { OfficialSealBadge } from './OfficialSealBadge';
@@ -172,16 +172,30 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
   const { trainees, courses, groups, settings, showToast, refreshAll, activeBranchId, branches, trainers = [] } = useCenter();
   const certRef = useRef<HTMLDivElement>(null);
 
+  const hasPrefilledTarget = Boolean(
+    initialData?.traineeId || initialData?.traineeCode || initialData?.traineeName
+  );
+
   // Form selections & customizable data
   const [selectedCourseId, setSelectedCourseId] = useState<string>(initialData?.courseId || '');
   const [selectedTraineeId, setSelectedTraineeId] = useState<string>(initialData?.traineeId || '');
+  const [showManualSelector, setShowManualSelector] = useState<boolean>(!hasPrefilledTarget);
   const [traineeSearch, setTraineeSearch] = useState<string>('');
   const [lectureTitle, setLectureTitle] = useState<string>(initialData?.lectureTitle || 'المحاضرة التفاعلية والتطبيق العملي');
   const [lectureDate, setLectureDate] = useState<string>(initialData?.lectureDate || new Date().toISOString().split('T')[0]);
   const [awardTitle, setAwardTitle] = useState<string>(initialData?.awardTitle || 'نجم المحاضرة الذهبي والمركز الأول');
   const [starsCount, setStarsCount] = useState<number>(initialData?.stars || 5);
-  const [pointsEarned, setPointsEarned] = useState<number>(initialData?.points || 25);
-  const [themeStyle, setThemeStyle] = useState<'royal_gold' | 'emerald_prestige' | 'sapphire_luxury' | 'midnight_vip'>('royal_gold');
+  const [pointsEarned, setPointsEarned] = useState<number>(initialData?.points ?? (initialData as any)?.pointsEarned ?? 25);
+  const [themeStyle, setThemeStyle] = useState<
+    | 'royal_gold'
+    | 'emerald_prestige'
+    | 'sapphire_luxury'
+    | 'midnight_vip'
+    | 'imperial_ruby'
+    | 'andalusian_teal'
+    | 'platinum_pearl'
+    | 'royal_amethyst'
+  >('royal_gold');
   
   // Intelligent Name Styling & Formatting Controls
   const [nameSizeMode, setNameSizeMode] = useState<NameSizeMode>('auto');
@@ -205,89 +219,180 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [savedSerialOverride, setSavedSerialOverride] = useState<string>('');
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [showDesktopNotice, setShowDesktopNotice] = useState<boolean>(false);
   const [includeTextMessage, setIncludeTextMessage] = useState<boolean>(false);
   const [previewScale, setPreviewScale] = useState<number>(100);
 
-  // Load existing certificates to accurately calculate sequential index (C1, C2...)
+  // Load existing certificates to accurately calculate sequential index (C1, C2...) & avoid duplicates
   const [existingCerts, setExistingCerts] = useState<any[]>([]);
+  const [certsLoaded, setCertsLoaded] = useState<boolean>(false);
+  const autoIssuedSessionRef = useRef<string>('');
 
   useEffect(() => {
     if (isOpen) {
+      setCertsLoaded(false);
+      setIsSaved(false);
+      setSavedSerialOverride('');
+      autoIssuedSessionRef.current = '';
       api.getCertificates()
         .then(res => {
           if (Array.isArray(res)) {
             setExistingCerts(res);
           }
         })
-        .catch(err => console.error("Failed to load certificates:", err));
+        .catch(err => console.error("Failed to load certificates:", err))
+        .finally(() => setCertsLoaded(true));
+    } else {
+      autoIssuedSessionRef.current = '';
     }
   }, [isOpen]);
 
-  // Auto-init defaults from initialData
-  useEffect(() => {
-    if (initialData?.courseId) setSelectedCourseId(initialData.courseId);
-    else if (courses.length > 0 && !selectedCourseId) setSelectedCourseId(courses[0].id);
+  // Resolve trainer display name helper for a course
+  const resolveTrainerNameForCourse = (courseId: string): string | null => {
+    const course = courses.find(c => c.id === courseId);
+    if (!course) return null;
+    if (course.trainerId && trainers && trainers.length > 0) {
+      const trainer = trainers.find((t: any) => t.id === course.trainerId);
+      if (trainer) {
+        const prefix = trainer.prefix || trainer.title;
+        const prefixStr = prefix === 'DR' ? 'د. ' : prefix === 'ENG' ? 'م. ' : prefix === 'TR' ? 'المدرب ' : '';
+        return `${prefixStr}${trainer.name}`;
+      }
+    }
+    return course.trainerName || null;
+  };
 
-    if (initialData?.traineeId) setSelectedTraineeId(initialData.traineeId);
-    else if (trainees.length > 0 && !selectedTraineeId) setSelectedTraineeId(trainees[0].id);
+  // Auto-init & smart-resolve trainee + course + group + trainer from initialData (NEVER overwrites target trainee!)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const targetIsPrefilled = Boolean(
+      initialData?.traineeId || initialData?.traineeCode || initialData?.traineeName
+    );
+    setShowManualSelector(!targetIsPrefilled);
+
+    // 1. Resolve target trainee first by ID -> Code -> Name
+    let matchedTrainee = initialData?.traineeId
+      ? trainees.find(t => t.id === initialData.traineeId)
+      : undefined;
+    if (!matchedTrainee && initialData?.traineeCode) {
+      const cleanCode = String(initialData.traineeCode).trim().toLowerCase();
+      matchedTrainee = trainees.find(t => String(t.code || '').trim().toLowerCase() === cleanCode);
+    }
+    if (!matchedTrainee && initialData?.traineeName) {
+      const cleanName = String(initialData.traineeName).trim().toLowerCase();
+      matchedTrainee = trainees.find(t => String(t.fullName || '').trim().toLowerCase() === cleanName);
+    }
+
+    if (matchedTrainee?.id) {
+      setSelectedTraineeId(matchedTrainee.id);
+    } else if (initialData?.traineeId) {
+      setSelectedTraineeId(initialData.traineeId);
+    } else if (!targetIsPrefilled && trainees.length > 0 && !selectedTraineeId) {
+      setSelectedTraineeId(trainees[0].id);
+    }
+
+    // 2. Resolve course cleanly from initialData.courseId -> courseName -> group.courseId -> trainee.courseId -> courses[0]
+    let resolvedCourseId = '';
+    if (initialData?.courseId && courses.some(c => c.id === initialData.courseId)) {
+      resolvedCourseId = initialData.courseId;
+    } else if (initialData?.courseName) {
+      const normName = String(initialData.courseName).trim().toLowerCase();
+      const byName = courses.find(c => String(c.name || '').trim().toLowerCase() === normName);
+      if (byName) resolvedCourseId = byName.id;
+    }
+    if (!resolvedCourseId) {
+      const grpId = initialData?.groupId || matchedTrainee?.groupId;
+      const grp = grpId ? groups.find(g => g.id === grpId) : undefined;
+      if (grp?.courseId && courses.some(c => c.id === grp.courseId)) {
+        resolvedCourseId = grp.courseId;
+      }
+    }
+    if (!resolvedCourseId && matchedTrainee) {
+      const candidateCId = matchedTrainee.courseId || matchedTrainee.courseIds?.[0];
+      if (candidateCId && courses.some(c => c.id === candidateCId)) {
+        resolvedCourseId = candidateCId;
+      }
+    }
+    if (!resolvedCourseId && initialData?.courseId) {
+      resolvedCourseId = initialData.courseId;
+    }
+    if (!resolvedCourseId && !targetIsPrefilled && courses.length > 0) {
+      resolvedCourseId = selectedCourseId || courses[0].id;
+    }
+
+    if (resolvedCourseId) {
+      setSelectedCourseId(resolvedCourseId);
+      if (!initialData?.trainerName) {
+        const autoTrainer = resolveTrainerNameForCourse(resolvedCourseId);
+        if (autoTrainer) setTrainerName(autoTrainer);
+      }
+    }
 
     if (initialData?.lectureTitle) setLectureTitle(initialData.lectureTitle);
     if (initialData?.lectureDate) setLectureDate(initialData.lectureDate);
     if (initialData?.awardTitle) setAwardTitle(initialData.awardTitle);
-    if (initialData?.points) setPointsEarned(initialData.points);
+    if (initialData?.points ?? (initialData as any)?.pointsEarned) {
+      setPointsEarned(initialData?.points ?? (initialData as any)?.pointsEarned);
+    }
     if (initialData?.stars) setStarsCount(initialData.stars);
     if (initialData?.trainerName) setTrainerName(initialData.trainerName);
-  }, [initialData, courses, trainees]);
+  }, [isOpen, initialData, courses, trainees, groups, trainers]);
 
-  // Intelligent auto-update when course changes (Trainer auto-fill & Trainee list auto-filter)
-  useEffect(() => {
-    if (!selectedCourseId) return;
-    
-    // Find course
-    const course = courses.find(c => c.id === selectedCourseId);
-    if (course) {
-      // 1. Update trainer name automatically from course
-      if (course.trainerId && trainers && trainers.length > 0) {
-        const trainer = trainers.find((t: any) => t.id === course.trainerId);
-        if (trainer) {
-          const prefix = trainer.prefix || trainer.title;
-          const prefixStr = prefix === 'DR' ? 'د. ' : prefix === 'ENG' ? 'م. ' : prefix === 'TR' ? 'المدرب ' : '';
-          setTrainerName(`${prefixStr}${trainer.name}`);
-        } else if (course.trainerName) {
-          setTrainerName(course.trainerName);
-        }
-      } else if (course.trainerName) {
-        setTrainerName(course.trainerName);
-      }
-      
-      // 2. Filter trainees for this course
-      const courseTrainees = trainees.filter(t => t.courseId === selectedCourseId || t.courseIds?.includes(selectedCourseId));
-      if (courseTrainees.length > 0) {
-        const isCurrentInCourse = courseTrainees.some(t => t.id === selectedTraineeId);
-        if (!isCurrentInCourse) {
-          setSelectedTraineeId(courseTrainees[0].id);
-        }
-      } else {
-        setSelectedTraineeId('');
+  // Manual course change handler (ONLY changes trainee if the user manually selects a different course)
+  const handleManualCourseChange = (newCourseId: string) => {
+    setSelectedCourseId(newCourseId);
+    const autoTrainer = resolveTrainerNameForCourse(newCourseId);
+    if (autoTrainer) setTrainerName(autoTrainer);
+
+    const courseTrainees = trainees.filter(
+      t => t.courseId === newCourseId || t.courseIds?.includes(newCourseId)
+    );
+    if (courseTrainees.length > 0) {
+      const isCurrentInCourse = courseTrainees.some(t => t.id === selectedTraineeId);
+      if (!isCurrentInCourse) {
+        setSelectedTraineeId(courseTrainees[0].id);
       }
     }
-  }, [selectedCourseId, courses, trainees, trainers]);
+  };
 
-  // Resolve trainee details
-  const currentTrainee = trainees.find(t => t.id === selectedTraineeId) || (initialData?.traineeName ? {
-    id: initialData.traineeId || 'custom',
-    fullName: initialData.traineeName,
-    code: initialData.traineeCode || '101',
-    photoUrl: initialData.traineePhoto || '',
-    phone: initialData.traineePhone || '',
-    parentPhone: ''
-  } as any : null);
+  // Resolve trainee details (supports ID, Code, or initialData inline fallback)
+  const currentTrainee = useMemo(() => {
+    const foundById = trainees.find(t => t.id === selectedTraineeId);
+    if (foundById) return foundById;
+    if (initialData?.traineeCode) {
+      const cleanCode = String(initialData.traineeCode).trim().toLowerCase();
+      const byCode = trainees.find(t => String(t.code || '').trim().toLowerCase() === cleanCode);
+      if (byCode) return byCode;
+    }
+    if (initialData?.traineeName) {
+      return {
+        id: initialData.traineeId || 'custom',
+        fullName: initialData.traineeName,
+        code: initialData.traineeCode || '101',
+        photoUrl: initialData.traineePhoto || '',
+        phone: initialData.traineePhone || '',
+        courseId: initialData.courseId || '',
+        groupId: initialData.groupId || '',
+        parentPhone: ''
+      } as any;
+    }
+    return null;
+  }, [trainees, selectedTraineeId, initialData]);
 
-  const currentCourse = courses.find(c => c.id === selectedCourseId) || (initialData?.courseName ? {
-    id: initialData.courseId || 'custom',
-    name: initialData.courseName
-  } as any : null);
+  const currentCourse = useMemo(() => {
+    const found = courses.find(c => c.id === selectedCourseId);
+    if (found) return found;
+    if (initialData?.courseName) {
+      return {
+        id: initialData.courseId || 'custom',
+        name: initialData.courseName
+      } as any;
+    }
+    return null;
+  }, [courses, selectedCourseId, initialData]);
 
   // Auto translate name when currentTrainee is resolved
   useEffect(() => {
@@ -302,22 +407,24 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
   const targetGroup = groups.find(g => 
     (initialData?.groupId && g.id === initialData.groupId) ||
     (currentTrainee?.groupId && g.id === currentTrainee.groupId) ||
-    (g.courseId === selectedCourseId)
+    (selectedCourseId && g.courseId === selectedCourseId)
   );
 
-  const courseCode = currentCourse?.code || (currentCourse?.name ? currentCourse.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() : 'ICT4');
-  const traineeCode = currentTrainee?.code || 'C001';
+  const courseCode = currentCourse?.code || (currentCourse?.name ? currentCourse.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() : 'ICT4') || 'ICT4';
+  const traineeCode = currentTrainee?.code || initialData?.traineeCode || 'C001';
 
   // Calculate sequential C-index (e.g. C1, C2...) based on existing certificates
   const countExistingInCourse = useMemo(() => {
-    if (!selectedTraineeId || !selectedCourseId) return 0;
+    const tId = currentTrainee?.id || selectedTraineeId;
+    const cId = currentCourse?.id || selectedCourseId;
+    if (!tId || !cId) return 0;
     return existingCerts.filter(
-      (c: any) => c.traineeId === selectedTraineeId && c.courseId === selectedCourseId
+      (c: any) => c.traineeId === tId && c.courseId === cId
     ).length;
-  }, [existingCerts, selectedTraineeId, selectedCourseId]);
+  }, [existingCerts, currentTrainee?.id, selectedTraineeId, currentCourse?.id, selectedCourseId]);
 
   const nextNumber = countExistingInCourse + 1;
-  const serialNumber = `${courseCode}-${traineeCode}-C${nextNumber}`;
+  const serialNumber = savedSerialOverride || `${courseCode}-${traineeCode}-C${nextNumber}`;
 
   const detectedGroupLink = 
     initialData?.whatsappGroupLink ||
@@ -332,6 +439,9 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
   const themes = useMemo(() => ({
     royal_gold: {
       name: 'الملكي الذهبي الفاخر (Royal Imperial Gold)',
+      shortLabel: '👑 ذهبي ملكي',
+      shortDesc: 'عاجي دافئ مع إطار ذهبي كلاسيكي',
+      cornerSymbol: '❖',
       isDark: false,
       borderColor: '#d97706',
       borderOuter: '#b45309',
@@ -373,6 +483,9 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
     },
     emerald_prestige: {
       name: 'الزمردي الإمبراطوري الراقي (Emerald Prestige)',
+      shortLabel: '🌿 زمردي راقي',
+      shortDesc: 'أخضر ملكي على خلفية زمردية ناعمة',
+      cornerSymbol: '❖',
       isDark: false,
       borderColor: '#059669',
       borderOuter: '#047857',
@@ -414,6 +527,9 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
     },
     sapphire_luxury: {
       name: 'الياقوتي الأزرق الفاخر (Imperial Sapphire)',
+      shortLabel: '💎 أزرق ياقوتي',
+      shortDesc: 'أزرق أكاديمي رفيع بتباين عالٍ',
+      cornerSymbol: '❖',
       isDark: false,
       borderColor: '#2563eb',
       borderOuter: '#1d4ed8',
@@ -455,6 +571,9 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
     },
     midnight_vip: {
       name: 'الأونيكس والذهب الملكي VIP (Midnight Gold)',
+      shortLabel: '✨ أونيكس VIP',
+      shortDesc: 'ليلي فاخر بنصوص ذهبية مضيئة',
+      cornerSymbol: '❖',
       isDark: true,
       borderColor: '#fbbf24',
       borderOuter: '#d97706',
@@ -493,6 +612,182 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
       qrBorder: '#fbbf24',
       sealCaption: '#fbbf24',
       sealBadgeClass: 'text-amber-400'
+    },
+    imperial_ruby: {
+      name: 'الوسام القرمزي الملكي (Imperial Ruby Velvet)',
+      shortLabel: '❤️ قرمزي ملكي',
+      shortDesc: 'إطار نبيتي مذهب للتكريمات الكبرى',
+      cornerSymbol: '✦',
+      isDark: false,
+      borderColor: '#9f1239',
+      borderOuter: '#d97706',
+      borderInner: '#e11d48',
+      rosetteColor: '#be123c',
+      bgPaper: 'from-[#fff9fa] via-[#fff2f4] to-[#fff9fa]',
+      watermarkColor: 'rgba(159, 18, 57, 0.05)',
+      headerTitle: '#881337',
+      headerSub: '#b45309',
+      headerMeta: '#9f1239',
+      headerMetaMuted: '#881337',
+      titleBannerBg: 'bg-white',
+      titleBannerBorder: '#be123c',
+      titleBannerText: '#881337',
+      titleSubText: '#b45309',
+      introText: '#881337',
+      nameColor: '#9f1239',
+      nameGlow: 'none',
+      nameFlourishColor: '#d97706',
+      codeTagBg: 'bg-rose-100 text-rose-950 border-rose-300',
+      groupTagBg: 'bg-white text-rose-900 border-rose-200',
+      praiseText: '#1f2937',
+      awardRibbonBg: 'bg-gradient-to-r from-rose-700 via-red-600 to-rose-700 text-amber-100 font-black',
+      awardRibbonBorder: '#9f1239',
+      infoCardBg: 'rgba(255, 255, 255, 0.96)',
+      infoCardBorder: '#fecdd3',
+      infoCardLabel: '#9f1239',
+      infoCardText: '#4c0519',
+      infoCardSub: '#475569',
+      starsContainerBg: 'bg-rose-100/90 border-rose-300 text-rose-950',
+      pointsBadgeBg: 'bg-rose-950 text-amber-300 border-amber-400/50',
+      footerBorder: '#e11d48',
+      footerLabel: '#9f1239',
+      footerSign: '#4c0519',
+      qrBg: '#ffffff',
+      qrBorder: '#fecdd3',
+      sealCaption: '#9f1239',
+      sealBadgeClass: 'text-rose-700'
+    },
+    andalusian_teal: {
+      name: 'الفيروزي الأندلسي المذهب (Andalusian Teal & Gold)',
+      shortLabel: '🕌 أندلسي مذهب',
+      shortDesc: 'فيروزي تراثي وزخارف ذهبية أندلسية',
+      cornerSymbol: '❋',
+      isDark: false,
+      borderColor: '#0f766e',
+      borderOuter: '#d97706',
+      borderInner: '#14b8a6',
+      rosetteColor: '#0f766e',
+      bgPaper: 'from-[#f2fbfa] via-[#e6f7f5] to-[#f4fbfa]',
+      watermarkColor: 'rgba(15, 118, 110, 0.05)',
+      headerTitle: '#134e4a',
+      headerSub: '#b45309',
+      headerMeta: '#0f766e',
+      headerMetaMuted: '#115e59',
+      titleBannerBg: 'bg-white',
+      titleBannerBorder: '#d97706',
+      titleBannerText: '#134e4a',
+      titleSubText: '#b45309',
+      introText: '#115e59',
+      nameColor: '#134e4a',
+      nameGlow: 'none',
+      nameFlourishColor: '#d97706',
+      codeTagBg: 'bg-teal-100 text-teal-950 border-teal-300',
+      groupTagBg: 'bg-white text-teal-900 border-amber-300',
+      praiseText: '#1e293b',
+      awardRibbonBg: 'bg-gradient-to-r from-teal-700 via-emerald-600 to-teal-700 text-amber-100 font-black',
+      awardRibbonBorder: '#d97706',
+      infoCardBg: 'rgba(255, 255, 255, 0.96)',
+      infoCardBorder: '#99f6e4',
+      infoCardLabel: '#0f766e',
+      infoCardText: '#134e4a',
+      infoCardSub: '#334155',
+      starsContainerBg: 'bg-teal-100/90 border-teal-300 text-teal-950',
+      pointsBadgeBg: 'bg-teal-950 text-amber-300 border-amber-400/50',
+      footerBorder: '#d97706',
+      footerLabel: '#0f766e',
+      footerSign: '#134e4a',
+      qrBg: '#ffffff',
+      qrBorder: '#99f6e4',
+      sealCaption: '#0f766e',
+      sealBadgeClass: 'text-teal-700'
+    },
+    platinum_pearl: {
+      name: 'البلاتيني اللؤلؤي التنفيذي (Executive Platinum)',
+      shortLabel: '🏛️ بلاتيني حديث',
+      shortDesc: 'تصميم تنفيذي فضي كلاسيكي عالي الرصانة',
+      cornerSymbol: '◆',
+      isDark: false,
+      borderColor: '#334155',
+      borderOuter: '#64748b',
+      borderInner: '#94a3b8',
+      rosetteColor: '#475569',
+      bgPaper: 'from-[#ffffff] via-[#f8fafc] to-[#f1f5f9]',
+      watermarkColor: 'rgba(51, 65, 85, 0.04)',
+      headerTitle: '#0f172a',
+      headerSub: '#475569',
+      headerMeta: '#1e293b',
+      headerMetaMuted: '#475569',
+      titleBannerBg: 'bg-white',
+      titleBannerBorder: '#64748b',
+      titleBannerText: '#0f172a',
+      titleSubText: '#475569',
+      introText: '#334155',
+      nameColor: '#0f172a',
+      nameGlow: 'none',
+      nameFlourishColor: '#64748b',
+      codeTagBg: 'bg-slate-200 text-slate-900 border-slate-400',
+      groupTagBg: 'bg-white text-slate-800 border-slate-300',
+      praiseText: '#1e293b',
+      awardRibbonBg: 'bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 text-amber-200 font-black',
+      awardRibbonBorder: '#334155',
+      infoCardBg: 'rgba(255, 255, 255, 0.96)',
+      infoCardBorder: '#cbd5e1',
+      infoCardLabel: '#334155',
+      infoCardText: '#0f172a',
+      infoCardSub: '#475569',
+      starsContainerBg: 'bg-slate-200/80 border-slate-300 text-slate-900',
+      pointsBadgeBg: 'bg-slate-900 text-slate-100 border-slate-400/50',
+      footerBorder: '#64748b',
+      footerLabel: '#334155',
+      footerSign: '#0f172a',
+      qrBg: '#ffffff',
+      qrBorder: '#cbd5e1',
+      sealCaption: '#334155',
+      sealBadgeClass: 'text-slate-700'
+    },
+    royal_amethyst: {
+      name: 'الأرجواني الإمبراطوري VIP (Royal Amethyst Midnight)',
+      shortLabel: '🔮 أرجواني VIP',
+      shortDesc: 'خلفية بنفسجية داكنة بإطار ذهبي وألماسي',
+      cornerSymbol: '✧',
+      isDark: true,
+      borderColor: '#c084fc',
+      borderOuter: '#f59e0b',
+      borderInner: '#a855f7',
+      rosetteColor: '#e9d5ff',
+      bgPaper: 'from-[#130926] via-[#1d0f3a] to-[#0c051a]',
+      watermarkColor: 'rgba(192, 132, 252, 0.08)',
+      headerTitle: '#f3e8ff',
+      headerSub: '#fbbf24',
+      headerMeta: '#e9d5ff',
+      headerMetaMuted: '#cbd5e1',
+      titleBannerBg: 'bg-purple-950/90',
+      titleBannerBorder: '#c084fc',
+      titleBannerText: '#fde68a',
+      titleSubText: '#e9d5ff',
+      introText: '#e9d5ff',
+      nameColor: '#fde68a',
+      nameGlow: '0 0 18px rgba(192, 132, 252, 0.45)',
+      nameFlourishColor: '#e879f9',
+      codeTagBg: 'bg-purple-950/80 text-purple-100 border-purple-400/60',
+      groupTagBg: 'bg-purple-900/70 text-amber-100 border-amber-400/30',
+      praiseText: '#f1f5f9',
+      awardRibbonBg: 'bg-gradient-to-r from-fuchsia-600 via-purple-600 to-amber-500 text-white font-black',
+      awardRibbonBorder: '#c084fc',
+      infoCardBg: 'rgba(24, 12, 52, 0.92)',
+      infoCardBorder: 'rgba(192, 132, 252, 0.45)',
+      infoCardLabel: '#e9d5ff',
+      infoCardText: '#fde68a',
+      infoCardSub: '#cbd5e1',
+      starsContainerBg: 'bg-purple-950/80 border-purple-500/50 text-amber-200',
+      pointsBadgeBg: 'bg-amber-400 text-slate-950 font-black border-amber-300',
+      footerBorder: 'rgba(192, 132, 252, 0.55)',
+      footerLabel: '#e9d5ff',
+      footerSign: '#ffffff',
+      qrBg: '#ffffff',
+      qrBorder: '#c084fc',
+      sealCaption: '#e9d5ff',
+      sealBadgeClass: 'text-purple-300'
     }
   }), []);
 
@@ -560,7 +855,20 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
       width: 160,
       margin: 1,
       color: {
-        dark: themeStyle === 'emerald_prestige' ? '#064e3b' : themeStyle === 'sapphire_luxury' ? '#1e3a8a' : '#78350f',
+        dark:
+          themeStyle === 'emerald_prestige'
+            ? '#064e3b'
+            : themeStyle === 'sapphire_luxury'
+            ? '#1e3a8a'
+            : themeStyle === 'imperial_ruby'
+            ? '#881337'
+            : themeStyle === 'andalusian_teal'
+            ? '#134e4a'
+            : themeStyle === 'platinum_pearl'
+            ? '#0f172a'
+            : themeStyle === 'royal_amethyst'
+            ? '#4c1d95'
+            : '#78350f',
         light: '#ffffff'
       }
     }).then(setQrCodeDataUrl).catch(() => {});
@@ -579,8 +887,23 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
     { title: 'وسام الانضباط والحضور المبكر', stars: 5, points: 20, reason: 'تقديراً لالتزامه النموذجي بالمواعيد، وحسن السمت والمشاركة الفعالة' }
   ];
 
-  // Save certificate to database
-  const handleSaveToCertificates = async () => {
+  // Direct verification URL linked to this certificate
+  const publicBase = getPublicBaseUrl();
+  const verifyUrl = `${publicBase}/?verify=${encodeURIComponent(serialNumber)}&code=${encodeURIComponent(traineeCode)}`;
+
+  const handleCopyVerifyLink = () => {
+    try {
+      navigator.clipboard.writeText(verifyUrl);
+      setCopiedLink(true);
+      showToast('تم نسخ رابط الشهادة المباشر بنجاح! 🔗✅', 'success');
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      showToast('تعذر النسخ التلقائي، يمكنك نسخ الرابط يدوياً من الخانة', 'info');
+    }
+  };
+
+  // Save certificate to database (supports silent auto-issuance when pre-filled from 1st-place winner)
+  const handleSaveToCertificates = async (silentAutoIssue: boolean = false) => {
     try {
       const branch = branches.find(b => b.id === activeBranchId) || branches[0];
       const certTitle = certificateType === 'excellence' 
@@ -594,9 +917,11 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
           ? 'Certificate of Completion' 
           : 'Certificate of Appreciation';
 
+      const activeSerial = savedSerialOverride || serialNumber;
+
       const newCertData = {
-        certificateNumber: serialNumber,
-        serialNumber: serialNumber,
+        certificateNumber: activeSerial,
+        serialNumber: activeSerial,
         traineeId: currentTrainee?.id || 'manual',
         traineeName: currentTrainee?.fullName || 'متدرب متميز',
         courseId: currentCourse?.id || 'manual',
@@ -611,31 +936,66 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
         certificateTitleEn: certTitleEn,
         type: certificateType,
         templateTheme: themeStyle,
-        qrPayload: serialNumber
+        qrPayload: activeSerial
       };
 
-      await api.createCertificate(newCertData);
+      const res: any = await api.createCertificate(newCertData);
+      const createdSerial = res?.certificate?.serialNumber || res?.certificate?.certificateNumber || activeSerial;
+      setSavedSerialOverride(createdSerial);
       setIsSaved(true);
-      showToast(
-        certificateType === 'excellence'
-          ? `تم اعتماد وتوثيق وسام التميز بنجاح لـ (${currentTrainee?.fullName}) في ملف الطالب وسجل الشهادات 🏅`
-          : `تم توثيق شهادة التقدير بنجاح لـ (${currentTrainee?.fullName}) في ملف الطالب وسجل الشهادات 📜`,
-        'success'
-      );
-      audioService.playClapping(2);
-      try {
-        confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-      } catch {}
+
+      if (!silentAutoIssue) {
+        showToast(
+          certificateType === 'excellence'
+            ? `تم اعتماد وتوثيق وسام التميز بنجاح لـ (${currentTrainee?.fullName}) في ملف الطالب وسجل الشهادات 🏅`
+            : `تم توثيق شهادة التقدير بنجاح لـ (${currentTrainee?.fullName}) في ملف الطالب وسجل الشهادات 📜`,
+          'success'
+        );
+        audioService.playClapping(2);
+        try {
+          confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+        } catch {}
+      } else {
+        showToast(`✅ تم تجهيز وتوثيق شهادة (${currentTrainee?.fullName}) وتفعيل الرابط المباشر فوراً! 🔗`, 'success');
+      }
 
       if (onCertificateIssued) {
-        onCertificateIssued(newCertData);
+        onCertificateIssued({ ...newCertData, serialNumber: createdSerial });
       }
       refreshAll();
     } catch (err: any) {
       console.error('Error saving lecture certificate:', err);
-      showToast('تم تجهيز الشهادة بنجاح وجاهزة للطباعة', 'info');
+      if (!silentAutoIssue) {
+        showToast('تم تجهيز الشهادة بنجاح وجاهزة للطباعة', 'info');
+      }
     }
   };
+
+  // Automatically save & link certificate right away when opened directly from a 1st-place / trainee trigger
+  useEffect(() => {
+    if (!isOpen || !hasPrefilledTarget || !certsLoaded || !currentTrainee?.id || currentTrainee.id === 'custom') return;
+
+    const sessionKey = `${currentTrainee.id}__${currentCourse?.id || ''}__${lectureTitle}__${lectureDate}`;
+    if (autoIssuedSessionRef.current === sessionKey) return;
+    autoIssuedSessionRef.current = sessionKey;
+
+    const existingMatch = existingCerts.find((c: any) => {
+      const sameTrainee =
+        c.traineeId === currentTrainee.id ||
+        (currentTrainee.fullName && String(c.traineeName || '').trim() === String(currentTrainee.fullName).trim());
+      const sameCourse = !currentCourse?.id || c.courseId === currentCourse.id || String(c.courseName || '').trim() === String(currentCourse.name || '').trim();
+      const sameContext = String(c.durationText || '').trim() === String(lectureTitle).trim() && String(c.issueDate || '') === String(lectureDate);
+      return sameTrainee && sameCourse && sameContext;
+    });
+
+    if (existingMatch) {
+      const existingSerial = existingMatch.serialNumber || existingMatch.certificateNumber;
+      if (existingSerial) setSavedSerialOverride(existingSerial);
+      setIsSaved(true);
+    } else {
+      handleSaveToCertificates(true);
+    }
+  }, [isOpen, hasPrefilledTarget, certsLoaded, currentTrainee?.id, currentCourse?.id, lectureTitle, lectureDate]);
 
   // Direct Clean Safe Print handler
   const handlePrint = () => {
@@ -848,61 +1208,155 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
           {/* Controls Column (4 cols on large screens) */}
           <div className="lg:col-span-4 space-y-3.5 overflow-y-auto pr-0.5 custom-scrollbar print:hidden">
             
-            {/* Trainee & Course Selection Card */}
+            {/* Auto-Prepared Champion & Course Summary + Direct Link Card */}
             <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
-              <h3 className="font-black text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <User className="w-4 h-4 text-amber-500" />
-                <span>بيانات المتدرب والدورة</span>
-              </h3>
-
-              {/* Course Selector */}
-              <div>
-                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  الدورة التدريبية:
-                </label>
-                <select
-                  value={selectedCourseId}
-                  onChange={(e) => setSelectedCourseId(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                >
-                  {courses.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                <h3 className="font-black text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <User className="w-4 h-4 text-amber-500" />
+                  <span>{hasPrefilledTarget && !showManualSelector ? 'تم تجهيز البيانات تلقائياً ✅' : 'بيانات المتدرب والدورة'}</span>
+                </h3>
+                {hasPrefilledTarget && (
+                  <button
+                    type="button"
+                    onClick={() => setShowManualSelector(prev => !prev)}
+                    className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>{showManualSelector ? 'إخفاء الاختيار اليدوي' : 'تغيير'}</span>
+                  </button>
+                )}
               </div>
 
-              {/* Trainee Selector with Search Filter */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300">
-                    المتدرب المكرم:
-                  </label>
+              {/* Ready Summary Box when pre-filled */}
+              {hasPrefilledTarget && !showManualSelector && (
+                <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-700/50 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-slate-900 dark:text-amber-100 truncate">
+                      {currentTrainee?.fullName || initialData?.traineeName || 'المتدرب المتميز'}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 shrink-0">
+                      {traineeCode}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 gap-2">
+                    <span className="truncate font-bold">
+                      📚 {currentCourse?.name || initialData?.courseName || 'الدورة التدريبية'}
+                    </span>
+                    {targetGroup?.name && (
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                        • {targetGroup.name}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Direct Verification & Share Link Box (Available immediately) */}
+              <div className="p-2.5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700/50 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                    <LinkIcon className="w-3.5 h-3.5" />
+                    <span>لينك الشهادة المباشر ({serialNumber})</span>
+                  </span>
+                  <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${
+                    isSaved
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-200 text-amber-950'
+                  }`}>
+                    {isSaved ? 'موثقة وجاهزة ✅' : 'جاري التوثيق...'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
                   <input
                     type="text"
-                    placeholder="بحث بالاسم..."
-                    value={traineeSearch}
-                    onChange={(e) => setTraineeSearch(e.target.value)}
-                    className="w-28 px-2 py-0.5 text-[10px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+                    readOnly
+                    value={verifyUrl}
+                    onClick={(e) => (e.target as HTMLInputElement).select()}
+                    dir="ltr"
+                    className="flex-1 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg px-2 py-1 text-[10px] font-mono text-slate-700 dark:text-slate-200 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={handleCopyVerifyLink}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] flex items-center gap-1 cursor-pointer shrink-0 transition-all"
+                  >
+                    {copiedLink ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedLink ? 'نُسخ' : 'نسخ'}</span>
+                  </button>
+                  <a
+                    href={verifyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-700 text-amber-300 flex items-center justify-center shrink-0 transition-all"
+                    title="فتح رابط الشهادة المباشر"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 </div>
-                <select
-                  value={selectedTraineeId}
-                  onChange={(e) => setSelectedTraineeId(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                >
-                  {trainees
-                    .filter(t => t.courseId === selectedCourseId || t.courseIds?.includes(selectedCourseId))
-                    .filter(t => !traineeSearch || t.fullName.toLowerCase().includes(traineeSearch.toLowerCase()) || (t.code && t.code.includes(traineeSearch)))
-                    .map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.fullName} ({t.code || '—'})
-                      </option>
-                    ))}
-                  {trainees.filter(t => t.courseId === selectedCourseId || t.courseIds?.includes(selectedCourseId)).length === 0 && (
-                    <option value="">لا يوجد متدربين في هذه الدورة</option>
-                  )}
-                </select>
               </div>
+
+              {/* Manual Course & Trainee Selectors (shown automatically only when no target trainee was passed, or if user clicked 'تغيير') */}
+              {showManualSelector && (
+                <>
+                  {/* Course Selector */}
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      الدورة التدريبية:
+                    </label>
+                    <select
+                      value={selectedCourseId}
+                      onChange={(e) => handleManualCourseChange(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                    >
+                      {courses.map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Trainee Selector with Search Filter */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                        المتدرب المكرم:
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="بحث بالاسم..."
+                        value={traineeSearch}
+                        onChange={(e) => setTraineeSearch(e.target.value)}
+                        className="w-28 px-2 py-0.5 text-[10px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+                      />
+                    </div>
+                    <select
+                      value={selectedTraineeId}
+                      onChange={(e) => setSelectedTraineeId(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                    >
+                      {(() => {
+                        const courseMatches = trainees.filter(
+                          t => !selectedCourseId || t.courseId === selectedCourseId || t.courseIds?.includes(selectedCourseId)
+                        );
+                        const basePool = courseMatches.length > 0 ? courseMatches : trainees;
+                        const finalPool = currentTrainee && currentTrainee.id !== 'custom' && !basePool.some(t => t.id === currentTrainee.id)
+                          ? [currentTrainee, ...basePool]
+                          : basePool;
+                        const filteredPool = finalPool.filter(
+                          t => !traineeSearch || t.fullName.toLowerCase().includes(traineeSearch.toLowerCase()) || (t.code && t.code.includes(traineeSearch))
+                        );
+                        if (filteredPool.length === 0) {
+                          return <option value="">لا يوجد متدربين مطابقين</option>;
+                        }
+                        return filteredPool.map(t => (
+                          <option key={t.id} value={t.id}>
+                            {t.fullName} ({t.code || '—'})
+                          </option>
+                        ));
+                      })()}
+                    </select>
+                  </div>
+                </>
+              )}
 
               {/* Toggle Photo Avatar */}
               <div className="flex items-center justify-between pt-1 text-[11px] text-slate-700 dark:text-slate-300">
@@ -1097,12 +1551,17 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
               </div>
             </div>
 
-            {/* VISUAL THEME SELECTOR WITH LOGICAL COLOR HARMONY */}
+            {/* VISUAL THEME SELECTOR WITH 8 LUXURY TEMPLATES */}
             <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
-              <h3 className="font-black text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <Palette className="w-4 h-4 text-amber-500" />
-                <span>المنطق والتناسق اللوني للشهادة</span>
-              </h3>
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                <h3 className="font-black text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Palette className="w-4 h-4 text-amber-500" />
+                  <span>تصميمات الشهادة الفاخرة (8 قوالب مميزة)</span>
+                </h3>
+                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 rounded-full">
+                  اختر القالب
+                </span>
+              </div>
 
               <div className="grid grid-cols-2 gap-2">
                 {(Object.keys(themes) as (keyof typeof themes)[]).map(key => {
@@ -1113,26 +1572,41 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
                       key={key}
                       type="button"
                       onClick={() => setThemeStyle(key)}
-                      className={`p-2 rounded-xl text-[11px] font-black border text-right transition-all cursor-pointer flex flex-col gap-1 ${
+                      className={`p-2 rounded-xl text-[11px] font-black border text-right transition-all cursor-pointer flex flex-col gap-1.5 ${
                         isSelected
                           ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-slate-950 dark:text-white shadow-sm ring-2 ring-amber-400/40'
                           : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-400'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <span 
-                            className="w-3.5 h-3.5 rounded-full border border-white shadow-xs shrink-0" 
+                      {/* Miniature Certificate Frame Swatch */}
+                      <div
+                        className={`w-full h-3.5 rounded-md bg-gradient-to-r ${th.bgPaper} border-2 flex items-center justify-between px-1.5`}
+                        style={{ borderColor: th.borderColor }}
+                      >
+                        <span className="text-[8px] leading-none" style={{ color: th.rosetteColor }}>
+                          {th.cornerSymbol}
+                        </span>
+                        <span
+                          className="h-1 flex-1 mx-1.5 rounded-full opacity-75"
+                          style={{ backgroundColor: th.borderInner }}
+                        />
+                        <span className="text-[8px] leading-none" style={{ color: th.rosetteColor }}>
+                          {th.cornerSymbol}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="flex items-center gap-1 truncate">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-white shadow-xs shrink-0"
                             style={{ backgroundColor: th.borderColor }}
                           />
-                          <span>
-                            {key === 'royal_gold' ? '👑 ذهبي ملكي' : key === 'emerald_prestige' ? '🌿 زمردي راقي' : key === 'sapphire_luxury' ? '💎 ياقوتي فاخر' : '✨ أونيكس VIP'}
-                          </span>
+                          <span className="truncate">{th.shortLabel}</span>
                         </span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
+                        {isSelected && <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
                       </div>
-                      <span className="text-[9px] font-normal text-slate-500 dark:text-slate-400">
-                        {th.isDark ? 'خلفية أونيكس داكنة مع نصوص ذهبية منيرة' : 'خلفية عاجية كلاسيكية مع تباين عالي'}
+                      <span className="text-[9px] font-normal text-slate-500 dark:text-slate-400 line-clamp-1">
+                        {th.shortDesc}
                       </span>
                     </button>
                   );
@@ -1316,11 +1790,11 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
               {/* Direct Save & Issue Certificate/Medal Button */}
               <button
                 type="button"
-                onClick={handleSaveToCertificates}
+                onClick={() => handleSaveToCertificates(false)}
                 className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/30 transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer ring-2 ring-amber-400/50"
               >
                 <Award className="w-4 h-4 text-slate-950" />
-                <span>{isSaved ? '✅ تم التوثيق (إعادة حفظ وتحديث)' : '💾 اعتماد وتوثيق في ملف الطالب وسجل الشهادات'}</span>
+                <span>{isSaved ? '✅ تم التوثيق والربط باللينك (تحديث الشهادة)' : '💾 اعتماد وتوثيق في ملف الطالب وسجل الشهادات'}</span>
               </button>
 
               {/* 1. Share Image to WhatsApp Group */}
@@ -1439,10 +1913,10 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
                 </div>
 
                 {/* 4 Ornate Antique Corner Rosettes */}
-                <div className="absolute top-2.5 left-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>❖</div>
-                <div className="absolute top-2.5 right-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>❖</div>
-                <div className="absolute bottom-2.5 left-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>❖</div>
-                <div className="absolute bottom-2.5 right-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>❖</div>
+                <div className="absolute top-2.5 left-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>{currentTheme.cornerSymbol || '❖'}</div>
+                <div className="absolute top-2.5 right-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>{currentTheme.cornerSymbol || '❖'}</div>
+                <div className="absolute bottom-2.5 left-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>{currentTheme.cornerSymbol || '❖'}</div>
+                <div className="absolute bottom-2.5 right-2.5 text-2xl sm:text-3xl font-serif select-none" style={{ color: currentTheme.rosetteColor }}>{currentTheme.cornerSymbol || '❖'}</div>
 
                 {/* Inner Fine Gold Filigree Border */}
                 <div 

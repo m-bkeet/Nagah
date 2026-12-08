@@ -119,6 +119,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
     name: '',
     courseId: '',
     trainerId: '',
+    trainerIds: ['', '', ''],
     branchId: '',
     roomName: 'معمل النجاح',
     scheduleDays: ['السبت', 'الثلاثاء'],
@@ -188,6 +189,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
     name: '',
     branchId: '',
     trainerId: '',
+    trainerIds: ['', '', ''],
     roomName: '',
     scheduleDays: ['السبت', 'الثلاثاء'],
     startTime: '16:00',
@@ -274,15 +276,106 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
     return (trainees || []).filter(t => t.groupId === groupId);
   };
 
+  const getGroupAssignedTrainerIds = (g: Partial<Group>): string[] => {
+    return Array.from(
+      new Set(
+        [
+          ...(Array.isArray(g.trainerIds) ? g.trainerIds : []),
+          ...(g.trainerId ? [g.trainerId] : [])
+        ]
+          .map(id => String(id || '').trim())
+          .filter(Boolean)
+      )
+    );
+  };
+
+  const getGroupAssignedTrainers = (g: Partial<Group>): Trainer[] => {
+    return getGroupAssignedTrainerIds(g)
+      .map(id => trainers.find(tr => tr.id === id))
+      .filter((tr): tr is Trainer => Boolean(tr));
+  };
+
+  const toThreeSlotTrainerIds = (ids: string[]): string[] => {
+    const clean = ids.filter(Boolean);
+    const padded = [...clean];
+    while (padded.length < 3) padded.push('');
+    return padded;
+  };
+
+  const renderMultiTrainerSelector = (
+    currentTrainerIds: string[],
+    onUpdateTrainerIds: (nextIds: string[]) => void,
+    accentColor: 'amber' | 'blue' | 'purple' = 'amber'
+  ) => {
+    const slots = Math.max(3, currentTrainerIds.length);
+    const borderFocus = accentColor === 'blue' ? 'focus:border-blue-500' : accentColor === 'purple' ? 'focus:border-purple-500' : 'focus:border-amber-500';
+    const slotLabel = (idx: number) =>
+      idx === 0 ? 'المدرب الأساسي (1)' : idx === 1 ? 'المدرب المشارك (2)' : `المدرب المشارك (${idx + 1})`;
+
+    return (
+      <div className="bg-slate-50 dark:bg-slate-950/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-slate-700 dark:text-slate-200 font-bold flex items-center gap-1.5 text-xs">
+            <GraduationCap className="w-4 h-4 text-amber-500" />
+            <span>فريق المدربين المشرفين على المجموعة (يمكن تعيين 3 مدربين أو أكثر)</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => onUpdateTrainerIds([...currentTrainerIds, ''])}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-400/30 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3 h-3" />
+            <span>إضافة مدرب آخر</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          {Array.from({ length: slots }).map((_, idx) => {
+            const val = currentTrainerIds[idx] || '';
+            const usedElsewhere = new Set(currentTrainerIds.filter((id, i) => i !== idx && Boolean(id)));
+            return (
+              <div key={idx} className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">
+                  {slotLabel(idx)}
+                </span>
+                <select
+                  value={val}
+                  onChange={(e) => {
+                    const next = [...currentTrainerIds];
+                    while (next.length <= idx) next.push('');
+                    next[idx] = e.target.value;
+                    onUpdateTrainerIds(next);
+                  }}
+                  className={`w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none ${borderFocus}`}
+                >
+                  <option value="">{idx === 0 ? '-- بدون تحديد مدرب --' : '-- اختياري (لا يوجد) --'}</option>
+                  {trainers
+                    .filter(tr => tr.id === val || !usedElsewhere.has(tr.id))
+                    .map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.name}{tr.specialty ? ` - ${tr.specialty}` : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   const handleOpenAdd = () => {
     const defaultBranch = activeBranchId !== 'all' ? activeBranchId : branches?.[0]?.id || 'branch-1';
     const defaultCourse = (courses || []).find(c => activeBranchId === 'all' || c.branchId === defaultBranch) || courses?.[0];
     const defaultTrainer = (trainers || []).find(t => activeBranchId === 'all' || t.branchId === defaultBranch) || trainers?.[0];
+    const initialTrainerIds = defaultTrainer?.id ? [defaultTrainer.id, '', ''] : ['', '', ''];
 
     setFormData({
       name: `مجموعة ${defaultCourse ? defaultCourse.name : 'تدريبية'} - فوج ${(groups || []).length + 1}`,
       courseId: defaultCourse?.id || '',
       trainerId: defaultTrainer?.id || '',
+      trainerIds: initialTrainerIds,
       branchId: defaultBranch,
       roomName: 'معمل الحاسب الرئيسي (Lab 1)',
       scheduleDays: ['السبت', 'الثلاثاء'],
@@ -308,13 +401,19 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
       return;
     }
 
+    const cleanTrainerIds = Array.from(
+      new Set((formData.trainerIds || [formData.trainerId]).map((id: any) => String(id || '').trim()).filter(Boolean))
+    );
+    const payload = {
+      ...formData,
+      trainerIds: cleanTrainerIds,
+      trainerId: cleanTrainerIds[0] || ''
+    };
+
     setIsSubmitting(true);
     try {
-      const res = await api.createGroup(formData);
+      const res = await api.createGroup(payload);
       if (res.success) {
-        if (res.group) {
-          
-        }
         showToast(`تم إنشاء المجموعة (${res.group.name}) بنجاح`, 'success');
         setIsAddModalOpen(false);
         loadData();
@@ -328,10 +427,12 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
 
   const handleOpenEdit = (g: Group) => {
     setActiveGroup(g);
+    const assignedIds = getGroupAssignedTrainerIds(g);
     setFormData({
       name: g.name,
       courseId: g.courseId,
-      trainerId: g.trainerId || '',
+      trainerId: assignedIds[0] || '',
+      trainerIds: toThreeSlotTrainerIds(assignedIds),
       branchId: g.branchId,
       roomName: g.roomName || g.hallName || 'معمل الحاسب الرئيسي (Lab 1)',
       scheduleDays: g.scheduleDays || g.days || ['السبت', 'الثلاثاء'],
@@ -359,13 +460,19 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
       return;
     }
 
+    const cleanTrainerIds = Array.from(
+      new Set((formData.trainerIds || [formData.trainerId]).map((id: any) => String(id || '').trim()).filter(Boolean))
+    );
+    const payload = {
+      ...formData,
+      trainerIds: cleanTrainerIds,
+      trainerId: cleanTrainerIds[0] || ''
+    };
+
     setIsSubmitting(true);
     try {
-      const res = await api.updateGroup(activeGroup.id, formData);
+      const res = await api.updateGroup(activeGroup.id, payload);
       if (res.success) {
-        if (res.group) {
-          
-        }
         showToast(`تم تعديل كافة تفاصيل المجموعة (${res.group.name}) بنجاح`, 'success');
         setIsEditModalOpen(false);
         loadData();
@@ -423,10 +530,12 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
   // Open Duplicate Modal
   const handleOpenDuplicateModal = (g: Group) => {
     setActiveGroup(g);
+    const assignedIds = getGroupAssignedTrainerIds(g);
     setDuplicateFormData({
       name: `${g.name} (فوج جديد)`,
       branchId: g.branchId,
-      trainerId: g.trainerId || '',
+      trainerId: assignedIds[0] || '',
+      trainerIds: toThreeSlotTrainerIds(assignedIds),
       roomName: g.roomName || g.hallName || 'معمل الحاسب الرئيسي (Lab 1)',
       scheduleDays: g.scheduleDays || g.days || ['السبت', 'الثلاثاء'],
       startTime: g.startTime || '16:00',
@@ -450,13 +559,19 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
       return;
     }
 
+    const cleanTrainerIds = Array.from(
+      new Set((duplicateFormData.trainerIds || [duplicateFormData.trainerId]).map((id: any) => String(id || '').trim()).filter(Boolean))
+    );
+    const payload = {
+      ...duplicateFormData,
+      trainerIds: cleanTrainerIds,
+      trainerId: cleanTrainerIds[0] || ''
+    };
+
     setIsSubmitting(true);
     try {
-      const res = await api.duplicateGroup(activeGroup.id, duplicateFormData);
+      const res = await api.duplicateGroup(activeGroup.id, payload);
       if (res.success) {
-        if (res.group) {
-          
-        }
         showToast(`تم نسخ وإنشاء المجموعة الجديدة (${res.group.name}) بنجاح`, 'success');
         setIsDuplicateModalOpen(false);
         loadData();
@@ -516,14 +631,15 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
   // Copy Group WhatsApp Info
   const handleCopyGroupInfo = (g: Group) => {
     const course = courses.find(c => c.id === g.courseId);
-    const trainer = trainers.find(tr => tr.id === g.trainerId);
+    const assignedTrainers = getGroupAssignedTrainers(g);
+    const trainersLabel = assignedTrainers.length > 0 ? assignedTrainers.map(tr => tr.name).join(' ، ') : (g.trainerNames?.join(' ، ') || 'مدرب معتمد');
     const daysStr = (g.scheduleDays || g.days)?.join(' - ') || 'السبت - الثلاثاء';
     const timeStr = `${formatTimeAMPM(g.startTime || '16:00')} إلى ${formatTimeAMPM(g.endTime || '18:00')}`;
 
     const text = `🎓 *تفاصيل المجموعة التدريبية - مركز النجاح*\n` +
       `📌 *المجموعة:* ${g.name}\n` +
       `📚 *الدورة:* ${course?.name || 'دورة متخصصة'}\n` +
-      `👨‍🏫 *المدرب:* ${trainer?.name || 'مدرب معتمد'}\n` +
+      `👨‍🏫 *${assignedTrainers.length > 1 ? 'فريق التدريب' : 'المدرب'}:* ${trainersLabel}\n` +
       `🏢 *القاعة/المعمل:* ${g.roomName || g.hallName || 'معمل التدريب'}\n` +
       `🗓️ *الأيام:* ${daysStr}\n` +
       `⏰ *الموعد:* ${timeStr}\n` +
@@ -553,17 +669,18 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
   // Filter groups based on search and selections
   const filteredGroups = groups.filter(g => {
     const course = courses.find(c => c.id === g.courseId);
-    const trainer = trainers.find(tr => tr.id === g.trainerId);
+    const assignedIds = getGroupAssignedTrainerIds(g);
+    const assignedTrainers = getGroupAssignedTrainers(g);
 
     const matchesSearch =
       !searchQuery.trim() ||
       g.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (g.roomName && g.roomName.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (course && course.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (trainer && trainer.name.toLowerCase().includes(searchQuery.toLowerCase()));
+      assignedTrainers.some(tr => tr.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const matchesCourse = selectedCourseFilter === 'all' || g.courseId === selectedCourseFilter;
-    const matchesTrainer = selectedTrainerFilter === 'all' || g.trainerId === selectedTrainerFilter;
+    const matchesTrainer = selectedTrainerFilter === 'all' || assignedIds.includes(selectedTrainerFilter);
     const matchesStatus = selectedStatusFilter === 'all' || g.status === selectedStatusFilter;
 
     return matchesSearch && matchesCourse && matchesTrainer && matchesStatus;
@@ -958,14 +1075,38 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
 
                   {/* Details Box */}
                   <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950/70 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 mb-3 shadow-inner">
-                    {/* Trainer */}
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                        <GraduationCap className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                        المدرب:
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-slate-200">{trainer?.name || 'غير محدد'}</span>
-                    </div>
+                    {/* Trainers (supports multiple trainers per group) */}
+                    {(() => {
+                      const assignedTrainers = getGroupAssignedTrainers(g);
+                      return (
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0 mt-0.5">
+                            <GraduationCap className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                            {assignedTrainers.length > 1 ? 'المدربون:' : 'المدرب:'}
+                          </span>
+                          {assignedTrainers.length > 1 ? (
+                            <div className="flex flex-wrap justify-end gap-1">
+                              {assignedTrainers.map((trItem, tIdx) => (
+                                <span
+                                  key={trItem.id}
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    tIdx === 0
+                                      ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/30'
+                                      : 'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
+                                  }`}
+                                >
+                                  {trItem.name}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="font-bold text-slate-900 dark:text-slate-200">
+                              {assignedTrainers[0]?.name || trainer?.name || g.trainerName || 'غير محدد'}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Room / Lab */}
                     <div className="flex items-center justify-between">
@@ -1222,7 +1363,28 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                       </td>
 
                       <td className="p-3.5 text-slate-700 dark:text-slate-300">
-                        {trainer?.name || 'غير محدد'}
+                        {(() => {
+                          const assignedTrainers = getGroupAssignedTrainers(g);
+                          if (assignedTrainers.length > 1) {
+                            return (
+                              <div className="flex flex-wrap gap-1">
+                                {assignedTrainers.map((trItem, tIdx) => (
+                                  <span
+                                    key={trItem.id}
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                      tIdx === 0
+                                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                                        : 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
+                                    }`}
+                                  >
+                                    {trItem.name}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          }
+                          return assignedTrainers[0]?.name || trainer?.name || g.trainerName || 'غير محدد';
+                        })()}
                       </td>
 
                       <td className="p-3.5">
@@ -1623,23 +1785,18 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">مثال: فرع بدر 250، فرع النجاح 200 (يتطبق تلقائياً للمتدربين بهذه المجموعة)</p>
                 </div>
 
-                {/* Trainer + Room / Lab */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المدرب المشرف</label>
-                    <select
-                      value={formData.trainerId ?? ''}
-                      onChange={(e) => setFormData({ ...formData, trainerId: e.target.value })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="">-- بدون تحديد مدرب حالياً --</option>
-                      {trainers.map((tr) => (
-                        <option key={tr.id} value={tr.id}>
-                          {tr.name} - {tr.specialty || 'مدرب معتمد'}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                {/* Multi-Trainer Team Assignment + Room / Lab */}
+                <div className="space-y-3">
+                  {renderMultiTrainerSelector(
+                    Array.isArray(formData.trainerIds) ? formData.trainerIds : [formData.trainerId || '', '', ''],
+                    (nextIds) =>
+                      setFormData({
+                        ...formData,
+                        trainerIds: nextIds,
+                        trainerId: nextIds.find(Boolean) || ''
+                      }),
+                    'amber'
+                  )}
 
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المعمل / القاعة</label>
@@ -2006,23 +2163,18 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">مثال: فرع بدر 250، فرع النجاح 200</p>
                 </div>
 
-                {/* Trainer + Room / Lab */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المدرب المشرف</label>
-                    <select
-                      value={formData.trainerId ?? ''}
-                      onChange={(e) => setFormData({ ...formData, trainerId: e.target.value })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
-                    >
-                      <option value="">-- بدون تحديد مدرب --</option>
-                      {trainers.map((tr) => (
-                        <option key={tr.id} value={tr.id}>
-                          {tr.name} - {tr.specialty || 'مدرب معتمد'}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                {/* Multi-Trainer Team Assignment + Room / Lab */}
+                <div className="space-y-3">
+                  {renderMultiTrainerSelector(
+                    Array.isArray(formData.trainerIds) ? formData.trainerIds : [formData.trainerId || '', '', ''],
+                    (nextIds) =>
+                      setFormData({
+                        ...formData,
+                        trainerIds: nextIds,
+                        trainerId: nextIds.find(Boolean) || ''
+                      }),
+                    'blue'
+                  )}
 
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المعمل / القاعة</label>
@@ -2419,8 +2571,8 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                 </select>
               </div>
 
-              {/* Branch + Trainer */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Branch + Multi-Trainer Team */}
+              <div className="space-y-3">
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الفرع</label>
                   <select
@@ -2436,21 +2588,18 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المدرب المشرف</label>
-                  <select
-                    value={duplicateFormData.trainerId}
-                    onChange={(e) => setDuplicateFormData({ ...duplicateFormData, trainerId: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="">-- نفس المدرب --</option>
-                    {trainers.map((tr) => (
-                      <option key={tr.id} value={tr.id}>
-                        {tr.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {renderMultiTrainerSelector(
+                  Array.isArray(duplicateFormData.trainerIds)
+                    ? duplicateFormData.trainerIds
+                    : [duplicateFormData.trainerId || '', '', ''],
+                  (nextIds) =>
+                    setDuplicateFormData({
+                      ...duplicateFormData,
+                      trainerIds: nextIds,
+                      trainerId: nextIds.find(Boolean) || ''
+                    }),
+                  'purple'
+                )}
               </div>
 
               {/* Days selection */}
@@ -2736,8 +2885,15 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                   <strong className="text-slate-900">{courses.find(c => c.id === activeGroup.courseId)?.name || 'دورة تدريبية'}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">المدرب:</span>
-                  <strong className="text-slate-900">{trainers.find(tr => tr.id === activeGroup.trainerId)?.name || 'المدرب المعتمد'}</strong>
+                  <span className="text-slate-500 block">المدرب / فريق التدريب:</span>
+                  <strong className="text-slate-900">
+                    {(() => {
+                      const assigned = getGroupAssignedTrainers(activeGroup);
+                      return assigned.length > 0
+                        ? assigned.map(tr => tr.name).join(' ، ')
+                        : (activeGroup.trainerNames?.join(' ، ') || 'المدرب المعتمد');
+                    })()}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-slate-500 block">المواعيد والأيام:</span>

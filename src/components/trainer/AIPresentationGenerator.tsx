@@ -149,9 +149,19 @@ export const AIPresentationGenerator: React.FC<AIPresentationGeneratorProps> = (
 
     setIsGenerating(true);
     try {
+      const token =
+        typeof window !== 'undefined'
+          ? sessionStorage.getItem('nagah_trainer_portal_token') ||
+            localStorage.getItem('nagah_trainer_portal_token') ||
+            sessionStorage.getItem('success_v7_token') ||
+            localStorage.getItem('success_v7_token')
+          : null;
       const res = await fetch('/api/trainer/generate-presentation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           topic: topic.trim(),
           grade: selectedGrade,

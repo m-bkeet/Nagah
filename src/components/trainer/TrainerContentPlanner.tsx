@@ -42,6 +42,20 @@ interface TrainerContentPlannerProps {
   onRefreshCourses?: () => void;
 }
 
+const getTrainerAuthHeaders = (): Record<string, string> => {
+  const token =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token')
+      : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+};
+
 interface LessonSession {
   sessionNumber: number;
   weekNumber: number;
@@ -115,7 +129,7 @@ export const TrainerContentPlanner: React.FC<TrainerContentPlannerProps> = ({
     try {
       const res = await fetch('/api/trainer/generate-lesson-plan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTrainerAuthHeaders(),
         body: JSON.stringify({
           courseName: selectedCourse.name,
           curriculumText: curriculumText.trim(),
@@ -143,13 +157,17 @@ export const TrainerContentPlanner: React.FC<TrainerContentPlannerProps> = ({
     if (!selectedCourse) return;
     setIsSavingMinistryUrl(true);
     try {
-      const res = await fetch(`/api/courses/${selectedCourse.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ministryAssessmentUrl: ministryUrl.trim() })
+      const res = await fetch('/api/trainer-portal/update-course-ministry-url', {
+        method: 'POST',
+        headers: getTrainerAuthHeaders(),
+        body: JSON.stringify({
+          trainerId: trainer.id,
+          courseId: selectedCourse.id,
+          ministryAssessmentUrl: ministryUrl.trim()
+        })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         onShowToast(' تم حفظ وتوثيق رابط تقييمات الوزارة المباشر ومزامنته مع جميع المجموعات والبوابات!', 'success');
         if (onRefreshCourses) onRefreshCourses();
       } else {
@@ -172,7 +190,7 @@ export const TrainerContentPlanner: React.FC<TrainerContentPlannerProps> = ({
     try {
       const res = await fetch('/api/trainer/convert-assessment-to-wall', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTrainerAuthHeaders(),
         body: JSON.stringify({
           assessmentTitle,
           assessmentText,

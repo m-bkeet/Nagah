@@ -1,5 +1,7 @@
 import express, { Request, Response } from 'express';
-import { adminDb } from './firebaseAdmin';
+import { db } from './db';
+import { loadCollectionFromFirestore, saveCollectionToFirestore } from './firestoreStorage';
+import { requireRole, LAB_OPERATIONAL_ROLES } from './securityMiddleware';
 import { generateWithModelCascade } from './gemini';
 import { 
   CefrLevel, 
@@ -11,10 +13,44 @@ import {
 
 export const languageLabRouter = express.Router();
 
-// Memory store fallback when Firestore is unavailable
-const memoryStudentProfiles: Record<string, LanguageUserProfile> = {};
-const memoryActivities: LanguageActivity[] = [];
-const memorySubmissions: LanguageActivitySubmission[] = [];
+let hasCheckedRemoteLanguageCollections = false;
+async function ensureLanguageCollectionsHydrated(): Promise<void> {
+  const data = db.getData();
+  if (!data.languageProfiles || typeof data.languageProfiles !== 'object') {
+    data.languageProfiles = {};
+  }
+  if (!Array.isArray(data.languageActivities)) {
+    data.languageActivities = [];
+  }
+  if (!Array.isArray(data.languageSubmissions)) {
+    data.languageSubmissions = [];
+  }
+  if (hasCheckedRemoteLanguageCollections) return;
+  hasCheckedRemoteLanguageCollections = true;
+
+  try {
+    if (Object.keys(data.languageProfiles).length === 0) {
+      const remoteProfiles = await loadCollectionFromFirestore('languageProfiles');
+      if (remoteProfiles && typeof remoteProfiles === 'object' && !Array.isArray(remoteProfiles)) {
+        data.languageProfiles = { ...remoteProfiles, ...data.languageProfiles };
+      }
+    }
+    if (data.languageActivities.length === 0) {
+      const remoteActivities = await loadCollectionFromFirestore('languageActivities');
+      if (Array.isArray(remoteActivities) && remoteActivities.length > 0) {
+        data.languageActivities = remoteActivities;
+      }
+    }
+    if (data.languageSubmissions.length === 0) {
+      const remoteSubmissions = await loadCollectionFromFirestore('languageSubmissions');
+      if (Array.isArray(remoteSubmissions) && remoteSubmissions.length > 0) {
+        data.languageSubmissions = remoteSubmissions;
+      }
+    }
+  } catch (e) {
+    console.warn('[LanguageLab] Remote hydration notice:', e);
+  }
+}
 
 // =========================================================================
 // 1. AI CONVERSATION CHAT TURN (ROLEPLAY & FEEDBACK)
@@ -588,21 +624,10 @@ Return ONLY valid JSON:
 // GET Student Language Profile
 languageLabRouter.get('/student/:studentId', async (req: Request, res: Response) => {
   try {
+    await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
-    try {
-      const doc = await adminDb.collection('language_profiles').doc(studentId).get();
-      if (doc.exists) {
-        return res.json({ success: true, profile: doc.data() });
-      }
-    } catch (e) {
-      console.warn('Firestore language profile read error, falling back to memory:', e);
-    }
-
-    if (memoryStudentProfiles[studentId]) {
-      return res.json({ success: true, profile: memoryStudentProfiles[studentId] });
-    }
-
-    return res.json({ success: true, profile: null });
+    const profiles = db.getData().languageProfiles || {};
+    return res.json({ success: true, profile: profiles[studentId] || null });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -611,17 +636,15 @@ languageLabRouter.get('/student/:studentId', async (req: Request, res: Response)
 // SAVE Student Language Profile
 languageLabRouter.post('/student/:studentId/save', async (req: Request, res: Response) => {
   try {
+    await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
-    const profile = req.body;
-    profile.updatedAt = new Date().toISOString();
+    const profile = { ...(req.body || {}), updatedAt: new Date().toISOString() };
+    const data = db.getData();
+    if (!data.languageProfiles) data.languageProfiles = {};
+    data.languageProfiles[studentId] = profile;
 
-    memoryStudentProfiles[studentId] = profile;
-
-    try {
-      await adminDb.collection('language_profiles').doc(studentId).set(profile, { merge: true });
-    } catch (e) {
-      console.warn('Firestore language profile save error, saved to memory:', e);
-    }
+    await db.saveLocalOnly();
+    saveCollectionToFirestore('languageProfiles', data.languageProfiles, false, true).catch(() => {});
 
     res.json({ success: true, profile });
   } catch (err: any) {
@@ -632,18 +655,11 @@ languageLabRouter.post('/student/:studentId/save', async (req: Request, res: Res
 // GET Trainer Language Activities
 languageLabRouter.get('/trainer/:trainerId/activities', async (req: Request, res: Response) => {
   try {
+    await ensureLanguageCollectionsHydrated();
     const { trainerId } = req.params;
-    let activities: LanguageActivity[] = [];
-
-    try {
-      const snap = await adminDb.collection('language_activities')
-        .where('trainerId', '==', trainerId)
-        .get();
-      snap.forEach(d => activities.push({ id: d.id, ...d.data() } as LanguageActivity));
-    } catch (e) {
-      activities = memoryActivities.filter(a => a.trainerId === trainerId);
-    }
-
+    const activities = (db.getData().languageActivities || []).filter(
+      (a: LanguageActivity) => a.trainerId === trainerId
+    );
     res.json({ success: true, activities });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -651,22 +667,27 @@ languageLabRouter.get('/trainer/:trainerId/activities', async (req: Request, res
 });
 
 // CREATE / UPDATE Language Activity
-languageLabRouter.post('/trainer/activity', async (req: Request, res: Response) => {
+languageLabRouter.post('/trainer/activity', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
-    const activityData: LanguageActivity = req.body;
+    await ensureLanguageCollectionsHydrated();
+    const activityData: LanguageActivity = { ...(req.body || {}) };
     if (!activityData.id) {
       activityData.id = `lang_act_${Date.now()}`;
     }
     activityData.createdAt = activityData.createdAt || new Date().toISOString();
     activityData.status = activityData.status || 'active';
 
-    memoryActivities.push(activityData);
-
-    try {
-      await adminDb.collection('language_activities').doc(activityData.id).set(activityData, { merge: true });
-    } catch (e) {
-      console.warn('Firestore activity save error, saved to memory:', e);
+    const data = db.getData();
+    if (!Array.isArray(data.languageActivities)) data.languageActivities = [];
+    const existingIdx = data.languageActivities.findIndex((a: any) => a?.id === activityData.id);
+    if (existingIdx >= 0) {
+      data.languageActivities[existingIdx] = { ...data.languageActivities[existingIdx], ...activityData };
+    } else {
+      data.languageActivities.push(activityData);
     }
+
+    await db.saveLocalOnly();
+    saveCollectionToFirestore('languageActivities', data.languageActivities, false, true).catch(() => {});
 
     res.json({ success: true, activity: activityData });
   } catch (err: any) {
@@ -677,20 +698,25 @@ languageLabRouter.post('/trainer/activity', async (req: Request, res: Response) 
 // SUBMIT Student Language Activity
 languageLabRouter.post('/student/submit-activity', async (req: Request, res: Response) => {
   try {
-    const submission: LanguageActivitySubmission = req.body;
+    await ensureLanguageCollectionsHydrated();
+    const submission: LanguageActivitySubmission = { ...(req.body || {}) };
     if (!submission.id) {
       submission.id = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     }
     submission.submittedAt = new Date().toISOString();
     submission.status = submission.status || 'submitted';
 
-    memorySubmissions.push(submission);
-
-    try {
-      await adminDb.collection('language_submissions').doc(submission.id).set(submission, { merge: true });
-    } catch (e) {
-      console.warn('Firestore submission save error, saved to memory:', e);
+    const data = db.getData();
+    if (!Array.isArray(data.languageSubmissions)) data.languageSubmissions = [];
+    const existingIdx = data.languageSubmissions.findIndex((s: any) => s?.id === submission.id);
+    if (existingIdx >= 0) {
+      data.languageSubmissions[existingIdx] = { ...data.languageSubmissions[existingIdx], ...submission };
+    } else {
+      data.languageSubmissions.push(submission);
     }
+
+    await db.saveLocalOnly();
+    saveCollectionToFirestore('languageSubmissions', data.languageSubmissions, false, true).catch(() => {});
 
     res.json({ success: true, submission });
   } catch (err: any) {
@@ -699,32 +725,28 @@ languageLabRouter.post('/student/submit-activity', async (req: Request, res: Res
 });
 
 // GRADE Submission (Trainer Feedback)
-languageLabRouter.post('/trainer/grade-submission', async (req: Request, res: Response) => {
+languageLabRouter.post('/trainer/grade-submission', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
+    await ensureLanguageCollectionsHydrated();
     const { submissionId, grade, textNotes, voiceCommentUrl, trainerId, trainerName } = req.body;
 
-    const updatePayload = {
-      trainerFeedback: {
-        trainerId,
-        trainerName,
-        grade,
-        textNotes,
-        voiceCommentUrl,
-        gradedAt: new Date().toISOString()
-      },
-      status: 'graded'
+    const trainerFeedback = {
+      trainerId,
+      trainerName,
+      grade,
+      textNotes,
+      voiceCommentUrl,
+      gradedAt: new Date().toISOString()
     };
 
-    const sub = memorySubmissions.find(s => s.id === submissionId);
+    const data = db.getData();
+    if (!Array.isArray(data.languageSubmissions)) data.languageSubmissions = [];
+    const sub = data.languageSubmissions.find((s: any) => s.id === submissionId);
     if (sub) {
-      sub.trainerFeedback = updatePayload.trainerFeedback;
+      sub.trainerFeedback = trainerFeedback;
       sub.status = 'graded';
-    }
-
-    try {
-      await adminDb.collection('language_submissions').doc(submissionId).set(updatePayload, { merge: true });
-    } catch (e) {
-      console.warn('Firestore submission grade error:', e);
+      await db.saveLocalOnly();
+      saveCollectionToFirestore('languageSubmissions', data.languageSubmissions, false, true).catch(() => {});
     }
 
     res.json({ success: true, message: 'تم تقييم النشاط وإرسال التغذية الراجعة للطالب بنجاح ✓' });
@@ -736,17 +758,10 @@ languageLabRouter.post('/trainer/grade-submission', async (req: Request, res: Re
 // PARENT INSIGHTS (Read-only safe progress summary)
 languageLabRouter.get('/parent/:studentId', async (req: Request, res: Response) => {
   try {
+    await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
-    let profile: LanguageUserProfile | null = memoryStudentProfiles[studentId] || null;
-
-    try {
-      const doc = await adminDb.collection('language_profiles').doc(studentId).get();
-      if (doc.exists) {
-        profile = doc.data() as LanguageUserProfile;
-      }
-    } catch (e) {
-      console.warn('Firestore parent lang read error:', e);
-    }
+    const profiles = db.getData().languageProfiles || {};
+    const profile: LanguageUserProfile | null = profiles[studentId] || null;
 
     if (!profile) {
       return res.json({

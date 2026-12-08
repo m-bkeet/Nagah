@@ -335,27 +335,25 @@ button:not(:disabled):active,
 /* Print CSS - High Quality, High Contrast White Background */
 @media print {
   @page {
-    margin: 10mm;
-    size: auto;
+    size: A4 landscape;
+    margin: 0;
   }
 
   html, body {
-    background: #ffffff !important;
-    background-color: #ffffff !important;
-    color: #000000 !important;
+    background: transparent !important;
+    color: inherit !important;
     font-size: 12pt;
     margin: 0 !important;
     padding: 0 !important;
-    width: 100% !important;
-    height: auto !important;
-    overflow: visible !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    overflow: hidden !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
   #root, #root > div {
     background: transparent !important;
-    color: #000000 !important;
     overflow: visible !important;
     height: auto !important;
   }
@@ -382,7 +380,7 @@ button:not(:disabled):active,
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
-    height: auto !important;
+    height: 100% !important;
     display: block !important;
     box-shadow: none !important;
     overflow: visible !important;
@@ -391,43 +389,43 @@ button:not(:disabled):active,
   }
 
   .print-modal-box {
-    background: #ffffff !important;
+    background: transparent !important;
     border: none !important;
     box-shadow: none !important;
     max-width: 100% !important;
     width: 100% !important;
     max-height: none !important;
-    height: auto !important;
+    height: 100% !important;
     overflow: visible !important;
     padding: 0 !important;
-    margin: 0 auto !important;
-    color: #000000 !important;
+    margin: 0 !important;
   }
 
   .print-container {
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
-    height: auto !important;
-    background: #ffffff !important;
-    color: #000000 !important;
+    height: 100% !important;
+    background: transparent !important;
     box-shadow: none !important;
     overflow: visible !important;
   }
 
+  .certificate-print-sheet,
   .print-certificate-sheet {
-    background: #ffffff !important;
-    color: #000000 !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    max-width: 297mm !important;
+    max-height: 210mm !important;
+    margin: 0 auto !important;
+    padding: 12mm 15mm !important;
+    box-sizing: border-box !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
-    margin: 0 auto !important;
-    box-shadow: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
   }
 
-  .page-break {
-    page-break-after: always;
-    break-after: page;
-  }
 }

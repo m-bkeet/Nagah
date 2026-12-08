@@ -15,7 +15,9 @@ import {
   Check,
   Zap,
   Medal,
-  ChevronDown
+  ChevronDown,
+  Printer,
+  Edit2
 } from 'lucide-react';
 import { Course, Group, Trainee, Exam, ExamResult } from '../types';
 import { api } from '../services/api';
@@ -28,7 +30,10 @@ interface GroupManualGradeModalProps {
   groups: Group[];
   trainees: Trainee[];
   exams: Exam[];
-  onGradesSaved?: () => void;
+  initialCourseId?: string;
+  initialGroupId?: string;
+  initialExamId?: string;
+  onGradesSaved?: (savedExamId?: string) => void;
   onIssueCertificate?: (trainee: Trainee, examInfo: { title: string; score: number; totalMarks: number; rank: number; courseName: string; groupName: string }) => void;
 }
 
@@ -49,17 +54,21 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
   groups,
   trainees,
   exams,
+  initialCourseId,
+  initialGroupId,
+  initialExamId,
   onGradesSaved,
   onIssueCertificate
 }) => {
-  const { showToast } = useCenter();
+  const { showToast, setPrintData, settings, trainers } = useCenter();
   // Course, Group, and Exam selections
-  const [selectedCourseId, setSelectedCourseId] = useState<string>(courses[0]?.id || '');
-  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
-  const [selectedExamId, setSelectedExamId] = useState<string>('');
-  const [customExamTitle, setCustomExamTitle] = useState<string>('تقييم أعمال السنة والاختبار العملي');
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(initialCourseId || courses[0]?.id || '');
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(initialGroupId || '');
+  const [selectedExamId, setSelectedExamId] = useState<string>(initialExamId || '');
+  const [customExamTitle, setCustomExamTitle] = useState<string>('تقييم أعمال السنة والاختبار الورقي');
   const [totalMarks, setTotalMarks] = useState<number>(100);
   const [passingMarks, setPassingMarks] = useState<number>(60);
+  const [isEditingExistingMeta, setIsEditingExistingMeta] = useState<boolean>(false);
   const [searchStudent, setSearchStudent] = useState<string>('');
 
   // Table rows
@@ -69,7 +78,32 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingExisting, setIsLoadingExisting] = useState<boolean>(false);
 
-  if (!isOpen) return null;
+  // Sync initial props when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialGroupId) {
+      setSelectedGroupId(initialGroupId);
+      const g = groups.find(gr => gr.id === initialGroupId);
+      if (g?.courseId) setSelectedCourseId(g.courseId);
+    } else if (initialCourseId) {
+      setSelectedCourseId(initialCourseId);
+    } else if (!selectedCourseId && courses[0]?.id) {
+      setSelectedCourseId(courses[0].id);
+    }
+
+    if (initialExamId) {
+      setSelectedExamId(initialExamId);
+      const ex = exams.find(e => e.id === initialExamId);
+      if (ex) {
+        setCustomExamTitle(ex.title || '');
+        setTotalMarks(ex.totalMarks || 100);
+        setPassingMarks(ex.passingMarks || 60);
+        if (ex.courseId) setSelectedCourseId(ex.courseId);
+        if (ex.groupId && !initialGroupId) setSelectedGroupId(ex.groupId);
+      }
+    }
+    setIsEditingExistingMeta(false);
+  }, [isOpen, initialCourseId, initialGroupId, initialExamId]);
 
   // Filter groups for selected course
   const availableGroups = useMemo(() => {
@@ -81,17 +115,25 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
     if (availableGroups.length > 0 && (!selectedGroupId || !availableGroups.find(g => g.id === selectedGroupId))) {
       setSelectedGroupId(availableGroups[0].id);
     }
-  }, [availableGroups]);
+  }, [availableGroups, selectedGroupId]);
 
-  // Filter exams for selected course or group
+  // Prioritize exams belonging to this group, then course exams
   const availableExams = useMemo(() => {
-    return exams.filter(e => !selectedCourseId || e.courseId === selectedCourseId);
-  }, [exams, selectedCourseId]);
+    const filtered = exams.filter(e =>
+      (!selectedCourseId || e.courseId === selectedCourseId || e.groupId === selectedGroupId)
+    );
+    return [...filtered].sort((a, b) => {
+      const aMatch = a.groupId === selectedGroupId ? 1 : 0;
+      const bMatch = b.groupId === selectedGroupId ? 1 : 0;
+      if (bMatch !== aMatch) return bMatch - aMatch;
+      return String(b.createdAt || b.examDate || '').localeCompare(String(a.createdAt || a.examDate || ''));
+    });
+  }, [exams, selectedCourseId, selectedGroupId]);
 
   // Populate grade rows safely without wiping user's typed scores
   useEffect(() => {
-    if (!selectedGroupId) {
-      setGradeRows([]);
+    if (!isOpen || !selectedGroupId) {
+      if (!selectedGroupId) setGradeRows([]);
       return;
     }
 
@@ -102,10 +144,13 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
       userEditsRef.current = {};
     }
 
-    // Get all trainees enrolled in this group
-    const groupTrainees = trainees.filter(t => t.groupId === selectedGroupId);
+    // Get all trainees enrolled in this group (including traineeIds list or currentGroupId fallback)
+    const activeGrp = groups.find(g => g.id === selectedGroupId);
+    const groupTrainees = trainees.filter(
+      t => t.groupId === selectedGroupId || (t as any).currentGroupId === selectedGroupId || (Array.isArray(activeGrp?.traineeIds) && activeGrp.traineeIds.includes(t.id))
+    );
 
-    // If an existing exam is selected, try loading previous results
+    // If an existing exam is selected, load saved results cleanly
     const loadData = async () => {
       let existingResultsMap: Record<string, ExamResult> = {};
       if (selectedExamId && selectedExamId !== 'new') {
@@ -133,7 +178,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
           traineeCode: t.code || '—',
           traineeName: t.fullName,
           traineePhoto: t.photoUrl,
-          attendanceStatus: userEdit?.attendanceStatus || (exist as any)?.attendanceStatus || (exist?.rating === 'راسب' && exist.score === 0 ? 'absent' : 'present'),
+          attendanceStatus: userEdit?.attendanceStatus || (exist as any)?.attendanceStatus || (exist?.rating === 'راسب' && exist.score === 0 && (exist.notes || '').includes('غائب') ? 'absent' : 'present'),
           score: userEdit !== undefined ? userEdit.score : (exist ? exist.score : ''),
           notes: userEdit !== undefined ? userEdit.notes : (exist?.notes || '')
         };
@@ -143,7 +188,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
     };
 
     loadData();
-  }, [selectedGroupId, selectedExamId, trainees.length]);
+  }, [isOpen, selectedGroupId, selectedExamId, trainees.length]);
 
   // Calculate ranks and top scorers
   const rankedStudents = useMemo(() => {
@@ -181,6 +226,15 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
     };
   }, [gradeRows, passingMarks]);
 
+  // Filtered rows by search query
+  const visibleRows = useMemo(() => {
+    const q = searchStudent.trim().toLowerCase();
+    if (!q) return gradeRows;
+    return gradeRows.filter(
+      r => r.traineeName.toLowerCase().includes(q) || r.traineeCode.toLowerCase().includes(q)
+    );
+  }, [gradeRows, searchStudent]);
+
   // Bulk actions
   const handleBulkSetScore = (val: number) => {
     setGradeRows(gradeRows.map(r => ({ ...r, score: r.attendanceStatus === 'present' ? val : 0 })));
@@ -194,29 +248,42 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
     setGradeRows(gradeRows.map(r => ({ ...r, score: '' })));
   };
 
-  // Save all grades
-  const handleSaveAllGrades = async () => {
+  // Save grades incrementally (preserves ungraded students so teacher can finish remaining students later!)
+  const handleSaveAllGrades = async (closeAfter = false) => {
     if (!selectedGroupId) {
       showToast('يرجى اختيار المجموعة أولاً.', 'warning');
+      return;
+    }
+
+    const gradedPayload = gradeRows
+      .filter(r => r.attendanceStatus === 'absent' || (r.score !== '' && r.score !== null && r.score !== undefined && !isNaN(Number(r.score))))
+      .map(r => ({
+        traineeId: r.traineeId,
+        score: r.attendanceStatus === 'absent' ? 0 : Number(r.score),
+        attendanceStatus: r.attendanceStatus,
+        notes: r.notes
+      }));
+
+    if (gradedPayload.length === 0 && (!selectedExamId || selectedExamId === 'new')) {
+      showToast('أدخل درجة طالب واحد على الأقل أو أنشئ الاختبار أولاً.', 'warning');
       return;
     }
 
     setIsSaving(true);
     try {
       let activeExamId = selectedExamId;
-
       const groupObj = groups.find(g => g.id === selectedGroupId);
       const courseObj = courses.find(c => c.id === selectedCourseId);
       const effectiveBranchId = groupObj?.branchId || courseObj?.branchId || 'branch-1';
 
-      // If "new" exam or no exam selected, create a quick exam first
       if (!activeExamId || activeExamId === 'new') {
         const newExamRes = await api.createExam({
-          title: customExamTitle.trim() || 'رصد درجات الاختبار',
+          title: customExamTitle.trim() || 'اختبار يدوي للمجموعة',
           branchId: effectiveBranchId,
           courseId: selectedCourseId,
           groupId: selectedGroupId,
           totalMarks: Number(totalMarks) || 100,
+          passingMarks: Number(passingMarks) || 60,
           durationMinutes: 60,
           status: 'completed',
           examDate: new Date().toISOString().split('T')[0]
@@ -224,36 +291,97 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
 
         if (newExamRes.success && newExamRes.exam) {
           activeExamId = newExamRes.exam.id;
+          setSelectedExamId(activeExamId);
         } else {
           throw new Error('فشل إنشاء سجل الاختبار الجديد');
         }
+      } else if (isEditingExistingMeta) {
+        await api.updateExam(activeExamId, {
+          title: customExamTitle.trim() || undefined,
+          totalMarks: Number(totalMarks) || 100,
+          passingMarks: Number(passingMarks) || 60,
+          groupId: selectedGroupId
+        });
+        setIsEditingExistingMeta(false);
       }
 
-      // Prepare batch payload
-      const resultsPayload = gradeRows.map(r => ({
-        traineeId: r.traineeId,
-        score: r.attendanceStatus === 'absent' ? 0 : Number(r.score) || 0,
-        attendanceStatus: r.attendanceStatus,
-        notes: r.notes
-      }));
-
-      await api.saveExamResultsBatch(activeExamId, {
-        results: resultsPayload,
-        totalMarks: Number(totalMarks) || 100
-      });
+      if (gradedPayload.length > 0) {
+        await api.saveExamResultsBatch(activeExamId, {
+          results: gradedPayload,
+          totalMarks: Number(totalMarks) || 100
+        });
+      }
 
       if (onGradesSaved) {
-        onGradesSaved();
+        onGradesSaved(activeExamId);
       }
 
-      showToast('تم حفظ ورصد درجات المجموعة بنجاح! 💾', 'success');
-      onClose();
+      const pendingCount = gradeRows.length - gradedPayload.length;
+      showToast(
+        pendingCount > 0
+          ? `تم حفظ درجات ${gradedPayload.length} طلاب بنجاح! يمكنك استكمال باقي الطلاب (${pendingCount}) في أي وقت.`
+          : `تم حفظ ورصد جميع درجات المجموعة (${gradedPayload.length} طالب) بنجاح!`,
+        'success'
+      );
+      if (closeAfter) onClose();
     } catch (err: any) {
       console.error('Error saving batch grades:', err);
       showToast(err.message || 'حدث خطأ أثناء حفظ الدرجات', 'error');
     } finally {
       setIsSaving(false);
     }
+  };
+
+  // Print clean Exam Result / Grade Sheet
+  const handlePrintGradeSheet = () => {
+    const courseObj = courses.find(c => c.id === selectedCourseId);
+    const groupObj = groups.find(g => g.id === selectedGroupId);
+    const examObj = exams.find(e => e.id === selectedExamId);
+    const trainerObj = trainers?.find(t => t.id === groupObj?.trainerId);
+
+    const rowsForPrint = gradeRows.map((r, idx) => {
+      const scoreNum = Number(r.score);
+      const isGraded = r.attendanceStatus === 'absent' || (r.score !== '' && !isNaN(scoreNum));
+      const pct = isGraded && r.attendanceStatus !== 'absent'
+        ? Math.round((scoreNum / Math.max(totalMarks, 1)) * 100)
+        : 0;
+      let rating = 'لم يُرصد';
+      if (r.attendanceStatus === 'absent') rating = 'غائب';
+      else if (isGraded) {
+        if (pct >= 90) rating = 'ممتاز';
+        else if (pct >= 80) rating = 'جيد جداً';
+        else if (pct >= 65) rating = 'جيد';
+        else if (pct >= 50) rating = 'مقبول';
+        else rating = 'راسب';
+      }
+      return {
+        index: idx + 1,
+        rank: rankedStudents.rankMap[r.traineeId] || null,
+        traineeCode: r.traineeCode,
+        traineeName: r.traineeName,
+        attendanceStatus: r.attendanceStatus,
+        score: isGraded ? (r.attendanceStatus === 'absent' ? 0 : scoreNum) : null,
+        percentage: isGraded ? pct : null,
+        rating,
+        notes: r.notes
+      };
+    });
+
+    setPrintData({
+      type: 'exam_results',
+      title: `كشف درجات ونتائج: ${examObj?.title || customExamTitle}`,
+      data: {
+        examTitle: examObj?.title || customExamTitle,
+        examDate: examObj?.examDate || new Date().toISOString().split('T')[0],
+        totalMarks,
+        passingMarks,
+        courseName: courseObj?.name || 'الدورة التدريبية',
+        groupName: groupObj?.name || 'المجموعة',
+        trainerName: trainerObj?.fullName || settings?.trainerName || 'المحاضر المشرف',
+        stats,
+        rows: rowsForPrint
+      }
+    });
   };
 
   // Trigger certificate for student
@@ -279,6 +407,8 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
       });
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
@@ -351,8 +481,18 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
 
             {/* Exam select */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                الاختبار أو التقييم
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
+                <span>الاختبار أو التقييم</span>
+                {selectedExamId && selectedExamId !== 'new' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingExistingMeta(!isEditingExistingMeta)}
+                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    <span>{isEditingExistingMeta ? 'إخفاء التعديل' : 'تعديل المسمى والدرجة'}</span>
+                  </button>
+                )}
               </label>
               <select
                 value={selectedExamId}
@@ -361,34 +501,37 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
                   setSelectedExamId(val);
                   const found = exams.find(ex => ex.id === val);
                   if (found) {
+                    setCustomExamTitle(found.title || '');
                     setTotalMarks(found.totalMarks || 100);
                     setPassingMarks(found.passingMarks || 60);
+                  } else {
+                    setIsEditingExistingMeta(false);
                   }
                 }}
                 className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="new">+ إنشاء تقييم/اختبار يدوي جديد</option>
+                <option value="new">+ إنشاء اختبار/تقييم يدوي جديد للمجموعة</option>
                 {availableExams.map(ex => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.title} ({ex.totalMarks} درجة)
+                    {ex.groupId === selectedGroupId ? '★ [للمجموعة] ' : ''}{ex.title} ({ex.totalMarks} درجة)
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* If new custom exam is chosen */}
-          {(!selectedExamId || selectedExamId === 'new') && (
+          {/* Exam Title & Marks Config (shown for new exam or when editing existing exam metadata) */}
+          {(!selectedExamId || selectedExamId === 'new' || isEditingExistingMeta) && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  مسمى الاختبار الجديد
+                  مسمى الاختبار
                 </label>
                 <input
                   type="text"
                   value={customExamTitle}
                   onChange={e => setCustomExamTitle(e.target.value)}
-                  placeholder="مثال: تقييم أعمال السنة، اختبار منتصف الدورة"
+                  placeholder="مثال: اختبار شهر مارس الورقي، تقييم المنتصف"
                   className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
                 />
               </div>
@@ -401,7 +544,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
                   type="number"
                   value={totalMarks}
                   onChange={e => setTotalMarks(Number(e.target.value))}
-                  className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
                 />
               </div>
 
@@ -413,47 +556,67 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
                   type="number"
                   value={passingMarks}
                   onChange={e => setPassingMarks(Number(e.target.value))}
-                  className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-emerald-600"
+                  className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-emerald-600 tabular-nums"
                 />
               </div>
             </div>
           )}
 
-          {/* Quick Stats & Bulk Actions Toolbar */}
+          {/* Quick Stats, Search & Bulk Actions Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700/60">
-            <div className="flex items-center gap-4 text-xs font-bold text-slate-600 dark:text-slate-300">
-              <span className="flex items-center gap-1">
-                <span>العدد:</span>
-                <span className="text-slate-900 dark:text-white">{stats.total} طالب</span>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-600 dark:text-slate-300">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchStudent}
+                  onChange={e => setSearchStudent(e.target.value)}
+                  placeholder="بحث بالاسم أو الكود..."
+                  className="pr-8 pl-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs w-44 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <span className="tabular-nums">
+                مرصود: <strong className="text-emerald-600">{rankedStudents.count}</strong> / {stats.total} طالب
               </span>
-              <span className="flex items-center gap-1">
-                <span>المتوسط:</span>
-                <span className="text-blue-600">{stats.average} / {totalMarks}</span>
+              <span className="tabular-nums">
+                المتوسط: <strong className="text-blue-600">{stats.average} / {totalMarks}</strong>
               </span>
-              <span className="flex items-center gap-1">
-                <span>نسبة النجاح:</span>
-                <span className="text-emerald-600">{stats.passRate}%</span>
+              <span className="tabular-nums">
+                نسبة النجاح: <strong className="text-emerald-600">{stats.passRate}%</strong>
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
+                type="button"
+                onClick={handlePrintGradeSheet}
+                disabled={gradeRows.length === 0}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة كشف الدرجات</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleBulkSetScore(totalMarks)}
-                className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 rounded-lg text-xs font-medium transition-colors"
+                className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
-                تعبئة الدرجة الكاملة ({totalMarks})
+                الدرجة الكاملة ({totalMarks})
               </button>
 
               <button
+                type="button"
                 onClick={handleBulkPass}
-                className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 rounded-lg text-xs font-medium transition-colors"
+                className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
-                تطبيق النجاح ({passingMarks})
+                النجاح ({passingMarks})
               </button>
 
               <button
+                type="button"
                 onClick={handleClearScores}
-                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-600 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors"
+                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-600 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 تفريغ
               </button>
@@ -463,11 +626,13 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
 
         {/* Student Grades Table */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5">
-          {gradeRows.length === 0 ? (
+          {isLoadingExisting ? (
+            <div className="text-center py-12 text-slate-400 text-xs font-bold">جاري تحميل الدرجات المسجلة...</div>
+          ) : visibleRows.length === 0 ? (
             <div className="text-center py-12 text-slate-400 space-y-2">
               <Users className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600" />
-              <p className="text-sm font-bold">لا يوجد متدربون مسجلون في هذه المجموعة حالياً</p>
-              <p className="text-xs text-slate-500">اختر مجموعة تدريبية أخرى تحتوي على طلاب</p>
+              <p className="text-sm font-bold">لا يوجد متدربون مطابقون في هذه المجموعة حالياً</p>
+              <p className="text-xs text-slate-500">اختر مجموعة تدريبية أخرى أو امسح نص البحث</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -484,7 +649,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {gradeRows.map((row, idx) => {
+                  {visibleRows.map((row, idx) => {
                     const scoreNum = Number(row.score);
                     const hasValidScore = row.score !== '' && !isNaN(scoreNum) && row.attendanceStatus === 'present';
                     const percentage = hasValidScore ? Math.round((scoreNum / Math.max(totalMarks, 1)) * 100) : 0;
@@ -692,24 +857,36 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
         {/* Modal Footer */}
         <div className="shrink-0 p-4 sm:p-5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            سيتم حفظ جميع الدرجات ورصدها تلقائياً في سجلات الطلاب وشهاداتهم.
+            يُحفظ كل طالب تُدخل درجته مع إبقاء الباقين جاهزين لاستكمال الرصد لاحقاً في أي وقت.
           </p>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto justify-end">
             <button
+              type="button"
               onClick={onClose}
-              className="flex-1 sm:flex-none px-4 py-2.5 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-xs font-bold transition-colors"
+              className="px-4 py-2.5 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
             >
-              إلغاء
+              إغلاق
             </button>
 
             <button
-              onClick={handleSaveAllGrades}
+              type="button"
+              onClick={() => handleSaveAllGrades(false)}
               disabled={isSaving || gradeRows.length === 0}
-              className="flex-1 sm:flex-none px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Save className="w-4 h-4" />
-              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ ورصد درجات المجموعة دفعة واحدة 💾'}</span>
+              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ الدرجات والبقاء للطباعة'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSaveAllGrades(true)}
+              disabled={isSaving || gradeRows.length === 0}
+              className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Save className="w-4 h-4" />
+              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ وإغلاق 💾'}</span>
             </button>
           </div>
         </div>

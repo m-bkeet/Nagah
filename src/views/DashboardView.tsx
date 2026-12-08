@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Trainee, Course, Group } from '../types';
 import { SessionCelebrationOverlay } from '../components/SessionCelebrationOverlay';
+import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
 
 interface DashboardViewProps {
@@ -54,6 +55,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const [showCelebration, setShowCelebration] = useState(false);
   const [selectedTrainee, setSelectedTrainee] = useState<any>(null);
   const [persistentCelebration, setPersistentCelebration] = useState<any>(null);
+  const [honorCertInitialData, setHonorCertInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
+  const [isHonorCertOpen, setIsHonorCertOpen] = useState(false);
+
+  const openHonorCertificate = (item: any, rankIdx: number) => {
+    const trObj = trainees.find(t => t.id === item.id);
+    const grp = groups.find(g => g.id === trObj?.groupId);
+    const crs = courses.find(c => c.id === (trObj?.courseId || grp?.courseId) || c.name === item.course);
+    setHonorCertInitialData({
+      traineeId: trObj?.id || item.id,
+      traineeName: item.name,
+      traineeCode: item.code || trObj?.code,
+      traineePhoto: item.avatar || trObj?.photoUrl,
+      traineePhone: trObj?.phone,
+      courseId: crs?.id || trObj?.courseId,
+      courseName: crs?.name || item.course,
+      groupId: grp?.id,
+      groupName: grp?.name || item.group,
+      whatsappGroupLink: grp?.whatsappGroupLink || (grp as any)?.whatsappLink,
+      lectureTitle: rankIdx === 0 ? 'لوحة الشرف — المركز الأول 🥇' : 'لوحة شرف المتفوقين 🌟',
+      awardTitle: rankIdx === 0 ? 'نجم التميز والمركز الأول 🥇🏆' : 'شهادة تقدير وتفوق 🌟📜',
+      points: item.points || 30,
+      stars: 5
+    });
+    setIsHonorCertOpen(true);
+  };
 
   const displayRevenue = financeSummary?.totalRevenue ?? financeSummary?.currentMonthRevenue ?? 0;
   const displayExpenses = financeSummary?.totalExpenses ?? financeSummary?.currentMonthExpenses ?? 0;
@@ -828,6 +854,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <div className="bg-slate-100 dark:bg-[#070b14]/80 px-3 py-1 rounded-full border border-slate-200 dark:border-amber-500/30 text-xs font-mono font-black text-emerald-700 dark:text-emerald-400">
                       {item?.grade || 'متميز'}
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openHonorCertificate(item, idx)}
+                      className={`mt-2.5 w-full py-1.5 px-3 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95 ${
+                        idx === 0
+                          ? 'bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-105 text-slate-950 shadow-md shadow-amber-500/20'
+                          : 'bg-purple-100 dark:bg-purple-950/60 hover:bg-purple-200 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700/50'
+                      }`}
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      <span>{idx === 0 ? 'شهادة المركز الأول 📜' : 'منح شهادة تقدير 📜'}</span>
+                    </button>
                   </div>
                 ))}
               </div>
@@ -958,6 +997,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         starWinnerName={selectedTrainee?.name}
         starWinnerPoints={selectedTrainee?.points}
       />
+
+      {/* Pre-filled Auto-Linked Honor Roll Certificate Modal */}
+      {isHonorCertOpen && (
+        <LectureExcellenceCertificateModal
+          isOpen={isHonorCertOpen}
+          onClose={() => {
+            setIsHonorCertOpen(false);
+            setHonorCertInitialData(undefined);
+          }}
+          initialData={honorCertInitialData}
+        />
+      )}
 
     </div>
   );

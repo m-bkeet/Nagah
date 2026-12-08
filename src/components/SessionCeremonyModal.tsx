@@ -31,6 +31,7 @@ import { audioService } from '../services/audioService';
 import { captureElementToCanvas } from '../utils/captureUtils';
 import { getResolvedTraineePhoto } from '../utils/centerLogo';
 import confetti from 'canvas-confetti';
+import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from './LectureExcellenceCertificateModal';
 
 interface SessionCeremonyModalProps {
   trainees: Trainee[];
@@ -87,6 +88,9 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
   // Capture & Share State
   const podiumCardRef = useRef<HTMLDivElement>(null);
   const [isCapturing, setIsCapturing] = useState<boolean>(false);
+  const [isCopiedImage, setIsCopiedImage] = useState<boolean>(false);
+  const [certInitialData, setCertInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
+  const [isCertModalOpen, setIsCertModalOpen] = useState<boolean>(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   // Fetch attendance records, active lab devices, and point transactions
@@ -767,8 +771,12 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                     className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
                     title="نسخ الصورة للحافظة للصقها مباشرة في أي محادثة"
                   >
-                    <Copy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                    <span>نسخ كصورة 📋</span>
+                    {isCopiedImage ? (
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    )}
+                    <span>{isCopiedImage ? 'تم النسخ للحافظة ✅' : 'نسخ كصورة 📋'}</span>
                   </button>
                 </div>
               </div>
@@ -904,18 +912,48 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
                         {/* Hide buttons when capturing screenshot */}
                         {!isCapturing && (
-                          <button
-                            type="button"
-                            disabled={bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1']}
-                            onClick={() => handleGiveBonus(top3[0], 25, 'المركز الأول والبطل')}
-                            className={`w-full py-2 rounded-xl text-xs font-black transition-all cursor-pointer no-capture ${
-                              bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1']
-                                ? 'bg-emerald-700 text-white'
-                                : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black shadow-md border border-amber-600/30 dark:bg-slate-950 dark:hover:bg-slate-900 dark:text-amber-300 dark:border-amber-400 active:scale-95'
-                            }`}
-                          >
-                            {bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1'] ? 'تم منح تاج التميز ⭐' : '+25 نقطة تاج البطل 👑'}
-                          </button>
+                          <div className="space-y-1.5 no-capture">
+                            <button
+                              type="button"
+                              disabled={bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1']}
+                              onClick={() => handleGiveBonus(top3[0], 25, 'المركز الأول والبطل')}
+                              className={`w-full py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                                bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1']
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black shadow-md border border-amber-600/30 dark:bg-slate-950 dark:hover:bg-slate-900 dark:text-amber-300 dark:border-amber-400 active:scale-95'
+                              }`}
+                            >
+                              {bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1'] ? 'تم منح تاج التميز ⭐' : '+25 نقطة تاج البطل 👑'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const champion = top3[0];
+                                const grp = safeGroups.find(g => g.id === (champion?.groupId || selectedGroup));
+                                setCertInitialData({
+                                  traineeId: champion?.id,
+                                  traineeName: champion?.fullName,
+                                  traineeCode: champion?.code,
+                                  traineePhoto: champion?.photoUrl || (champion as any)?.photo,
+                                  traineePhone: champion?.phone,
+                                  courseId: champion?.courseId || grp?.courseId,
+                                  courseName: (champion as any)?.courseName || 'الدورة التدريبية',
+                                  groupId: grp?.id,
+                                  groupName: grp?.name || champion?.groupName,
+                                  whatsappGroupLink: grp?.whatsappGroupLink || (grp as any)?.whatsappLink,
+                                  lectureTitle: sessionName || 'حفل تتويج نجم المحاضرة',
+                                  awardTitle: 'نجم المحاضرة الذهبي والمركز الأول 🥇🏆',
+                                  points: 25,
+                                  stars: 5
+                                });
+                                setIsCertModalOpen(true);
+                              }}
+                              className="w-full py-2 rounded-xl text-xs font-black bg-slate-950 hover:bg-slate-900 text-amber-300 border border-amber-400/50 shadow-md flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                            >
+                              <Award className="w-3.5 h-3.5 text-amber-400" />
+                              <span>منح شهادة المركز الأول 📜</span>
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -1039,6 +1077,17 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
         )}
 
       </div>
+
+      {isCertModalOpen && (
+        <LectureExcellenceCertificateModal
+          isOpen={isCertModalOpen}
+          onClose={() => {
+            setIsCertModalOpen(false);
+            setCertInitialData(undefined);
+          }}
+          initialData={certInitialData}
+        />
+      )}
     </div>
   );
 };

@@ -182,9 +182,6 @@ export const cloudDb = {
     return quotaOptimizer.listenWithQuotaControl<T>(collectionName, callback, 30);
   },
 
-  async syncStudentMessage(message: any): Promise<void> {},
-  async syncHomeworkSubmission(submission: any): Promise<void> {},
-
   /**
    * 🎯 Rule 1 & 2: Direct Attendance Recording using arrayUnion directly on student document path
    * Updates attendance without loading the entire trainee profile or collection (1 Write, 0 Reads)

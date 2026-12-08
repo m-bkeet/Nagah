@@ -13,7 +13,6 @@ import {
 import { Group, Course, Trainer, Trainee } from '../../types';
 import { sessionEventsService } from '../../services/sessionEventsService';
 import { SessionCelebrationOverlay } from '../SessionCelebrationOverlay';
-import { cloudDb } from '../../services/cloudDatabase';
 import { audioService } from '../../services/audioService';
 import { formatTimeAMPM } from '../../utils/timeFormat';
 
@@ -21,6 +20,7 @@ interface NextLectureCardProps {
   trainer: Trainer;
   groups: Group[];
   courses: Course[];
+  trainees?: Trainee[];
   onStartLive: (group: Group) => void;
 }
 
@@ -28,6 +28,7 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
   trainer,
   groups,
   courses,
+  trainees = [],
   onStartLive
 }) => {
   const [nextGroup, setNextGroup] = useState<Group | null>(null);
@@ -135,25 +136,42 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
     };
 
     updateCountdown();
-    const timer = setInterval(updateCountdown, 1000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      updateCountdown();
+    }, 30000);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        updateCountdown();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
   }, [groups]);
 
-  // Load group top student for star winner announcement
-  const loadStarWinner = async (groupId: string) => {
+  // Load group top student for star winner announcement from existing isolated props (0 extra reads)
+  const loadStarWinner = (groupId: string) => {
     try {
-      const trainees = await cloudDb.getAllTrainees();
-      const groupTrainees = trainees.filter(t => t.groupId === groupId);
+      const groupTrainees = (trainees || []).filter(t => t.groupId === groupId);
       if (groupTrainees.length > 0) {
-        groupTrainees.sort((a, b) => (b.points || b.totalPoints || 0) - (a.points || a.totalPoints || 0));
-        const top = groupTrainees[0];
+        const sorted = [...groupTrainees].sort(
+          (a, b) => (b.points || b.totalPoints || 0) - (a.points || a.totalPoints || 0)
+        );
+        const top = sorted[0];
         setStarWinner({
           name: top.fullName || (top as any).name || 'طالب متميز',
           points: top.points || top.totalPoints || 0
         });
       }
     } catch (e) {
-      console.warn('[NextLectureCard] Failed to load star winner:', e);
+      console.warn('[NextLectureCard] Failed to compute star winner:', e);
     }
   };
 

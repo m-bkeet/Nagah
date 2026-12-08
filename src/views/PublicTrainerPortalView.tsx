@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { api } from '../services/api';
 import { captureElementToCanvas } from '../utils/captureUtils';
 import {
   GraduationCap,
@@ -53,14 +54,22 @@ import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { AdvancedExamMaker } from '../components/trainer/AdvancedExamMaker';
 import { TrainerGroupsManager } from '../components/trainer/TrainerGroupsManager';
 import { TrainerContentPlanner } from '../components/trainer/TrainerContentPlanner';
+import { TrainerStudentProfileModal, formatEgyptWhatsAppNumber } from '../components/trainer/TrainerStudentProfileModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
+import { SmartWhiteboardModal } from '../components/SmartWhiteboardModal';
+import { SmartFortuneWheelModal } from '../components/SmartFortuneWheelModal';
+import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
+import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
+import { AIExamUploadModal } from '../components/AIExamUploadModal';
+import { GroupManualGradeModal } from '../components/GroupManualGradeModal';
 
 interface PublicTrainerPortalViewProps {
   onBack?: () => void;
+  standalone?: boolean;
 }
 
-export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = ({ onBack }) => {
+export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = ({ onBack, standalone = false }) => {
   const [trainer, setTrainer] = useState<Trainer | null>(null);
   const [phoneOrCodeInput, setPhoneOrCodeInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -84,7 +93,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [isSendingTrainerReply, setIsSendingTrainerReply] = useState<boolean>(false);
 
   // Active Tab & Navigation Ref
-  const [activeTab, setActiveTab] = useState<'attendance' | 'homework' | 'grades' | 'finances' | 'schedule' | 'ai_presentation' | 'live_lecture' | 'ai_exam_maker' | 'ai_assistant' | 'ai_messaging' | 'credentials' | 'language_lab' | 'groups' | 'content_planner'>('attendance');
+  const [activeTab, setActiveTab] = useState<'attendance' | 'homework' | 'grades' | 'finances' | 'schedule' | 'ai_presentation' | 'live_lecture' | 'ai_exam_maker' | 'ai_assistant' | 'ai_messaging' | 'credentials' | 'language_lab' | 'groups' | 'content_planner' | 'interactive_sessions'>('interactive_sessions');
+  const [sessionSubTab, setSessionSubTab] = useState<'roster' | 'activities' | 'exams' | 'recap'>('roster');
+  const [showWhiteboard, setShowWhiteboard] = useState(false);
+  const [showWheel, setShowWheel] = useState(false);
+  const [showCeremony, setShowCeremony] = useState(false);
+  const [showAiExamUpload, setShowAiExamUpload] = useState(false);
+  const [showManualGradeModal, setShowManualGradeModal] = useState(false);
   const [homeworkSubTab, setHomeworkSubTab] = useState<'recaps' | 'submissions'>('recaps');
   const [tabCategory, setTabCategory] = useState<'all' | 'teaching' | 'interactive' | 'eval' | 'ai' | 'account'>('all');
   const tabContainerRef = React.useRef<HTMLDivElement>(null);
@@ -96,12 +111,21 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     }
   };
 
-  // Credentials Update State
+  // Credentials & Mandatory Password Setup State
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newName, setNewName] = useState('');
   const [isUpdatingCredentials, setIsUpdatingCredentials] = useState(false);
+
+  // Forced first-login change-password modal & Student academic profile modal
+  const [mustChangePasswordOpen, setMustChangePasswordOpen] = useState(false);
+  const [forceCurrentPassword, setForceCurrentPassword] = useState('');
+  const [forceNewPassword, setForceNewPassword] = useState('');
+  const [forceConfirmPassword, setForceConfirmPassword] = useState('');
+  const [forcePasswordError, setForcePasswordError] = useState<string | null>(null);
+  const [isSavingForcedPassword, setIsSavingForcedPassword] = useState(false);
+  const [profileModalTrainee, setProfileModalTrainee] = useState<Trainee | null>(null);
 
   const [isLabActive, setIsLabActive] = useState<boolean>(() => isTrainerSessionActive(trainer?.branchId || 'b1'));
 
@@ -109,8 +133,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     if (trainer) {
       setNewPhone(trainer.phone || '');
       setNewEmail(trainer.email || '');
-      setNewPassword(trainer.portalPassword || '');
+      setNewPassword('');
       setNewName(trainer.name || '');
+      if (trainer.mustChangePassword) {
+        setMustChangePasswordOpen(true);
+      } else {
+        setMustChangePasswordOpen(false);
+      }
       // Check initial lab status and auto-activate if trainer is logged in
       const currentActive = isTrainerSessionActive(trainer.branchId || 'b1');
       setIsLabActive(currentActive);
@@ -198,6 +227,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       const data = await res.json();
       if (res.ok && data.success) {
         setTrainer(data.trainer);
+        setNewPassword('');
         showToast('تم تحديث بيانات الدخول وكلمة السر بنجاح 🔐', 'success');
       } else {
         showToast(data.error || 'فشل التحديث', 'error');
@@ -207,6 +237,77 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     } finally {
       setIsUpdatingCredentials(false);
     }
+  };
+
+  const handleForcedPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trainer) return;
+    setForcePasswordError(null);
+    const pwd = forceNewPassword.trim();
+    if (pwd.length < 4) {
+      setForcePasswordError('يجب أن تتكون كلمة المرور الجديدة من 4 أحرف أو أرقام على الأقل.');
+      return;
+    }
+    if (pwd !== forceConfirmPassword.trim()) {
+      setForcePasswordError('كلمة المرور وتأكيدها غير متطابقين.');
+      return;
+    }
+
+    setIsSavingForcedPassword(true);
+    try {
+      const res = await fetch('/api/trainer-portal/change-password', {
+        method: 'POST',
+        headers: getTrainerAuthHeaders(true),
+        body: JSON.stringify({
+          trainerId: trainer.id,
+          currentPassword: forceCurrentPassword || trainer.phone || '',
+          newPassword: pwd
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setTrainer(prev => (prev ? { ...prev, ...(data.trainer || {}), hasPassword: true, mustChangePassword: false } : prev));
+        setMustChangePasswordOpen(false);
+        setForceCurrentPassword('');
+        setForceNewPassword('');
+        setForceConfirmPassword('');
+        showToast('تم تعيين كلمة المرور الجديدة وتأمين حسابك بنجاح 🔐', 'success');
+      } else {
+        setForcePasswordError(data.error || 'تعذر حفظ كلمة المرور الجديدة');
+      }
+    } catch (err) {
+      setForcePasswordError('خطأ في الاتصال بالخادم');
+    } finally {
+      setIsSavingForcedPassword(false);
+    }
+  };
+
+  const handleQuickStudentWhatsAppReport = (st: Trainee) => {
+    const studentAtt = attendance.filter(
+      a => a.traineeId === st.id || (a as any).studentId === st.id || a.traineeCode === st.code
+    );
+    const presentCount = studentAtt.filter(a => a.status === 'present' || a.status === 'late').length;
+    const absentCount = studentAtt.filter(a => a.status === 'absent').length;
+    const rate = studentAtt.length > 0 ? Math.round((presentCount / studentAtt.length) * 100) : 100;
+    const studentHwCount = homeworkSubmissions.filter(
+      h => h.traineeId === st.id || h.studentId === st.id || h.traineeCode === st.code
+    ).length;
+
+    const msg = [
+      `📊 *تقرير متابعة المتدرب - مركز النجاح*`,
+      `👤 الطالب: *${st.fullName}* (${st.code || '-'})`,
+      `👨‍🏫 المدرب: ${trainer?.name || 'المدرب'}`,
+      `✅ نسبة الحضور: *${rate}%* (حضور ${presentCount} / غياب ${absentCount})`,
+      `📘 الواجبات المسلمة: *${studentHwCount}*`,
+      `⭐ النقاط الحالية: *${st.totalPoints || 0} نقطة*`
+    ].join('\n');
+
+    const waNumber = formatEgyptWhatsAppNumber(st.parentPhone || st.phone);
+    const url = waNumber
+      ? `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank');
+    showToast(`تم تجهيز تقرير ${st.fullName} للواتساب 📲`, 'success');
   };
 
   // AI Assistant State
@@ -395,6 +496,11 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           sessionStorage.setItem('nagah_trainer_portal_token', data.token);
           localStorage.setItem('nagah_trainer_portal_token', data.token);
         }
+        if (data.mustChangePassword) {
+          setForceCurrentPassword(passwordInput);
+          setMustChangePasswordOpen(true);
+        }
+        setPasswordInput('');
         loadTrainerData(data.trainer.id, data.token);
       } else {
         setLoginError(data.error || 'لم يتم العثور على المدرب أو كلمة السر غير صحيحة. تأكد من رقم الهاتف/الكود والرقم السري.');
@@ -527,7 +633,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     try {
       const res = await fetch('/api/ai/trainer-assistant', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTrainerAuthHeaders(true),
         body: JSON.stringify({
           topic: aiTopic,
           level: aiLevel,
@@ -560,7 +666,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     try {
       const res = await fetch('/api/ai/trainer-generate-exam', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTrainerAuthHeaders(true),
         body: JSON.stringify({
           courseName: examCourseName || 'الدورة التدريبية',
           topic: examTopic,
@@ -601,7 +707,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       
       const res = await fetch('/api/exams', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTrainerAuthHeaders(true),
         body: JSON.stringify(newExam)
       });
       const data = await res.json();
@@ -626,7 +732,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     try {
       const res = await fetch('/api/ai/trainer-reply', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTrainerAuthHeaders(true),
         body: JSON.stringify({
           studentName: targetStudent?.fullName || 'الطالب',
           topicType: replyTopicType,
@@ -691,8 +797,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             <div>
               <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                 <span>مركز النجاح للتدريب</span>
-                <span className="text-[10px] bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 font-normal">
-                  بوابة المدرب
+                <span className="text-[10px] bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 font-bold">
+                  {standalone ? 'بوابة المدرب المستقلة' : 'بوابة المدرب'}
                 </span>
               </h1>
               <p className="text-[10px] text-slate-500 dark:text-slate-400">
@@ -704,6 +810,19 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           {/* Right Header Actions */}
           <div className="flex items-center gap-2">
             <ThemeQuickSwitcher />
+            <button
+              type="button"
+              onClick={() => {
+                const standaloneUrl = `${window.location.origin}/?view=trainer_portal`;
+                navigator.clipboard.writeText(standaloneUrl);
+                showToast('تم نسخ رابط بوابة المدرب المستقلة بنجاح! 📋', 'success');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              title="نسخ رابط بوابة المدرب المستقلة المباشر"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">رابط البوابة</span>
+            </button>
             {trainer && (
               <button
                 onClick={() => loadTrainerData(trainer.id)}
@@ -726,7 +845,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </button>
             )}
 
-            {onBack && (
+            {!standalone && onBack && (
               <button
                 type="button"
                 onClick={onBack}
@@ -801,10 +920,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     type="password"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="الرقم السري الخاص بالمدرب..."
+                    placeholder="كلمة المرور (أو رقم الهاتف عند أول دخول)..."
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs"
                   />
                 </div>
+                <p className="text-[11px] text-indigo-600 dark:text-indigo-300 mt-1.5 font-semibold">
+                  للدخول أول مرة: أدخل رقم هاتفك المسجل في الخانتين، وسيُطلب منك تعيين كلمة سر جديدة فوراً.
+                </p>
               </div>
 
               <button
@@ -944,6 +1066,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               trainer={trainer}
               groups={groups}
               courses={courses}
+              trainees={trainees}
               onStartLive={(grp) => {
                 setSelectedGroupId(grp.id);
                 setActiveTab('live_lecture');
@@ -994,6 +1117,20 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   ref={tabContainerRef}
                   className="flex items-center gap-2 overflow-x-auto px-8 py-1.5 scrollbar-thin scrollbar-thumb-indigo-600/40 w-full scroll-smooth"
                 >
+                  {(tabCategory === 'all' || tabCategory === 'teaching' || tabCategory === 'interactive') && (
+                    <button
+                      onClick={() => setActiveTab('interactive_sessions')}
+                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
+                        activeTab === 'interactive_sessions'
+                          ? 'bg-gradient-to-r from-amber-600 to-amber-700 text-white shadow-lg shadow-amber-600/30 ring-2 ring-amber-400 border-transparent'
+                          : 'bg-white dark:bg-slate-900/90 text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-white hover:bg-amber-50 dark:hover:bg-amber-900/30 border-slate-200 dark:border-amber-500/40 shadow-xs'
+                      }`}
+                    >
+                      <Zap className="w-4 h-4 text-amber-500 animate-bounce" />
+                      <span>⚡ الجلسات والاختبارات التفاعلية</span>
+                    </button>
+                  )}
+
                   {(tabCategory === 'all' || tabCategory === 'teaching') && (
                     <button
                       onClick={() => setActiveTab('groups')}
@@ -1202,6 +1339,222 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </div>
             </div>
 
+            {activeTab === 'interactive_sessions' && trainer && (
+              <div className="space-y-6 animate-fadeIn">
+                {/* Sub-tabs header */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
+                      <Zap className="w-6 h-6 animate-pulse" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-black text-slate-900 dark:text-slate-100">
+                        منظومة الجلسات والاختبارات التفاعلية للمدرب
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        إدارة جلسات مجموعاتك، رصد الدرجات، وضع الاختبارات، ورفع ملفات PDF الذكية
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                    <button
+                      onClick={() => setSessionSubTab('roster')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        sessionSubTab === 'roster'
+                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      👥 حضور المجموعات
+                    </button>
+                    <button
+                      onClick={() => setSessionSubTab('exams')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        sessionSubTab === 'exams'
+                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      📝 الاختبارات والرصد
+                    </button>
+                    <button
+                      onClick={() => setSessionSubTab('activities')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        sessionSubTab === 'activities'
+                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      🎯 الأنشطة والأدوات
+                    </button>
+                    <button
+                      onClick={() => setSessionSubTab('recap')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        sessionSubTab === 'recap'
+                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      📚 ملخصات الحصة
+                    </button>
+                  </div>
+                </div>
+
+                {/* SubTab Content */}
+                {sessionSubTab === 'roster' && (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <Users className="w-4 h-4 text-amber-500" />
+                        <span>سجل الحضور والغياب لمجموعاتك ({groups.length} مجموعات)</span>
+                      </h3>
+                      <button
+                        onClick={() => setActiveTab('attendance')}
+                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <span>فتح صفحة تسجيل الحضور التفصيلية</span>
+                        <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {groups.map(g => {
+                        const groupTrainees = trainees.filter(t => t.groupId === g.id || t.groupName === g.name);
+                        return (
+                          <div key={g.id} className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                                {g.name}
+                              </span>
+                              <span className="text-xs font-bold text-slate-500">
+                                {groupTrainees.length} طالب
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                              {g.scheduleDays || 'المواعيد المجدولة'} • {g.timeSlot || 'الوقت'}
+                            </p>
+                            <button
+                              onClick={() => {
+                                setSelectedGroupId(g.id);
+                                setActiveTab('attendance');
+                              }}
+                              className="w-full py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-800 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <span>تسجيل حضور هذه المجموعة</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {sessionSubTab === 'exams' && (
+                  <div className="space-y-6">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <div>
+                        <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                          <FileQuestion className="w-4 h-4 text-cyan-500" />
+                          <span>صانع الاختبارات ورفع ملفات PDF الذكية</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          ارفع نموذج الاختبار PDF أو اختر الأسئلة ليتم تحويلها لاختبار تفاعلي فوري لطلابك
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setShowAiExamUpload(true)}
+                          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs shadow-md flex items-center gap-2 cursor-pointer"
+                        >
+                          <Upload className="w-4 h-4" />
+                          <span>رفع امتحان PDF وتحويله تفاعلياً 📤</span>
+                        </button>
+                        <button
+                          onClick={() => setShowManualGradeModal(true)}
+                          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md flex items-center gap-2 cursor-pointer"
+                        >
+                          <Award className="w-4 h-4" />
+                          <span>رصد وإضافة درجات يدوية 🏆</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Trainer Exams List */}
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
+                      <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">
+                        اختباراتك المسجلة ({exams.length})
+                      </h4>
+                      {exams.length === 0 ? (
+                        <p className="text-xs text-slate-400 py-6 text-center">لا توجد اختبارات مرفوعة حالياً. ابدأ برفع امتحان PDF أو إنشاء اختبار جديد.</p>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {exams.map(ex => (
+                            <div key={ex.id} className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <h5 className="text-xs font-black text-slate-900 dark:text-slate-100">{ex.title}</h5>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-500/10 text-blue-600">{ex.subject || 'اختبار'}</span>
+                              </div>
+                              <p className="text-[11px] text-slate-500">الدرجة الكلية: {ex.totalMarks} • المدة: {ex.suggestedDurationMinutes || 20} دقيقة</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {sessionSubTab === 'activities' && (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
+                    <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      <span>أدوات وشاشات الحصة التفاعلية المباشرة</span>
+                    </h3>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <button
+                        onClick={() => setShowWhiteboard(true)}
+                        className="p-5 rounded-2xl bg-gradient-to-br from-indigo-500/10 to-indigo-600/20 border border-indigo-500/30 hover:border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
+                      >
+                        <Tv className="w-8 h-8 text-indigo-500" />
+                        <span>السبورة الذكية التفاعلية 🖌️</span>
+                      </button>
+
+                      <button
+                        onClick={() => setShowWheel(true)}
+                        className="p-5 rounded-2xl bg-gradient-to-br from-amber-500/15 to-amber-600/20 border border-amber-500/30 hover:border-amber-500 text-amber-700 dark:text-amber-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
+                      >
+                        <Gamepad2 className="w-8 h-8 text-amber-500 animate-spin-slow" />
+                        <span>عجلة الحظ لاختيار الطلاب 🎡</span>
+                      </button>
+
+                      <button
+                        onClick={() => setShowCeremony(true)}
+                        className="p-5 rounded-2xl bg-gradient-to-br from-rose-500/10 to-rose-600/20 border border-rose-500/30 hover:border-rose-500 text-rose-700 dark:text-rose-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
+                      >
+                        <Trophy className="w-8 h-8 text-rose-500" />
+                        <span>احتفال التتويج والبالونات 🏆</span>
+                      </button>
+
+                      <button
+                        onClick={() => setActiveTab('ai_presentation')}
+                        className="p-5 rounded-2xl bg-gradient-to-br from-teal-500/10 to-emerald-600/20 border border-teal-500/30 hover:border-teal-500 text-teal-700 dark:text-teal-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
+                      >
+                        <Presentation className="w-8 h-8 text-teal-500" />
+                        <span>مسابقات كاهوت التفاعلية ⚡</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {sessionSubTab === 'recap' && (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm">
+                    <LectureRecapManager />
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'groups' && trainer && (
               <TrainerGroupsManager
                 trainer={trainer}
@@ -1210,6 +1563,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 trainees={trainees}
                 onShowToast={showToast}
                 onRefreshData={() => loadTrainerData(trainer.id)}
+                onOpenStudentProfile={(st) => setProfileModalTrainee(st)}
               />
             )}
 
@@ -1333,8 +1687,24 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                               </div>
                             </div>
 
-                            {/* Status and Quick Point Buttons */}
+                            {/* Status, Profile & Quick Point Buttons */}
                             <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => setProfileModalTrainee(st)}
+                                className="px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-500/20 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-200 dark:border-indigo-500/30 text-[11px] font-bold transition-all cursor-pointer"
+                                title="ملف الطالب الكامل"
+                              >
+                                ملف الطالب 👤
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStudentWhatsAppReport(st)}
+                                className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-500/20 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold transition-all cursor-pointer"
+                                title="إرسال تقرير سريع على واتساب"
+                              >
+                                واتساب 📲
+                              </button>
                               {/* Quick Points Award */}
                               <div className="flex items-center gap-1 bg-white dark:bg-slate-900 border border-amber-400/40 dark:border-amber-500/30 rounded-xl px-2 py-1 shadow-xs">
                                 <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">نقاط:</span>
@@ -1455,7 +1825,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 {homeworkSubTab === 'recaps' && (
                   <LectureRecapManager
                     mode="trainer_admin"
-                    currentGradeLevel={selectedGroup ? selectedGroup.name : 'الصف السادس الابتدائي (Grade 6 Languages) - دورة ICT 6'}
+                    currentGradeLevel={groups.find(g => g.id === selectedGroupId)?.name || 'الصف السادس الابتدائي (Grade 6 Languages) - دورة ICT 6'}
                   />
                 )}
 
@@ -1574,13 +1944,29 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
 
                 <div className="space-y-3">
                   {trainees.map(st => (
-                    <div key={st.id} className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex items-center justify-between shadow-xs">
+                    <div key={st.id} className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
                       <div>
                         <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">{st.fullName}</h4>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{st.code}</p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{st.code} {st.groupName ? `• ${st.groupName}` : ''}</p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-amber-600 dark:text-amber-400 font-mono">النقاط: {st.totalPoints || 0}</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-amber-600 dark:text-amber-400 font-mono px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20">
+                          النقاط: {st.totalPoints || 0} ⭐
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setProfileModalTrainee(st)}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                        >
+                          ملف الطالب الكامل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStudentWhatsAppReport(st)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                        >
+                          تقرير واتساب 📲
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1719,6 +2105,19 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                       <p className="text-xs text-slate-700 dark:text-slate-300">
                         الوقت: <span className="font-mono text-slate-900 dark:text-slate-200">{g.startTime} إلى {g.endTime}</span>
                       </p>
+                      {Array.isArray(g.trainerNames) && g.trainerNames.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">فريق التدريب:</span>
+                          {g.trainerNames.map((tName, tIdx) => (
+                            <span
+                              key={`${g.id}-tr-${tIdx}`}
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30"
+                            >
+                              {tName}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         عدد الطلاب المقيدين: <span className="font-bold text-emerald-600 dark:text-emerald-400">{trainees.filter(t => t.groupId === g.id).length}</span>
                       </p>
@@ -2415,13 +2814,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 إذا نسيت كلمة المرور الخاصة ببوابتك، يمكنك استرجاعها مباشرة عبر التواصل مع <strong>إدارة مركز النجاح</strong>.
               </p>
               <div className="p-3 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-500/30 rounded-2xl space-y-1">
-                <span className="font-bold text-indigo-700 dark:text-indigo-300 block">💡 كلمة المرور الافتراضية:</span>
+                <span className="font-bold text-indigo-700 dark:text-indigo-300 block">💡 الدخول لأول مرة:</span>
                 <p className="text-slate-700 dark:text-slate-300">
-                  هي تكرار كود المدرب مرتين (مثال: إذا كان كودك <span className="font-mono font-bold text-amber-600 dark:text-amber-300">DR01</span> فإن كلمة السر الافتراضية تكون <span className="font-mono font-bold text-amber-600 dark:text-amber-300">DR01DR01</span>).
+                  إذا لم تقم بتعيين كلمة سر من قبل، أدخل رقم هاتفك المسجل في خانة كلمة المرور، وسيُطلب منك إنشاء كلمة سر جديدة فوراً.
                 </p>
               </div>
               <p>
-                يقوم المسؤول بإعادة تعيين أو تخصيص كلمة المرور فوراً من شاشة إدارة المدربين بالإدارة.
+                في حال نسيان كلمة المرور المخصصة، يقوم المسؤول بإعادة تعيينها فوراً من شاشة إدارة المدربين بالإدارة.
               </p>
             </div>
             <button
@@ -2433,6 +2832,113 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           </div>
         </div>
       )}
+
+      {/* Mandatory First-Login Change Password Modal */}
+      {trainer && mustChangePasswordOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+          <div className="bg-white dark:bg-slate-900 border-2 border-amber-500/50 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl text-slate-900 dark:text-slate-100 animate-fade-in">
+            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 text-amber-600 dark:text-amber-400 font-black text-sm">
+              <Lock className="w-5 h-5" />
+              <h3>تأمين الحساب وتعيين كلمة مرور جديدة (إلزامي)</h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              مرحباً <strong>{trainer.name}</strong>! هذه هي المرة الأولى لدخولك، لحماية بيانات مجموعاتك وطلابك يرجى تعيين كلمة مرور خاصة بك بدلاً من رقم الهاتف.
+            </p>
+            {forcePasswordError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                {forcePasswordError}
+              </div>
+            )}
+            <form onSubmit={handleForcedPasswordSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
+                <input
+                  type="password"
+                  required
+                  value={forceNewPassword}
+                  onChange={(e) => setForceNewPassword(e.target.value)}
+                  placeholder="أدخل كلمة المرور الجديدة..."
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تأكيد كلمة المرور الجديدة *</label>
+                <input
+                  type="password"
+                  required
+                  value={forceConfirmPassword}
+                  onChange={(e) => setForceConfirmPassword(e.target.value)}
+                  placeholder="أعد كتابة كلمة المرور الجديدة..."
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={isSavingForcedPassword}
+                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg cursor-pointer"
+                >
+                  {isSavingForcedPassword ? 'جاري الحفظ...' : 'حفظ كلمة المرور والدخول للبوابة'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                >
+                  خروج
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Isolated Student Academic Profile Modal */}
+      {trainer && (
+        <TrainerStudentProfileModal
+          isOpen={Boolean(profileModalTrainee)}
+          onClose={() => setProfileModalTrainee(null)}
+          trainerId={trainer.id}
+          trainerName={trainer.name}
+          trainee={profileModalTrainee}
+          onShowToast={showToast}
+        />
+      )}
+
+      {showWhiteboard && (
+        <SmartWhiteboardModal isOpen={showWhiteboard} onClose={() => setShowWhiteboard(false)} />
+      )}
+      {showWheel && (
+        <SmartFortuneWheelModal isOpen={showWheel} onClose={() => setShowWheel(false)} trainees={trainees} />
+      )}
+      {showCeremony && (
+        <SessionCeremonyModal isOpen={showCeremony} onClose={() => setShowCeremony(false)} groups={groups} trainees={trainees} />
+      )}
+      {showAiExamUpload && trainer && (
+        <AIExamUploadModal
+          isOpen={showAiExamUpload}
+          onClose={() => setShowAiExamUpload(false)}
+          onSuccess={() => {
+            setShowAiExamUpload(false);
+            showToast('تم رفع وتحويل اختبار PDF بنجاح لطلابك! 📝', 'success');
+            loadTrainerData(trainer.id);
+          }}
+        />
+      )}
+      {showManualGradeModal && trainer && (
+        <GroupManualGradeModal
+          isOpen={showManualGradeModal}
+          onClose={() => setShowManualGradeModal(false)}
+          groups={groups}
+          trainees={trainees}
+          onSuccess={() => {
+            setShowManualGradeModal(false);
+            showToast('تم رصد درجات الطلاب بنجاح 🏆', 'success');
+            loadTrainerData(trainer.id);
+          }}
+        />
+      )}
+      <CelebrationBalloonsOverlay />
 
     </div>
   );

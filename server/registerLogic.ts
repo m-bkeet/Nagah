@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import { CourseRepo, GroupRepo, TraineeRepo, BranchRepo, SettingRepo, TrainerRepo } from './data';
-import { adminDb } from './firebaseAdmin';
 import { allocateNextTraineeCode } from './firestoreStorage';
 import { Trainee, Course, Group, Trainer } from '../src/types';
 

@@ -86,7 +86,8 @@ export const ExamsView: React.FC = () => {
     refreshKey,
     courses: ctxCourses,
     trainees: ctxTrainees,
-    groups: ctxGroups
+    groups: ctxGroups,
+    trainers: ctxTrainers = []
   } = useCenter();
 
   // Primary Data - Initialized from unified context for 0ms instant display
@@ -1677,16 +1678,24 @@ export const ExamsView: React.FC = () => {
                     <button
                       onClick={() => {
                         const trName = topStudentResult.traineeName || topTraineeObj?.fullName || 'المتدرب الأول';
-                        const course = courses.find(c => c.id === curExam?.courseId);
+                        const resolvedGroup = groups.find(g => g.id === (curExam?.groupId || topTraineeObj?.groupId));
+                        const course = courses.find(c => c.id === (curExam?.courseId || resolvedGroup?.courseId || topTraineeObj?.courseId));
+                        const trainer = ctxTrainers.find((tr: any) => tr.id === (course?.trainerId || resolvedGroup?.trainerId));
                         setCertificateInitialData({
-                          traineeId: topStudentResult.traineeId,
+                          traineeId: topStudentResult.traineeId || topTraineeObj?.id,
                           traineeName: trName,
                           traineeCode: topStudentResult.traineeCode || topTraineeObj?.code,
                           traineePhoto: topTraineeObj?.photoUrl,
                           traineePhone: topTraineeObj?.phone,
+                          courseId: course?.id || curExam?.courseId,
                           courseName: course?.name || 'الدورة التدريبية',
+                          groupId: resolvedGroup?.id,
+                          groupName: resolvedGroup?.name,
+                          whatsappGroupLink: resolvedGroup?.whatsappGroupLink || (resolvedGroup as any)?.whatsappLink,
                           lectureTitle: `اختبار التقييم: ${curExam?.title}`,
+                          lectureDate: curExam?.examDate || new Date().toISOString().split('T')[0],
                           awardTitle: 'نجم الاختبار والمركز الأول 🥇🏆',
+                          trainerName: trainer?.name || (course as any)?.trainerName,
                           points: 30,
                           stars: 5
                         });
@@ -1879,21 +1888,24 @@ export const ExamsView: React.FC = () => {
                                   {isPassed ? (
                                     <button
                                       onClick={() => {
-                                        const course = courses.find(c => c.id === curExam?.courseId);
-                                        const group = groups.find(g => g.id === curExam?.groupId || g.id === traineeObj?.groupId);
+                                        const group = groups.find(g => g.id === (curExam?.groupId || traineeObj?.groupId));
+                                        const course = courses.find(c => c.id === (curExam?.courseId || group?.courseId || traineeObj?.courseId));
+                                        const trainer = ctxTrainers.find((tr: any) => tr.id === (course?.trainerId || group?.trainerId));
                                         setCertificateInitialData({
-                                          traineeId: res.traineeId,
+                                          traineeId: res.traineeId || traineeObj?.id,
                                           traineeName: res.traineeName || traineeObj?.fullName,
                                           traineeCode: res.traineeCode || traineeObj?.code,
                                           traineePhoto: traineeObj?.photoUrl,
                                           traineePhone: traineeObj?.phone,
-                                          courseId: course?.id,
+                                          courseId: course?.id || curExam?.courseId,
                                           courseName: course?.name || 'الدورة التدريبية',
                                           groupId: group?.id,
                                           groupName: group?.name || 'المجموعة',
                                           whatsappGroupLink: group?.whatsappGroupLink || (group as any)?.whatsappLink,
                                           lectureTitle: `اختبار: ${curExam?.title || 'الاختبار التقييمي'}`,
+                                          lectureDate: curExam?.examDate || new Date().toISOString().split('T')[0],
                                           awardTitle: isTop ? 'نجم الاختبار والمركز الأول 🥇🏆' : 'شهادة تميز وتفوق في الاختبار 📜🌟',
+                                          trainerName: trainer?.name || (course as any)?.trainerName,
                                           points: isTop ? 30 : 20,
                                           stars: isTop ? 5 : 4
                                         });
@@ -2288,16 +2300,25 @@ export const ExamsView: React.FC = () => {
             }
           }}
           onIssueCertificate={(tr, info) => {
+            const matchedExam = exams.find(e => e.id === (info as any).examId);
+            const matchedGroup = groups.find(g => g.id === (matchedExam?.groupId || tr.groupId));
+            const matchedCourse = courses.find(c => c.id === (matchedExam?.courseId || matchedGroup?.courseId || tr.courseId) || c.name === info.courseName);
+            const matchedTrainer = ctxTrainers.find((t: any) => t.id === (matchedCourse?.trainerId || matchedGroup?.trainerId));
             setCertificateInitialData({
               traineeId: tr.id,
               traineeName: tr.fullName,
               traineeCode: tr.code,
               traineePhoto: tr.photoUrl,
               traineePhone: tr.phone,
-              courseName: info.courseName,
-              groupName: info.groupName,
+              courseId: matchedCourse?.id || matchedExam?.courseId || tr.courseId,
+              courseName: info.courseName || matchedCourse?.name,
+              groupId: matchedGroup?.id,
+              groupName: info.groupName || matchedGroup?.name,
+              whatsappGroupLink: matchedGroup?.whatsappGroupLink || (matchedGroup as any)?.whatsappLink,
               lectureTitle: `اختبار التقييم: ${info.title}`,
+              lectureDate: matchedExam?.examDate || new Date().toISOString().split('T')[0],
               awardTitle: info.rank === 1 ? 'نجم الاختبار والمركز الأول 🥇🏆' : 'شهادة تميز وتفوق في الاختبار 🌟📜',
+              trainerName: matchedTrainer?.name || (matchedCourse as any)?.trainerName,
               points: info.rank === 1 ? 30 : 20,
               stars: info.rank === 1 ? 5 : 4
             });
@@ -2523,11 +2544,11 @@ export const ExamsView: React.FC = () => {
             setBroadcastTargetExam(null);
           }}
           onOpenSingleCertificate={(traineeId, res) => {
-            const course = courses.find(c => c.id === broadcastTargetExam.courseId);
-            const group = groups.find(g => g.id === broadcastTargetExam.groupId);
             const traineeObj = trainees.find(t => t.id === traineeId);
+            const group = groups.find(g => g.id === (broadcastTargetExam.groupId || traineeObj?.groupId));
+            const course = courses.find(c => c.id === (broadcastTargetExam.courseId || group?.courseId || traineeObj?.courseId));
+            const trainer = ctxTrainers.find((t: any) => t.id === (course?.trainerId || group?.trainerId));
             const scoreNum = Number(res.score) || 0;
-            const tot = Number(res.totalMarks) || Number(broadcastTargetExam.totalMarks) || 100;
             const isTop = scoreNum === Math.max(...selectedExamResults.map(r => Number(r.score) || 0));
 
             setCertificateInitialData({
@@ -2536,13 +2557,15 @@ export const ExamsView: React.FC = () => {
               traineeCode: res.traineeCode || traineeObj?.code,
               traineePhoto: traineeObj?.photoUrl,
               traineePhone: traineeObj?.phone,
-              courseId: course?.id,
+              courseId: course?.id || broadcastTargetExam.courseId,
               courseName: course?.name || 'الدورة التدريبية',
               groupId: group?.id,
               groupName: group?.name || 'المجموعة',
               whatsappGroupLink: group?.whatsappGroupLink || (group as any)?.whatsappLink,
               lectureTitle: `اختبار: ${broadcastTargetExam.title}`,
+              lectureDate: broadcastTargetExam.examDate || new Date().toISOString().split('T')[0],
               awardTitle: isTop ? 'نجم الاختبار والمركز الأول 🥇🏆' : 'شهادة تميز وتفوق في الاختبار 📜🌟',
+              trainerName: trainer?.name || (course as any)?.trainerName,
               points: isTop ? 30 : 20,
               stars: isTop ? 5 : 4
             });

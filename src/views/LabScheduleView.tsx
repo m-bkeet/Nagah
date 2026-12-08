@@ -69,7 +69,14 @@ export const LabScheduleView: React.FC = () => {
             const gDays = g.scheduleDays || g.days || [];
             if (gDays.length > 0) {
               const c = crsData.find((cr: any) => cr.id === g.courseId || cr.code === g.courseId) || {};
-              const t = trData.find((tr: any) => tr.id === g.trainerId) || {};
+              const assignedIds = Array.from(new Set([...(Array.isArray(g.trainerIds) ? g.trainerIds : []), ...(g.trainerId ? [g.trainerId] : [])].filter(Boolean)));
+              const assignedNames = assignedIds
+                .map((tid: string) => {
+                  const found = trData.find((tr: any) => tr.id === tid);
+                  return found ? (found.fullName || found.name || found.full_name_arabic) : '';
+                })
+                .filter(Boolean);
+              const t = trData.find((tr: any) => tr.id === (g.trainerId || assignedIds[0])) || {};
               
               gDays.forEach((day: string) => {
                 generatedSchedules.push({
@@ -78,8 +85,8 @@ export const LabScheduleView: React.FC = () => {
                   groupId: g.id,
                   groupName: g.name,
                   courseName: c.title_arabic || c.title || c.name || c.courseCode || 'دورة تدريبية',
-                  trainerId: g.trainerId,
-                  trainerName: t.fullName || t.name || t.full_name_arabic || 'مدرب غير محدد',
+                  trainerId: g.trainerId || assignedIds[0],
+                  trainerName: assignedNames.length > 0 ? assignedNames.join('، ') : (t.fullName || t.name || t.full_name_arabic || 'مدرب غير محدد'),
                   roomName: g.roomName || g.hallName || 'معمل 1',
                   dayOfWeek: day,
                   startTime: g.startTime || g.scheduleTime || '16:00',

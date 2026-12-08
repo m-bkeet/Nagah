@@ -30,20 +30,18 @@ export const LoginView: React.FC = () => {
   const effectiveCenterName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
   const effectiveSubtitle = settings?.centerSubtitle || 'نظام الإدارة والتشغيل السحابي المتكامل';
   
-  const [activeTab, setActiveTab] = useState<'admin' | 'trainer'>('admin');
-  const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState(true);
-  const [showPasscodeModal, setShowPasscodeModal] = useState(false);
-  
+  const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState(() => {
+    return sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true';
+  });
+  const [showPasscodeModal, setShowPasscodeModal] = useState(() => {
+    return sessionStorage.getItem('nagah_admin_passcode_unlocked') !== 'true';
+  });
+
   // Admin form state
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-
-  // Trainer form state
-  const [trainerCode, setTrainerCode] = useState('');
-  const [trainerPassword, setTrainerPassword] = useState('');
-  const [showTrainerPassword, setShowTrainerPassword] = useState(false);
 
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -68,36 +66,6 @@ export const LoginView: React.FC = () => {
       }
     } catch (err: any) {
       setError(err.message || 'فشل الاتصال بالنظام، يرجى التحقق من الاتصال بالإنترنت');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Trainer login handler
-  const handleTrainerSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!trainerCode.trim()) {
-      setError('يرجى إدخال كود المدرب أو رقم الهاتف');
-      return;
-    }
-    setError('');
-    setIsLoading(true);
-    try {
-      const res = await fetch('/api/trainer/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: trainerCode.trim(), password: trainerPassword.trim() })
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.trainer) {
-        localStorage.setItem('trainer_session_code', trainerCode.trim());
-        localStorage.setItem('nagah_trainer_session', JSON.stringify(data.trainer));
-        window.location.href = '/?view=trainer_portal';
-      } else {
-        setError(data.error || 'كود المدرب غير مسجل أو كلمة المرور غير مطابقة');
-      }
-    } catch (err: any) {
-      setError(err.message || 'فشل الاتصال بالنظام');
     } finally {
       setIsLoading(false);
     }
@@ -169,37 +137,17 @@ export const LoginView: React.FC = () => {
           </div>
         </div>
 
-        {/* Left Panel: Tabbed Login Forms */}
+        {/* Left Panel: Platform Admin Login Form */}
         <div className="lg:w-7/12 p-6 sm:p-8 flex flex-col justify-between bg-white">
-          
           <div>
-            {/* Top Navigation Tabs for Platform Admin vs Trainer */}
-            <div className="flex items-center gap-2 p-1 bg-slate-100 border border-slate-200 rounded-2xl mb-5">
-              <button
-                type="button"
-                onClick={() => { setActiveTab('admin'); setError(''); }}
-                className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  activeTab === 'admin'
-                    ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Building2 className="w-4 h-4" />
-                <span>لوحة تحكم المنصة 🏢</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setActiveTab('trainer'); setError(''); }}
-                className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  activeTab === 'trainer'
-                    ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Briefcase className="w-4 h-4" />
-                <span>بوابة المدرب 👨‍🏫</span>
-              </button>
+            <div className="flex items-center gap-3 p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl mb-5">
+              <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-black text-slate-900">دخول لوحة تحكم المنصة والإدارة</h2>
+                <p className="text-[11px] text-slate-600">مخصص للإدارة العليا، شؤون الطلاب، والحسابات المالية</p>
+              </div>
             </div>
 
             {/* Error Message */}
@@ -210,9 +158,8 @@ export const LoginView: React.FC = () => {
               </div>
             )}
 
-            {/* FORM 1: ADMIN LOGIN */}
-            {activeTab === 'admin' && (
-              <form onSubmit={handleAdminSubmit} className="space-y-4">
+            {/* ADMIN LOGIN FORM */}
+            <form onSubmit={handleAdminSubmit} className="space-y-4">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1.5 text-xs">
                     اسم المستخدم أو كود الحساب
@@ -300,73 +247,6 @@ export const LoginView: React.FC = () => {
                   )}
                 </button>
               </form>
-            )}
-
-            {/* FORM 2: TRAINER LOGIN */}
-            {activeTab === 'trainer' && (
-              <form onSubmit={handleTrainerSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1.5 text-xs">
-                    كود المدرب أو رقم الهاتف
-                  </label>
-                  <div className="relative">
-                    <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
-                    <input
-                      type="text"
-                      required
-                      value={trainerCode}
-                      onChange={(e) => setTrainerCode(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-xl pr-10 pl-4 py-2.5 text-slate-900 text-xs sm:text-sm font-medium focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all font-mono"
-                      placeholder="اكتب كود المدرب أو رقم الهاتف..."
-                      autoComplete="username"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1.5 text-xs">
-                    كلمة المرور للبوابة
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
-                    <input
-                      type={showTrainerPassword ? 'text' : 'password'}
-                      value={trainerPassword}
-                      onChange={(e) => setTrainerPassword(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-xl pr-10 pl-10 py-2.5 text-slate-900 text-xs sm:text-sm font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all"
-                      placeholder="أدخل كلمة المرور الخاصة بك..."
-                      autoComplete="current-password"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowTrainerPassword(!showTrainerPassword)}
-                      className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-700 transition-colors p-0.5 cursor-pointer"
-                    >
-                      {showTrainerPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-lg shadow-amber-500/25 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 mt-2 border border-amber-300"
-                >
-                  {isLoading ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin text-slate-950" />
-                      <span>جاري التحقق من كود المدرب...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>دخول بوابة المدرب 👨‍🏫</span>
-                      <ArrowRight className="w-4 h-4 rotate-180" />
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-
           </div>
 
           <div className="pt-4 text-center text-[10px] text-slate-500 border-t border-slate-100 mt-4">

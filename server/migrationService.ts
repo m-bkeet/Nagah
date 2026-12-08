@@ -4,8 +4,8 @@ import crypto from 'crypto';
 import os from 'os';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
-import { adminDb } from './firebaseAdmin';
 import { db } from './db';
+import { loadCollectionFromFirestore } from './firestoreStorage';
 import {
   TraineeRepo, BranchRepo, CourseRepo, GroupRepo, TrainerRepo,
   AttendanceRepo, PaymentRepo, ExpenseRepo, ExamRepo, ExamQuestionRepo,
@@ -163,44 +163,55 @@ export class MigrationService {
   static async extractAllData() {
     this.ensureDirs();
 
-    // 1. Fetch Firestore Collections (Authoritative)
-    const firestoreTrainees: any[] = [];
-    const firestoreTrainers: any[] = [];
-    const firestoreBranches: any[] = [];
-    const firestoreCourses: any[] = [];
-    const firestoreGroups: any[] = [];
-    const firestoreAttendance: any[] = [];
-    const firestorePayments: any[] = [];
-    const firestoreExpenses: any[] = [];
-    const firestoreCertificates: any[] = [];
-    const firestoreCertificateTemplates: any[] = [];
-    const firestorePointRules: any[] = [];
-    const firestorePointTransactions: any[] = [];
-    const firestoreExams: any[] = [];
-    const firestoreQuestions: any[] = [];
-    const firestoreExamResults: any[] = [];
-    const firestoreUsers: any[] = [];
-    const firestoreAuditLogs: any[] = [];
-    const firestoreSettings: any[] = [];
-
-    try { (await adminDb.collection('trainees').get()).forEach(d => firestoreTrainees.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('trainers').get()).forEach(d => firestoreTrainers.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('branches').get()).forEach(d => firestoreBranches.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('courses').get()).forEach(d => firestoreCourses.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('groups').get()).forEach(d => firestoreGroups.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('attendance').get()).forEach(d => firestoreAttendance.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('payments').get()).forEach(d => firestorePayments.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('expenses').get()).forEach(d => firestoreExpenses.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('certificates').get()).forEach(d => firestoreCertificates.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('certificateTemplates').get()).forEach(d => firestoreCertificateTemplates.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('pointRules').get()).forEach(d => firestorePointRules.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('pointTransactions').get()).forEach(d => firestorePointTransactions.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('exams').get()).forEach(d => firestoreExams.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('questions').get()).forEach(d => firestoreQuestions.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('examResults').get()).forEach(d => firestoreExamResults.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('users').get()).forEach(d => firestoreUsers.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('auditLogs').get()).forEach(d => firestoreAuditLogs.push({ ...d.data(), id: d.id })); } catch {}
-    try { (await adminDb.collection('settings').get()).forEach(d => firestoreSettings.push({ ...d.data(), id: d.id })); } catch {}
+    // 1. Fetch Firestore Collections via real firestoreStorage (if online)
+    const loadArr = async (name: string): Promise<any[]> => {
+      try {
+        const res = await loadCollectionFromFirestore(name);
+        return Array.isArray(res) ? res : [];
+      } catch {
+        return [];
+      }
+    };
+    const [
+      firestoreTrainees,
+      firestoreTrainers,
+      firestoreBranches,
+      firestoreCourses,
+      firestoreGroups,
+      firestoreAttendance,
+      firestorePayments,
+      firestoreExpenses,
+      firestoreCertificates,
+      firestoreCertificateTemplates,
+      firestorePointRules,
+      firestorePointTransactions,
+      firestoreExams,
+      firestoreQuestions,
+      firestoreExamResults,
+      firestoreUsers,
+      firestoreAuditLogs,
+      firestoreSettingsRaw
+    ] = await Promise.all([
+      loadArr('trainees'),
+      loadArr('trainers'),
+      loadArr('branches'),
+      loadArr('courses'),
+      loadArr('groups'),
+      loadArr('attendance'),
+      loadArr('payments'),
+      loadArr('expenses'),
+      loadArr('certificates'),
+      loadArr('certificateTemplates'),
+      loadArr('pointRules'),
+      loadArr('pointTransactions'),
+      loadArr('exams'),
+      loadArr('questions'),
+      loadArr('examResults'),
+      loadArr('users'),
+      loadArr('auditLogs'),
+      loadCollectionFromFirestore('settings').catch(() => null)
+    ]);
+    const firestoreSettings: any[] = firestoreSettingsRaw ? (Array.isArray(firestoreSettingsRaw) ? firestoreSettingsRaw : [firestoreSettingsRaw]) : [];
 
     // Merge with Local DB fallback
     const localDb = db.getData();

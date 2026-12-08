@@ -60,7 +60,10 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
   let branchId = 'all';
 
   if (typeof window !== 'undefined') {
-    token = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token') || localStorage.getItem('token');
+    const isTrainerView = window.location.search.includes('view=trainer_portal');
+    const trainerToken = sessionStorage.getItem('nagah_trainer_portal_token') || localStorage.getItem('nagah_trainer_portal_token');
+    const staffToken = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token') || localStorage.getItem('token');
+    token = isTrainerView && trainerToken ? trainerToken : (staffToken || trainerToken);
     const userStr = sessionStorage.getItem('success_v7_user') || localStorage.getItem('success_v7_user');
     if (userStr) {
       try {
@@ -834,17 +837,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(examData)
     }),
-  createFullExam: (data: { exam: Partial<Exam>; questions: any[] }) =>
+  createFullExam: (data: { exam: Partial<Exam> & { language?: 'ar' | 'en' }; questions: any[] }) =>
     request<{ success: boolean; exam: Exam; questionsCount: number }>('/exams/create-full', {
       method: 'POST',
       body: JSON.stringify(data)
     }),
-  extractExamQuestionsWithAI: (data: { imageBase64?: string; mimeType?: string; textPrompt?: string; courseName?: string }) =>
+  extractExamQuestionsWithAI: (data: {
+    imageBase64?: string;
+    mimeType?: string;
+    textPrompt?: string;
+    courseName?: string;
+    targetLanguage?: 'auto' | 'ar' | 'en';
+    extractedText?: string;
+    pageImages?: string[];
+  }) =>
     request<{
       success: boolean;
       data: {
         title: string;
         subject?: string;
+        language?: 'ar' | 'en';
         suggestedDurationMinutes: number;
         totalMarks: number;
         passingMarks: number;

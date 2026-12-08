@@ -20,7 +20,8 @@ import {
   GraduationCap,
   MessageCircle,
   Sliders,
-  ScanLine
+  ScanLine,
+  Video
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useCenter } from '../context/CenterContext';

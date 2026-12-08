@@ -145,7 +145,7 @@ const AppContent: React.FC = () => {
     if (pathname && !view) {
       if (['student', 'student-portal', 'student_portal', 'students'].includes(pathname)) view = 'student-portal';
       else if (['parent', 'parent-portal', 'parent_portal', 'parents'].includes(pathname)) view = 'parent-portal';
-      else if (['trainer', 'trainer-portal', 'trainer_portal', 'trainers'].includes(pathname)) view = 'trainer-portal';
+      else if (['trainer', 'trainer-portal', 'trainer_portal', 'trainers', 'teacher', 'teacher-portal', 'teacher_portal'].includes(pathname)) view = 'trainer-portal';
       else if (['kiosk', 'lab', 'student-kiosk', 'student_kiosk'].includes(pathname)) view = 'kiosk';
       else if (['exam', 'interactive-exam', 'exams'].includes(pathname)) view = 'interactive-exam';
       else if (['login', 'signin', 'auth', 'admin'].includes(pathname)) view = 'login';
@@ -181,7 +181,7 @@ const AppContent: React.FC = () => {
     if (searchParams.get('role') === 'student' || searchParams.get('student') === 'true') {
       return { tab: 'student_portal', taskId };
     }
-    if (searchParams.get('role') === 'trainer' || searchParams.get('trainer') === 'true') {
+    if (searchParams.get('role') === 'trainer' || searchParams.get('trainer') === 'true' || searchParams.get('role') === 'teacher' || searchParams.get('teacher') === 'true') {
       return { tab: 'trainer_portal', taskId };
     }
     if (searchParams.get('role') === 'parent' || searchParams.get('parent') === 'true') {
@@ -283,7 +283,10 @@ const AppContent: React.FC = () => {
       case 'trainer':
       case 'trainer-portal':
       case 'trainer_portal':
-        return <PublicTrainerPortalView onBack={() => setActiveTab('public_home')} />;
+      case 'teacher':
+      case 'teacher-portal':
+      case 'teacher_portal':
+        return <PublicTrainerPortalView standalone={true} />;
       case 'verify_document':
         return <PublicVerificationView onBack={() => { window.location.href = window.location.origin; }} />;
       default:

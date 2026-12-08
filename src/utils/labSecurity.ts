@@ -100,3 +100,19 @@ export function verifyStudentLabEntryAllowed(branchId?: string): { allowed: bool
     reasonArabic: '🔒 المعمل مغلق حالياً بقرار المحاضر المشرف. لا يمكن الدخول أو بدء الأنشطة حتى يقوم المدرب بفتح المعمل.'
   };
 }
+
+/**
+ * Returns Bearer authorization headers for authenticated staff endpoints
+ */
+export function getStaffAuthHeaders(withJson: boolean = false): Record<string, string> {
+  const token =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('token')
+      : null;
+  return {
+    ...(withJson ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+}

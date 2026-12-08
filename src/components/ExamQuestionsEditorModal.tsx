@@ -46,7 +46,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
 
   // Question Form State (for adding or editing)
   const [questionText, setQuestionText] = useState('');
-  const [questionType, setQuestionType] = useState<'mcq' | 'true_false' | 'short_answer'>('mcq');
+  const [questionType, setQuestionType] = useState<'mcq' | 'true_false' | 'fill_blanks' | 'short_answer'>('mcq');
   const [options, setOptions] = useState<string[]>(['', '', '', '']);
   const [correctAnswer, setCorrectAnswer] = useState('');
   const [explanation, setExplanation] = useState('');
@@ -451,18 +451,24 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
                       const newType = e.target.value as any;
                       setQuestionType(newType);
                       if (newType === 'true_false') {
-                        setOptions(['صح', 'خطأ']);
-                        setCorrectAnswer('صح');
+                        const isEn = /[a-zA-Z]{4,}/.test(questionText || examTitle);
+                        const tfOpts = isEn ? ['True', 'False'] : ['صح', 'خطأ'];
+                        setOptions(tfOpts);
+                        setCorrectAnswer(tfOpts[0]);
                       } else if (newType === 'mcq') {
                         setOptions(['', '', '', '']);
+                        setCorrectAnswer('');
+                      } else {
+                        setOptions([]);
                         setCorrectAnswer('');
                       }
                     }}
                     className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-bold"
                   >
-                    <option value="mcq">اختيار من متعدد (MCQ)</option>
-                    <option value="true_false">صواب أو خطأ (صح/خطأ)</option>
-                    <option value="short_answer">سؤال مقالي / قصير</option>
+                    <option value="mcq">اختيار من متعدد (Choose / MCQ)</option>
+                    <option value="true_false">صواب أو خطأ (True / False)</option>
+                    <option value="fill_blanks">أكمل الفراغات (Complete)</option>
+                    <option value="short_answer">سؤال مقالي / أجب (Answer)</option>
                   </select>
                 </div>
 
@@ -519,45 +525,59 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
             {/* True/False Selection */}
             {questionType === 'true_false' && (
               <div className="space-y-2 pt-2">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  الإجابة الصحيحة للعبارة:
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    الإجابة الصحيحة للعبارة:
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const isCurrentlyEn = options[0] === 'True';
+                      const nextOpts = isCurrentlyEn ? ['صح', 'خطأ'] : ['True', 'False'];
+                      setOptions(nextOpts);
+                      setCorrectAnswer(nextOpts[0]);
+                    }}
+                    className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    {options[0] === 'True' ? 'تبديل إلى عربي (صح / خطأ)' : 'Switch to English (True / False)'}
+                  </button>
+                </div>
                 <div className="flex items-center gap-4">
                   <label className="flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer text-xs font-bold">
                     <input
                       type="radio"
                       name="tf_answer"
-                      value="صح"
-                      checked={correctAnswer === 'صح'}
-                      onChange={() => setCorrectAnswer('صح')}
+                      value={options[0] || 'صح'}
+                      checked={correctAnswer === (options[0] || 'صح')}
+                      onChange={() => setCorrectAnswer(options[0] || 'صح')}
                       className="text-emerald-600"
                     />
-                    <span>صح (True)</span>
+                    <span>{options[0] || 'صح'}</span>
                   </label>
                   <label className="flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer text-xs font-bold">
                     <input
                       type="radio"
                       name="tf_answer"
-                      value="خطأ"
-                      checked={correctAnswer === 'خطأ'}
-                      onChange={() => setCorrectAnswer('خطأ')}
+                      value={options[1] || 'خطأ'}
+                      checked={correctAnswer === (options[1] || 'خطأ')}
+                      onChange={() => setCorrectAnswer(options[1] || 'خطأ')}
                       className="text-red-600"
                     />
-                    <span>خطأ (False)</span>
+                    <span>{options[1] || 'خطأ'}</span>
                   </label>
                 </div>
               </div>
             )}
 
-            {/* Short Answer Exact Target */}
-            {questionType === 'short_answer' && (
+            {/* Short Answer / Fill Blanks Exact Target */}
+            {(questionType === 'short_answer' || questionType === 'fill_blanks') && (
               <div className="space-y-1 pt-1">
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  الإجابة النموذجية أو الكلمات المفتاحية:
+                  {questionType === 'fill_blanks' ? 'الكلمة الناقصة / الإجابة النموذجية (افصل البدائل بـ |):' : 'الإجابة النموذجية أو الكلمات المفتاحية:'}
                 </label>
                 <input
                   type="text"
-                  placeholder="مثال: <p> أو المحول أو Switch"
+                  placeholder={questionType === 'fill_blanks' ? 'مثال: Switch | المحول' : 'مثال: <p> أو إجابة نموذجية واضحة'}
                   value={correctAnswer}
                   onChange={e => setCorrectAnswer(e.target.value)}
                   className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold"
@@ -650,6 +670,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 dark:bg-slate-750 text-slate-700 dark:text-slate-300">
                           {q.questionType === 'mcq' && 'اختيار من متعدد 🔘'}
                           {q.questionType === 'true_false' && 'صواب أو خطأ ⚖️'}
+                          {q.questionType === 'fill_blanks' && 'أكمل الفراغات ✍️'}
                           {q.questionType === 'short_answer' && 'سؤال مقالي / قصير 📝'}
                           {q.questionType === 'coding' && 'تحدي عملي 💻'}
                         </span>

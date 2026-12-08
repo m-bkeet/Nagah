@@ -22,6 +22,7 @@ import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { useCenter } from '../context/CenterContext';
 import { useTheme } from '../context/ThemeContext';
 import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
+import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
 
 interface PublicHomeViewProps {
   onNavigate: (view: string) => void;
@@ -35,6 +36,8 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState(false);
+  const [showTrainerPasscodeModal, setShowTrainerPasscodeModal] = useState(false);
+  const [pendingPortalRoute, setPendingPortalRoute] = useState<'login' | 'trainer_portal'>('login');
 
   // Issue report form state
   const [issueName, setIssueName] = useState('');
@@ -87,10 +90,20 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
     }
     setIsSubmitting(true);
     try {
-      setSubmittedSuccess(true);
-      showToast('تم إرسال بلاغك بنجاح وسيتواصل معك الدعم الفني فوراً', 'success');
-    } catch (e) {
-      showToast('حدث خطأ أثناء الإرسال', 'error');
+      const res = await fetch('/api/support/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: issueName, phone: issuePhone, issueType, details: issueDetails })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSubmittedSuccess(true);
+        showToast('تم إرسال بلاغك بنجاح وسيتواصل معك الدعم الفني فوراً', 'success');
+      } else {
+        throw new Error(data.error || 'فشل إرسال البلاغ');
+      }
+    } catch (e: any) {
+      showToast(e.message || 'حدث خطأ أثناء الإرسال', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -167,8 +180,8 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
           </div>
         </div>
 
-        {/* 4 Core Balanced Cards Grid - Perfectly Fits Viewport */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 flex-1 items-stretch overflow-hidden">
+        {/* 5 Core Balanced Cards Grid - Perfectly Fits Viewport */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3 flex-1 items-stretch overflow-hidden">
           
           {/* Card 1: بوابة المتدرب */}
           <div className="group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
@@ -226,7 +239,41 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
             </button>
           </div>
 
-          {/* Card 3: تسجيل طالب جديد */}
+          {/* Card 3: بوابة المدرب */}
+          <div className="group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform">
+                  <Laptop className="w-5 h-5" />
+                </div>
+                <span className="text-[10px] font-black bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                  بوابة المحاضرين
+                </span>
+              </div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                بوابة المدرب 👨‍🏫
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
+                تسجيل الحضور، استعراض المجموعات، إدارة الاختبارات، ورفع المحاضرات برقم سري وكود المدرب.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                if (sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true') {
+                  onNavigate('trainer_portal');
+                } else {
+                  setShowTrainerPasscodeModal(true);
+                }
+              }}
+              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-black text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>دخول بوابة المدرب</span>
+              <ArrowRight className="w-3 h-3 rotate-180" />
+            </button>
+          </div>
+
+          {/* Card 4: تسجيل طالب جديد */}
           <div className="group relative bg-white dark:bg-slate-900 hover:bg-indigo-50/20 dark:hover:bg-slate-850 border border-indigo-400/40 dark:border-indigo-500/30 hover:border-indigo-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -311,6 +358,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 if (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true') {
                   onNavigate('login');
                 } else {
+                  setPendingPortalRoute('login');
                   setShowAdminPasscodeModal(true);
                 }
               }}
@@ -526,7 +574,17 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         onClose={() => setShowAdminPasscodeModal(false)}
         onSuccess={() => {
           setShowAdminPasscodeModal(false);
-          onNavigate('login');
+          onNavigate(pendingPortalRoute);
+        }}
+      />
+
+      {/* Trainer Portal Passcode Protection Modal */}
+      <TrainerPasscodeModal
+        isOpen={showTrainerPasscodeModal}
+        onClose={() => setShowTrainerPasscodeModal(false)}
+        onSuccess={() => {
+          setShowTrainerPasscodeModal(false);
+          onNavigate('trainer_portal');
         }}
       />
     </div>

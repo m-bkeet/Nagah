@@ -631,9 +631,19 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
     setIsGenerating(true);
     try {
+      const token =
+        typeof window !== 'undefined'
+          ? sessionStorage.getItem('nagah_trainer_portal_token') ||
+            localStorage.getItem('nagah_trainer_portal_token') ||
+            sessionStorage.getItem('success_v7_token') ||
+            localStorage.getItem('success_v7_token')
+          : null;
       const res = await fetch('/api/trainer/generate-kahoot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           topic: aiTopic.trim(),
           grade: aiGrade,

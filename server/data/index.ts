@@ -31,7 +31,8 @@ import {
   DeviceCommand,
   ComputerLab,
   InteractiveSession,
-  TraineeScreenshot
+  TraineeScreenshot,
+  AssignmentTask
 } from '../../src/types';
 
 function createRepo<T extends { id: string }>(key: string) {

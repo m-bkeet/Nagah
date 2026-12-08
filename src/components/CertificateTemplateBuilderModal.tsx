@@ -89,6 +89,46 @@ const PRESET_BACKGROUNDS = [
         <circle cx="500" cy="353" r="140" fill="none" stroke="#1e3a8a" stroke-width="1" opacity="0.04" stroke-dasharray="5,5"/>
       </svg>
     `)}`
+  },
+  {
+    id: 'imperial_crimson_gold',
+    name: 'الوسام القرمزي الملكي (Imperial Ruby)',
+    theme: 'imperial_ruby',
+    primaryColor: '#881337',
+    accentColor: '#d97706',
+    dataUri: `data:image/svg+xml;utf8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="707" viewBox="0 0 1000 707">
+        <rect width="1000" height="707" fill="#fff9fa"/>
+        <rect x="24" y="24" width="952" height="659" fill="none" stroke="#881337" stroke-width="8"/>
+        <rect x="38" y="38" width="924" height="631" fill="none" stroke="#d97706" stroke-width="2"/>
+        <rect x="46" y="46" width="908" height="615" fill="none" stroke="#be123c" stroke-width="1" stroke-dasharray="6,3" opacity="0.7"/>
+        <circle cx="500" cy="353" r="155" fill="none" stroke="#881337" stroke-width="1" opacity="0.05"/>
+        <polygon points="24,24 80,24 24,80" fill="#d97706" opacity="0.85"/>
+        <polygon points="976,24 920,24 976,80" fill="#d97706" opacity="0.85"/>
+        <polygon points="24,683 80,683 24,627" fill="#d97706" opacity="0.85"/>
+        <polygon points="976,683 920,683 976,627" fill="#d97706" opacity="0.85"/>
+      </svg>
+    `)}`
+  },
+  {
+    id: 'andalusian_teal_gold',
+    name: 'الفيروزي الأندلسي المذهب (Andalusian Teal)',
+    theme: 'andalusian_teal',
+    primaryColor: '#134e4a',
+    accentColor: '#d97706',
+    dataUri: `data:image/svg+xml;utf8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="707" viewBox="0 0 1000 707">
+        <rect width="1000" height="707" fill="#f3fbfa"/>
+        <rect x="26" y="26" width="948" height="655" rx="18" fill="none" stroke="#0f766e" stroke-width="6"/>
+        <rect x="38" y="38" width="924" height="631" rx="14" fill="none" stroke="#d97706" stroke-width="2"/>
+        <rect x="46" y="46" width="908" height="615" rx="10" fill="none" stroke="#14b8a6" stroke-width="1" opacity="0.65"/>
+        <circle cx="500" cy="353" r="170" fill="none" stroke="#0f766e" stroke-width="1" opacity="0.05" stroke-dasharray="4,4"/>
+        <circle cx="60" cy="60" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
+        <circle cx="940" cy="60" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
+        <circle cx="60" cy="647" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
+        <circle cx="940" cy="647" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
+      </svg>
+    `)}`
   }
 ];
 

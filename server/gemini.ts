@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { detectCurriculum, getOfficialLessonsForGrade, MOE_CURRICULA } from '../src/domain/curriculumRegistry';
+import { extractTextFromPdfBuffer, parseExamTextIntoQuestions } from './pdfExamParser';
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -18,9 +19,9 @@ function getAI(): GoogleGenAI {
 }
 
 export const GEMINI_MODEL_CASCADE = [
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
-  'gemini-flash-latest'
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+  'gemini-4-neon'
 ];
 
 interface CachedTTSItem {
@@ -444,13 +445,17 @@ export async function generateWithModelCascade(params: {
 }): Promise<{ text: string | null; modelUsed: string | null }> {
   totalAiRequests++;
   let extractedPrompt = '';
+  let hasMedia = false;
   try {
-    if (params.contents && params.contents[0]?.parts && params.contents[0].parts[0]?.text) {
-      extractedPrompt = params.contents[0].parts[0].text;
+    const partsArr = params.contents?.[0]?.parts || [];
+    hasMedia = partsArr.some((p: any) => Boolean(p?.inlineData));
+    const textPart = partsArr.find((p: any) => typeof p?.text === 'string' && p.text.trim().length > 0);
+    if (textPart) {
+      extractedPrompt = textPart.text;
     }
   } catch (e) {}
 
-  const cacheKey = extractedPrompt.trim();
+  const cacheKey = hasMedia ? '' : extractedPrompt.trim();
   if (cacheKey && textGenCache.has(cacheKey)) {
     cachedAiHits++;
     const hit = textGenCache.get(cacheKey)!;
@@ -510,6 +515,7 @@ export interface ExtractedQuestion {
 export interface ExtractedExamData {
   title: string;
   subject?: string;
+  language?: 'ar' | 'en';
   suggestedDurationMinutes: number;
   totalMarks: number;
   passingMarks: number;
@@ -521,68 +527,113 @@ export async function extractExamFromMediaOrText(params: {
   imageBase64?: string;
   mimeType?: string;
   textPrompt?: string;
+  extractedText?: string;
+  pageImages?: string[];
   courseName?: string;
-  targetLanguage?: 'ar' | 'en';
+  targetLanguage?: 'auto' | 'ar' | 'en';
 }): Promise<ExtractedExamData> {
   const parts: any[] = [];
-  const lang = params.targetLanguage || 'ar';
-  const langName = lang === 'ar' ? 'اللغة العربية' : 'English Language';
+  const langPref = params.targetLanguage || 'auto';
+  const langInstruction =
+    langPref === 'en'
+      ? 'English Language (keep English questions and options strictly in English, use ["True", "False"] for True/False).'
+      : langPref === 'ar'
+      ? 'اللغة العربية (استخدم ["صح", "خطأ"] لأسئلة الصواب والخطأ).'
+      : 'Detect the exact original language of the uploaded paper/PDF automatically (if the exam is in English or Languages, keep EVERYTHING in English and use ["True", "False"]; if in Arabic, keep EVERYTHING in Arabic and use ["صح", "خطأ"]).';
 
   // Clean base64 if it has data URL prefix and detect PDF or Image mimeType
+  let hasUploadedMedia = false;
+  let isPdfUpload = false;
+  let pdfExtractedText = (params.extractedText || '').trim();
+
   if (params.imageBase64) {
+    const rawStr = params.imageBase64.trim();
+    const cleanBase64 = rawStr.replace(/^data:[^;]+;base64,/, '').trim();
     let detectedMime = params.mimeType || 'image/jpeg';
-    if (params.imageBase64.includes('data:application/pdf') || params.imageBase64.startsWith('JVBERi0') || params.imageBase64.includes(';base64,JVBERi0')) {
+    if (
+      rawStr.includes('data:application/pdf') ||
+      detectedMime === 'application/pdf' ||
+      cleanBase64.startsWith('JVBERi0')
+    ) {
       detectedMime = 'application/pdf';
-    } else if (params.imageBase64.includes('data:image/png')) {
+      isPdfUpload = true;
+    } else if (rawStr.includes('data:image/png')) {
       detectedMime = 'image/png';
-    } else if (params.imageBase64.includes('data:image/webp')) {
+    } else if (rawStr.includes('data:image/webp')) {
       detectedMime = 'image/webp';
     }
 
-    const cleanBase64 = params.imageBase64.replace(/^data:[^;]+;base64,/, '').trim();
     if (cleanBase64.length > 0) {
-      parts.push({
-        inlineData: {
-          data: cleanBase64,
-          mimeType: detectedMime
+      hasUploadedMedia = true;
+      // Extract real text from PDF buffer natively (works both for text-PDFs & feeds Gemini extra context)
+      if (isPdfUpload && !pdfExtractedText) {
+        try {
+          const pdfBuffer = Buffer.from(cleanBase64, 'base64');
+          const parsedPdf = await extractTextFromPdfBuffer(pdfBuffer);
+          if (parsedPdf?.fullText) {
+            pdfExtractedText = parsedPdf.fullText.trim();
+          }
+        } catch (pdfErr: any) {
+          console.warn('PDF native text extraction warning:', pdfErr?.message || pdfErr);
         }
-      });
+      }
+
+      // Attach PDF or image inlineData (if rendered pageImages exist and PDF text was empty, also attach page images for Vision!)
+      if (isPdfUpload && Array.isArray(params.pageImages) && params.pageImages.length > 0 && pdfExtractedText.length < 30) {
+        for (const imgUrl of params.pageImages.slice(0, 6)) {
+          const imgB64 = String(imgUrl).replace(/^data:[^;]+;base64,/, '').trim();
+          if (imgB64) {
+            parts.push({
+              inlineData: {
+                data: imgB64,
+                mimeType: 'image/jpeg'
+              }
+            });
+          }
+        }
+      } else {
+        parts.push({
+          inlineData: {
+            data: cleanBase64,
+            mimeType: detectedMime
+          }
+        });
+      }
     }
   }
 
-  const prompt = `أنت خبير تربوي ومستشار امتحانات متقدم في "مركز النجاح للتدريب والاستشارات".
-مهمتك الأساسية هي قراءة وتحليل ورقة أو صورة أو ملف PDF للاختبار المرفق بدقة فائقة:
-1. إذا كانت الصورة/الملف المرفق يحتوي على أسئلة موجودة بالفعل، قم باستخراج جميع الأسئلة الواردة حرفياً بنفس نصوصها وخياراتها كما هي في الورقة، وحدد الإجابة النموذجية الصحيحة لكل سؤال مع شرح موجز.
-2. إذا كان المرفق يحتوي على درس أو ملخص أو تعليمات، قم بصياغة اختبار تفاعلي عالي الجودة يقيس استيعاب المفاهيم.
-3. يجب أن تكون لغة الاختبار ${langName}.
+  const combinedTextContext = [pdfExtractedText, params.textPrompt].filter(Boolean).join('\n\n').trim();
 
-${params.courseName ? `الدورة / المادة التدريبية المستهدفة: ${params.courseName}` : ''}
-${params.textPrompt ? `ملاحظات أو توجيهات إضافية: ${params.textPrompt}` : ''}
+  const prompt = `You are a precision academic exam digitizer for "Nagah Training Center".
+Analyze the attached exam paper / PDF / image (or extracted text) and extract ALL questions faithfully into structured JSON:
 
-أنواع الأسئلة المدعومة:
-- 'mcq': اختيار من متعدد (4 خيارات واضحة مع تحديد الخيار الصحيح بدقة في correctAnswer).
-- 'true_false': صواب أو خطأ (الخيارات: ["صح", "خطأ"]).
-- 'fill_blanks': أكمل الفراغات أو سؤال قصير.
-- 'short_answer': سؤال مقالي أو إجابة قصيرة.
+CRITICAL RULES:
+1. Extract EVERY question verbatim as written in the attached document/PDF — do NOT translate, omit, or invent unrelated questions when real questions exist in the document.
+2. Language handling: ${langInstruction}
+   Set top-level "language" to "en" if the questions are primarily in English, otherwise "ar".
+3. Supported question types (map the paper's sections accurately):
+   - "true_false" (True & False / Put (✓) or (✗) / صواب أم خطأ):
+     * For English exams: options MUST be ["True", "False"] and correctAnswer MUST be exactly "True" or "False".
+     * For Arabic exams: options MUST be ["صح", "خطأ"] and correctAnswer MUST be exactly "صح" or "خطأ".
+   - "mcq" (Choose the correct answer / Multiple Choice / اختر):
+     * Extract all choices (3 or 4 options) into "options" and set "correctAnswer" to the EXACT matching option text.
+   - "fill_blanks" (Complete the following sentences / Complete from the box / أكمل):
+     * Keep blanks represented clearly as "_____" in "questionText".
+     * If the exam provides a Word Bank / word box for that Complete section, put the word bank choices inside "options"; otherwise leave "options": [].
+     * Set "correctAnswer" to the exact missing word/phrase (if multiple blanks in one item, separate with " | ").
+   - "short_answer" (Answer the following questions / Explain / Why / How / Write / أسئلة مقالية):
+     * Set "options": [].
+     * Set "correctAnswer" to a clear, accurate model answer expected from students.
+4. Distribute or preserve "marks" fairly so their sum matches "totalMarks".
+${params.courseName ? `Target Course / Grade: ${params.courseName}` : ''}
+${params.textPrompt ? `Teacher Notes / Text: ${params.textPrompt}` : ''}
+${pdfExtractedText ? `\n--- EXTRACTED PDF TEXT FOR HIGH PRECISION ---\n${pdfExtractedText.slice(0, 24000)}\n--- END EXTRACTED PDF TEXT ---` : ''}
 
-يرجى إخراج البيانات بتنسيق JSON حصراً:
-1. عنوان الاختبار المقترح (title) - مستوحى من محتوى الورقة/الصورة.
-2. المادة أو الدورة (subject)
-3. المدة المقترحة بالدقائق (suggestedDurationMinutes) - رقم
-4. الدرجة الكلية (totalMarks) ودرجة النجاح (passingMarks) - أرقام
-5. قائمة الأسئلة (questions) ككائنات تحتوي على:
-   - questionNumber: رقم السؤال
-   - questionType: نوع السؤال (mcq, true_false, fill_blanks, short_answer)
-   - questionText: نص السؤال بدقة كما ورد في الورقة
-   - options: مصفوفة الخيارات (لأسئلة الاختيار من متعدد والصواب والخطأ)
-   - correctAnswer: الإجابة النموذجية الصحيحة المطابقة لأحد الخيارات
-   - explanation: شرح موجز لسبب صحة الإجابة
-   - marks: درجة السؤال (مثلاً 5، 10، 20)
-   - difficulty: 'easy', 'medium', 'hard'
-6. ملخص محتوى الاختبار (summary)`;
+Output strictly valid JSON matching the schema.`;
 
   parts.push({ text: prompt });
 
+  let lastExtractionError: string | null = null;
   if (process.env.GEMINI_API_KEY) {
     try {
       const { text } = await generateWithModelCascade({
@@ -599,6 +650,7 @@ ${params.textPrompt ? `ملاحظات أو توجيهات إضافية: ${params
             properties: {
               title: { type: Type.STRING },
               subject: { type: Type.STRING },
+              language: { type: Type.STRING, enum: ['ar', 'en'] },
               suggestedDurationMinutes: { type: Type.NUMBER },
               totalMarks: { type: Type.NUMBER },
               passingMarks: { type: Type.NUMBER },
@@ -614,10 +666,6 @@ ${params.textPrompt ? `ملاحظات أو توجيهات إضافية: ${params
                     options: {
                       type: Type.ARRAY,
                       items: { type: Type.STRING }
-                    },
-                    matchingPairs: {
-                      type: Type.OBJECT,
-                      additionalProperties: { type: Type.STRING }
                     },
                     correctAnswer: { type: Type.STRING },
                     explanation: { type: Type.STRING },
@@ -642,8 +690,36 @@ ${params.textPrompt ? `ملاحظات أو توجيهات إضافية: ${params
         }
       }
     } catch (apiError: any) {
-      console.warn('Gemini API generateContent notice, utilizing smart educational fallback engine:', apiError?.message);
+      lastExtractionError = apiError?.message || 'AI extraction failed';
+      console.warn('Gemini API exam extraction error:', lastExtractionError);
     }
+  }
+
+  // Fallback to deterministic PDF / text exam parser whenever readable text exists
+  if (combinedTextContext.length >= 15) {
+    const parsedFromText = parseExamTextIntoQuestions(combinedTextContext, {
+      courseName: params.courseName,
+      targetLanguage: langPref
+    });
+    if (parsedFromText && parsedFromText.questions.length > 0) {
+      return parsedFromText;
+    }
+  }
+
+  // If the teacher uploaded a scanned/image-only PDF or photo without readable text and no Vision API key
+  if (hasUploadedMedia) {
+    if (isPdfUpload && pdfExtractedText.length < 15) {
+      throw new Error(
+        process.env.GEMINI_API_KEY
+          ? `ملف الـ PDF المرفق يبدو كصور ممسوحة ضوئياً (${lastExtractionError || 'تعذر قراءة النصوص'}). يرجى التأكد من وضوح الصفحات أو استخدام ملف PDF نصي.`
+          : 'ملف الـ PDF المرفق عبارة عن صور ممسوحة ضوئياً (بدون نص قابل للنسخ)، بينما مفتاح تحليل الصور بالذكاء الاصطناعي غير مفعّل حالياً على الخادم. يمكنك رفع ملف PDF نصي (Word / PDF أصلي) أو لصق نص الأسئلة في خانة التوجيهات وسيتم تحويله فوراً.'
+      );
+    }
+    throw new Error(
+      process.env.GEMINI_API_KEY
+        ? `تعذر قراءة أو تحليل الملف المرفق (${lastExtractionError || 'تأكد من وضوح ملف PDF أو الصورة'}). يرجى إعادة المحاولة.`
+        : 'مفتاح الذكاء الاصطناعي (GEMINI_API_KEY) غير مفعّل على الخادم لتحليل الصور حالياً، لكن يمكنك رفع ملف PDF نصي أو لصق نص الأسئلة وسيتم تحويله فوراً.'
+    );
   }
 
   // Authentic Egyptian Ministry of Education ICT Curriculum Engine
@@ -995,6 +1071,128 @@ ${params.textPrompt ? `ملاحظات أو توجيهات إضافية: ${params
       }
     ]
   };
+}
+
+export interface OpenAnswerEvalItem {
+  questionId: string;
+  questionType: string;
+  questionText: string;
+  modelAnswer: string;
+  studentAnswer: string;
+  maxMarks: number;
+}
+
+export interface OpenAnswerEvalResult {
+  questionId: string;
+  isCorrect: boolean;
+  marksEarned: number;
+  feedback?: string;
+}
+
+// Smart semantic batch evaluator for open/essay ("Answer") and "Complete" questions
+export async function evaluateOpenExamAnswersWithAI(
+  items: OpenAnswerEvalItem[]
+): Promise<Record<string, OpenAnswerEvalResult>> {
+  const results: Record<string, OpenAnswerEvalResult> = {};
+  if (!items || items.length === 0) return results;
+
+  // Deterministic keyword/phrase baseline first
+  const tokenize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 2 && !['the', 'and', 'for', 'are', 'is', 'in', 'on', 'to', 'of', 'a', 'an', 'من', 'في', 'على', 'عن', 'إلى', 'أو'].includes(w));
+
+  for (const item of items) {
+    const stu = (item.studentAnswer || '').trim();
+    const mod = (item.modelAnswer || '').trim();
+    if (!stu) {
+      results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
+      continue;
+    }
+    const alternatives = mod.split(/\s*[|/]\s*/).filter(Boolean);
+    const normStu = stu.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const exactAlt = alternatives.some(alt => {
+      const normAlt = alt.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      return normAlt.length > 0 && (normStu === normAlt || normStu.includes(normAlt) || (normStu.length >= 3 && normAlt.includes(normStu)));
+    });
+    if (exactAlt) {
+      results[item.questionId] = { questionId: item.questionId, isCorrect: true, marksEarned: item.maxMarks };
+      continue;
+    }
+    const modTokens = tokenize(mod);
+    const stuTokens = new Set(tokenize(stu));
+    if (modTokens.length > 0) {
+      const matched = modTokens.filter(t => stuTokens.has(t)).length;
+      const ratio = matched / modTokens.length;
+      if (ratio >= 0.65) {
+        results[item.questionId] = { questionId: item.questionId, isCorrect: true, marksEarned: item.maxMarks };
+      } else if (ratio >= 0.35 && item.questionType === 'short_answer') {
+        results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: Math.round(item.maxMarks * 0.5) };
+      } else {
+        results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
+      }
+    } else {
+      results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
+    }
+  }
+
+  // Try semantic grading via Gemini when API key is configured for non-exact answers
+  const pendingForAI = items.filter(it => it.studentAnswer.trim().length > 0 && results[it.questionId]?.marksEarned < it.maxMarks);
+  if (pendingForAI.length > 0 && process.env.GEMINI_API_KEY) {
+    try {
+      const { text } = await generateWithModelCascade({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Grade these student exam answers fairly based on meaning and correctness against the model answer. Accept minor spelling/grammar variations if the meaning is right.\nItems:\n${JSON.stringify(pendingForAI)}`
+              }
+            ]
+          }
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                questionId: { type: Type.STRING },
+                marksEarned: { type: Type.NUMBER },
+                isCorrect: { type: Type.BOOLEAN },
+                feedback: { type: Type.STRING }
+              },
+              required: ['questionId', 'marksEarned', 'isCorrect']
+            }
+          }
+        }
+      });
+      if (text) {
+        const parsed = JSON.parse(text.replace(/```json\s*|\s*```/g, '').trim());
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            const orig = pendingForAI.find(p => p.questionId === item.questionId);
+            if (orig) {
+              const clamped = Math.max(0, Math.min(orig.maxMarks, Math.round(Number(item.marksEarned) || 0)));
+              results[orig.questionId] = {
+                questionId: orig.questionId,
+                isCorrect: Boolean(item.isCorrect) || clamped >= orig.maxMarks * 0.7,
+                marksEarned: clamped,
+                feedback: item.feedback || ''
+              };
+            }
+          }
+        }
+      }
+    } catch {
+      // Keep baseline scores cleanly
+    }
+  }
+
+  return results;
 }
 
 export async function generateQuestionImage(params: {
@@ -2368,12 +2566,25 @@ export async function generateTrainerAdvancedExam(params: {
   const langName = lang === 'ar' ? 'اللغة العربية' : 'English Language';
 
   let hasUploadedDoc = false;
+  let pdfExtractedText = '';
   if (params.image) {
-    const mimeMatch = params.image.match(/^data:([^;]+);base64,/);
-    const mimeType = mimeMatch ? mimeMatch[1] : (params.image.startsWith('JVBERi0') ? 'application/pdf' : 'image/jpeg');
-    const cleanBase64 = params.image.replace(/^data:[^;]+;base64,/, '').trim();
+    const rawStr = params.image.trim();
+    const cleanBase64 = rawStr.replace(/^data:[^;]+;base64,/, '').trim();
+    const mimeMatch = rawStr.match(/^data:([^;]+);base64,/);
+    const mimeType =
+      rawStr.includes('application/pdf') || cleanBase64.startsWith('JVBERi0')
+        ? 'application/pdf'
+        : mimeMatch
+        ? mimeMatch[1]
+        : 'image/jpeg';
     if (cleanBase64.length > 0) {
       hasUploadedDoc = true;
+      if (mimeType === 'application/pdf') {
+        try {
+          const parsedPdf = await extractTextFromPdfBuffer(Buffer.from(cleanBase64, 'base64'));
+          if (parsedPdf?.fullText) pdfExtractedText = parsedPdf.fullText.trim();
+        } catch {}
+      }
       parts.push({
         inlineData: {
           data: cleanBase64,
@@ -2385,6 +2596,7 @@ export async function generateTrainerAdvancedExam(params: {
 
   const prompt = `أنت مصمم امتحانات وقياس تقييمي متقدم بالذكاء الاصطناعي في "مركز النجاح للتدريب والاستشارات".
 ${hasUploadedDoc ? `📄 تم إرفاق ملف كتاب مدرسي / ورقة أسئلة / مستند (PDF أو صورة). قم بقراءة وفحص كافة النصوص والفقرات والأسئلة والتمارين الواردة في المستند المرفق بدقة فائقة، وقم بصياغة واستخراج أسئلة الاختبار بناءً على المحتوى الحقيقي في الملف المرفق دون أي اختلاق.` : ''}
+${pdfExtractedText ? `\n--- نص PDF المستخرج ---\n${pdfExtractedText.slice(0, 18000)}\n--- نهاية النص ---` : ''}
 قم بإنشاء اختبار ذكي متكامل لطلاب ${params.grade} في مادة ${params.courseName} حول الموضوع: "${params.topic}".
 الصعوبة: ${params.difficulty}.
 عدد الأسئلة: ${numQuestions}.
@@ -2423,6 +2635,43 @@ ${hasUploadedDoc ? `📄 تم إرفاق ملف كتاب مدرسي / ورقة �
       }
     } catch (e: any) {
       console.warn('Gemini advanced exam generation warning:', e?.message);
+    }
+  }
+
+  // If a PDF with text was uploaded without Gemini key, parse real questions directly from PDF text
+  if (pdfExtractedText.length >= 15) {
+    const parsedFromPdf = parseExamTextIntoQuestions(pdfExtractedText, {
+      courseName: params.courseName,
+      targetLanguage: lang
+    });
+    if (parsedFromPdf && parsedFromPdf.questions.length > 0) {
+      return {
+        title: parsedFromPdf.title,
+        description: parsedFromPdf.summary,
+        grade: params.grade,
+        courseName: params.courseName,
+        totalMarks: parsedFromPdf.totalMarks,
+        durationMinutes: parsedFromPdf.suggestedDurationMinutes,
+        questions: parsedFromPdf.questions.map((q, idx) => {
+          const mappedType =
+            q.questionType === 'mcq'
+              ? 'multiple_choice'
+              : q.questionType === 'true_false'
+              ? 'true_false'
+              : 'short_answer';
+          const opts = q.options || [];
+          const ansIdx = opts.findIndex((o) => o === q.correctAnswer);
+          return {
+            id: `pdf-q-${Date.now()}-${idx}`,
+            type: mappedType,
+            question: q.questionText,
+            options: opts,
+            correctAnswer: ansIdx >= 0 ? ansIdx : q.correctAnswer,
+            explanation: q.explanation || '',
+            points: q.marks || 5
+          };
+        })
+      };
     }
   }
 

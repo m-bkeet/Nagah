@@ -390,12 +390,26 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     toastTimersRef.current.set(id, timer);
   }, []);
 
-  // Sync lab active state on branch change or custom event
+  // Sync lab active state with server status on branch change or custom event
   useEffect(() => {
     const updateLabState = () => {
       setIsTrainerLabActive(isTrainerSessionActive(activeBranchId));
     };
     updateLabState();
+
+    api.getLabStatus(activeBranchId === 'all' ? 'global' : activeBranchId)
+      .then((res) => {
+        if (res && typeof res.isOpen === 'boolean') {
+          setIsTrainerLabActive(res.isOpen);
+          setTrainerLabSessionState(
+            activeBranchId === 'all' ? 'global' : activeBranchId,
+            res.trainerName || 'المحاضر المشرف',
+            res.isOpen,
+            res.roomName || 'المعمل الرئيسي'
+          );
+        }
+      })
+      .catch(() => {});
 
     window.addEventListener('nagah_lab_session_changed', updateLabState);
     window.addEventListener('storage', updateLabState);

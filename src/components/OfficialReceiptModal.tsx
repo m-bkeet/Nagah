@@ -241,7 +241,7 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
 
   const handleDeleteReceipt = async () => {
     if (!payment?.id) return;
-    const confirmMsg = `هل أنت متأكد من حذف وإلغاء سند السداد رقم (${payment.receiptNumber || payment.id}) للطالب:\n"${displayStudentName}"\nبمبلغ ${payment.amount} ج.م؟\n\n⚠️ سيتم التراجع عن الدفعة وإعادة فتح استحقاق الطالب كغير مسدد.`;
+    const confirmMsg = `هل أنت متأكد من حذف وإلغاء سند السداد رقم (${payment.receiptNumber || payment.id}) للطالب:\n"${displayName}"\nبمبلغ ${payment.amount} ج.م؟\n\n⚠️ سيتم التراجع عن الدفعة وإعادة فتح استحقاق الطالب كغير مسدد.`;
     if (!window.confirm(confirmMsg)) return;
 
     try {

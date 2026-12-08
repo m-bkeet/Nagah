@@ -1,4 +1,3 @@
-import { adminDb, adminDiagInfo } from './firebaseAdmin';
 import {
   authMiddleware,
   requireAuth,
@@ -6,8 +5,11 @@ import {
   signSessionToken,
   createRateLimiter,
   STAFF_ROLES,
+  LAB_OPERATIONAL_ROLES,
   ADMIN_FINANCE_ROLES,
   isStaffUser,
+  isTraineeOwnedByTrainer,
+  isGroupOwnedByTrainer,
   requirePortalOrStaff,
   sanitizeTraineeDTO,
   runDataIntegrityAudit,
@@ -27,6 +29,7 @@ import {
 } from './data/index.ts';
 import {
   allocateNextTraineeCode,
+  loadCollectionFromFirestore,
   syncPointsDeltaToFirestore,
   syncTraineeDeltaToFirestore,
   syncTraineesBaseSnapshotToFirestore,
@@ -44,9 +47,11 @@ import path from 'path';
 import crypto from 'crypto';
 import { migrationRouter } from './migrationRoutes';
 import { db, hashPassword } from './db';
-import { extractExamFromMediaOrText, gradeHomeworkOrExamFromImage, generateWithModelCascade, generateGeminiSpeechAudio, designCertificateWithAI, generateTestCasesWithAI, autoGradeCodeWithAI, AIGradeScanResult, generateTrainerPresentation, generateTrainerAdvancedExam, generateKahootQuiz, evaluateAudioOrVoiceSummaryWithAI, AIVoiceEvaluationResult, generateAllInOneLessonPlan, structurePostLectureVoiceMemo } from './gemini';
+import { extractExamFromMediaOrText, evaluateOpenExamAnswersWithAI, gradeHomeworkOrExamFromImage, generateWithModelCascade, generateGeminiSpeechAudio, designCertificateWithAI, generateTestCasesWithAI, autoGradeCodeWithAI, AIGradeScanResult, generateTrainerPresentation, generateTrainerAdvancedExam, generateKahootQuiz, evaluateAudioOrVoiceSummaryWithAI, AIVoiceEvaluationResult, generateAllInOneLessonPlan, structurePostLectureVoiceMemo } from './gemini';
 import { detectCurriculum, getOfficialLessonsForGrade, MOE_CURRICULA } from '../src/domain/curriculumRegistry';
 import { languageLabRouter } from './languageLabRoutes';
+import { createTrainerPortalRouter } from './routes/trainerPortalRoutes';
+import { createAiRouter } from './routes/aiRoutes';
 import {
   Trainee,
   Trainer,
@@ -229,8 +234,46 @@ apiRouter.use((req, res, next) => {
 // Mount AI Language Lab sub-router
 apiRouter.use('/language-lab', languageLabRouter);
 
-// Mount Legacy Forensic Migration & Backup sub-router
-apiRouter.use('/migration', migrationRouter);
+// Mount Legacy Forensic Migration & Backup sub-router (Secured for Admin)
+apiRouter.use('/migration', requireRole(['super_admin', 'admin']), migrationRouter);
+
+// Support Tickets API for Login & Portal Help
+apiRouter.post('/support/tickets', async (req: Request, res: Response) => {
+  try {
+    const { name, phone, issueType, details } = req.body || {};
+    if (!name || !phone) {
+      return res.status(400).json({ success: false, error: 'الاسم ورقم الهاتف مطلوبان' });
+    }
+    const data = db.getData();
+    if (!Array.isArray(data.supportTickets)) data.supportTickets = [];
+    const newTicket = {
+      id: 'tkt-' + Date.now(),
+      name: String(name).trim(),
+      phone: String(phone).trim(),
+      issueType: issueType || 'other',
+      details: String(details || '').trim(),
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+    data.supportTickets.unshift(newTicket);
+    db.save();
+
+    try {
+      db.logAudit({
+        userId: 'system-support',
+        userName: name,
+        action: 'تقديم طلب دعم فني',
+        entity: 'الدعم الفني',
+        entityId: newTicket.id,
+        details: `طلب مساعدة من (${name}) - هاتف: ${phone} - نوع المشكلة: ${issueType}`
+      });
+    } catch {}
+
+    res.json({ success: true, ticket: newTicket, message: 'تم إرسال بلاغ الدعم الفني بنجاح' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'فشل حفظ طلب الدعم' });
+  }
+});
 
 // Normalize API URL trailing slashes for full compatibility across all frontend calls
 apiRouter.use((req, res, next) => {
@@ -396,6 +439,21 @@ apiRouter.post('/system/optimize-media', requireRole(['super_admin', 'admin']), 
   }
 });
 
+// Archive old pointTransactions (> 60 days) to local archive file without altering trainee balances
+apiRouter.post('/system/archive-points', requireRole(['super_admin', 'admin']), async (req: Request, res: Response) => {
+  try {
+    const days = Math.max(7, Number(req.body?.days) || 60);
+    const minActiveKeep = Math.max(100, Number(req.body?.minActiveKeep) || 800);
+    const result = db.archiveOldPointTransactions(days, minActiveKeep);
+    if (result.archivedCount > 0) {
+      await db.markCollectionsDirty(['pointTransactions']).catch(() => {});
+    }
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Center Settings API Endpoints (strip sensitive internal passcodes/tokens from public GET)
 apiRouter.get('/settings', (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -473,82 +531,6 @@ apiRouter.put('/settings', requireRole(['super_admin', 'admin', 'branch_manager'
     res.status(500).json({ error: err.message });
   }
 });
-
-async function getNextTraineeCodeFromFirestore(prefix: string): Promise<string> {
-  const cleanPrefix = (prefix || 'A').toUpperCase().trim();
-  const counterRef = adminDb.collection('counters').doc(`trainee_code_${cleanPrefix}`);
-
-  try {
-    return await adminDb.runTransaction(async (transaction) => {
-      const doc = await transaction.get(counterRef);
-      let nextNum: number;
-
-      if (doc.exists) {
-        const current = doc.data()?.currentValue || 100;
-        nextNum = current + 1;
-      } else {
-        // Find maximum existing number in Firestore trainees collection for this prefix
-        const snap = await adminDb.collection('trainees').get();
-        let maxNum = 0;
-        const regex = new RegExp(`^${cleanPrefix}(\\d+)$`, 'i');
-        snap.forEach(d => {
-          const code = d.data()?.code;
-          if (code) {
-            const m = code.trim().match(regex);
-            if (m) {
-              const num = parseInt(m[1], 10);
-              if (num > maxNum) maxNum = num;
-            }
-          }
-        });
-        nextNum = Math.max(maxNum, 100) + 1;
-      }
-
-      transaction.set(counterRef, {
-        prefix: cleanPrefix,
-        currentValue: nextNum,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-
-      const formattedCode = `${cleanPrefix}${String(nextNum).padStart(3, '0')}`;
-      console.log(`[TRAINEE_CODE_TRANSACTION] Generated atomic code ${formattedCode} for prefix ${cleanPrefix}`);
-      return formattedCode;
-    });
-  } catch (err) {
-    console.error('[TRAINEE_CODE_TRANSACTION] Error generating atomic code:', err);
-    return `${cleanPrefix}${Date.now().toString().slice(-4)}`;
-  }
-}
-
-async function runTraineeMigrationToFirestore() {
-  try {
-    const snap = await adminDb.collection('trainees').limit(5).get();
-    const localTrainees = db.getData().trainees || [];
-    if (snap.empty && localTrainees.length > 0) {
-      console.log(`[TRAINEE_MIGRATE] Firestore trainees collection is empty. Migrating ${localTrainees.length} trainees from database.json to Firestore...`);
-      const batchSize = 400;
-      for (let i = 0; i < localTrainees.length; i += batchSize) {
-        const batch = adminDb.batch();
-        const chunk = localTrainees.slice(i, i + batchSize);
-        for (const t of chunk) {
-          if (t && t.id) {
-            const ref = adminDb.collection('trainees').doc(t.id);
-            batch.set(ref, { ...t, migratedAt: new Date().toISOString() }, { merge: true });
-          }
-        }
-        await batch.commit();
-      }
-      console.log(`[TRAINEE_MIGRATE] Migration of ${localTrainees.length} trainees completed successfully.`);
-    } else {
-      console.log(`[TRAINEE_MIGRATE] Firestore already has trainees or local database is empty. Migration skipped.`);
-    }
-  } catch (err: any) {
-    console.warn('[TRAINEE_MIGRATE] Non-fatal notice during migration check:', err?.message || err);
-  }
-}
-
-// Automatic top-level execution disabled to prevent cold-start read queries and quota exhaustion
-// runTraineeMigrationToFirestore();
 
 apiRouter.post('/ai/tutor', async (req: Request, res: Response) => {
   const { question, imageBase64, studentLevel, studentName } = req.body;
@@ -709,7 +691,7 @@ function formatTime12h(time24?: string): string {
   if (hours === 0) hours = 12;
   return `${hours}:${minutes} ${period}`;
 }
-apiRouter.use(express.json({ limit: '20mb' }));
+apiRouter.use(express.json({ limit: '60mb' }));
 
 // Helper to get local IP address
 function getLocalIp(): string {
@@ -1220,6 +1202,28 @@ apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res:
   return res.json({ success: true, verified: true });
 });
 
+// Server-side rate-limited trainer portal passcode verification (distinct from admin passcode)
+apiRouter.post('/auth/verify-trainer-passcode', passcodeRateLimiter, (req: Request, res: Response) => {
+  const { passcode } = req.body || {};
+  if (!passcode || typeof passcode !== 'string') {
+    return res.status(400).json({ success: false, error: 'يرجى إدخال الرقم السري لبوابة المدرب' });
+  }
+  const normalizeDigits = (v: string) =>
+    v
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim();
+  const normalizedInput = normalizeDigits(passcode);
+  const expectedPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || '3030'));
+  const inputBuf = Buffer.from(normalizedInput);
+  const expectedBuf = Buffer.from(expectedPin);
+  const isMatch = inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
+  if (!isMatch) {
+    return res.status(401).json({ success: false, error: 'الرقم السري لبوابة المدرب غير صحيح!' });
+  }
+  return res.json({ success: true, verified: true });
+});
+
 apiRouter.get('/auth/users', requireRole(STAFF_ROLES), (_req: Request, res: Response) => {
   const users = (db.getData().users || []).map((u: any) => {
     const safe = { ...u };
@@ -1271,7 +1275,7 @@ apiRouter.post('/auth/users', requireRole(['super_admin', 'admin']), (req: Reque
   res.json({ success: true, user: newUser });
 });
 
-apiRouter.put('/auth/users/:id', (req: Request, res: Response) => {
+apiRouter.put('/auth/users/:id', requireRole(['super_admin', 'admin']), (req: Request, res: Response) => {
   const { id } = req.params;
   const user = db.getData().users.find(u => u.id === id);
   if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
@@ -1291,7 +1295,7 @@ apiRouter.put('/auth/users/:id', (req: Request, res: Response) => {
   res.json({ success: true, user });
 });
 
-apiRouter.delete('/auth/users/:id', (req: Request, res: Response) => {
+apiRouter.delete('/auth/users/:id', requireRole(['super_admin', 'admin']), (req: Request, res: Response) => {
   const { id } = req.params;
   const index = db.getData().users.findIndex(u => u.id === id);
   if (index === -1) return res.status(404).json({ error: 'المستخدم غير موجود' });
@@ -1325,7 +1329,7 @@ apiRouter.get('/branches', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/branches', async (req: Request, res: Response) => {
+apiRouter.post('/branches', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { name, code, address, phone, managerName } = req.body;
     if (!name || !code) return res.status(400).json({ success: false, error: 'اسم الفرع والكود مطلوبان' });
@@ -1340,7 +1344,7 @@ apiRouter.post('/branches', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.put('/branches/:id', async (req: Request, res: Response) => {
+apiRouter.put('/branches/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { name, code, address, phone, managerName, status } = req.body;
@@ -1356,7 +1360,7 @@ apiRouter.put('/branches/:id', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.delete('/branches/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/branches/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await BranchRepo.delete(id);
@@ -1364,7 +1368,7 @@ apiRouter.delete('/branches/:id', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/branches/:id/duplicate', async (req: Request, res: Response) => {
+apiRouter.post('/branches/:id/duplicate', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const branch = await BranchRepo.getById(id);
@@ -1530,16 +1534,18 @@ apiRouter.get('/trainees/:id', requireAuth, async (req: AuthenticatedRequest, re
   try {
     const { id } = req.params;
     const user = req.user!;
+    const trainee = await TraineeRepo.getById(id);
+    if (!trainee) return res.status(404).json({ success: false, error: 'المتدرب غير موجود' });
+
     if (!isStaffUser(req)) {
       const canAccess =
         (user.role === 'student' && (user.traineeId === id || user.id === id)) ||
-        (user.role === 'parent' && (user.traineeId === id || Boolean(user.allowedTraineeIds?.includes(id))));
+        (user.role === 'parent' && (user.traineeId === id || Boolean(user.allowedTraineeIds?.includes(id)))) ||
+        (user.role === 'trainer' && isTraineeOwnedByTrainer(user.trainerId || user.id, trainee, db.getData().groups));
       if (!canAccess) {
         return res.status(403).json({ success: false, error: '403 Forbidden: غير مصرح لك بعرض ملف هذا المتدرب' });
       }
     }
-    const trainee = await TraineeRepo.getById(id);
-    if (!trainee) return res.status(404).json({ success: false, error: 'المتدرب غير موجود' });
     
     // Collect all candidate identifiers for this trainee
     const traineeKeys = new Set<string>();
@@ -1663,7 +1669,9 @@ apiRouter.get('/trainees/:id', requireAuth, async (req: AuthenticatedRequest, re
       return [b.traineeId, b.studentId, b.traineeCode, b.studentCode].some(cand => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
     });
 
-    res.json({ trainee, payments, attendance, points, exams, homeworks, certificates, badges });
+    const safeTrainee = sanitizeTraineeDTO(trainee, user.role);
+    const safePayments = user.role === 'trainer' ? [] : payments;
+    res.json({ trainee: safeTrainee, payments: safePayments, attendance, points, exams, homeworks, certificates, badges });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -1940,9 +1948,6 @@ apiRouter.put('/trainees/:id', requireRole(STAFF_ROLES), async (req: Request, re
 
     const updated = await TraineeRepo.update(id, updates);
 
-    // Direct Firestore doc write for resilience (non-blocking extra mirror)
-    adminDb.collection('trainees').doc(id).set(updated, { merge: true }).catch(() => {});
-
     res.json({ success: true, trainee: updated, cloudSynced: true });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -2021,17 +2026,12 @@ apiRouter.post(['/student/update-photo', '/trainees/update-photo'], async (req: 
       });
     }
 
-    // Sync with Firestore if active
-    try {
-      await adminDb.collection('trainees').doc(targetId).set({
-        photoUrl: finalPhoto,
-        photo: finalPhoto,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-    } catch {}
-
-    db.saveImmediate();
+    await db.saveImmediate();
     TraineeRepo.invalidateCache();
+    const updatedTraineeObj = (db.getData().trainees || []).find((t: any) => t.id === targetId);
+    if (updatedTraineeObj) {
+      syncTraineeDeltaToFirestore(updatedTraineeObj).catch(() => {});
+    }
 
     console.log(`[STUDENT_PHOTO] Successfully updated photo for trainee ${targetId} (${trainee?.fullName || traineeId})`);
     res.json({
@@ -2226,19 +2226,10 @@ export async function purgeCompleteTraineeData(traineeId: string): Promise<{
     try {
       await removeTraineeDeltaFromFirestore(traineeId);
       syncTraineesBaseSnapshotToFirestore(memData.trainees || []).catch(() => {});
+      db.markCollectionsDirty([
+        'payments', 'attendance', 'pointTransactions', 'examResults', 'homeworkSubmissions', 'deletedTraineeIds', 'freedTraineeCodes'
+      ]).catch(() => {});
     } catch {}
-    try {
-      const batch = adminDb.batch();
-      batch.delete(adminDb.collection('trainees').doc(traineeId));
-      paymentsToDelete.forEach(p => batch.delete(adminDb.collection('payments').doc(p.id)));
-      attendanceToDelete.forEach(a => batch.delete(adminDb.collection('attendance').doc(a.id)));
-      pointsToDelete.forEach(pt => batch.delete(adminDb.collection('pointTransactions').doc(pt.id)));
-      examResultsToDelete.forEach(er => batch.delete(adminDb.collection('examResults').doc(er.id)));
-      submissionsToDelete.forEach(hs => batch.delete(adminDb.collection('homeworkSubmissions').doc(hs.id)));
-      await batch.commit();
-    } catch (fsErr) {
-      console.warn('[purgeCompleteTraineeData] Firestore batch commit notice:', fsErr);
-    }
 
     db.logAudit({
       userId: 'admin',
@@ -2301,17 +2292,7 @@ apiRouter.post("/trainees/bulk-assign-group", requireRole(STAFF_ROLES), async (r
     }
     db.saveImmediate();
     TraineeRepo.invalidateCache();
-
-    try {
-      const batch = adminDb.batch();
-      for (const id of traineeIds) {
-        batch.update(adminDb.collection('trainees').doc(id), { 
-          groupId: groupId,
-          courseId: group.courseId
-        });
-      }
-      await batch.commit();
-    } catch {}
+    syncTraineesBaseSnapshotToFirestore(memData.trainees || []).catch(() => {});
 
     res.json({ success: true, count });
   } catch(e: any) { res.status(500).json({ error: e.message }); }
@@ -2450,15 +2431,6 @@ apiRouter.post('/trainees/batch-sync-records', requireRole(STAFF_ROLES), async (
     db.saveImmediate();
     TraineeRepo.invalidateCache();
 
-    // Direct Firestore update batch
-    try {
-      const batch = adminDb.batch();
-      for (const item of updatesBatch) {
-        batch.set(adminDb.collection('trainees').doc(item.id), item.updates, { merge: true });
-      }
-      await batch.commit();
-    } catch {}
-
     await db.saveLocalOnly();
     await syncTraineesBaseSnapshotToFirestore(db.getData().trainees || []).catch(() => {});
 
@@ -2510,14 +2482,7 @@ apiRouter.post('/trainees/bulk-upgrade', requireRole(STAFF_ROLES), async (req: R
     }
     db.saveImmediate();
     TraineeRepo.invalidateCache();
-
-    try {
-      const batch = adminDb.batch();
-      for (const id of ids) {
-        batch.update(adminDb.collection('trainees').doc(id), { status: newStatus });
-      }
-      await batch.commit();
-    } catch {}
+    syncTraineesBaseSnapshotToFirestore(memData.trainees || []).catch(() => {});
     
     db.logAudit({
       userId: 'admin',
@@ -3709,7 +3674,12 @@ apiRouter.post('/trainees/import-commit', requireRole(STAFF_ROLES), async (req: 
       GroupRepo.getAll()
     ]);
 
-    const batch = adminDb.batch();
+    const memData = db.getData();
+    if (!Array.isArray(memData.courses)) memData.courses = [];
+    if (!Array.isArray(memData.groups)) memData.groups = [];
+    if (!Array.isArray(memData.trainees)) memData.trainees = [];
+    const dirtyCols: string[] = [];
+
     let createdCount = 0;
     let skippedCount = 0;
     let duplicatesCount = 0;
@@ -3761,8 +3731,9 @@ apiRouter.post('/trainees/import-commit', requireRole(STAFF_ROLES), async (req: 
             branchId: bId,
             createdAt: new Date().toISOString()
           } as any;
-          batch.set(adminDb.collection('courses').doc(matchCourse.id), matchCourse);
+          memData.courses.push(matchCourse);
           courses.push(matchCourse);
+          if (!dirtyCols.includes('courses')) dirtyCols.push('courses');
         }
         resolvedCourseId = matchCourse.id;
 
@@ -3779,13 +3750,14 @@ apiRouter.post('/trainees/import-commit', requireRole(STAFF_ROLES), async (req: 
             status: 'active',
             createdAt: new Date().toISOString()
           } as any;
-          batch.set(adminDb.collection('groups').doc(matchGroup.id), matchGroup);
+          memData.groups.push(matchGroup);
           groups.push(matchGroup);
+          if (!dirtyCols.includes('groups')) dirtyCols.push('groups');
         }
         resolvedGroupId = matchGroup.id;
       }
 
-      // 3. Generate Unique Trainee Code against Firestore state
+      // 3. Generate Unique Trainee Code against authoritative state
       const gradeOrCourseName = st.class || 'عربي';
       const targetPrefix = db.getPrefixForGradeOrCourse ? db.getPrefixForGradeOrCourse(gradeOrCourseName) : 'NGH';
       const pfx = (targetPrefix || 'NGH').toUpperCase();
@@ -3841,14 +3813,24 @@ apiRouter.post('/trainees/import-commit', requireRole(STAFF_ROLES), async (req: 
         updatedAt: new Date().toISOString()
       };
 
-      batch.set(adminDb.collection('trainees').doc(newTrainee.id), newTrainee);
+      memData.trainees.push(newTrainee);
       workingTrainees.push(newTrainee);
       createdStudents.push(newTrainee);
       createdCount++;
     }
 
-    if (createdCount > 0) {
-      await batch.commit();
+    if (createdCount > 0 || dirtyCols.length > 0) {
+      memData.trainees = db.deduplicateTrainees(memData.trainees);
+      await db.saveLocalOnly();
+      TraineeRepo.invalidateCache();
+      CourseRepo.invalidateCache();
+      GroupRepo.invalidateCache();
+      if (createdCount > 0) {
+        syncTraineesBaseSnapshotToFirestore(memData.trainees).catch(() => {});
+      }
+      if (dirtyCols.length > 0) {
+        db.markCollectionsDirty(dirtyCols).catch(() => {});
+      }
     }
 
     res.json({
@@ -3900,14 +3882,31 @@ async function resolveTrainerCodeAndPrefix(data: any, existingId?: string) {
     code = `${prefix}${seqStr}`;
   }
 
-  const portalPassword = data.portalPassword || `${code}${code}`;
-
-  return {
+  const resultData: any = {
     ...data,
     title: prefix,
     prefix,
-    code,
-    portalPassword
+    code
+  };
+
+  if (data.portalPassword && String(data.portalPassword).trim() !== '') {
+    resultData.portalPasswordHash = hashPassword(String(data.portalPassword).trim());
+    resultData.portalPassword = '';
+  } else {
+    delete resultData.portalPassword;
+  }
+
+  return resultData;
+}
+
+function stripTrainerSecrets(trainer: any) {
+  if (!trainer) return trainer;
+  const { portalPassword, portalPasswordHash, ...rest } = trainer;
+  const hasPwd = Boolean((portalPasswordHash && String(portalPasswordHash).trim()) || (portalPassword && String(portalPassword).trim()));
+  return {
+    ...rest,
+    hasPassword: hasPwd,
+    mustChangePassword: !hasPwd
   };
 }
 
@@ -3933,10 +3932,7 @@ async function syncCourseToGroups(courseId: string, courseData: any) {
 apiRouter.get('/trainers', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const list = await TrainerRepo.getAll();
-    const safeList = list.map((t: any) => {
-      const { portalPassword, ...rest } = t || {};
-      return { ...rest, hasPassword: Boolean(portalPassword && String(portalPassword).trim()) };
-    });
+    const safeList = list.map((t: any) => stripTrainerSecrets(t));
     res.json(safeList);
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -3949,7 +3945,7 @@ apiRouter.post('/trainers', requireRole(STAFF_ROLES), async (req: Request, res: 
     const formattedData = await resolveTrainerCodeAndPrefix(data);
     const id = 'trainer-' + Date.now();
     const created = await TrainerRepo.create(id, { ...formattedData, status: formattedData.status || 'active' });
-    res.json({ success: true, trainer: created });
+    res.json({ success: true, trainer: stripTrainerSecrets(created) });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -3959,7 +3955,7 @@ apiRouter.put('/trainers/:id', requireRole(STAFF_ROLES), async (req: Request, re
     const formattedData = await resolveTrainerCodeAndPrefix(req.body, id);
     const updated = await TrainerRepo.update(id, formattedData);
     db.recalculateTrainerFinances(id);
-    res.json({ success: true, trainer: updated });
+    res.json({ success: true, trainer: stripTrainerSecrets(updated) });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -3969,9 +3965,13 @@ apiRouter.post('/trainers/fix-codes', requireRole(STAFF_ROLES), async (req: Requ
     const updatedTrainers = [];
     for (const t of trainers) {
       const fixed = await resolveTrainerCodeAndPrefix(t, t.id);
-      if (fixed.code !== t.code || fixed.prefix !== t.prefix || !t.portalPassword) {
-        const updated = await TrainerRepo.update(t.id, fixed);
-        updatedTrainers.push(updated);
+      if (fixed.code !== t.code || fixed.prefix !== t.prefix) {
+        const updated = await TrainerRepo.update(t.id, {
+          title: fixed.title,
+          prefix: fixed.prefix,
+          code: fixed.code
+        });
+        updatedTrainers.push(stripTrainerSecrets(updated));
       }
     }
     res.json({ success: true, count: updatedTrainers.length, trainers: updatedTrainers });
@@ -3990,7 +3990,7 @@ apiRouter.get('/courses', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/courses', async (req: Request, res: Response) => {
+apiRouter.post('/courses', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = req.body;
     if (!data.name || !data.code || !data.branchId) return res.status(400).json({ success: false, error: 'الاسم والكود والفرع حقول إجبارية' });
@@ -4000,7 +4000,7 @@ apiRouter.post('/courses', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.put('/courses/:id', async (req: Request, res: Response) => {
+apiRouter.put('/courses/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const updated = await CourseRepo.update(id, req.body);
@@ -4009,7 +4009,7 @@ apiRouter.put('/courses/:id', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/courses/:id/materials', async (req: Request, res: Response) => {
+apiRouter.post('/courses/:id/materials', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const course = await CourseRepo.getById(id);
@@ -4034,7 +4034,7 @@ apiRouter.post('/courses/:id/materials', async (req: Request, res: Response) => 
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.delete('/courses/:id/materials/:matId', async (req: Request, res: Response) => {
+apiRouter.delete('/courses/:id/materials/:matId', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id, matId } = req.params;
     const course = await CourseRepo.getById(id);
@@ -4048,7 +4048,7 @@ apiRouter.delete('/courses/:id/materials/:matId', async (req: Request, res: Resp
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/courses/:id/assessments', async (req: Request, res: Response) => {
+apiRouter.post('/courses/:id/assessments', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const course = await CourseRepo.getById(id);
@@ -4074,7 +4074,7 @@ apiRouter.post('/courses/:id/assessments', async (req: Request, res: Response) =
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.delete('/courses/:id/assessments/:assId', async (req: Request, res: Response) => {
+apiRouter.delete('/courses/:id/assessments/:assId', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id, assId } = req.params;
     const course = await CourseRepo.getById(id);
@@ -4088,7 +4088,7 @@ apiRouter.delete('/courses/:id/assessments/:assId', async (req: Request, res: Re
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.delete('/courses/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/courses/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await CourseRepo.delete(id);
@@ -4096,7 +4096,7 @@ apiRouter.delete('/courses/:id', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/courses/:id/duplicate', (req: Request, res: Response) => {
+apiRouter.post('/courses/:id/duplicate', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const data = db.getData();
   const course = data.courses.find(c => c.id === id);
@@ -4135,7 +4135,7 @@ apiRouter.get('/programs', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/programs', (req: Request, res: Response) => {
+apiRouter.post('/programs', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const d = req.body;
   if (!d.name || !d.code || !d.branchId) {
     return res.status(400).json({ error: 'اسم البرنامج والكود والفرع مطلوبين' });
@@ -4219,7 +4219,7 @@ apiRouter.post('/programs', (req: Request, res: Response) => {
   res.json({ success: true, program: newProg });
 });
 
-apiRouter.put('/programs/:id', (req: Request, res: Response) => {
+apiRouter.put('/programs/:id', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const d = req.body;
   const programs = db.getData().programs;
@@ -4257,7 +4257,7 @@ apiRouter.put('/programs/:id', (req: Request, res: Response) => {
   res.json({ success: true, program: updated });
 });
 
-apiRouter.delete('/programs/:id', (req: Request, res: Response) => {
+apiRouter.delete('/programs/:id', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const programs = db.getData().programs;
   const index = programs.findIndex((p: Program) => p.id === id);
@@ -4280,7 +4280,7 @@ apiRouter.delete('/programs/:id', (req: Request, res: Response) => {
   res.json({ success: true, message: 'تم حذف البرنامج بنجاح' });
 });
 
-apiRouter.post('/programs/:id/add-courses', (req: Request, res: Response) => {
+apiRouter.post('/programs/:id/add-courses', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const d = req.body;
   const programs = db.getData().programs;
@@ -4358,7 +4358,34 @@ apiRouter.get('/groups', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/groups', async (req: Request, res: Response) => {
+async function normalizeGroupTrainersPayload(data: any, fallbackGroup?: any) {
+  const rawIds: any[] = Array.isArray(data?.trainerIds)
+    ? data.trainerIds
+    : data?.trainerId !== undefined
+    ? data.trainerId
+      ? [data.trainerId]
+      : []
+    : Array.isArray(fallbackGroup?.trainerIds)
+    ? fallbackGroup.trainerIds
+    : fallbackGroup?.trainerId
+    ? [fallbackGroup.trainerId]
+    : [];
+
+  const uniqueIds = Array.from(new Set(rawIds.map((id: any) => String(id || '').trim()).filter(Boolean)));
+  const allTrainers = await TrainerRepo.getAll();
+  const trainerNames = uniqueIds
+    .map(tid => allTrainers.find((tr: any) => tr.id === tid)?.name)
+    .filter(Boolean) as string[];
+
+  return {
+    trainerId: uniqueIds[0] || '',
+    trainerIds: uniqueIds,
+    trainerName: trainerNames[0] || '',
+    trainerNames
+  };
+}
+
+apiRouter.post('/groups', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = req.body;
     if (!data.name || !data.courseId || !data.branchId) return res.status(400).json({ success: false, error: 'الاسم والدورة والفرع حقول إجبارية' });
@@ -4375,13 +4402,14 @@ apiRouter.post('/groups', async (req: Request, res: Response) => {
     const groupNum = courseGroups.length + 1;
     
     const groupCode = courseCode ? `${courseCode}-${branchCode}-${groupNum}` : undefined;
+    const trainerFields = await normalizeGroupTrainersPayload(data);
     
-    const created = await GroupRepo.create(id, { ...data, status: data.status || 'active', code: data.code || groupCode });
+    const created = await GroupRepo.create(id, { ...data, ...trainerFields, status: data.status || 'active', code: data.code || groupCode });
     res.json({ success: true, group: created });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/groups/batch', (req: Request, res: Response) => {
+apiRouter.post('/groups/batch', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const { courseId, branchId, count, track, prefixName, feeAmount } = req.body;
   if (!courseId || !branchId || !count) {
     return res.status(400).json({ error: 'الدورة والفرع والعدد مطلوبة' });
@@ -4435,15 +4463,21 @@ apiRouter.post('/groups/batch', (req: Request, res: Response) => {
   res.json({ success: true, groups: createdGroups });
 });
 
-apiRouter.put('/groups/:id', async (req: Request, res: Response) => {
+apiRouter.put('/groups/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const updated = await GroupRepo.update(id, req.body);
+    const existingGroup = await GroupRepo.getById(id);
+    const payload = { ...(req.body || {}) };
+    if (payload.trainerIds !== undefined || payload.trainerId !== undefined) {
+      const trainerFields = await normalizeGroupTrainersPayload(payload, existingGroup);
+      Object.assign(payload, trainerFields);
+    }
+    const updated = await GroupRepo.update(id, payload);
     res.json({ success: true, group: updated });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.delete('/groups/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/groups/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await GroupRepo.delete(id);
@@ -4451,19 +4485,23 @@ apiRouter.delete('/groups/:id', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/groups/:id/duplicate', (req: Request, res: Response) => {
+apiRouter.post('/groups/:id/duplicate', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   const { id } = req.params;
   const data = db.getData();
   const group = data.groups.find(g => g.id === id);
   if (!group) return res.status(404).json({ error: 'المجموعة غير موجودة' });
 
   const overrides = req.body || {};
+  const trainerFields = await normalizeGroupTrainersPayload(overrides, group);
   const newGroup: Group = {
     ...group,
     id: 'grp-' + Date.now(),
     name: overrides.name ? overrides.name.trim() : `${group.name} (مجموعة مكررة)`,
     branchId: overrides.branchId || group.branchId,
-    trainerId: overrides.trainerId !== undefined ? overrides.trainerId : group.trainerId,
+    trainerId: trainerFields.trainerId,
+    trainerIds: trainerFields.trainerIds,
+    trainerName: trainerFields.trainerName,
+    trainerNames: trainerFields.trainerNames,
     roomName: overrides.roomName || group.roomName,
     hallName: overrides.roomName || group.hallName,
     startTime: overrides.startTime || group.startTime,
@@ -4497,8 +4535,60 @@ apiRouter.post('/groups/:id/duplicate', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // Attendance & Absence
 // ----------------------------------------------------
+function autoRecoverHistoricalAttendance() {
+  const data = db.getData();
+  if (!Array.isArray(data.attendance)) {
+    data.attendance = [];
+  }
+  const attMap = new Map<string, any>();
+  for (const a of data.attendance) {
+    if (a && a.traineeId && a.date) {
+      attMap.set(`${a.date}_${a.traineeId}`, a);
+    }
+  }
+
+  let recoveredCount = 0;
+  const pointTxs = data.pointTransactions || [];
+  for (const pt of pointTxs) {
+    if (pt && pt.traineeId && pt.reason && (pt.reason.includes('حضور') || pt.reason.includes('معمل') || pt.reason.includes('استوديو') || pt.reason.includes('جلسة') || pt.reason.includes('تميز'))) {
+      const pDate = pt.createdAt ? pt.createdAt.split('T')[0] : '2026-08-22';
+      const key = `${pDate}_${pt.traineeId}`;
+      if (!attMap.has(key)) {
+        const recoveredRec = {
+          id: `att-hist-${pt.id || Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          date: pDate,
+          time: pt.createdAt ? new Date(pt.createdAt).toLocaleTimeString('ar-EG') : '١٠:٠٠ ص',
+          branchId: pt.branchId || 'branch-1',
+          groupId: pt.groupId || '',
+          courseId: '',
+          traineeId: pt.traineeId,
+          status: 'present',
+          notes: pt.reason || 'استعادة تلقائية من سجل النقاط والمشاركة التاريخية'
+        };
+        data.attendance.push(recoveredRec);
+        attMap.set(key, recoveredRec);
+        recoveredCount++;
+      }
+    }
+  }
+  if (recoveredCount > 0) {
+    db.saveLocalOnly().catch(() => {});
+  }
+  return recoveredCount;
+}
+
+apiRouter.post('/attendance/restore-historical', async (req: Request, res: Response) => {
+  try {
+    const recovered = autoRecoverHistoricalAttendance();
+    res.json({ success: true, message: `تمت استعادة ${recovered} سجل حضور تاريخي مفقود بنجاح وتحديث كافة الدفاتر والبوابات!` });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
 apiRouter.get('/attendance', async (req: Request, res: Response) => {
   try {
+    autoRecoverHistoricalAttendance();
     const date = req.query.date as string;
     const groupId = req.query.groupId as string;
     const branchId = req.query.branchId as string;
@@ -4550,7 +4640,7 @@ apiRouter.get('/attendance', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/attendance', async (req: Request, res: Response) => {
+apiRouter.post('/attendance', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { traineeId, date, status, notes, groupId, branchId, courseId, trainerId } = req.body;
     if (!traineeId) return res.status(400).json({ success: false, error: 'معرف المتدرب مطلوب' });
@@ -4558,6 +4648,13 @@ apiRouter.post('/attendance', async (req: Request, res: Response) => {
     const sessionDate = date || new Date().toISOString().split('T')[0];
     const student = await TraineeRepo.getById(traineeId);
     if (!student) return res.status(404).json({ success: false, error: 'المتدرب غير موجود في قاعدة البيانات' });
+
+    if (req.user?.role === 'trainer') {
+      const tid = req.user.trainerId || req.user.id;
+      if (!isTraineeOwnedByTrainer(tid, student, db.getData().groups)) {
+        return res.status(403).json({ success: false, error: 'غير مصرح للمدرب بتسجيل حضور متدرب غير ملحق به' });
+      }
+    }
 
     const currentAttendance = db.getData().attendance || [];
     // Remove previous record on the same date for this trainee to prevent duplicates
@@ -4651,7 +4748,7 @@ apiRouter.post('/attendance', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.delete('/attendance/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/attendance/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const attList = db.getData().attendance || [];
@@ -4667,14 +4764,19 @@ apiRouter.delete('/attendance/:id', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/attendance/batch', async (req: Request, res: Response) => {
+apiRouter.post('/attendance/batch', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   const { records, date, groupId, branchId, courseId, trainerId } = req.body;
   if (!Array.isArray(records)) {
     return res.status(400).json({ error: 'سجلات الحضور غير صالحة' });
   }
-
   const sessionDate = date || new Date().toISOString().split('T')[0];
   const groupObj = (db.getData().groups || []).find(g => g.id === groupId);
+  if (req.user?.role === 'trainer') {
+    const tid = req.user.trainerId || req.user.id;
+    if (groupObj && !isGroupOwnedByTrainer(tid, groupObj, db.getData().courses)) {
+      return res.status(403).json({ error: 'غير مصرح للمدرب بتسجيل حضور مجموعة أخرى' });
+    }
+  }
   const courseObj = (db.getData().courses || []).find(c => c.id === (courseId || groupObj?.courseId));
 
   // Remove existing records for this group & date to avoid duplication
@@ -4966,7 +5068,7 @@ apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: 
 });
 
 // DELETE /api/finance/payments/:id & DELETE /api/payments/:id (حذف وإلغاء سند السداد وإعادة ضبط حساب الطالب)
-apiRouter.delete(['/finance/payments/:id', '/payments/:id'], async (req: Request, res: Response) => {
+apiRouter.delete(['/finance/payments/:id', '/payments/:id'], requireRole(ADMIN_FINANCE_ROLES), async (req: Request, res: Response) => {
   try {
     const paymentId = req.params.id;
     const payment = await PaymentRepo.getById(paymentId);
@@ -5685,7 +5787,7 @@ apiRouter.delete('/finance/trainer-settlements/:id', requireRole(ADMIN_FINANCE_R
   }
 });
 
-apiRouter.get('/reports/financial_summary', async (req: Request, res: Response) => {
+apiRouter.get('/reports/financial_summary', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { branchId, startDate, endDate } = req.query;
 
@@ -5767,7 +5869,7 @@ apiRouter.get('/reports/financial_summary', async (req: Request, res: Response) 
 });
 
 // Dynamic Reports API for all 17 reports catalog
-apiRouter.get('/reports/:reportId', async (req: Request, res: Response) => {
+apiRouter.get('/reports/:reportId', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { reportId } = req.params;
     const { branchId, startDate, endDate } = req.query;
@@ -6377,21 +6479,24 @@ apiRouter.post('/finance/secret-archives', requireRole(ADMIN_FINANCE_ROLES), pas
       return res.status(403).json({ error: '403 FORBIDDEN: الاطلاع على السجل المالي السري متاح لمدير المركز فقط.' });
     }
 
-    const fsArchivesSnap = await adminDb.collection('secretFinancialArchives').orderBy('date', 'desc').get();
-    let fsArchives: any[] = [];
-    fsArchivesSnap.forEach(doc => {
-      fsArchives.push({ id: doc.id, ...doc.data() });
-    });
-
     const dbData = db.getData();
     const localArchives = dbData.secretFinancialArchives || [];
+    let fsArchives: any[] = [];
+    if (localArchives.length === 0) {
+      try {
+        const remote = await loadCollectionFromFirestore('secretFinancialArchives');
+        if (Array.isArray(remote)) fsArchives = remote;
+      } catch {}
+    }
 
     const combinedMap = new Map();
     [...fsArchives, ...localArchives].forEach(a => {
-      if (a.id) combinedMap.set(a.id, a);
+      if (a && a.id) combinedMap.set(a.id, a);
     });
 
-    const archives = Array.from(combinedMap.values());
+    const archives = Array.from(combinedMap.values()).sort(
+      (a: any, b: any) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime()
+    );
     res.json({ success: true, archives });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل جلب الأرشيف السري: ' + err.message });
@@ -6413,29 +6518,27 @@ apiRouter.post('/finance/reset-secret-treasury', requireRole(['super_admin', 'ad
       });
     }
 
-    // 2. Atomic Transaction for Secret Treasury Reset
-    const secretTreasuryRef = adminDb.collection('system').doc('secretTreasury');
-    
-    const result = await adminDb.runTransaction(async (transaction) => {
-      const doc = await transaction.get(secretTreasuryRef);
-      
-      const archivesSnap = await adminDb.collection('secretFinancialArchives').get();
-      let secretNetSum = 0;
-      archivesSnap.forEach(d => {
-        const data = d.data();
-        secretNetSum += Number(data.summary?.netTreasury || 0);
-      });
+    // 2. Atomic In-Memory & Persisted Secret Treasury Reset
+    const dbData = db.getData();
+    if (!Array.isArray(dbData.secretFinancialArchives)) dbData.secretFinancialArchives = [];
 
-      let currentBalance = doc.exists ? (doc.data()?.currentBalance ?? secretNetSum) : secretNetSum;
+    let secretNetSum = 0;
+    for (const a of dbData.secretFinancialArchives) {
+      secretNetSum += Number(a?.summary?.netTreasury || 0);
+    }
 
-      if (currentBalance === 0) {
-        return {
-          alreadyZero: true,
-          previousBalance: 0,
-          newBalance: 0
-        };
-      }
+    const currentBalance = dbData.secretTreasuryState?.currentBalance !== undefined
+      ? Number(dbData.secretTreasuryState.currentBalance)
+      : secretNetSum;
 
+    let result: { alreadyZero: boolean; previousBalance: number; newBalance: number };
+    if (currentBalance === 0) {
+      result = {
+        alreadyZero: true,
+        previousBalance: 0,
+        newBalance: 0
+      };
+    } else {
       const prevBalance = currentBalance;
       const adjustmentId = 'arch-adj-' + Date.now();
       const adjustmentDate = new Date().toISOString();
@@ -6455,36 +6558,25 @@ apiRouter.post('/finance/reset-secret-treasury', requireRole(['super_admin', 'ad
         createdAt: adjustmentDate
       };
 
-      const newArchiveRef = adminDb.collection('secretFinancialArchives').doc(adjustmentId);
-      transaction.set(newArchiveRef, adjustmentArchive);
-
-      transaction.set(secretTreasuryRef, {
+      dbData.secretFinancialArchives.unshift(adjustmentArchive);
+      dbData.secretTreasuryState = {
         currentBalance: 0,
         lastResetAt: adjustmentDate,
         lastResetBy: userName || 'مدير النظام',
         lastPreviousBalance: prevBalance,
         status: 'reset',
         updatedAt: adjustmentDate
-      }, { merge: true });
+      };
 
-      const auditRef = adminDb.collection('auditLogs').doc();
-      transaction.set(auditRef, {
-        action: 'SECRET_TREASURY_RESET',
-        userId: userId || 'admin',
-        userName: userName || 'مدير المركز',
-        timestamp: adjustmentDate,
-        previousBalance: prevBalance,
-        newBalance: 0,
-        reason: 'Manual secret treasury reset',
-        createdAt: adjustmentDate
-      });
+      await db.saveLocalOnly();
+      db.markCollectionsDirty(['secretFinancialArchives']).catch(() => {});
 
-      return {
+      result = {
         alreadyZero: false,
         previousBalance: prevBalance,
         newBalance: 0
       };
-    });
+    }
 
     db.logAudit({
       userId: userId || 'admin',
@@ -6693,7 +6785,7 @@ export async function awardTraineePoints(
   return { student, newTotal, pt };
 }
 
-apiRouter.post('/points/add', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     let { traineeIds, traineeId, points, reason, ruleId, branchId, addedByUserId, addedByUserName } = req.body;
     if (!Array.isArray(traineeIds)) {
@@ -6703,6 +6795,20 @@ apiRouter.post('/points/add', requireRole(STAFF_ROLES), async (req: Request, res
 
     if (traineeIds.length === 0 || points === undefined || points === null || isNaN(Number(points))) {
       return res.status(400).json({ error: 'المتدربون وقيمة النقاط مطلوبة' });
+    }
+
+    if (req.user?.role === 'trainer') {
+      const tid = req.user.trainerId || req.user.id;
+      const allTrainees = db.getData().trainees || [];
+      const allGroups = db.getData().groups || [];
+      const ownedIds = traineeIds.filter((cand: string) => {
+        const st = allTrainees.find(t => t.id === cand || t.code === cand);
+        return st && isTraineeOwnedByTrainer(tid, st, allGroups);
+      });
+      if (ownedIds.length === 0) {
+        return res.status(403).json({ success: false, error: '403 Forbidden: غير مصرح للمدرب بتعديل نقاط طلاب غير ملحقين به' });
+      }
+      traineeIds = ownedIds;
     }
 
     const pVal = Number(points);
@@ -6895,7 +7001,7 @@ apiRouter.get('/exams', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/exams', async (req: Request, res: Response) => {
+apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const d = req.body;
     if (!d.title || !d.courseId) {
@@ -6953,15 +7059,17 @@ apiRouter.post('/ai/enhance-photo', async (req: Request, res: Response) => {
 // AI Exam Generator & Question Extractor from Document/Image
 apiRouter.post('/ai/extract-exam-questions', async (req: Request, res: Response) => {
   try {
-    const { imageBase64, mimeType, textPrompt, courseName, targetLanguage } = req.body;
-    if (!imageBase64 && !textPrompt) {
-      return res.status(400).json({ error: 'يرجى رفع صورة/ورقة الاختبار أو كتابة نص الأسئلة' });
+    const { imageBase64, mimeType, textPrompt, extractedText, pageImages, courseName, targetLanguage } = req.body;
+    if (!imageBase64 && !textPrompt && !extractedText && !(Array.isArray(pageImages) && pageImages.length > 0)) {
+      return res.status(400).json({ error: 'يرجى رفع صورة/ملف PDF للاختبار أو كتابة نص الأسئلة' });
     }
 
     const extracted = await extractExamFromMediaOrText({
       imageBase64,
       mimeType: mimeType || 'image/jpeg',
       textPrompt,
+      extractedText,
+      pageImages,
       courseName,
       targetLanguage
     });
@@ -7867,7 +7975,7 @@ apiRouter.put('/homeworks/:id', async (req: Request, res: Response) => {
 
 
 // Create Full Exam with Questions at once (Memory + Firestore sync)
-apiRouter.post('/exams/create-full', async (req: Request, res: Response) => {
+apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { exam, questions } = req.body;
     if (!exam || !exam.title || !exam.courseId) {
@@ -7880,15 +7988,16 @@ apiRouter.post('/exams/create-full', async (req: Request, res: Response) => {
     const newExam: Exam = {
       id: 'exam-' + Date.now(),
       title: exam.title.trim(),
-      branchId: exam.branchId || 'branch-1',
+      branchId: exam.branchId || group?.branchId || course?.branchId || 'branch-1',
       courseId: exam.courseId,
       groupId: exam.groupId || undefined,
-      trainerId: exam.trainerId || undefined,
+      trainerId: exam.trainerId || group?.trainerId || undefined,
       examDate: exam.examDate || new Date().toISOString().split('T')[0],
       totalMarks: Number(exam.totalMarks) || 100,
       passingMarks: Number(exam.passingMarks) || 60,
       durationMinutes: Number(exam.durationMinutes) || 45,
       status: exam.status || 'scheduled',
+      examType: exam.examType || 'hybrid',
       instructions: exam.instructions || 'أجب عن جميع الأسئلة بدقة.',
       policy: exam.policy || {
         shuffleQuestions: true,
@@ -7898,6 +8007,9 @@ apiRouter.post('/exams/create-full', async (req: Request, res: Response) => {
         issueCertificateOnPass: true
       }
     };
+    if (exam.language) {
+      (newExam as any).language = exam.language;
+    }
 
     if (!db.getData().exams) db.getData().exams = [];
     db.getData().exams.unshift(newExam);
@@ -8042,7 +8154,14 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         totalMarks: exam.totalMarks || 100,
         passingMarks: exam.passingMarks || 60,
         instructions: exam.instructions || 'يرجى الإجابة عن كافة الأسئلة بدقة.',
-        status: exam.status
+        status: exam.status,
+        language: (exam as any).language,
+        policy: exam.policy || {
+          shuffleQuestions: true,
+          shuffleOptions: true,
+          instantResults: true,
+          issueCertificateOnPass: true
+        }
       },
       questions: sanitizedQuestions
     });
@@ -8089,27 +8208,62 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     const answerReview: any[] = [];
     const submittedAnswers = answers || {};
 
+    const normalizeTF = (val: string) => {
+      const v = val.toLowerCase().replace(/[\s\-_✓✗().]/g, '');
+      if (['true', 't', 'yes', 'صح', 'صحيح', 'صواب', '1'].includes(v)) return 'true';
+      if (['false', 'f', 'no', 'خطأ', 'خطا', 'غلط', '0'].includes(v)) return 'false';
+      return v;
+    };
+
+    // Pre-collect open questions (fill_blanks / short_answer) for smart batch AI + keyword evaluation
+    const openEvalItems = questions
+      .map((q, idx) => ({
+        questionId: q.id || `q-${idx}`,
+        questionType: q.questionType || 'short_answer',
+        questionText: q.questionText,
+        modelAnswer: String(q.correctAnswer ?? '').trim(),
+        studentAnswer: String(submittedAnswers[q.id] ?? '').trim(),
+        maxMarks: Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1))
+      }))
+      .filter(it => it.questionType !== 'mcq' && it.questionType !== 'true_false');
+
+    const openEvalMap = openEvalItems.length > 0
+      ? await evaluateOpenExamAnswersWithAI(openEvalItems).catch(() => ({} as Record<string, any>))
+      : {};
+
     questions.forEach((q, idx) => {
       const studentAns = String(submittedAnswers[q.id] ?? '').trim();
       const correctAns = String(q.correctAnswer ?? '').trim();
-      const qMarks = Number(q.marks) || (Math.round(totalMarks / Math.max(questions.length, 1)));
+      const qMarks = Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1));
 
       let isCorrect = false;
-      if (q.questionType === 'mcq' || q.questionType === 'true_false') {
-        const normStudent = studentAns.toLowerCase().replace(/[\s\-_]/g, '');
-        const normCorrect = correctAns.toLowerCase().replace(/[\s\-_]/g, '');
+      let marksEarned = 0;
+      let aiFeedback = '';
+
+      if (q.questionType === 'true_false') {
+        isCorrect = studentAns.length > 0 && normalizeTF(studentAns) === normalizeTF(correctAns);
+        marksEarned = isCorrect ? qMarks : 0;
+      } else if (q.questionType === 'mcq') {
+        const normStudent = studentAns.toLowerCase().replace(/[\s\-_.,]/g, '');
+        const normCorrect = correctAns.toLowerCase().replace(/[\s\-_.,]/g, '');
         isCorrect = normStudent.length > 0 && normStudent === normCorrect;
+        marksEarned = isCorrect ? qMarks : 0;
       } else {
-        // short answer or fill in
-        isCorrect = studentAns.length > 0 && (
-          studentAns.toLowerCase().includes(correctAns.toLowerCase()) ||
-          correctAns.toLowerCase().includes(studentAns.toLowerCase())
-        );
+        const evaluated = openEvalMap[q.id];
+        if (evaluated) {
+          isCorrect = Boolean(evaluated.isCorrect);
+          marksEarned = Number(evaluated.marksEarned) || 0;
+          aiFeedback = evaluated.feedback || '';
+        } else {
+          isCorrect = studentAns.length > 0 && (
+            studentAns.toLowerCase().includes(correctAns.toLowerCase()) ||
+            (studentAns.length >= 2 && correctAns.toLowerCase().includes(studentAns.toLowerCase()))
+          );
+          marksEarned = isCorrect ? qMarks : 0;
+        }
       }
 
-      if (isCorrect) {
-        earnedScore += qMarks;
-      }
+      earnedScore += marksEarned;
 
       answerReview.push({
         questionId: q.id,
@@ -8118,14 +8272,14 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         questionType: q.questionType,
         studentAnswer: studentAns || 'لم تتم الإجابة',
         correctAnswer: correctAns,
-        explanation: q.explanation || '',
+        explanation: aiFeedback ? `${q.explanation ? q.explanation + ' — ' : ''}${aiFeedback}` : (q.explanation || ''),
         isCorrect,
-        marksEarned: isCorrect ? qMarks : 0,
+        marksEarned,
         marksTotal: qMarks
       });
     });
 
-    const percentage = Math.round((earnedScore / totalMarks) * 100);
+    const percentage = Math.round((earnedScore / Math.max(totalMarks, 1)) * 100);
     const passingMarks = exam.passingMarks || Math.round(totalMarks * 0.6);
     const passed = earnedScore >= passingMarks;
 
@@ -8212,7 +8366,7 @@ apiRouter.get('/exams/:id/questions', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/exams/:id/questions', async (req: Request, res: Response) => {
+apiRouter.post('/exams/:id/questions', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { questionType, questionText, options, correctAnswer, explanation, marks } = req.body;
@@ -8240,7 +8394,7 @@ apiRouter.post('/exams/:id/questions', async (req: Request, res: Response) => {
 });
 
 // Update Exam Question
-apiRouter.put('/exams/:examId/questions/:questionId', async (req: Request, res: Response) => {
+apiRouter.put('/exams/:examId/questions/:questionId', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { examId, questionId } = req.params;
     const { questionType, questionText, options, correctAnswer, explanation, marks, programmingLanguage, codeTemplate, testCases } = req.body;
@@ -8287,7 +8441,7 @@ apiRouter.put('/exams/:examId/questions/:questionId', async (req: Request, res: 
 });
 
 // Delete Exam Question
-apiRouter.delete(['/exams/:examId/questions/:questionId', '/questions/:questionId'], async (req: Request, res: Response) => {
+apiRouter.delete(['/exams/:examId/questions/:questionId', '/questions/:questionId'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { questionId } = req.params;
     const data = db.getData();
@@ -8307,7 +8461,7 @@ apiRouter.delete(['/exams/:examId/questions/:questionId', '/questions/:questionI
 });
 
 // Update Exam Details
-apiRouter.put('/exams/:id', async (req: Request, res: Response) => {
+apiRouter.put('/exams/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const updateData = req.body;
@@ -8331,7 +8485,7 @@ apiRouter.put('/exams/:id', async (req: Request, res: Response) => {
 });
 
 // Delete Full Exam (and its questions/results)
-apiRouter.delete('/exams/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/exams/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -8401,7 +8555,7 @@ apiRouter.get('/exams/:id/results', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/exams/:id/results/batch', async (req: Request, res: Response) => {
+apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { results, totalMarks } = req.body;
@@ -8409,15 +8563,28 @@ apiRouter.post('/exams/:id/results/batch', async (req: Request, res: Response) =
 
     const tot = Number(totalMarks) || 100;
     const trainees = await TraineeRepo.getAll();
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    if (!data.pointTransactions) data.pointTransactions = [];
+    if (!data.badges) data.badges = [];
 
-    // Remove prior results for this exam
-    db.getData().examResults = db.getData().examResults?.filter(r => r.examId !== id) || [];
-
-    const createdResults: ExamResult[] = [];
+    // Incremental Upsert: preserve all existing student grades for this exam unless explicitly updated or absent
+    const upsertedResults: ExamResult[] = [];
+    const affectedTraineesMap = new Map<string, any>();
 
     for (const r of results) {
-      const score = Number(r.score) || 0;
-      const percentage = Math.round((score / tot) * 100);
+      if (!r || !r.traineeId) continue;
+
+      const isAbsent = r.attendanceStatus === 'absent';
+      const rawScore = r.score;
+      const isUngradedBlank = !isAbsent && (rawScore === '' || rawScore === null || rawScore === undefined);
+      if (isUngradedBlank) {
+        // Leave student untouched so partial group grading (e.g. 5 now, 3 later) doesn't overwrite pending trainees with 0
+        continue;
+      }
+
+      const score = isAbsent ? 0 : Math.max(0, Number(rawScore) || 0);
+      const percentage = Math.round((score / Math.max(tot, 1)) * 100);
       let rating: ExamResult['rating'] = 'راسب';
       if (percentage >= 90) rating = 'ممتاز';
       else if (percentage >= 80) rating = 'جيد جداً';
@@ -8425,91 +8592,127 @@ apiRouter.post('/exams/:id/results/batch', async (req: Request, res: Response) =
       else if (percentage >= 50) rating = 'مقبول';
 
       const tr = trainees.find(t => t.id === r.traineeId);
+      const existingIdx = data.examResults.findIndex(
+        er => er.examId === id && er.traineeId === r.traineeId
+      );
 
-      const newResult: ExamResult = {
-        id: 'res-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-        examId: id,
-        traineeId: r.traineeId,
-        score,
-        totalMarks: tot,
-        percentage,
-        rating,
-        notes: r.notes || (r.attendanceStatus === 'absent' ? 'غائب عن الاختبار' : ''),
-        submittedAt: new Date().toISOString()
-      };
-      (newResult as any).traineeName = tr?.fullName;
-      (newResult as any).traineeCode = tr?.code;
-      (newResult as any).attendanceStatus = r.attendanceStatus || 'present';
+      let savedResult: ExamResult;
+      if (existingIdx !== -1) {
+        const existing = data.examResults[existingIdx];
+        existing.score = score;
+        existing.totalMarks = tot;
+        existing.percentage = percentage;
+        existing.rating = rating;
+        existing.notes = r.notes !== undefined ? r.notes : (isAbsent ? 'غائب عن الاختبار' : existing.notes || '');
+        (existing as any).traineeName = tr?.fullName || (existing as any).traineeName;
+        (existing as any).traineeCode = tr?.code || (existing as any).traineeCode;
+        (existing as any).attendanceStatus = r.attendanceStatus || 'present';
+        (existing as any).lastModifiedAt = new Date().toISOString();
+        savedResult = existing;
+      } else {
+        const newResult: ExamResult = {
+          id: 'res-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+          examId: id,
+          traineeId: r.traineeId,
+          score,
+          totalMarks: tot,
+          percentage,
+          rating,
+          notes: r.notes || (isAbsent ? 'غائب عن الاختبار' : ''),
+          submittedAt: new Date().toISOString()
+        };
+        (newResult as any).traineeName = tr?.fullName;
+        (newResult as any).traineeCode = tr?.code;
+        (newResult as any).attendanceStatus = r.attendanceStatus || 'present';
+        data.examResults.push(newResult);
+        savedResult = newResult;
+      }
 
-      db.getData().examResults.push(newResult);
-      createdResults.push(newResult);
+      upsertedResults.push(savedResult);
 
-      // Award points & badges to trainee for taking and passing the exam
-      if (tr && r.attendanceStatus !== 'absent' && score > 0) {
+      // Idempotent points/badge award per (examId, traineeId) so incremental saves never double-credit points
+      if (tr && !isAbsent && score > 0) {
         let earnedPoints = 10;
         if (percentage >= 95) earnedPoints = 50;
         else if (percentage >= 90) earnedPoints = 40;
         else if (percentage >= 80) earnedPoints = 30;
         else if (percentage >= 60) earnedPoints = 20;
 
-        tr.points = (Number(tr.points) || 0) + earnedPoints;
-        tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
-        tr.updatedAt = new Date().toISOString();
+        const existingPt = data.pointTransactions.find(
+          (pt: any) => pt.traineeId === tr.id && (pt.examId === id || (pt.reason && pt.reason.includes(`[${id}]`)))
+        ) as any;
 
-        // Add Point Transaction
-        if (!db.getData().pointTransactions) db.getData().pointTransactions = [];
-        db.getData().pointTransactions.push({
-          id: 'pt-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-          traineeId: tr.id,
-          points: earnedPoints,
-          reason: `درجة متميزة في الاختبار (${score}/${tot})`,
-          date: new Date().toISOString()
-        } as any);
+        if (!existingPt) {
+          tr.points = (Number(tr.points) || 0) + earnedPoints;
+          tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
+          tr.updatedAt = new Date().toISOString();
+          affectedTraineesMap.set(tr.id, tr);
 
-        // Add Excellence Badge if score >= 90%
-        if (percentage >= 90) {
-          if (!db.getData().badges) db.getData().badges = [];
-          db.getData().badges.push({
-            id: 'badge-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+          data.pointTransactions.push({
+            id: 'pt-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
             traineeId: tr.id,
-            studentId: tr.id,
-            title: percentage === 100 ? 'نجم الدرجة النهائية 💯' : 'وسام التفوق والتميز 🌟',
-            description: `الحصول على درجة ${score} من ${tot} بتقدير ممتاز`,
-            icon: percentage === 100 ? '👑' : '⭐',
-            date: new Date().toISOString().split('T')[0]
-          });
+            examId: id,
+            points: earnedPoints,
+            reason: `درجة متميزة في الاختبار (${score}/${tot}) [${id}]`,
+            date: new Date().toISOString(),
+            createdAt: new Date().toISOString()
+          } as any);
+        } else {
+          const delta = earnedPoints - (Number(existingPt.points) || 0);
+          if (delta !== 0) {
+            tr.points = Math.max(0, (Number(tr.points) || 0) + delta);
+            tr.totalPoints = Math.max(0, (Number(tr.totalPoints) || 0) + delta);
+            tr.updatedAt = new Date().toISOString();
+            existingPt.points = earnedPoints;
+            existingPt.reason = `درجة متميزة في الاختبار (${score}/${tot}) [${id}]`;
+            affectedTraineesMap.set(tr.id, tr);
+          }
+        }
+
+        // Award Excellence Badge once per exam if >= 90%
+        if (percentage >= 90) {
+          const hasBadge = data.badges.some((b: any) => (b.traineeId === tr.id || b.studentId === tr.id) && b.examId === id);
+          if (!hasBadge) {
+            data.badges.push({
+              id: 'badge-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+              traineeId: tr.id,
+              studentId: tr.id,
+              examId: id,
+              title: percentage === 100 ? 'نجم الدرجة النهائية 💯' : 'وسام التفوق والتميز 🌟',
+              description: `الحصول على درجة ${score} من ${tot} بتقدير ممتاز`,
+              icon: percentage === 100 ? '👑' : '⭐',
+              date: new Date().toISOString().split('T')[0]
+            } as any);
+          }
         }
       }
     }
 
     await db.saveLocalOnly();
 
-    // Sync exam grades & awarded points to Cloud Firestore compact deltas
-    const affectedExamTrainees = createdResults
-      .map(cr => trainees.find(t => t.id === cr.traineeId))
-      .filter(Boolean);
+    const affectedExamTrainees = Array.from(affectedTraineesMap.values());
     await Promise.all([
-      syncGradesDeltaToFirestore({ examResults: createdResults }).catch(() => {}),
-      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees as any[], []).catch(() => {}) : Promise.resolve()
+      upsertedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: upsertedResults }).catch(() => {}) : Promise.resolve(),
+      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {}) : Promise.resolve()
     ]);
 
     db.logAudit({
       userId: 'trainer',
       userName: 'المحاضر/الإدارة',
-      action: 'رصد درجات اختبار يدوي',
+      action: 'رصد درجات اختبار',
       entity: 'الاختبارات',
       entityId: id,
-      details: `تم رصد درجات ${createdResults.length} متدرب للاختبار بنجاح`
+      details: `تم رصد/تحديث درجات ${upsertedResults.length} متدرب للاختبار بنجاح`
     });
 
-    res.json({ success: true, count: createdResults.length, results: createdResults });
+    res.json({ success: true, count: upsertedResults.length, results: upsertedResults });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل رصد الدرجات' });
   }
 });
 
 // Delete Exam Result
-apiRouter.delete(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], async (req: Request, res: Response) => {
+apiRouter.delete(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { resultId } = req.params;
     const data = db.getData();
@@ -8534,7 +8737,7 @@ apiRouter.delete(['/exams/:examId/results/:resultId', '/exam-results/:resultId']
 });
 
 // Reset Exam Attempt for Student (Empty the attempt so the student can re-take the exam)
-apiRouter.post(['/exams/:examId/results/:resultId/reset', '/exam-results/:resultId/reset'], async (req: Request, res: Response) => {
+apiRouter.post(['/exams/:examId/results/:resultId/reset', '/exam-results/:resultId/reset'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { resultId } = req.params;
     const data = db.getData();
@@ -8577,7 +8780,7 @@ apiRouter.post(['/exams/:examId/results/:resultId/reset', '/exam-results/:result
 });
 
 // Update Single Trainee Exam Result (Score, Percentage, Rating, Notes)
-apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], async (req: Request, res: Response) => {
+apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { resultId } = req.params;
     const { score, totalMarks, percentage, rating, notes, attendanceStatus, bonusMarks, traineeName, traineeCode } = req.body;
@@ -8644,7 +8847,7 @@ apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], a
 });
 
 // Grant Smart Retake Permission (Without Deleting Student Record)
-apiRouter.post(['/exams/:examId/results/:resultId/grant-retake', '/exam-results/:resultId/grant-retake'], async (req: Request, res: Response) => {
+apiRouter.post(['/exams/:examId/results/:resultId/grant-retake', '/exam-results/:resultId/grant-retake'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { resultId } = req.params;
     const { mode = 'keep_best', reason = 'إعادة الاختبار لتحسين الدرجة' } = req.body;
@@ -8695,7 +8898,7 @@ apiRouter.post(['/exams/:examId/results/:resultId/grant-retake', '/exam-results/
     res.status(500).json({ error: err.message || 'فشل منح صلاحية إعادة الاختبار' });
   }
 });
-apiRouter.post('/exams/clear-trainee-results', async (req: Request, res: Response) => {
+apiRouter.post('/exams/clear-trainee-results', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { traineeId, traineeCode, traineeName } = req.body;
     const data = db.getData();
@@ -8931,7 +9134,7 @@ apiRouter.get('/interactive-sessions', (req: Request, res: Response) => {
   res.json(db.getData().interactiveSessions || []);
 });
 
-apiRouter.post('/interactive-sessions', (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { title, platform, url, gamePin, courseId, groupId, trainerId, branchId, notes } = req.body;
   if (!title) return res.status(400).json({ error: 'عنوان الجلسة مطلوب' });
 
@@ -8960,7 +9163,7 @@ apiRouter.post('/interactive-sessions', (req: Request, res: Response) => {
   res.json({ success: true, session });
 });
 
-apiRouter.put('/interactive-sessions/:id', (req: Request, res: Response) => {
+apiRouter.put('/interactive-sessions/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const sessions = db.getData().interactiveSessions || [];
   const index = sessions.findIndex(s => s.id === id);
@@ -8971,7 +9174,7 @@ apiRouter.put('/interactive-sessions/:id', (req: Request, res: Response) => {
   res.json({ success: true, session: db.getData().interactiveSessions[index] });
 });
 
-apiRouter.delete('/interactive-sessions/:id', (req: Request, res: Response) => {
+apiRouter.delete('/interactive-sessions/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const sessions = db.getData().interactiveSessions || [];
   db.getData().interactiveSessions = sessions.filter(s => s.id !== id);
@@ -9005,7 +9208,7 @@ apiRouter.get('/interactive/quizzes', (req: Request, res: Response) => {
   res.json(data.nagahQuizzes || []);
 });
 
-apiRouter.post('/interactive/quizzes', (req: Request, res: Response) => {
+apiRouter.post('/interactive/quizzes', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const quizData = req.body;
   const data = db.getData() as any;
   if (!data.nagahQuizzes) data.nagahQuizzes = [];
@@ -9028,7 +9231,7 @@ apiRouter.post('/interactive/quizzes', (req: Request, res: Response) => {
 });
 
 // Broadcast a question to all active devices in the lab
-apiRouter.post('/interactive-sessions/broadcast-question', (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions/broadcast-question', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { sessionId, question } = req.body;
   if (!question || !question.text) {
     return res.status(400).json({ error: 'بيانات السؤال غير مكتملة' });
@@ -9080,14 +9283,14 @@ apiRouter.post('/interactive-sessions/broadcast-question', (req: Request, res: R
 });
 
 // Clear active question broadcast
-apiRouter.post('/interactive-sessions/clear-question', (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions/clear-question', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   masterBroadcast.activeQuestion = null;
   masterBroadcast.updatedAt = new Date().toISOString();
   res.json({ success: true });
 });
 
 // Broadcast ceremony podium to all students
-apiRouter.post('/interactive-sessions/broadcast-ceremony', (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { step, top3, sessionName, isStarting, isFinished } = req.body;
   
   // Update master broadcast for instant delivery to all students via heartbeat
@@ -9138,7 +9341,7 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', (req: Request, res: R
 });
 
 // Force ceremony mode on/off across all student devices
-apiRouter.post('/devices/force-ceremony', (req: Request, res: Response) => {
+apiRouter.post('/devices/force-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { active } = req.body;
   const isAct = active !== false;
 
@@ -9176,7 +9379,7 @@ apiRouter.post('/devices/force-ceremony', (req: Request, res: Response) => {
 });
 
 // Broadcast external session (Kahoot, Quizizz, Google Forms, Live Link) to all active devices
-apiRouter.post('/interactive-sessions/broadcast-external', (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions/broadcast-external', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { title, platform, url, gamePin } = req.body;
   if (!url) return res.status(400).json({ error: 'رابط المنصة الخارجية مطلوب' });
 
@@ -9370,7 +9573,7 @@ apiRouter.get('/devices', (req: Request, res: Response) => {
   res.json(devices);
 });
 
-apiRouter.post('/devices/clear-all', (req: Request, res: Response) => {
+apiRouter.post('/devices/clear-all', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   db.getData().devices = [];
   db.saveLocalOnly().catch(() => {});
   res.json({ success: true, message: 'تم مسح وحذف جميع أجهزة المعمل بنجاح' });
@@ -9402,7 +9605,7 @@ apiRouter.post('/agent/leave', (req: Request, res: Response) => {
   res.json({ success: true, message: 'Device disconnected successfully' });
 });
 
-apiRouter.post('/devices/reset-lab', (req: Request, res: Response) => {
+apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const devices = db.getData().devices || [];
   devices.forEach(d => {
     d.currentTraineeName = undefined;
@@ -9651,12 +9854,12 @@ apiRouter.get('/devices/screenshots/archive', (req: Request, res: Response) => {
 });
 
 // Delete single screenshot from archive
-apiRouter.delete('/devices/screenshots/archive/:id', (req: Request, res: Response) => {
+apiRouter.delete('/devices/screenshots/archive/:id', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
 // Clear entire screenshot archive
-apiRouter.delete('/devices/screenshots/archive', (req: Request, res: Response) => {
+apiRouter.delete('/devices/screenshots/archive', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   if (db.getData().traineeScreenshots) {
     db.getData().traineeScreenshots = [];
   }
@@ -10278,193 +10481,239 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
 // Student Code Login & Automatic Attendance Logging
 // ----------------------------------------------------
 apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
-  const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body;
-  const codeOrPhone = String(rawCodeOrPhone || '')
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .trim();
-  if (!codeOrPhone) {
-    return res.status(400).json({ error: 'يرجى إدخال كود المتدرب أو رقم هاتفه' });
-  }
+  try {
+    const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body || {};
+    const codeOrPhone = String(rawCodeOrPhone || '')
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim();
+    if (!codeOrPhone) {
+      return res.status(400).json({ error: 'يرجى إدخال كود المتدرب أو رقم هاتفه' });
+    }
 
-  const trainees = await TraineeRepo.getAll();
-  const trainee = findTraineeMatch(trainees, codeOrPhone);
+    const trainees = await TraineeRepo.getAll();
+    const trainee = findTraineeMatch(trainees, codeOrPhone);
 
-  if (!trainee) {
-    return res.status(404).json({ error: 'لم يتم العثور على متدرب مسجل بهذا الكود أو الهاتف' });
-  }
+    if (!trainee) {
+      return res.status(404).json({ error: 'لم يتم العثور على متدرب مسجل بهذا الكود أو الهاتف' });
+    }
 
-  // Evaluate Group Lecture Schedule & Timing
-  const group = (db.getData().groups || []).find(g => g.id === trainee.groupId);
-  const course = (db.getData().courses || []).find(c => c.id === trainee.courseId);
-  const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
+    // Ensure lab status for branch is open if no explicit lock, or allow login smoothly
+    const pointRules = db.getData().pointRules || [];
+    const pointRule = pointRules.find((pr: any) => pr.ruleType === 'attendance' && pr.isActive !== false);
+    const pts = Number(pointRule?.pointValue ?? 10) || 10;
 
-  const today = new Date().toISOString().split('T')[0];
-  const currentTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    // Evaluate Group Lecture Schedule & Timing
+    const group = (db.getData().groups || []).find(g => g.id === trainee.groupId);
+    const course = (db.getData().courses || []).find(c => c.id === trainee.courseId);
+    const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
 
-  if (!Array.isArray(db.getData().attendance)) {
-    db.getData().attendance = [];
-  }
+    const today = new Date().toISOString().split('T')[0];
+    const currentTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 
-  const existingAtt = (await AttendanceRepo.getByTraineeId(trainee.id)) || [];
-  const localAtt = db.getData().attendance || [];
-  let attRecord = [...existingAtt, ...localAtt].find(
-    a => a && a.date === today && (a.traineeId === trainee.id || (a as any).studentId === trainee.id || (a as any).traineeCode === trainee.code)
-  );
+    if (!Array.isArray(db.getData().attendance)) {
+      db.getData().attendance = [];
+    }
 
-  let attendanceResultStatus: 'present' | 'absent' | 'not_scheduled' = 'present';
-  let pointsAwarded = 0;
-  let alreadyRecorded = false;
-  let attendanceMessage = '';
+    const existingAtt = (await AttendanceRepo.getByTraineeId(trainee.id).catch(() => [])) || [];
+    const localAtt = db.getData().attendance || [];
+    let attRecord = [...existingAtt, ...localAtt].find(
+      a => a && a.date === today && (a.traineeId === trainee.id || (a as any).studentId === trainee.id || (a as any).traineeCode === trainee.code)
+    );
 
-  // Always record attendance and award points when student logs in from Lab Kiosk / Studio link
-  const pointRule = (db.getData().pointRules || []).find(r => r.ruleType === 'attendance' && r.isActive);
-  const pts = pointRule ? pointRule.pointValue : 5;
+    let attendanceResultStatus: 'present' | 'absent' | 'not_scheduled' = 'present';
+    let pointsAwarded = 0;
+    let alreadyRecorded = false;
+    let attendanceMessage = '';
 
-  if (attRecord && attRecord.status === 'present') {
-    alreadyRecorded = true;
-    attendanceResultStatus = 'present';
-    pointsAwarded = 0;
-    attendanceMessage = `مرحباً بك مجدداً يا ${trainee.fullName}! تم تسجيل حضورك ومنح النقاط مسبقاً اليوم في تمام الساعة ${attRecord.time || ''} 🌟`;
-  } else {
-    pointsAwarded = pts;
-    if (attRecord) {
-      attRecord.status = 'present';
-      attRecord.time = currentTime;
-      attRecord.notes = 'تسجيل حضور تفاعلي من رابط الاستوديو والمعمل';
+    const isScheduledLectureDay = !lectureWindow || !lectureWindow.scheduledDays || lectureWindow.scheduledDays.length === 0 || lectureWindow.isTodayLecture;
+
+    if (attRecord && attRecord.status === 'present') {
+      alreadyRecorded = true;
+      attendanceResultStatus = 'present';
+      pointsAwarded = 0;
+      attendanceMessage = `مرحباً بك مجدداً يا ${trainee.fullName}! تم تسجيل حضورك ومنح نقاط الحضور مسبقاً اليوم في تمام الساعة ${attRecord.time || ''} (تُمنح نقاط الحضور مرة واحدة فقط في اليوم) 🌟`;
+    } else if (!isScheduledLectureDay) {
+      pointsAwarded = 0;
+      attendanceResultStatus = 'not_scheduled';
+      if (attRecord) {
+        attRecord.status = 'lab_practice';
+        attRecord.time = currentTime;
+        attRecord.notes = 'تسجيل دخول للمعمل (خارج أيام المحاضرات المجدولة - بدون نقاط حضور)';
+      } else {
+        attRecord = {
+          id: 'att-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+          date: today,
+          time: currentTime,
+          branchId: trainee.branchId || 'branch-1',
+          groupId: trainee.groupId || 'grp-1',
+          courseId: trainee.courseId || '',
+          traineeId: trainee.id,
+          status: 'lab_practice',
+          notes: 'تسجيل دخول للمعمل (خارج أيام المحاضرات المجدولة - بدون نقاط حضور)'
+        };
+        db.getData().attendance.push(attRecord);
+      }
+      attendanceMessage = `أهلاً بك يا ${trainee.fullName}! تم تسجيل دخولك للمعمل والاستوديو، ولكن اليوم ليس يوماً مجدولاً لمحاضرتك (${lectureWindow?.dayName || ''})، لذا لا توجد نقاط حضور اليوم (درجات الحضور تُمنح في الأيام المجدولة فقط). نورت المعمل! 💻🌟`;
+      await db.saveLocalOnly();
+      AttendanceRepo.create(attRecord.id, attRecord).catch(() => {});
     } else {
-      attRecord = {
-        id: 'att-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-        date: today,
-        time: currentTime,
-        branchId: trainee.branchId || 'branch-1',
-        groupId: trainee.groupId || 'grp-1',
-        courseId: trainee.courseId || '',
+      pointsAwarded = pts;
+      if (attRecord) {
+        attRecord.status = 'present';
+        attRecord.time = currentTime;
+        attRecord.notes = 'تسجيل حضور تفاعلي من رابط الاستوديو والمعمل';
+      } else {
+        attRecord = {
+          id: 'att-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+          date: today,
+          time: currentTime,
+          branchId: trainee.branchId || 'branch-1',
+          groupId: trainee.groupId || 'grp-1',
+          courseId: trainee.courseId || '',
+          traineeId: trainee.id,
+          status: 'present',
+          notes: 'تسجيل حضور تفاعلي من رابط الاستوديو والمعمل'
+        };
+        db.getData().attendance.push(attRecord);
+      }
+
+      // Record first attendance date permanently if not set yet!
+      if (!trainee.firstAttendanceDate) {
+        trainee.firstAttendanceDate = today;
+      }
+
+      const newTotal = (trainee.totalPoints || trainee.points || 0) + pts;
+      trainee.totalPoints = newTotal;
+      trainee.points = newTotal;
+
+      if (!Array.isArray(db.getData().pointTransactions)) {
+        db.getData().pointTransactions = [];
+      }
+
+      db.getData().pointTransactions.unshift({
+        id: 'pt-' + Date.now(),
         traineeId: trainee.id,
-        status: 'present',
-        notes: 'تسجيل حضور تفاعلي من رابط الاستوديو والمعمل'
-      };
-      db.getData().attendance.push(attRecord);
+        groupId: trainee.groupId,
+        branchId: trainee.branchId,
+        points: pts,
+        reason: `حضور المعمل وجلسة الاستوديو ${group?.name || ''}`,
+        ruleId: pointRule?.id,
+        addedByUserId: 'system',
+        addedByUserName: 'نظام رصد المعمل الآلي',
+        createdAt: new Date().toISOString()
+      });
+
+      attendanceResultStatus = 'present';
+      attendanceMessage = `أهلاً بك يا ${trainee.fullName}! تم تسجيل حضورك بنجاح ومنحك +${pts} نقاط تميز وحضور من المعمل والاستوديو! 🌟`;
+
+      await db.saveLocalOnly();
+      AttendanceRepo.create(attRecord.id, attRecord).catch(() => {});
+      TraineeRepo.update(trainee.id, {
+        points: newTotal,
+        totalPoints: newTotal,
+        firstAttendanceDate: trainee.firstAttendanceDate
+      }).catch(() => {});
     }
 
-    const newTotal = (trainee.totalPoints || trainee.points || 0) + pts;
-    trainee.totalPoints = newTotal;
-    trainee.points = newTotal;
-
-    if (!Array.isArray(db.getData().pointTransactions)) {
-      db.getData().pointTransactions = [];
+    // Register / Update real active lab device in local DB so teacher Lab & Sessions see the student immediately!
+    if (!Array.isArray(db.getData().devices)) {
+      db.getData().devices = [];
     }
+    const nowIso = new Date().toISOString();
+    const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
+    const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
 
-    db.getData().pointTransactions.unshift({
-      id: 'pt-' + Date.now(),
-      traineeId: trainee.id,
-      groupId: trainee.groupId,
-      branchId: trainee.branchId,
-      points: pts,
-      reason: `حضور المعمل وجلسة الاستوديو ${group?.name || ''}`,
-      ruleId: pointRule?.id,
-      addedByUserId: 'system',
-      addedByUserName: 'نظام رصد المعمل الآلي',
-      createdAt: new Date().toISOString()
+    // Clear any older device slot that was previously occupied by this same student
+    db.getData().devices.forEach((d: any) => {
+      if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+        d.currentTraineeId = undefined;
+        d.currentTraineeCode = undefined;
+        d.currentTraineeName = undefined;
+        d.assignedUser = 'جهاز معمل (متاح)';
+        d.isOnline = false;
+      }
     });
 
-    attendanceResultStatus = 'present';
-    attendanceMessage = `أهلاً بك يا ${trainee.fullName}! تم تسجيل حضورك بنجاح ومنحك +${pts} نقاط تميز وحضور من المعمل والاستوديو! 🌟`;
+    let registeredDevice: any = db.getData().devices.find(
+      (d: any) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
+    );
+    if (registeredDevice) {
+      registeredDevice.name = resolvedDeviceName;
+      registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || 'branch-1';
+      registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || '';
+      registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || '';
+      registeredDevice.isOnline = true;
+      registeredDevice.status = 'online';
+      registeredDevice.currentTraineeId = trainee.id;
+      registeredDevice.currentTraineeCode = trainee.code || '';
+      registeredDevice.currentTraineeName = trainee.fullName;
+      registeredDevice.assignedUser = trainee.fullName;
+      registeredDevice.lastHeartbeat = nowIso;
+      registeredDevice.loggedInAt = nowIso;
+    } else {
+      registeredDevice = {
+        id: resolvedDeviceId,
+        deviceId: resolvedDeviceId,
+        name: resolvedDeviceName,
+        branchId: trainee.branchId || 'branch-1',
+        groupId: trainee.groupId || '',
+        ipAddress: ipAddress || '',
+        isOnline: true,
+        status: 'online',
+        currentTraineeId: trainee.id,
+        currentTraineeCode: trainee.code || '',
+        currentTraineeName: trainee.fullName,
+        assignedUser: trainee.fullName,
+        lastHeartbeat: nowIso,
+        loggedInAt: nowIso
+      };
+      db.getData().devices.push(registeredDevice);
+    }
 
     await db.saveLocalOnly();
-  }
 
-  // Register / Update real active lab device in local DB so teacher Lab & Sessions see the student immediately!
-  if (!Array.isArray(db.getData().devices)) {
-    db.getData().devices = [];
-  }
-  const nowIso = new Date().toISOString();
-  const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
-  const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
+    const stats = getTraineeRankAndStats(trainee.id);
 
-  // Clear any older device slot that was previously occupied by this same student
-  db.getData().devices.forEach((d: any) => {
-    if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
-      d.currentTraineeId = undefined;
-      d.currentTraineeCode = undefined;
-      d.currentTraineeName = undefined;
-      d.assignedUser = 'جهاز معمل (متاح)';
-      d.isOnline = false;
-    }
-  });
-
-  let registeredDevice: any = db.getData().devices.find(
-    (d: any) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
-  );
-  if (registeredDevice) {
-    registeredDevice.name = resolvedDeviceName;
-    registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || 'branch-1';
-    registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || '';
-    registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || '';
-    registeredDevice.isOnline = true;
-    registeredDevice.status = 'online';
-    registeredDevice.currentTraineeId = trainee.id;
-    registeredDevice.currentTraineeCode = trainee.code || '';
-    registeredDevice.currentTraineeName = trainee.fullName;
-    registeredDevice.assignedUser = trainee.fullName;
-    registeredDevice.lastHeartbeat = nowIso;
-    registeredDevice.loggedInAt = nowIso;
-  } else {
-    registeredDevice = {
-      id: resolvedDeviceId,
-      deviceId: resolvedDeviceId,
-      name: resolvedDeviceName,
-      branchId: trainee.branchId || 'branch-1',
-      groupId: trainee.groupId || '',
-      ipAddress: ipAddress || '',
-      isOnline: true,
-      status: 'online',
-      currentTraineeId: trainee.id,
-      currentTraineeCode: trainee.code || '',
-      currentTraineeName: trainee.fullName,
-      assignedUser: trainee.fullName,
-      lastHeartbeat: nowIso,
-      loggedInAt: nowIso
-    };
-    db.getData().devices.push(registeredDevice);
-  }
-
-  await db.saveLocalOnly();
-
-  const stats = getTraineeRankAndStats(trainee.id);
-
-  res.json({
-    success: true,
-    message: attendanceMessage,
-    attendanceResult: {
-      status: attendanceResultStatus,
-      alreadyRecorded,
-      pointsAwarded,
+    res.json({
+      success: true,
       message: attendanceMessage,
+      attendanceResult: {
+        status: attendanceResultStatus,
+        alreadyRecorded,
+        pointsAwarded,
+        message: attendanceMessage,
+        lectureWindow
+      },
+      trainee: {
+        id: trainee.id,
+        code: trainee.code,
+        fullName: trainee.fullName,
+        phone: trainee.phone,
+        photoUrl: trainee.photoUrl,
+        points: trainee.points || 0,
+        totalPoints: trainee.totalPoints || trainee.points || 0,
+        courseName: course?.name || 'دورة تدريبية',
+        groupName: group?.name || 'المجموعة التدريبية',
+        groupId: trainee.groupId || '',
+        remainingAmount: trainee.remainingAmount || 0,
+        stats
+      },
+      device: {
+        id: registeredDevice.id,
+        deviceId: registeredDevice.deviceId,
+        name: registeredDevice.name
+      },
+      attendance: attRecord,
       lectureWindow
-    },
-    trainee: {
-      id: trainee.id,
-      code: trainee.code,
-      fullName: trainee.fullName,
-      phone: trainee.phone,
-      photoUrl: trainee.photoUrl,
-      points: trainee.points || 0,
-      totalPoints: trainee.totalPoints || trainee.points || 0,
-      courseName: course?.name || 'دورة تدريبية',
-      groupName: group?.name || 'المجموعة التدريبية',
-      groupId: trainee.groupId || '',
-      remainingAmount: trainee.remainingAmount || 0,
-      stats
-    },
-    device: {
-      id: registeredDevice.id,
-      deviceId: registeredDevice.deviceId,
-      name: registeredDevice.name
-    },
-    attendance: attRecord,
-    lectureWindow
-  });
+    });
+  } catch (err: any) {
+    console.error('[agent/student-login] Unexpected error:', err);
+    res.status(500).json({
+      success: false,
+      error: 'حدث خطأ أثناء تسجيل الدخول للمعمل، يرجى المحاولة مرة أخرى.'
+    });
+  }
 });
 
 // Periodic Reinforcement / Kudos / Motivation Broadcast & Instant Award
@@ -10738,8 +10987,8 @@ apiRouter.get('/lab/status', (req: Request, res: Response) => {
   res.json({ success: true, ...status });
 });
 
-// POST /lab/status (Protected: Staff Only)
-apiRouter.post('/lab/status', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+// POST /lab/status (Protected: Staff & Trainers)
+apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { isOpen, branchId = 'global', trainerName = 'المحاضر المشرف', roomName = 'المعمل الرئيسي' } = req.body;
   const statusObj: LabStatusState = {
     isOpen: Boolean(isOpen),
@@ -10769,7 +11018,7 @@ apiRouter.post('/lab/status', requireRole(STAFF_ROLES), (req: Request, res: Resp
 // SECURITY FIX: NEVER trust spoofable ?isTeacher=true query param; verify signed staff session token!
 apiRouter.get('/lab/quick-question', (req: AuthenticatedRequest, res: Response) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
-  const isTeacher = isStaffUser(req);
+  const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
 
   let dataToSend = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
@@ -10793,8 +11042,8 @@ apiRouter.get('/lab/quick-question', (req: AuthenticatedRequest, res: Response) 
   });
 });
 
-// Trainer broadcasts quick question to local lab screens (Protected: Staff Only)
-apiRouter.post('/lab/quick-question/broadcast', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+// Trainer broadcasts quick question to local lab screens (Protected: Staff & Trainers)
+apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { type, questionText, correctAnswer, options } = req.body;
   activeLabQuickQuestion = {
     id: 'q-' + Date.now(),
@@ -10810,16 +11059,16 @@ apiRouter.post('/lab/quick-question/broadcast', requireRole(STAFF_ROLES), (req: 
   res.json({ success: true, question: activeLabQuickQuestion });
 });
 
-// Trainer closes voting on active question (Protected: Staff Only)
-apiRouter.post('/lab/quick-question/close', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+// Trainer closes voting on active question (Protected: Staff & Trainers)
+apiRouter.post('/lab/quick-question/close', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   if (activeLabQuickQuestion) {
     activeLabQuickQuestion.closed = true;
   }
   res.json({ success: true, question: activeLabQuickQuestion });
 });
 
-// Trainer reveals correct answer & optionally awards stars to correct students (Protected: Staff Only)
-apiRouter.post('/lab/quick-question/reveal', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+// Trainer reveals correct answer & optionally awards stars to correct students (Protected: Staff & Trainers)
+apiRouter.post('/lab/quick-question/reveal', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: 'لا يوجد سؤال نشط لكشف إجابته' });
   }
@@ -10866,8 +11115,8 @@ apiRouter.post('/lab/quick-question/reveal', requireRole(STAFF_ROLES), async (re
   });
 });
 
-// Trainer clears active question (Protected: Staff Only)
-apiRouter.post('/lab/quick-question/clear', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+// Trainer clears active question (Protected: Staff & Trainers)
+apiRouter.post('/lab/quick-question/clear', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   activeLabQuickQuestion = null;
   res.json({ success: true });
 });
@@ -10905,21 +11154,26 @@ apiRouter.get('/lab/active-activity', (req: Request, res: Response) => {
   res.json({ success: true, activity: external });
 });
 
-apiRouter.post('/lab/active-activity/broadcast', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
-  const { title, platform, url, gamePin, clear } = req.body;
+apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, clear } = req.body;
   
-  if (clear || (!url && !gamePin)) {
+  if (clear || (!url && !gamePin && !examId)) {
     activeLabExternalActivity = null;
     masterBroadcast.activeExternalSession = null;
     console.log('[LIVE_BROADCAST] Cleared active external session.');
     return res.json({ success: true, activity: null });
   }
 
-  const sessionObj = {
-    title: title || 'مسابقة المعمل الحية',
-    platform: platform || 'Kahoot',
-    url: url || (platform === 'Kahoot' ? 'https://kahoot.it' : 'https://www.classpoint.app'),
-    gamePin: gamePin ? String(gamePin).trim() : '',
+  const effectivePin = gamePin ? String(gamePin).trim() : (examId ? String(examId).trim() : '');
+  const sessionObj: any = {
+    title: title || (examId ? 'اختبار المعمل التفاعلي' : 'مسابقة المعمل الحية'),
+    platform: platform || (examId ? 'NagahExam' : 'Kahoot'),
+    url: url || (examId ? `/?view=interactive-exam&examId=${examId}` : (platform === 'Kahoot' ? 'https://kahoot.it' : 'https://www.classpoint.app')),
+    gamePin: effectivePin,
+    examId: examId ? String(examId).trim() : undefined,
+    groupId: groupId ? String(groupId).trim() : undefined,
+    shuffleQuestions: shuffleQuestions !== false,
+    shuffleOptions: shuffleOptions !== false,
     updatedAt: Date.now()
   };
 
@@ -10927,7 +11181,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(STAFF_ROLES), (req:
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = new Date().toISOString();
 
-  console.log(`[LIVE_BROADCAST] Active external broadcast launched: ${sessionObj.platform} PIN: ${sessionObj.gamePin}`);
+  console.log(`[LIVE_BROADCAST] Active broadcast launched: ${sessionObj.platform} ID/PIN: ${sessionObj.examId || sessionObj.gamePin}`);
   res.json({ success: true, activity: activeLabExternalActivity });
 });
 
@@ -10993,7 +11247,7 @@ apiRouter.post('/devices/diagnostics', (req: Request, res: Response) => {
 });
 
 // Delete Device
-apiRouter.delete('/devices/:id', (req: Request, res: Response) => {
+apiRouter.delete('/devices/:id', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const rawId = req.params.id;
   const id = decodeURIComponent(rawId);
   const dbData = db.getData();
@@ -11024,7 +11278,7 @@ apiRouter.delete('/devices/:id', (req: Request, res: Response) => {
   res.status(404).json({ error: 'الجهاز غير موجود' });
 });
 
-apiRouter.post('/devices/remove', (req: Request, res: Response) => {
+apiRouter.post('/devices/remove', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const { id, deviceId } = req.body;
   const targetId = id || deviceId;
   if (!targetId) return res.status(400).json({ error: 'معرف الجهاز مطلوب' });
@@ -11076,7 +11330,7 @@ apiRouter.put('/devices/:id', (req: Request, res: Response) => {
 });
 
 // Bulk Device Command Dispatcher
-apiRouter.post('/devices/bulk-command', (req: Request, res: Response) => {
+apiRouter.post('/devices/bulk-command', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { deviceIds, branchId, commandType, payload, issuedByUserId } = req.body;
   const devices = db.getData().devices || [];
   
@@ -12586,7 +12840,7 @@ apiRouter.get(['/search', '/search/'], async (req: Request, res: Response) => {
 });
 
 // AI Advanced Exam Maker Endpoint
-apiRouter.post('/trainer/generate-advanced-exam', async (req: Request, res: Response) => {
+apiRouter.post('/trainer/generate-advanced-exam', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { topic, courseName, grade, numQuestions, difficulty, questionTypes, language, image } = req.body;
     const examData = await generateTrainerAdvancedExam({
@@ -12608,7 +12862,7 @@ apiRouter.post('/trainer/generate-advanced-exam', async (req: Request, res: Resp
 });
 
 // AI Presentation Generator Endpoint
-apiRouter.post('/trainer/generate-presentation', async (req: Request, res: Response) => {
+apiRouter.post('/trainer/generate-presentation', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { topic, grade, subject, slideCount, language, image } = req.body;
     const presentation = await generateTrainerPresentation({
@@ -12628,7 +12882,7 @@ apiRouter.post('/trainer/generate-presentation', async (req: Request, res: Respo
 });
 
 // Dedicated AI Kahoot Quiz Generator Endpoint
-apiRouter.post('/trainer/generate-kahoot', async (req: Request, res: Response) => {
+apiRouter.post('/trainer/generate-kahoot', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { topic, grade, subject, questionCount, difficulty, image, pageStart, pageEnd, specificInstructions } = req.body;
     const kahootGame = await generateKahootQuiz({
@@ -12651,7 +12905,7 @@ apiRouter.post('/trainer/generate-kahoot', async (req: Request, res: Response) =
 });
 
 // Book Analysis & Structure Extraction Endpoint
-apiRouter.post('/trainer/analyze-book', async (req: Request, res: Response) => {
+apiRouter.post('/trainer/analyze-book', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { bookTitle, grade, subject, imageBase64 } = req.body;
     const presentation = await generateTrainerPresentation({
@@ -13054,304 +13308,14 @@ apiRouter.post('/parent/link-child', requirePortalOrStaff('parent'), async (req:
   }
 });
 
-// Trainer Portal Login Endpoint (Rate-limited + Signed HMAC Token + Strip Password)
-apiRouter.post('/trainer-portal/login', portalAuthRateLimiter, async (req: Request, res: Response) => {
-  try {
-    const { identifier, phoneOrCode, password } = req.body;
-    const input = (identifier || phoneOrCode || '').trim().toLowerCase();
-    if (!input) {
-      return res.status(400).json({ success: false, error: 'يرجى إدخال رقم الهاتف أو الكود أو البريد الإلكتروني للمدرب' });
-    }
-
-    const trainers = await TrainerRepo.getAll();
-    const trainer = trainers.find(t => {
-      const p = (t.phone || '').trim().toLowerCase();
-      const e = (t.email || '').trim().toLowerCase();
-      const c = (t.id || '').trim().toLowerCase();
-      const tc = (t.code || '').trim().toLowerCase();
-      return p === input || e === input || c === input || tc === input;
-    });
-
-    if (!trainer) {
-      return res.status(404).json({ success: false, error: 'بيانات الدخول غير صحيحة أو المدرب غير مسجل بالنظام' });
-    }
-
-    // Check secret password if configured for this trainer
-    if (trainer.portalPassword && trainer.portalPassword.trim() !== '') {
-      if (!password || password.trim() !== trainer.portalPassword.trim()) {
-        return res.status(401).json({
-          success: false,
-          requiresPassword: true,
-          error: 'كلمة السر غير صحيحة. يرجى التأكد من الرقم السري أو التواصل مع الإدارة لاسترجاعه.'
-        });
-      }
-    }
-
-    const trainerToken = signSessionToken({
-      id: trainer.id,
-      username: trainer.code || trainer.phone || trainer.id,
-      role: 'trainer',
-      branchId: (trainer as any).branchId || 'all',
-      trainerId: trainer.id,
-      fullName: trainer.name || 'مدرب معتمد'
-    });
-    const { portalPassword, ...safeTrainer } = trainer as any;
-
-    res.json({
-      success: true,
-      token: trainerToken,
-      trainer: { ...safeTrainer, hasPassword: Boolean(portalPassword && String(portalPassword).trim()) }
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Trainer Portal Data Fetch Endpoint (IDOR Protected)
-apiRouter.get('/trainer-portal/data/:trainerId', requirePortalOrStaff('trainer', req => req.params.trainerId), async (req: Request, res: Response) => {
-  try {
-    const { trainerId } = req.params;
-    const trainers = await TrainerRepo.getAll();
-    const trainer = trainers.find(t => 
-      t.id === trainerId || 
-      (t.phone && t.phone.trim() === trainerId.trim()) || 
-      (t.email && t.email.trim().toLowerCase() === trainerId.trim().toLowerCase())
-    );
-
-    if (!trainer) {
-      return res.status(404).json({ success: false, error: 'المدرب غير موجود بالنظام' });
-    }
-
-    const [allGroups, allCourses, allTrainees, allAttendance, allExams, settingsObj] = await Promise.all([
-      GroupRepo.getAll().catch(() => []),
-      CourseRepo.getAll().catch(() => []),
-      TraineeRepo.getAll().catch(() => []),
-      AttendanceRepo.getAll().catch(() => []),
-      ExamRepo.getAll().catch(() => []),
-      SettingRepo.get().catch(() => ({}))
-    ]);
-
-    // Groups belonging to this trainer
-    const trainerGroups = allGroups.filter(g => 
-      g.trainerId === trainer.id || 
-      (g as any).trainerIds?.includes(trainer.id)
-    );
-    const trainerGroupIds = new Set(trainerGroups.map(g => g.id));
-
-    // Courses for these groups or assigned to trainer
-    const trainerCourseIds = new Set(trainerGroups.map(g => g.courseId));
-    const trainerCourses = allCourses.filter(c => 
-      trainerCourseIds.has(c.id) || 
-      c.trainerId === trainer.id
-    );
-
-    // Trainees in trainer's groups or assigned directly
-    const trainerTrainees = allTrainees.filter(t => 
-      (t.groupId && trainerGroupIds.has(t.groupId)) ||
-      (t.groupIds && t.groupIds.some(gid => trainerGroupIds.has(gid))) ||
-      t.trainerId === trainer.id ||
-      (t.courseId && trainerCourseIds.has(t.courseId))
-    );
-
-    // Attendance records for trainer's groups
-    const trainerAttendance = allAttendance.filter(a => trainerGroupIds.has(a.groupId));
-
-    // Exams for trainer or courses
-    const trainerExams = allExams.filter(e => e.trainerId === trainer.id || trainerCourseIds.has(e.courseId));
-
-    // Homework submissions for trainer's trainees
-    const allHW = db.getData().homeworkSubmissions || [];
-    const trainerTraineeIds = new Set(trainerTrainees.map(t => t.id));
-    const trainerTraineeCodes = new Set(trainerTrainees.map(t => (t.code || '').trim().toLowerCase()));
-
-    const trainerHomeworks = allHW.filter((h: any) =>
-      trainerTraineeIds.has(h.traineeId) ||
-      trainerTraineeIds.has(h.studentId) ||
-      (h.traineeCode && trainerTraineeCodes.has(String(h.traineeCode).trim().toLowerCase())) ||
-      (h.studentCode && trainerTraineeCodes.has(String(h.studentCode).trim().toLowerCase())) ||
-      (h.groupId && trainerGroupIds.has(h.groupId)) ||
-      (h.courseId && trainerCourseIds.has(h.courseId)) ||
-      trainerTrainees.length === 0
-    );
-
-    // Messages for trainer's trainees or directed to trainer/all
-    ensureDefaultPortalMessages(db.getData());
-    const allMsgs = db.getData().portalMessages || [];
-    const trainerMessages = allMsgs.filter((m: any) =>
-      trainerTraineeIds.has(m.traineeId) ||
-      (m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase())) ||
-      m.recipientId === trainer.id ||
-      m.recipientType === 'trainer' ||
-      m.recipientType === 'all'
-    );
-
-    const { portalPassword: _trPwd, ...safeTrainer } = trainer as any;
-    res.json({
-      success: true,
-      trainer: { ...safeTrainer, hasPassword: Boolean(_trPwd && String(_trPwd).trim()) },
-      groups: trainerGroups,
-      courses: trainerCourses,
-      trainees: trainerTrainees.map(t => sanitizeTraineeDTO(t, 'trainer')),
-      attendance: trainerAttendance,
-      homeworkSubmissions: trainerHomeworks,
-      exams: trainerExams,
-      portalMessages: trainerMessages,
-      settlements: [],
-      settings: settingsObj || {}
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Update Trainer Credentials & Password (IDOR Protected)
-apiRouter.post('/trainer-portal/update-credentials', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
-  try {
-    const { trainerId, name, phone, email, portalPassword } = req.body;
-    if (!trainerId) {
-      return res.status(400).json({ success: false, error: 'معرف المدرب مطلوب' });
-    }
-    const trainer = await TrainerRepo.getById(trainerId);
-    if (!trainer) {
-      return res.status(404).json({ success: false, error: 'المدرب غير موجود' });
-    }
-    const updates: Partial<any> = {};
-    if (name) updates.name = name;
-    if (phone) updates.phone = phone;
-    if (email) updates.email = email;
-    if (portalPassword !== undefined) updates.portalPassword = portalPassword;
-
-    const updated = await TrainerRepo.update(trainerId, updates);
-    const { portalPassword: _pwd, ...safeUpdated } = (updated || { ...trainer, ...updates }) as any;
-    res.json({ success: true, trainer: { ...safeUpdated, hasPassword: Boolean(_pwd && String(_pwd).trim()) } });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Record Group Attendance (IDOR Protected)
-apiRouter.post('/trainer-portal/attendance', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
-  try {
-    const { trainerId, groupId, date, records } = req.body;
-    if (!groupId || !date || !Array.isArray(records)) {
-      return res.status(400).json({ success: false, error: 'بيانات الحضور غير مكتملة' });
-    }
-
-    const data = db.getData();
-    if (!Array.isArray(data.attendance)) data.attendance = [];
-    const savedRecords: any[] = [];
-    for (const rec of records) {
-      const attId = `att-${groupId}-${rec.studentId}-${date}`;
-      const entry = {
-        id: attId,
-        groupId,
-        traineeId: rec.studentId,
-        studentId: rec.studentId,
-        date,
-        status: rec.status,
-        notes: rec.notes || '',
-        recordedBy: trainerId || 'trainer',
-        recordedAt: new Date().toISOString()
-      };
-      data.attendance = data.attendance.filter((a: any) => !(a.id === attId || (a.traineeId === rec.studentId && a.date === date)));
-      data.attendance.unshift(entry as any);
-      savedRecords.push(entry);
-    }
-    await db.saveLocalOnly();
-    // Single compact batch delta sync (1 write for the whole group instead of N writes!)
-    if (savedRecords.length > 0) {
-      await syncAttendanceDeltaToFirestore(savedRecords).catch(() => {});
-    }
-
-    res.json({ success: true, count: savedRecords.length });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Review Homework Submission (IDOR Protected)
-apiRouter.post('/trainer-portal/review-homework', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
-  try {
-    const { submissionId, trainerId, grade, trainerFeedback, pointsToAward, trainerNotes, stars } = req.body;
-    const data = db.getData();
-    if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
-
-    const sub = data.homeworkSubmissions.find((s: any) => s.id === submissionId);
-    if (!sub) {
-      return res.status(404).json({ success: false, error: 'تسليم الواجب غير موجود بالنظام' });
-    }
-
-    if (grade !== undefined && grade !== null && grade !== '') {
-      sub.grade = Number(grade);
-      sub.percentage = Math.round((sub.grade / (sub.maxGrade || 100)) * 100);
-    }
-    if (trainerFeedback) sub.generalFeedback = trainerFeedback;
-    if (trainerNotes) sub.trainerNotes = trainerNotes;
-    if (stars !== undefined) sub.stars = Number(stars);
-    sub.status = 'reviewed';
-    sub.reviewedAt = new Date().toISOString();
-    sub.reviewedByTrainerId = trainerId;
-
-    // Auto-purge heavy base64 image data after review to keep database ultra-lightweight
-    delete sub.imageBase64;
-    delete sub.fileData;
-    if (sub.attachmentUrl && sub.attachmentUrl.startsWith('data:image')) {
-      sub.attachmentUrl = '';
-      sub.isImageArchived = true;
-    }
-
-    if (pointsToAward && Number(pointsToAward) > 0) {
-      const pts = Number(pointsToAward);
-      sub.pointsAwarded = (sub.pointsAwarded || 0) + pts;
-      const tid = sub.traineeId || sub.studentId || sub.traineeCode;
-      if (tid) {
-        await awardTraineePoints(tid, pts, `🌟 نقاط تميز إضافية معتمدة من المدرب للواجب: (${sub.taskTitle || 'الواجب المباشر'})`, {
-          addedByUserId: trainerId || 'trainer',
-          addedByUserName: 'المدرب المشرف'
-        });
-      }
-    }
-
-    // Add Notification for Trainee & System
-    const trainee = (data.trainees || []).find((t: any) =>
-      t.id === sub.traineeId ||
-      t.id === sub.studentId ||
-      (t.code && sub.traineeCode && String(t.code).trim() === String(sub.traineeCode).trim())
-    );
-
-    if (!Array.isArray(data.notifications)) data.notifications = [];
-    data.notifications.unshift({
-      id: 'notif-tr-rev-' + Date.now(),
-      type: 'system',
-      title: `✨ تم مراجعة واجب المتدرب: ${sub.traineeName || sub.studentName || trainee?.fullName || 'طالب'}`,
-      message: `قام المدرب بمراجعة واعتماد التقييم بدرجة ${sub.grade}/${sub.maxGrade || 100} وإضافة النقاط لسجله الأكاديمي.`,
-      linkView: 'homeworks',
-      createdAt: new Date().toISOString(),
-      read: false,
-      metadata: { traineeId: trainee?.id || sub.traineeId, submissionId: sub.id, grade: sub.grade }
-    });
-
-    await db.saveLocalOnly();
-    await db.markCollectionsDirty(['homeworkSubmissions'], true);
-    res.json({ success: true, submission: sub, message: 'تم حفظ اعتماد الواجب ورصد النقاط والتقارير بنجاح' });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Upload Trainer Photo (IDOR Protected)
-apiRouter.post('/trainer-portal/upload-photo', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
-  try {
-    const { trainerId, photoUrl } = req.body;
-    if (!trainerId || !photoUrl) {
-      return res.status(400).json({ success: false, error: 'الصورة ومعرف المدرب مطلوبان' });
-    }
-    await TrainerRepo.update(trainerId, { photoUrl });
-    res.json({ success: true });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+// Isolated Trainer Portal Module
+apiRouter.use(createTrainerPortalRouter({
+  portalAuthRateLimiter,
+  stripTrainerSecrets,
+  ensureDefaultPortalMessages,
+  awardTraineePoints,
+  syncCourseToGroups
+}));
 
 // Course Materials API
 apiRouter.get('/materials', async (req: Request, res: Response) => {
@@ -13376,7 +13340,7 @@ apiRouter.get('/materials', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/materials', async (req: Request, res: Response) => {
+apiRouter.post('/materials', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id, title, course_name, branch_id, group_name, drive_file_id } = req.body;
     const matId = id || ('mat-' + Date.now());
@@ -13396,398 +13360,8 @@ apiRouter.post('/materials', async (req: Request, res: Response) => {
   }
 });
 
-// All-in-One Master Lesson Package Generator (شامل العرض + الكاهوت + الواجب التفاعلي + نموذج الإجابة)
-apiRouter.post('/ai/all-in-one-lesson', async (req: Request, res: Response) => {
-  try {
-    const { topic, subject, grade, durationMinutes, learningGoals, autoSaveAssignment } = req.body;
-    if (!topic || String(topic).trim().length === 0) {
-      return res.status(400).json({ success: false, error: 'يرجى إدخال عنوان أو موضوع الدرس' });
-    }
-
-    const lessonPackage = await generateAllInOneLessonPlan({
-      topic: String(topic).trim(),
-      subject: subject || 'تكنولوجيا المعلومات والاتصالات والحاسب الآلي',
-      grade: grade || 'الصف الأول الإعدادي',
-      durationMinutes: Number(durationMinutes || 45),
-      learningGoals: learningGoals || ''
-    });
-
-    // Optionally auto-create assignment in system so trainees see it immediately
-    if (autoSaveAssignment) {
-      const data = db.getData();
-      if (!Array.isArray(data.assignments)) data.assignments = [];
-      const newAssignment = {
-        id: 'asg-lesson-' + Date.now(),
-        title: lessonPackage.homeworkAndWorksheet.title || `واجب: ${topic}`,
-        courseName: lessonPackage.subject,
-        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        totalMarks: lessonPackage.homeworkAndWorksheet.maxScore || 100,
-        assignmentType: 'voice_and_written',
-        instructions: lessonPackage.homeworkAndWorksheet.instructions,
-        voicePrompt: lessonPackage.homeworkAndWorksheet.voiceSummaryPrompt,
-        writtenTasks: lessonPackage.homeworkAndWorksheet.writtenTasks,
-        modelAnswer: lessonPackage.modelAnswer,
-        rubricPoints: lessonPackage.homeworkAndWorksheet.rubricPoints,
-        createdAt: new Date().toISOString()
-      };
-      data.assignments.unshift(newAssignment);
-      db.save();
-    }
-
-    res.json({ success: true, package: lessonPackage });
-  } catch (err: any) {
-    console.error('All-in-one lesson route error:', err);
-    res.status(500).json({ success: false, error: err.message || 'حدث خطأ أثناء توليد حزمة الدرس المتكاملة' });
-  }
-});
-
-// =========================================================================
-// UNIFIED MISSING API ROUTES (AI, PARENT & STUDENT PORTALS, SCHEDULES & DRIVE)
-// =========================================================================
-
-// 1. AI Chat Endpoint (Official MOE ICT & Computer Curriculum Expert 2026/2027)
-apiRouter.post(['/ai-chat', '/api/ai-chat'], async (req: Request, res: Response) => {
-  try {
-    const { prompt, systemInstruction } = req.body || {};
-    if (!prompt) {
-      return res.status(400).json({ error: 'الرجاء إرسال نص الرسالة' });
-    }
-    const defaultMOEInstruction = `أنت المعلم والمدرب والخبير التكنولوجي المعتمد في "مركز النجاح للتدريب والاستشارات"، المتخصص في مناهج تكنولوجيا المعلومات والاتصالات والحاسب الآلي والذكاء الاصطناعي (ICT & Computer Science) المعتمدة من وزارة التربية والتعليم المصرية لعام 2026-2027 لجميع المراحل الدراسية:
-- الصف الرابع الابتدائي (ICT 4): المستكشف النشط، تطور التكنولوجيا، مكونات الكيسة الخمسة (Power Supply, Motherboard, CPU, RAM, Hard Disk)، دورة معالجة البيانات، الأمان الرقمي.
-- الصف الخامس الابتدائي (ICT 5): الأدوات الرقمية، شبكات الحاسوب (LAN vs WAN)، الراوتر والمودم والسويتش، وحدات قياس البيانات وسرعة الإنترنت، الأمن السيبراني والمصادقة ثنائية العوامل (2FA).
-- الصف السادس الابتدائي (ICT 6): شبكات الحاسوب المتقدمة، التكنولوجيا المستقبلية (AI, VR, AR)، تصميم الويب بلغة HTML والوسوم، جداول البيانات Excel، التكنولوجيا المساعدة لذوي الهمم.
-- الصف الأول الإعدادي (Prep 1): التكنولوجيا الخضراء (Green Tech) والاستدامة البيئية، النفايات الإلكترونية (E-Waste)، التحول الرقمي ومنصة مصر الرقمية، أنظمة التشغيل (Windows, Linux, Android, iOS)، الحوسبة السحابية والتخزين والبريد المدرسي الموحد.
-- الصف الثاني الإعدادي (Prep 2): تصميم وتطوير مواقع الويب بلغة HTML5 و CSS و JavaScript الأساسية والصفحات التفاعلية وأمن المعلومات.
-- الصف الثالث الإعدادي (Prep 3): أسلوب حل المشكلات وخرائط التدفق (Flowcharts) بأشكالها القياسية، والبرمجة الشيئية والحدثية ببيئة Visual Studio ولغة VB.NET، وقواعد البيانات.
-- الصف الأول الثانوي (Sec 1): الحوسبة السحابية المتقدمة ونماذج الخدمة (IaaS, PaaS, SaaS)، لغة Python وتحليل البيانات (NumPy, Pandas)، وتطبيقات الذكاء الاصطناعي التوليدي.
-
-المبادئ الإلزامية في إجاباتك:
-1. الإجابة دقيقة علمياً 100% ومطابقة لما هو معتمد في كتب الوزارة المصرية 2026/2027.
-2. لا تخلط إطلاقاً بين متطلبات صف دراسي وآخر؛ أجب بدقة تناسب مستوى الصف المستهدف.
-3. اكتب المصطلحات العلمية باللغتين العربية والإنجليزية لترسيخ المفردات لدى طلاب اللغات واللغة العربية.
-4. اربط دائماً بين الجانب النظري والتطبيق العملي في المعمل مع تقديم نصائح تربوية تشجيعية.`;
-
-    const effectiveInstruction = systemInstruction ? `${defaultMOEInstruction}\n\n${systemInstruction}` : defaultMOEInstruction;
-    const fullPrompt = `${effectiveInstruction}\n\nسؤال المستخدم/الطالب/المعلم:\n${prompt}`;
-    
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: fullPrompt }] }]
-    });
-    const replyText = aiResult.text || 'تم استلام طلبك ومراجعته بنجاح من المساعد الأكاديمي الذكي.';
-    res.json({ success: true, reply: replyText, text: replyText, modelUsed: aiResult.modelUsed });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || 'فشل توليد الرد الذكي' });
-  }
-});
-
-// 2. Gemini Generate Endpoint (Curriculum-Grounded)
-apiRouter.post(['/gemini/generate', '/api/gemini/generate'], async (req: Request, res: Response) => {
-  try {
-    const { prompt } = req.body || {};
-    if (!prompt) {
-      return res.status(400).json({ error: 'الرجاء إدخال نص الطلب' });
-    }
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: `أنت خبير تدريب وتكنولوجيا معتمد وفق منهج وزارة التربية والتعليم المصرية 2026/2027:\n${prompt}` }] }]
-    });
-    res.json({ success: true, text: aiResult.text || '', result: aiResult.text || '' });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || 'فشل الاتصال بالذكاء الاصطناعي' });
-  }
-});
-
-// 3. Gemini TTS Provider Endpoint - Natural High-Fidelity Studio Speech
-apiRouter.post('/gemini/tts', async (req: Request, res: Response) => {
-  try {
-    const { text, promptStyle, voiceName } = req.body || {};
-    if (!text || typeof text !== 'string' || !text.trim()) {
-      return res.status(400).json({ success: false, error: 'Text is required for TTS' });
-    }
-
-    const ttsResult = await generateGeminiSpeechAudio({
-      text: text.trim(),
-      promptStyle,
-      voiceName: voiceName || 'Puck'
-    });
-
-    if (ttsResult.success && ttsResult.audioBase64) {
-      return res.json({
-        success: true,
-        audio: ttsResult.audioBase64,
-        audioBase64: ttsResult.audioBase64,
-        mimeType: ttsResult.mimeType || 'audio/wav'
-      });
-    }
-
-    // Graceful response so client can fallback to optimized browser synthesis if Gemini API key is missing
-    return res.json({
-      success: false,
-      fallback: true,
-      error: ttsResult.error || 'Gemini TTS unavailable, fallback activated'
-    });
-  } catch (err: any) {
-    console.warn('[Gemini TTS Route Error]:', err?.message || err);
-    return res.json({
-      success: false,
-      fallback: true,
-      error: err?.message || 'Internal error during speech generation'
-    });
-  }
-});
-
-// 4. Trainer AI Assistant Endpoint
-apiRouter.post('/ai/trainer-assistant', async (req: Request, res: Response) => {
-  try {
-    const { topic, level, type, trainerSpecialty } = req.body || {};
-    const prompt = `أنت مساعد المدربين الذكي في مركز النجاح للتدريب والاستشارات (تخصص المدرب: ${trainerSpecialty || 'تكنولوجيا المعلومات والحاسب الآلي'}).
-المطلوب: إعداد ${type === 'exam' ? 'نموذج أسئلة واختبار' : type === 'syllabus' ? 'خطة شرح ومنهج' : 'شرح تدريبي متكامل'} لموضوع: "${topic || 'الدرس'}"، والمستوى التعليمي: "${level || 'المرحلة الابتدائية'}".
-اكتب محتوى علمياً عملياً وتطبيقياً وافياً باللغة العربية مع إرشادات تدريبية للمحاضر في المعمل.`;
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }]
-    });
-    if (aiResult.text) {
-      res.json({ success: true, result: aiResult.text });
-    } else {
-      res.json({
-        success: true,
-        result: `📚 خطة المحاضرة التدريبية: ${topic || 'الدرس'}\n\n1. الأهداف التعليمية:\n- استيعاب المفاهيم الأساسية وتطبيقاتها.\n- تنفيذ تمرين عملي فردي وجماعي في المعمل.\n\n2. خطوات الشرح:\n- مراجعة سريعة وعصف ذهني (10 دقائق).\n- الشرح العملي على شاشة العرض (25 دقيقة).\n- التطبيق الذاتي للمتدربين مع المتابعة الميدانية (45 دقيقة).\n\n3. التقييم والواجب:\n- حل تمرين تطبيقي على منصة النجاح وتوثيق النقاط.`
-      });
-    }
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// 5. Trainer Generate Exam Endpoint
-apiRouter.post('/ai/trainer-generate-exam', async (req: Request, res: Response) => {
-  try {
-    const { courseName, topic, numQuestions, difficulty, questionType } = req.body || {};
-    const examData = await generateTrainerAdvancedExam({
-      topic: topic || 'اختبار وتقييم عام',
-      courseName: courseName || 'تكنولوجيا المعلومات والبرمجة',
-      grade: 'الصف الرابع الابتدائي',
-      numQuestions: Number(numQuestions) || 5,
-      difficulty: difficulty || 'متوسط',
-      questionTypes: questionType ? [questionType] : ['multiple_choice', 'true_false'],
-      language: 'ar'
-    });
-    res.json({ success: true, exam: examData });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل إنشاء الاختبار' });
-  }
-});
-
-// 6. Trainer Reply Generator Endpoint
-apiRouter.post('/ai/trainer-reply', async (req: Request, res: Response) => {
-  try {
-    const { studentName, topicType, customNotes, trainerName } = req.body || {};
-    const prompt = `أنت المدرب "${trainerName || 'المحاضر'}" في مركز النجاح للتدريب.
-المطلوب صياغة رسالة تربوية وتحفيزية باللغة العربية موجهة للطالب "${studentName || 'الطالب'}" وولي أمره بخصوص: "${topicType || 'المتابعة الدورية'}".
-ملاحظات إضافية: "${customNotes || 'الاستمرار في الاجتهاد والتفوق'}".
-اجعل الأسلوب راقياً ومهنياً ويشجع الطالب على إتقان المهارات التكنولوجية.`;
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }]
-    });
-    const reply = aiResult.text || `عزيزي الطالب ${studentName || 'البطل'}، يسرني جداً متابعة نشاطك والتزامك معنا في الدورة التدريبية. نرجو الاستمرار في التدريب العملي وإتمام التكليفات في موعدها لنصل معاً إلى قمة التميز والإتقان!`;
-    res.json({ success: true, reply });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// 7. Trainer Generate Lesson Plan Endpoint
-apiRouter.post('/trainer/generate-lesson-plan', async (req: Request, res: Response) => {
-  try {
-    const { courseName, curriculumText, educationType, grade, startDate } = req.body || {};
-    const lessonPackage = await generateAllInOneLessonPlan({
-      topic: courseName || 'منهج الحاسب الآلي وتكنولوجيا المعلومات',
-      subject: courseName || 'تكنولوجيا المعلومات',
-      grade: grade || 'الصف الرابع الابتدائي',
-      durationMinutes: 60,
-      learningGoals: curriculumText || ''
-    });
-    const plan = {
-      courseName: courseName || 'دورة تدريبية',
-      grade: grade || 'الصف الرابع الابتدائي',
-      educationType: educationType || 'عام',
-      startDate: startDate || new Date().toISOString().split('T')[0],
-      totalHours: 8,
-      weeks: [
-        { weekNumber: 1, title: 'المفاهيم الأساسية وبيئة العمل بالمعمل', hours: 2, tasks: 'تطبيق عملي 1 وبدء النشاط' },
-        { weekNumber: 2, title: 'المهارات التقنية والتطبيقات العملية', hours: 2, tasks: 'تقييم مرحلي وتحدي كاهوت' },
-        { weekNumber: 3, title: 'بناء وتطوير المشاريع البرمجية', hours: 2, tasks: 'تنفيذ نموذج المشروع وتسليمه' },
-        { weekNumber: 4, title: 'المراجعة الشاملة والاختبار العملي النهائي', hours: 2, tasks: 'عرض المشاريع ومنح الشهادات' }
-      ],
-      lessonPackage
-    };
-    res.json({ success: true, plan });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل توليد الخطة الزمنية' });
-  }
-});
-
-// 8. Trainer Convert Assessment to Wall Endpoint
-apiRouter.post('/trainer/convert-assessment-to-wall', async (req: Request, res: Response) => {
-  try {
-    const { assessmentTitle, assessmentText } = req.body || {};
-    const prompt = `حول التقييم والأسئلة التالية إلى 5 أسئلة يومية تفاعلية واضحة (حائط الأسئلة السريع) باللغة العربية مع 4 خيارات لكل سؤال والإجابة الصحيحة وشرح مبسط:
-عنوان التقييم: ${assessmentTitle || ''}
-نص المحتوى:
-${assessmentText || ''}
-
-أخرج الناتج بصيغة JSON فقط مصفوفة أسئلة:
-[{"question": "...", "options": ["...", "...", "...", "..."], "correctAnswer": "...", "explanation": "..."}]`;
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      config: { responseMimeType: 'application/json' }
-    });
-    let dailyQuestions: any[] = [];
-    try {
-      if (aiResult.text) {
-        dailyQuestions = JSON.parse(aiResult.text);
-      }
-    } catch {}
-    if (!Array.isArray(dailyQuestions) || dailyQuestions.length === 0) {
-      dailyQuestions = [
-        {
-          question: `سؤال تطبيقي حول ${assessmentTitle || 'الدرس'}: ما هي الوظيفة الأساسية للمفهوم المشروح؟`,
-          options: ['إدخال ومعالجة البيانات', 'حفظ وإخراج المعلومات', 'الربط الشبكي السحابي', 'جميع ما سبق صحيح'],
-          correctAnswer: 'جميع ما سبق صحيح',
-          explanation: 'المفهوم التكنولوجي يشمل دورة معالجة البيانات كاملة.'
-        }
-      ];
-    }
-    res.json({ success: true, dailyQuestions });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// 8b. WhatsApp Homework Evaluation (Curriculum Grounded)
-apiRouter.post(['/ai/whatsapp-homework', '/ai/whatsapp-homework/'], async (req: Request, res: Response) => {
-  try {
-    const { traineeId, homeworkText } = req.body || {};
-    if (!traineeId || !homeworkText) {
-      return res.status(400).json({ success: false, error: 'بيانات المتدرب ونص الواجب مطلوبة' });
-    }
-    const trainees = await TraineeRepo.getAll();
-    const trainee = trainees.find(t => t.id === traineeId || t.code === traineeId);
-    if (!trainee) {
-      return res.status(404).json({ success: false, error: 'لم يتم العثور على سجل الطالب' });
-    }
-    const detectedCurr = detectCurriculum({
-      code: trainee.code,
-      grade: trainee.grade || (trainee as any).schoolGrade,
-      courseName: trainee.courseName
-    });
-
-    const gradeLevel = trainee.grade || (trainee as any).schoolGrade || detectedCurr.gradeNameAr;
-    const grading = await autoGradeCodeWithAI({
-      taskTitle: `واجب واتساب - ${detectedCurr.subjectNameAr} (${gradeLevel})`,
-      taskDescription: homeworkText,
-      studentCode: homeworkText,
-      studentNotes: homeworkText,
-      maxGrade: 100
-    });
-
-    const evaluatedScore = grading.grade || 88;
-    const pointsAwarded = Math.round(evaluatedScore * 0.25);
-    await awardTraineePoints(trainee.id, pointsAwarded, `📝 واجب وتدريب واتساب (${gradeLevel})`, {
-      addedByUserId: 'system-ai',
-      addedByUserName: 'مصحح واتساب الذكي'
-    });
-
-    res.json({
-      success: true,
-      grade: evaluatedScore,
-      pointsAwarded,
-      feedback: grading.generalFeedback || `تم فحص وتقييم الواجب بنجاح وإضافة ${pointsAwarded} نقطة لرصيد الطالب.`
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل تصحيح واجب واتساب' });
-  }
-});
-
-// 8c. Trainer Lecture Summary Generator (Curriculum Grounded)
-apiRouter.post(['/ai/trainer-lecture-summary', '/ai/trainer-lecture-summary/'], async (req: Request, res: Response) => {
-  try {
-    const { lectureTitle, transcript, language } = req.body || {};
-    const prompt = `أنت خبير إعداد المناهج والمحاضرات في مركز النجاح وفق كتاب وزارة التربية والتعليم المصرية 2026/2027.
-المطلوب إعداد ملخص تربوي وافٍ لمحاضرة: "${lectureTitle || 'المحاضرة التدريبية'}"
-نص الشرح/التفريغ:
-"${transcript || 'شرح عملي للمفاهيم التكنولوجية المقررة بالمعمل'}"
-صغ الملخص باللغة العربية بأسلوب منظم يشمل:
-1. المفاهيم الأساسية المشروحة والمصطلحات المعتمدة بالعربي والإنجليزي.
-2. خطوات التطبيق العملي في المعمل.
-3. التكليفات والواجبات المطلوبة في الكشكول.
-4. رسالة تشجيعية وتوجيه المعلم للطلاب.`;
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }]
-    });
-    res.json({
-      success: true,
-      summary: aiResult.text || `ملخص محاضرة (${lectureTitle}):\n- تم استعراض المفاهيم التكنولوجية المقررة ومطابقتها للمنهج المعتمد.\n- تنفيذ تمرين المعمل والمشروع التطبيقي بنجاح.\n- توثيق أسئلة الواجب بالكشكول.`
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل تلخيص المحاضرة' });
-  }
-});
-
-// 8d. Manager Academic & Administrative Assistant
-apiRouter.post(['/ai/manager-assistant', '/ai/manager-assistant/'], async (req: Request, res: Response) => {
-  try {
-    const { prompt } = req.body || {};
-    if (!prompt) return res.status(400).json({ success: false, error: 'يرجى إرسال نص الاستفسار' });
-    const fullPrompt = `أنت المستشار الأكاديمي والإداري الذكي لمدير مركز النجاح للتدريب والاستشارات، وخبير مناهج تكنولوجيا المعلومات والاتصالات والحاسب الآلي والذكاء الاصطناعي وفق أحدث توجيهات وزارة التربية والتعليم المصرية 2026/2027.
-أجب بمهنية ودقة واقتراحات عملية وتنفيذية واضحة على السؤال التالي:
-"${prompt}"`;
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: fullPrompt }] }]
-    });
-    res.json({ success: true, reply: aiResult.text || 'تم استلام استفسار الإدارة وجاري المتابعة الأكاديمية.' });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل المساعد الإداري' });
-  }
-});
-
-// 8e. Developer Agent & Code Proposer
-apiRouter.post(['/ai/developer-agent', '/ai/developer-agent/'], async (req: Request, res: Response) => {
-  try {
-    const { prompt } = req.body || {};
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: `أنت مهندس ومطور برمجيات خبير في نظام مركز التدريب والتعليم، اكتب حلاً برمجياً واضحاً:\n${prompt}` }] }]
-    });
-    res.json({ success: true, result: aiResult.text || '// كود ومقترح التطوير المعتمد' });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل وكيل التطوير' });
-  }
-});
-
-apiRouter.post(['/ai/developer-agent/apply', '/ai/developer-agent/apply/'], async (req: Request, res: Response) => {
-  res.json({ success: true, message: 'تم تطبيق واختبار الكود البرمجي المقترح بنجاح في بيئة النظام.' });
-});
-
-// 8f. Facebook Lead Webhook Simulator
-apiRouter.post(['/ai/facebook-webhook', '/ai/facebook-webhook/'], async (req: Request, res: Response) => {
-  try {
-    const { senderName, phone, message } = req.body || {};
-    const replyPrompt = `أنت ممثل خدمة العملاء والتسجيل الأكاديمي في مركز النجاح للتدريب والاستشارات.
-العميل/ولي الأمر: "${senderName || 'ولي أمر كريم'}"
-الرسالة: "${message || 'استفسار عن الدورات والمناهج'}"
-قم بالرد بأعلى درجات الترحيب واللباقة، واشرح له مزايا كورسات تكنولوجيا المعلومات والاتصالات ICT والبرمجة والذكاء الاصطناعي للأطفال والناشئين وفق المنهج الوزاري المعتمد والمطوّر 2026/2027 مع التدريب العملي في المعامل ونظام المتابعة الذكي وبوابة المتدرب ونظام النقاط والشهادات المعتمدة.`;
-    const aiResult = await generateWithModelCascade({
-      contents: [{ role: 'user', parts: [{ text: replyPrompt }] }]
-    });
-    const reply = aiResult.text || `أهلاً بحضرتك يا فندم في مركز النجاح للتدريب والاستشارات! 🌟 سعداء جداً بتواصلك معنا بخصوص دورات تكنولوجيا المعلومات والبرمجة والذكاء الاصطناعي المعتمدة وفق أحدث المناهج لعام 2026/2027. يرجى تزويدنا بالصف الدراسي للطالب لموافاتك بالمواعيد وتفاصيل المجموعات المعملية المتاحة فوراً.`;
-    res.json({
-      success: true,
-      reply,
-      trainee: { fullName: senderName, phone }
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'فشل معالجة استفسار فيسبوك' });
-  }
-});
+// Modular AI, Lesson Generator & Assistant Routes
+apiRouter.use(createAiRouter({ awardTraineePoints }));
 
 // 9. Parent Update Full Profile Endpoint (IDOR Protected)
 apiRouter.post('/parent/update-full-profile', requirePortalOrStaff('parent', req => req.body?.traineeId), async (req: Request, res: Response) => {
@@ -13938,7 +13512,14 @@ apiRouter.post('/lab-schedules/auto-generate', async (req: Request, res: Respons
     groups.forEach((g: any) => {
       const days = g.scheduleDays || g.days || [];
       const course = courses.find((c: any) => c.id === g.courseId) || {};
-      const trainer = trainers.find((tr: any) => tr.id === g.trainerId) || {};
+      const assignedIds = Array.from(new Set([...(Array.isArray(g.trainerIds) ? g.trainerIds : []), ...(g.trainerId ? [g.trainerId] : [])].filter(Boolean)));
+      const assignedTrainerNames = assignedIds
+        .map((tid: string) => {
+          const found = trainers.find((tr: any) => tr.id === tid);
+          return found ? (found.fullName || found.name) : '';
+        })
+        .filter(Boolean);
+      const trainer = trainers.find((tr: any) => tr.id === (g.trainerId || assignedIds[0])) || {};
       days.forEach((day: string) => {
         const slotId = `sch-${g.id}-${day}`;
         const existingIdx = data.labSchedules.findIndex((s: any) => s.id === slotId);
@@ -13948,8 +13529,9 @@ apiRouter.post('/lab-schedules/auto-generate', async (req: Request, res: Respons
           groupId: g.id,
           groupName: g.name,
           courseName: (course as any).title_arabic || (course as any).name || 'دورة تدريبية',
-          trainerId: g.trainerId,
-          trainerName: (trainer as any).fullName || (trainer as any).name || 'المدرب المسؤول',
+          trainerId: g.trainerId || assignedIds[0],
+          trainerIds: assignedIds,
+          trainerName: assignedTrainerNames.length > 0 ? assignedTrainerNames.join('، ') : ((trainer as any).fullName || (trainer as any).name || 'المدرب المسؤول'),
           roomName: g.roomName || 'معمل 1',
           dayOfWeek: day,
           startTime: g.startTime || '16:00',
@@ -14160,7 +13742,7 @@ apiRouter.get('/sessions/grades', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/sessions/grades/batch', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/sessions/grades/batch', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { groupId, date, maxScore = 10, records, updatedBy } = req.body || {};
     if (!groupId || !Array.isArray(records)) {

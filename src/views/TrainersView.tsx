@@ -127,8 +127,7 @@ export const TrainersView: React.FC = () => {
 
   const handleOpenPasswordResetModal = (t: Trainer) => {
     setPasswordResetTrainer(t);
-    const defaultPass = t.portalPassword || (t.code ? `${t.code}${t.code}` : '123456');
-    setPasswordResetValue(defaultPass);
+    setPasswordResetValue('');
     setIsPasswordResetModalOpen(true);
   };
 
@@ -199,8 +198,7 @@ export const TrainersView: React.FC = () => {
       ...prev,
       prefix: newPrefix,
       title: newPrefix,
-      code: nextCode,
-      portalPassword: `${nextCode}${nextCode}`
+      code: nextCode
     }));
   };
 
@@ -233,7 +231,7 @@ export const TrainersView: React.FC = () => {
       qualification: '',
       specialty: '',
       photoUrl: '',
-      portalPassword: `${generatedCode}${generatedCode}`,
+      portalPassword: '',
       commissionType: 'percentage',
       commissionValue: 50,
       commissionRate: 50,
@@ -284,7 +282,6 @@ export const TrainersView: React.FC = () => {
       prefix: pref,
       title: pref,
       code: code,
-      portalPassword: t.portalPassword || `${code}${code}`,
       name: t.name,
       phone: t.phone,
       email: t.email || '',
@@ -309,11 +306,14 @@ export const TrainersView: React.FC = () => {
     if (!activeTrainer) return;
 
     const commVal = Number(formData.commissionValue ?? formData.commissionRate ?? 50);
-    const payload = {
+    const payload: any = {
       ...formData,
       commissionValue: commVal,
       commissionRate: commVal
     };
+    if (!String(payload.portalPassword || '').trim()) {
+      delete payload.portalPassword;
+    }
 
     try {
       const res = await api.updateTrainer(activeTrainer.id, payload);
@@ -750,7 +750,7 @@ export const TrainersView: React.FC = () => {
                         title="تخصيص وتعديل أو استرجاع الرقم السري للمدرب"
                       >
                         <Key className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                        <span>الرقم السري ({tr.portalPassword || 'افتراضي'})</span>
+                        <span>كلمة المرور ({tr.hasPassword ? 'مخصصة' : 'رقم الهاتف لأول دخول'})</span>
                       </button>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -934,7 +934,7 @@ export const TrainersView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         const nextC = generateNextTrainerCode(formData.prefix || 'TR', trainers);
-                        setFormData({ ...formData, code: nextC, portalPassword: `${nextC}${nextC}` });
+                        setFormData({ ...formData, code: nextC });
                       }}
                       className="px-3 py-2 bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-slate-950 rounded-xl font-bold text-[11px] shrink-0 border border-amber-500/30"
                       title="إعادة توليد الكود التالي"
@@ -943,7 +943,7 @@ export const TrainersView: React.FC = () => {
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    كلمة المرور الافتراضية للبوابة: <span className="font-mono text-emerald-400 font-bold">{formData.code ? `${formData.code}${formData.code}` : 'تكرار الكود'}</span>
+                    الدخول لأول مرة يكون برقم هاتف المدرب في خانة كلمة المرور ثم يطالب بتعيين كلمة سر جديدة.
                   </p>
                 </div>
               </div>
@@ -1050,10 +1050,10 @@ export const TrainersView: React.FC = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-1 gap-3">
                 <div>
-                  <label className="block text-amber-400 font-bold mb-1">كلمة مرور بوابة المدرب (Portal Password)</label>
+                  <label className="block text-amber-400 font-bold mb-1">كلمة مرور بوابة المدرب (اختيارية — اتركها فارغة للدخول برقم الهاتف أول مرة)</label>
                   <input
                     type="text"
-                    placeholder="كلمة المرور الخاصة بدخول المدرب"
+                    placeholder="اتركه فارغاً ليستخدم المدرب رقم هاتفه لأول مرة"
                     value={formData.portalPassword ?? ''}
                     onChange={(e) => setFormData({ ...formData, portalPassword: e.target.value })}
                     className="w-full bg-slate-800 border border-amber-500/40 rounded-xl px-3 py-2 text-white font-mono"
@@ -1226,7 +1226,7 @@ export const TrainersView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         const nextC = generateNextTrainerCode(formData.prefix || 'TR', trainers);
-                        setFormData({ ...formData, code: nextC, portalPassword: `${nextC}${nextC}` });
+                        setFormData({ ...formData, code: nextC });
                       }}
                       className="px-3 py-2 bg-blue-500/20 hover:bg-blue-500 text-blue-200 hover:text-white rounded-xl font-bold text-[11px] shrink-0 border border-blue-500/30"
                       title="إعادة توليد الكود"
@@ -1235,7 +1235,7 @@ export const TrainersView: React.FC = () => {
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    كلمة المرور الافتراضية للبوابة: <span className="font-mono text-emerald-400 font-bold">{formData.code ? `${formData.code}${formData.code}` : 'تكرار الكود'}</span>
+                    تغيير كلمة المرور يتم فقط من زر كلمة المرور في بطاقة المدرب أو بواسطة المدرب نفسه.
                   </p>
                 </div>
               </div>
@@ -1742,17 +1742,17 @@ export const TrainersView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const def = passwordResetTrainer.code ? `${passwordResetTrainer.code}${passwordResetTrainer.code}` : '123456';
-                      setPasswordResetValue(def);
+                      const phoneVal = String(passwordResetTrainer.phone || '').trim();
+                      setPasswordResetValue(phoneVal);
                     }}
                     className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 rounded-xl font-bold shrink-0 border border-amber-500/30 text-[11px]"
-                    title="إعادة تعيين للافتراضي (تكرار الكود)"
+                    title="استخدام رقم الهاتف ككلمة مرور مؤقتة"
                   >
-                    الافتراضي
+                    رقم الهاتف
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1">
-                  💡 كلمة المرور الافتراضية هي تكرار كود المدرب مرتين (مثال: {passwordResetTrainer.code ? `${passwordResetTrainer.code}${passwordResetTrainer.code}` : 'DR01DR01'})
+                  💡 يتم حفظ كلمة المرور مشفرة بالكامل، ويمكن للمدرب تغييرها من داخل بوابتة في أي وقت.
                 </p>
               </div>
 

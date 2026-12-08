@@ -67,7 +67,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     courses: ctxCourses,
     groups: ctxGroups,
     trainers: ctxTrainers,
-    settings: ctxSettings
+    settings: ctxSettings,
+    refreshCoreData
   } = useCenter();
   const { user, canAccess } = useAuth();
   const [activeTab, setActiveTab] = useState<'financialLedger' | 'groupCollection' | 'payments' | 'expenses' | 'pendingProofs' | 'settlements' | 'trainerShares' | 'gradesBreakdown' | 'exemptions' | 'courseClosing' | 'ownerWithdrawals'>(

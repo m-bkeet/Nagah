@@ -26,7 +26,22 @@ interface TrainerGroupsManagerProps {
   trainees: Trainee[];
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onRefreshData: () => void;
+  onOpenStudentProfile?: (trainee: Trainee) => void;
 }
+
+const getTrainerAuthHeaders = (): Record<string, string> => {
+  const token =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token')
+      : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+};
 
 export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
   trainer,
@@ -34,11 +49,13 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
   courses,
   trainees,
   onShowToast,
-  onRefreshData
+  onRefreshData,
+  onOpenStudentProfile
 }) => {
-  // Filter trainer groups
+  // Filter trainer groups (supports primary trainerId and co-trainers via trainerIds)
   const trainerGroups = groups.filter(g =>
     g.trainerId === trainer.id ||
+    (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)) ||
     courses.some(c => c.id === g.courseId && c.trainerId === trainer.id)
   );
 
@@ -72,10 +89,12 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
     t.phone?.includes(searchQuery)
   );
 
-  // Target groups available for transfer (same course)
+  // Target groups available for transfer (same course or taught by trainer)
   const availableTargetGroups = groups.filter(g =>
     g.id !== activeGroup?.id &&
-    (g.courseId === activeGroup?.courseId || g.trainerId === trainer.id)
+    (g.courseId === activeGroup?.courseId ||
+      g.trainerId === trainer.id ||
+      (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)))
   );
 
   // Open Edit Group Modal
@@ -94,10 +113,12 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
     if (!editingGroupData) return;
     setIsSavingGroup(true);
     try {
-      const res = await fetch(`/api/groups/${editingGroupData.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch('/api/trainer-portal/update-group-info', {
+        method: 'POST',
+        headers: getTrainerAuthHeaders(),
         body: JSON.stringify({
+          trainerId: trainer.id,
+          groupId: editingGroupData.id,
           roomName: editingGroupData.roomName,
           hallName: editingGroupData.roomName,
           whatsappGroupLink: editingGroupData.whatsappGroupLink,
@@ -105,7 +126,7 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
         })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         onShowToast(' تم تحديث بيانات القاعة والواتساب للمجموعة بنجاح!', 'success');
         setIsEditingGroup(false);
         onRefreshData();
@@ -117,6 +138,22 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
     } finally {
       setIsSavingGroup(false);
     }
+  };
+
+  // Quick WhatsApp Group Summary
+  const handleSendGroupWhatsAppSummary = () => {
+    if (!activeGroup) return;
+    const summaryLines = [
+      `📋 *ملخص مجموعة: ${activeGroup.name}*`,
+      `📚 الدورة: ${activeCourse?.name || 'الدورة التدريبية'}`,
+      `👨‍🏫 المدرب: ${trainer.name}`,
+      `👥 عدد الطلاب: ${groupTrainees.length}`,
+      ``,
+      ...groupTrainees.slice(0, 30).map((st, idx) => `${idx + 1}. ${st.fullName} (${st.code || '-'}) — ⭐ ${st.totalPoints || 0} نقطة`),
+      groupTrainees.length > 30 ? `...و ${groupTrainees.length - 30} طلاب آخرين` : ''
+    ].filter(Boolean);
+    window.open(`https://wa.me/?text=${encodeURIComponent(summaryLines.join('\n'))}`, '_blank');
+    onShowToast('تم تجهيز ملخص المجموعة لإرساله عبر واتساب 📲', 'success');
   };
 
   // Handle Student Transfer
@@ -131,17 +168,18 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
 
     setIsTransferring(true);
     try {
-      const res = await fetch(`/api/trainees/${transferringStudent.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch('/api/trainer-portal/transfer-student', {
+        method: 'POST',
+        headers: getTrainerAuthHeaders(),
         body: JSON.stringify({
-          groupId: targetGroup.id,
-          groupName: targetGroup.name,
-          notes: (transferringStudent.notes || '') + ` [تم النقل من ${activeGroup?.name || 'مجموعة'} إلى ${targetGroup.name} بتاريخ ${new Date().toLocaleDateString('ar-EG')}]`
+          trainerId: trainer.id,
+          traineeId: transferringStudent.id,
+          targetGroupId: targetGroup.id,
+          reason: transferReason.trim()
         })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         onShowToast(` تم نقل الطالب ${transferringStudent.fullName} إلى ${targetGroup.name} بنجاح!`, 'success');
         setTransferringStudent(null);
         setTargetGroupId('');
@@ -233,6 +271,20 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
                       <span>القاعة/المعمل: {g.roomName || g.hallName || 'معمل الحاسب الرئيسي'}</span>
                     </div>
+
+                    {Array.isArray(g.trainerNames) && g.trainerNames.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1 pt-1">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">المدربون:</span>
+                        {g.trainerNames.map((tName, tIdx) => (
+                          <span
+                            key={`${g.id}-co-${tIdx}`}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30"
+                          >
+                            {tName}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
@@ -286,8 +338,8 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 sm:w-48">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 sm:w-44">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
                     <input
                       type="text"
@@ -298,11 +350,19 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                     />
                   </div>
                   <button
+                    onClick={handleSendGroupWhatsAppSummary}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                    title="إرسال ملخص المجموعة على واتساب"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>تقرير واتساب</span>
+                  </button>
+                  <button
                     onClick={() => handleOpenEditGroup(activeGroup)}
                     className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-600/30 hover:bg-indigo-100 dark:hover:bg-indigo-600 text-indigo-700 dark:text-indigo-200 hover:text-indigo-900 dark:hover:text-white rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-500/40 flex items-center gap-1 transition-all cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
-                    <span>تعديل بيانات القاعة</span>
+                    <span>تعديل القاعة</span>
                   </button>
                 </div>
               </div>
@@ -338,18 +398,31 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                         </div>
                       </div>
 
-                      {/* Transfer Action Button */}
-                      <button
-                        onClick={() => {
-                          setTransferringStudent(st);
-                          setTargetGroupId(availableTargetGroups[0]?.id || '');
-                        }}
-                        className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-500 text-amber-700 dark:text-amber-200 hover:text-white dark:hover:text-slate-950 text-xs font-bold border border-amber-200 dark:border-amber-500/30 transition-all flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                        title="نقل أو تبديل الطالب إلى مجموعة أخرى نفس الدورة"
-                      >
-                        <ArrowRightLeft className="w-3.5 h-3.5" />
-                        <span>نقل إلى مجموعة أخرى</span>
-                      </button>
+                      {/* Profile & Transfer Action Buttons */}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {onOpenStudentProfile && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenStudentProfile(st)}
+                            className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/20 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white text-xs font-bold border border-indigo-200 dark:border-indigo-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            title="عرض ملف الطالب الأكاديمي الكامل"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>ملف الطالب</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setTransferringStudent(st);
+                            setTargetGroupId(availableTargetGroups[0]?.id || '');
+                          }}
+                          className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-500 text-amber-700 dark:text-amber-200 hover:text-white dark:hover:text-slate-950 text-xs font-bold border border-amber-200 dark:border-amber-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          title="نقل أو تبديل الطالب إلى مجموعة أخرى نفس الدورة"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          <span>نقل إلى مجموعة أخرى</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

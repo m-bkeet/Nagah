@@ -3,6 +3,7 @@ import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { SocialPublishingStudioModal } from '../components/SocialPublishingStudioModal';
+import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import {
   Trophy,
   Award,
@@ -39,6 +40,8 @@ export const PointsView: React.FC = () => {
     refreshKey,
     trainees: ctxTrainees,
     groups: ctxGroups,
+    courses: ctxCourses = [],
+    trainers: ctxTrainers = [],
     addPointsOptimistic
   } = useCenter();
   const [trainees, setTrainees] = useState<Trainee[]>(() => {
@@ -63,6 +66,33 @@ export const PointsView: React.FC = () => {
   const [isCeremonyOpen, setIsCeremonyOpen] = useState(false);
   const [isSocialStudioOpen, setIsSocialStudioOpen] = useState(false);
   const [activeTrainee, setActiveTrainee] = useState<Trainee | null>(null);
+  const [certInitialData, setCertInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
+  const [isCertModalOpen, setIsCertModalOpen] = useState(false);
+
+  const openPodiumCertificate = (t: Trainee, rankIndex: number) => {
+    const grp = groups.find(g => g.id === t.groupId);
+    const crs = ctxCourses.find(c => c.id === (t.courseId || grp?.courseId));
+    const trn = ctxTrainers.find((tr: any) => tr.id === (crs?.trainerId || grp?.trainerId));
+    const rankLabels = ['المركز الأول 🥇🏆', 'المركز الثاني 🥈✨', 'المركز الثالث 🥉⭐'];
+    setCertInitialData({
+      traineeId: t.id,
+      traineeName: t.fullName,
+      traineeCode: t.code,
+      traineePhoto: t.photoUrl || (t as any).photo,
+      traineePhone: t.phone,
+      courseId: crs?.id || t.courseId,
+      courseName: crs?.name || (t as any).courseName || 'الدورة التدريبية',
+      groupId: grp?.id,
+      groupName: grp?.name || t.groupName || 'المجموعة التدريبية',
+      whatsappGroupLink: grp?.whatsappGroupLink || (grp as any)?.whatsappLink,
+      lectureTitle: `لوحة الشرف وتصدر النقاط — ${rankLabels[rankIndex] || 'التميز'}`,
+      awardTitle: rankIndex === 0 ? 'نجم المركز الأول وبطل التميز 🥇🏆' : rankLabels[rankIndex] || 'شهادة تقدير وتميز 📜',
+      trainerName: trn?.name || (crs as any)?.trainerName,
+      points: t.points || (rankIndex === 0 ? 30 : 20),
+      stars: 5
+    });
+    setIsCertModalOpen(true);
+  };
 
   const [adjustAmount, setAdjustAmount] = useState<number>(10);
   const [adjustType, setAdjustType] = useState<'add' | 'deduct'>('add');
@@ -594,7 +624,20 @@ export const PointsView: React.FC = () => {
                     <span className="text-[10px] font-bold opacity-80 mt-0.5 block">نقطة تميز</span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    <button
+                      type="button"
+                      onClick={() => openPodiumCertificate(t, index)}
+                      className={`px-2.5 py-2 rounded-xl text-xs font-black transition-all active:scale-95 shadow-xs cursor-pointer flex items-center gap-1 ${
+                        isFirst
+                          ? 'bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-105 text-slate-950 border border-amber-400 shadow-amber-500/20'
+                          : 'bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-500/40'
+                      }`}
+                      title="إصدار شهادة تقدير وتوثيق الرابط فوراً"
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      <span>{isFirst ? 'شهادة الأول 📜' : 'شهادة 📜'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setIsSocialStudioOpen(true)}
@@ -923,6 +966,18 @@ export const PointsView: React.FC = () => {
           initialGroupId={selectedGroupFilter !== 'all' ? selectedGroupFilter : undefined}
           onClose={() => setIsSocialStudioOpen(false)}
           onShowToast={showToast}
+        />
+      )}
+
+      {/* Pre-filled Auto-Linked Excellence Certificate Modal */}
+      {isCertModalOpen && (
+        <LectureExcellenceCertificateModal
+          isOpen={isCertModalOpen}
+          onClose={() => {
+            setIsCertModalOpen(false);
+            setCertInitialData(undefined);
+          }}
+          initialData={certInitialData}
         />
       )}
     </div>

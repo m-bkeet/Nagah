@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { isTrainerSessionActive } from '../utils/labSecurity';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
+import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { 
   Award, 
   CheckCircle2, 
@@ -46,14 +47,19 @@ export const StudentKioskView: React.FC = () => {
   const [isEmbeddedGameOpen, setIsEmbeddedGameOpen] = useState(false);
   const [copiedPin, setCopiedPin] = useState(false);
 
-  // Kahoot PIN input
+  // Kahoot PIN input & Live Broadcasts (including NagahExam)
   const [kahootPin, setKahootPin] = useState('');
   const [activeExternalActivity, setActiveExternalActivity] = useState<{
     title?: string;
     platform?: string;
     url?: string;
     gamePin?: string;
+    examId?: string;
+    groupId?: string;
+    shuffleQuestions?: boolean;
+    shuffleOptions?: boolean;
   } | null>(null);
+  const [activeLabExamId, setActiveLabExamId] = useState<string | null>(null);
 
   // Master Lab Lock & Access Control State (Defaults to open and available)
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
@@ -87,9 +93,9 @@ export const StudentKioskView: React.FC = () => {
         setSubmittedAnswer(null);
       }
 
-      if (json.externalActivity && json.externalActivity.gamePin) {
+      if (json.externalActivity && (json.externalActivity.gamePin || json.externalActivity.examId || json.externalActivity.title)) {
         setActiveExternalActivity(json.externalActivity);
-        setKahootPin(json.externalActivity.gamePin);
+        if (json.externalActivity.gamePin) setKahootPin(json.externalActivity.gamePin);
       } else {
         setActiveExternalActivity(null);
       }
@@ -108,17 +114,29 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Lightweight zero-quota in-memory pulse every 20s while visible (keeps PC online & receives live lab questions)
+    // Lightweight zero-quota in-memory pulse: every 4s while locked so unlock is instant, 30s otherwise
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchKioskPulse();
-    }, 20000);
+    }, isLabLocked ? 4000 : 30000);
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchKioskPulse();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     return () => {
       clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse]);
+  }, [fetchKioskPulse, isLabLocked]);
 
   const handleRefreshStats = useCallback(async () => {
     if (!activeStudentCode) return;
@@ -198,15 +216,19 @@ export const StudentKioskView: React.FC = () => {
         localStorage.setItem('nagah_lab_device_id', devId);
       }
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
       const res = await fetch('/api/agent/student-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           codeOrPhone: code,
           deviceId: devId,
           deviceName: devId
         })
       });
+      clearTimeout(timeoutId);
 
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -274,9 +296,19 @@ export const StudentKioskView: React.FC = () => {
               وفقاً لقواعد الجلسة، تم حظر الدخول وقفل شاشات الأجهزة. سيعمل الجهاز تلقائياً فور قيام المحاضر بفتح المعمل من جهازه بالقاعة.
             </p>
           </div>
-          <div className="pt-4 border-t border-slate-800 flex items-center justify-center gap-2 text-xs text-slate-400">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-            <span>في انتظار فتح المعمل من قبل المحاضر...</span>
+          <div className="pt-4 border-t border-slate-800 flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+              <span>في انتظار فتح المعمل من قبل المحاضر...</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchKioskPulse()}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer transition-all"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>تحديث حالة المعمل الآن</span>
+            </button>
           </div>
         </div>
       </div>
@@ -491,80 +523,117 @@ export const StudentKioskView: React.FC = () => {
           </div>
         )}
 
-        {/* ACTIVE LIVE EXTERNAL CHALLENGE (كلاس بوينت / كاهوت / كويزيز) */}
+        {/* ACTIVE LIVE CHALLENGE OR INTERACTIVE LAB EXAM */}
         {activeExternalActivity && (
-          <div className="bg-gradient-to-r from-purple-950 via-indigo-900 to-purple-900 border-2 border-purple-400 rounded-3xl p-6 shadow-2xl relative overflow-hidden animate-fadeIn space-y-4 text-white">
-            <div className="flex items-center justify-between flex-wrap gap-4">
-              <div className="flex items-center gap-3">
-                <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 shrink-0" />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs bg-purple-500 text-white font-black px-2.5 py-0.5 rounded-full uppercase shadow-sm">
-                      {activeExternalActivity.platform || 'Kahoot'} 🎮
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-black text-white">
-                      {activeExternalActivity.title || 'مسابقة تفاعلية أطلقها المعلم الآن!'}
+          activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (
+            <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-indigo-950 border-2 border-emerald-400 rounded-3xl p-6 shadow-2xl relative overflow-hidden animate-fadeIn space-y-3 text-white">
+              <div className="flex items-center justify-between flex-wrap gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/25 border border-emerald-400 flex items-center justify-center text-2xl shrink-0">
+                    📝
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs bg-emerald-400 text-slate-950 font-black px-2.5 py-0.5 rounded-full">
+                        اختبار تفاعلي مرسل للمعمل الآن
+                      </span>
+                      <span className="text-xs bg-white/15 text-emerald-100 px-2.5 py-0.5 rounded-full font-bold">
+                        نموذج عشوائي مخصص لكل جهاز
+                      </span>
+                    </div>
+                    <h3 className="text-lg sm:text-xl font-black text-white mt-1">
+                      {activeExternalActivity.title || 'اختبار إلكتروني أطلقه المعلم'}
                     </h3>
                   </div>
-                  {activeExternalActivity.gamePin && (
-                    <div className="flex items-center gap-3 flex-wrap mt-2">
-                      <div className="flex items-center gap-1.5 bg-purple-900/80 border border-purple-400/50 px-3 py-1 rounded-xl">
-                        <span className="text-xs text-purple-200">كود الانضمام (PIN):</span>
-                        <span className="font-mono text-xl font-black text-amber-300 tracking-wider">
-                          {activeExternalActivity.gamePin}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(activeExternalActivity.gamePin || '');
-                            setCopiedPin(true);
-                            setTimeout(() => setCopiedPin(false), 2000);
-                          }}
-                          className="px-2 py-0.5 bg-purple-700 hover:bg-purple-600 rounded-lg text-xs font-bold transition-all text-purple-200 cursor-pointer"
-                        >
-                          {copiedPin ? 'تم النسخ ✓' : 'نسخ الكود'}
-                        </button>
-                      </div>
-                      <p className="text-xs text-emerald-300 bg-emerald-500/20 px-3 py-1 rounded-xl border border-emerald-500/30">
-                        اسمك المسجل: <strong className="text-white">{studentName}</strong>
-                      </p>
-                    </div>
-                  )}
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => setIsEmbeddedGameOpen(true)}
-                  className="px-4 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
-                >
-                  <span>📱 فتح داخل المنصة</span>
-                </button>
-
-                <a
-                  href={
-                    (activeExternalActivity.platform || '').toLowerCase().includes('kahoot')
-                      ? (activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it')
-                      : (activeExternalActivity.platform || '').toLowerCase().includes('quizizz')
-                      ? (activeExternalActivity.gamePin ? `https://quizizz.com/join?gc=${activeExternalActivity.gamePin}` : 'https://quizizz.com/join')
-                      : activeExternalActivity.url || 'https://www.classpoint.app'
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
                   onClick={() => {
-                    try {
-                      navigator.clipboard.writeText(studentName);
-                    } catch {}
+                    if (activeExternalActivity.examId) {
+                      setActiveLabExamId(activeExternalActivity.examId);
+                    }
                   }}
-                  className="px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm rounded-2xl flex items-center gap-2 shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  className="px-6 py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm rounded-2xl flex items-center gap-2 shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <span>الانضمام للمسابقة فوراً 🚀</span>
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+                  <span>دخول وحل الاختبار الآن 🚀</span>
+                </button>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="bg-gradient-to-r from-purple-950 via-indigo-900 to-purple-900 border-2 border-purple-400 rounded-3xl p-6 shadow-2xl relative overflow-hidden animate-fadeIn space-y-4 text-white">
+              <div className="flex items-center justify-between flex-wrap gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 shrink-0" />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs bg-purple-500 text-white font-black px-2.5 py-0.5 rounded-full uppercase shadow-sm">
+                        {activeExternalActivity.platform || 'Kahoot'} 🎮
+                      </span>
+                      <h3 className="text-lg sm:text-xl font-black text-white">
+                        {activeExternalActivity.title || 'مسابقة تفاعلية أطلقها المعلم الآن!'}
+                      </h3>
+                    </div>
+                    {activeExternalActivity.gamePin && (
+                      <div className="flex items-center gap-3 flex-wrap mt-2">
+                        <div className="flex items-center gap-1.5 bg-purple-900/80 border border-purple-400/50 px-3 py-1 rounded-xl">
+                          <span className="text-xs text-purple-200">كود الانضمام (PIN):</span>
+                          <span className="font-mono text-xl font-black text-amber-300 tracking-wider">
+                            {activeExternalActivity.gamePin}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(activeExternalActivity.gamePin || '');
+                              setCopiedPin(true);
+                              setTimeout(() => setCopiedPin(false), 2000);
+                            }}
+                            className="px-2 py-0.5 bg-purple-700 hover:bg-purple-600 rounded-lg text-xs font-bold transition-all text-purple-200 cursor-pointer"
+                          >
+                            {copiedPin ? 'تم النسخ ✓' : 'نسخ الكود'}
+                          </button>
+                        </div>
+                        <p className="text-xs text-emerald-300 bg-emerald-500/20 px-3 py-1 rounded-xl border border-emerald-500/30">
+                          اسمك المسجل: <strong className="text-white">{studentName}</strong>
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setIsEmbeddedGameOpen(true)}
+                    className="px-4 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
+                  >
+                    <span>📱 فتح داخل المنصة</span>
+                  </button>
+
+                  <a
+                    href={
+                      (activeExternalActivity.platform || '').toLowerCase().includes('kahoot')
+                        ? (activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it')
+                        : (activeExternalActivity.platform || '').toLowerCase().includes('quizizz')
+                        ? (activeExternalActivity.gamePin ? `https://quizizz.com/join?gc=${activeExternalActivity.gamePin}` : 'https://quizizz.com/join')
+                        : activeExternalActivity.url || 'https://www.classpoint.app'
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      try {
+                        navigator.clipboard.writeText(studentName);
+                      } catch {}
+                    }}
+                    className="px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm rounded-2xl flex items-center gap-2 shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <span>الانضمام للمسابقة فوراً 🚀</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          )
         )}
 
         {/* Embedded Game Modal for Kiosk */}
@@ -799,6 +868,20 @@ export const StudentKioskView: React.FC = () => {
             <Star className="w-6 h-6 fill-current" />
             <span>تم تسجيل إجابتك بنجاح! أحسنت ⭐</span>
           </div>
+        </div>
+      )}
+
+      {/* Fullscreen Interactive Lab Exam Overlay */}
+      {activeLabExamId && (
+        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto">
+          <PublicInteractiveExamView
+            directExamId={activeLabExamId}
+            initialStudentCode={activeStudentCode}
+            onBack={() => {
+              setActiveLabExamId(null);
+              handleRefreshStats();
+            }}
+          />
         </div>
       )}
 

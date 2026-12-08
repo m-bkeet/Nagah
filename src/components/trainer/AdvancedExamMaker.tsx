@@ -26,6 +26,20 @@ interface AdvancedExamMakerProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
+const getAuthHeaders = (): Record<string, string> => {
+  const token =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token')
+      : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+};
+
 export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
   trainer,
   groups,
@@ -72,18 +86,30 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const isPdf = file.type === 'application/pdf' || file.name.endsWith('.pdf');
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
     setIsPdfDoc(isPdf);
     setUploadedFileName(file.name);
 
     const reader = new FileReader();
     reader.onload = (evt) => {
-      const b64 = evt.target?.result as string;
+      let b64 = (evt.target?.result as string) || '';
+      if (isPdf && b64 && !b64.startsWith('data:application/pdf')) {
+        const commaIdx = b64.indexOf(',');
+        if (commaIdx !== -1 && b64.startsWith('data:')) {
+          b64 = `data:application/pdf;base64,${b64.slice(commaIdx + 1)}`;
+        }
+      }
       setUploadedImageBase64(b64);
       setImagePreview(isPdf ? null : b64);
-      onShowToast(isPdf ? 'تم إرفاق كتاب / مستند PDF بنجاح! سيتم استخراج الأسئلة بدقة فائقة.' : 'تم تحميل صورة صفحة الأسئلة بنجاح!', 'success');
+      onShowToast(
+        isPdf
+          ? `تم إرفاق ملف PDF (${file.name}) بنجاح! جاري الاستعداد لتحويله لاختبار تفاعلي.`
+          : 'تم تحميل صورة صفحة الأسئلة بنجاح!',
+        'success'
+      );
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleToggleType = (type: string) => {
@@ -98,7 +124,7 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
 
   const handleGenerateExam = async () => {
     if (!examTopic.trim() && !uploadedImageBase64) {
-      onShowToast('يرجى كتابة موضوع الاختبار أو رفع صورة لصفحة الأسئلة', 'error');
+      onShowToast('يرجى كتابة موضوع الاختبار أو رفع صورة/PDF لصفحة الأسئلة', 'error');
       return;
     }
 
@@ -107,7 +133,7 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
     try {
       const res = await fetch('/api/trainer/generate-advanced-exam', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           topic: examTopic.trim(),
           courseName,
@@ -122,14 +148,14 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
       });
 
       const data = await res.json();
-      if (data.success && data.exam) {
+      if (res.ok && data.success && data.exam) {
         setGeneratedExam(data.exam);
-        onShowToast('تم توليد الأسئلة الذكية بنجاح!', 'success');
+        onShowToast('تم استخراج وتوليد الأسئلة بنجاح!', 'success');
       } else {
-        onShowToast(data.error || 'فشل توليد الاختبار', 'error');
+        onShowToast(data.error || 'فشل توليد الاختبار من الملف المرفق', 'error');
       }
     } catch (err: any) {
-      onShowToast('تعذر الاتصال بالخادم', 'error');
+      onShowToast(err?.message || 'تعذر الاتصال بالخادم', 'error');
     } finally {
       setIsGenerating(false);
     }
@@ -161,7 +187,7 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
 
       const res = await fetch('/api/exams', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(examPayload)
       });
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import {
@@ -49,9 +49,16 @@ import {
   PartyPopper,
   FolderOpen,
   HardDrive,
-  RotateCw
+  RotateCw,
+  Edit2,
+  Trash2,
+  Upload,
+  Shuffle,
+  ChevronDown,
+  ChevronUp,
+  FileText
 } from 'lucide-react';
-import { Trainer, Group, Course, Trainee, AttendanceStatus } from '../types';
+import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult } from '../types';
 import { formatArabicDate, formatArabicTime } from '../utils/timeFormat';
 import { SmartWhiteboardModal } from '../components/SmartWhiteboardModal';
 import { SmartFortuneWheelModal } from '../components/SmartFortuneWheelModal';
@@ -62,6 +69,11 @@ import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { audioService } from '../services/audioService';
 import { AcademicCalendarAndExamsWidget } from '../components/dashboard/AcademicCalendarAndExamsWidget';
 import { CurriculumPlanModal } from '../components/curriculum/CurriculumPlanModal';
+import { GroupManualGradeModal } from '../components/GroupManualGradeModal';
+import { AIExamUploadModal } from '../components/AIExamUploadModal';
+import { ExamQuestionsEditorModal } from '../components/ExamQuestionsEditorModal';
+import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
+import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
 import {
   pickLaptopDirectory,
@@ -72,7 +84,7 @@ import {
 } from '../services/laptopLocalStorage';
 
 interface InteractiveSessionsViewProps {
-  initialTab?: 'activities' | 'roster' | 'recap' | 'calendar';
+  initialTab?: 'activities' | 'roster' | 'recap' | 'calendar' | 'exams';
 }
 
 export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = ({ initialTab = 'roster' }) => {
@@ -88,7 +100,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     trainees: ctxTrainees,
     setTrainees: setCtxTrainees,
     refreshCoreData,
-    addPointsOptimistic
+    addPointsOptimistic,
+    isTrainerLabActive,
+    toggleTrainerLabSession
   } = useCenter();
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [isFortuneWheelOpen, setIsFortuneWheelOpen] = useState(false);
@@ -97,7 +111,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [showCurriculumPlanModal, setShowCurriculumPlanModal] = useState(false);
 
   // Main Active Tab
-  const [activeTab, setActiveTab] = useState<'activities' | 'roster' | 'recap' | 'calendar'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'activities' | 'roster' | 'recap' | 'calendar' | 'exams'>(initialTab);
 
   // Center Data - Initialized from unified context for 0ms instant display
   const [trainers, setTrainers] = useState<Trainer[]>(() => ctxTrainers || []);
@@ -315,11 +329,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       loadDevices();
     };
 
-    // Lightweight zero-quota local RAM poll every 8s while visible so students logging into Lab PCs appear live
+    // Lightweight zero-quota local RAM poll every 15s while visible so students logging into Lab PCs appear live
     const labPollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       loadDevices();
-    }, 8000);
+    }, 15000);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -912,7 +926,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const activeGroup = effectiveGroup;
     const activeCourse = courses.find(c => c.id === activeGroup?.courseId);
     const activeBranch = branches.find(b => b.id === (activeGroup?.branchId || activeBranchId));
-    const activeTrainer = trainers.find(tr => tr.id === activeGroup?.trainerId);
+    const assignedGroupTrainerIds = Array.from(
+      new Set([
+        ...(Array.isArray(activeGroup?.trainerIds) ? activeGroup.trainerIds : []),
+        ...(activeGroup?.trainerId ? [activeGroup.trainerId] : [])
+      ].filter(Boolean))
+    );
+    const assignedGroupTrainers = assignedGroupTrainerIds
+      .map(id => trainers.find(tr => tr.id === id))
+      .filter((tr): tr is NonNullable<typeof tr> => Boolean(tr));
+    const activeTrainer = assignedGroupTrainers[0] || trainers.find(tr => tr.id === activeGroup?.trainerId);
 
     setPrintData({
       title: `كشف تحضير وانضباط وتميز - ${activeGroup?.name || 'المجموعة التدريبية'}`,
@@ -922,7 +945,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         groupName: activeGroup?.name || 'المجموعة التدريبية',
         courseName: activeCourse?.name || activeCourse?.title || activeGroup?.name || 'الدورة التدريبية',
         branchName: activeBranch?.name || 'فرع الأكاديمية الرئيسي',
-        trainerName: activeTrainer?.name || 'د. محمد رمضان بخيت',
+        trainerName:
+          assignedGroupTrainers.length > 0
+            ? assignedGroupTrainers.map(t => t.name).join(' ، ')
+            : activeTrainer?.name || 'د. محمد رمضان بخيت',
         trainerTitle: activeTrainer?.title || '',
         hallName: activeGroup?.hallName || (activeGroup as any)?.roomName || 'معمل الحاسب والذكاء الاصطناعي',
         timeSlot: (activeGroup as any)?.timeSlot || (activeGroup?.startTime && activeGroup?.endTime ? `${activeGroup.startTime} - ${activeGroup.endTime}` : '10:00 ص - 12:00 م'),
@@ -1304,6 +1330,409 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     }
   };
 
+  // ==================== EXAMS & INCREMENTAL PAPER GRADING HUB STATE ====================
+  type RichExamResult = ExamResult & {
+    attendanceStatus?: 'present' | 'absent' | 'excused';
+    traineeCode?: string;
+    answerReview?: any[];
+  };
+  const [examsList, setExamsList] = useState<Exam[]>([]);
+  const [isLoadingExams, setIsLoadingExams] = useState(false);
+  const [examSearchQuery, setExamSearchQuery] = useState('');
+  const [selectedExamId, setSelectedExamId] = useState<string>('');
+  const [selectedExamResults, setSelectedExamResults] = useState<RichExamResult[]>([]);
+  const [isLoadingExamResults, setIsLoadingExamResults] = useState(false);
+  const [examRosterFilter, setExamRosterFilter] = useState<'all' | 'graded' | 'pending'>('all');
+  const [inlineDraftScores, setInlineDraftScores] = useState<
+    Record<string, { score: string; attendanceStatus: 'present' | 'absent' | 'excused'; notes: string }>
+  >({});
+  const [isSavingInlineGrades, setIsSavingInlineGrades] = useState(false);
+  const [expandedReviewResultId, setExpandedReviewResultId] = useState<string | null>(null);
+  const [confirmDeleteExamId, setConfirmDeleteExamId] = useState<string | null>(null);
+
+  // Exam metadata inline edit
+  const [isEditingExamMeta, setIsEditingExamMeta] = useState(false);
+  const [editExamTitle, setEditExamTitle] = useState('');
+  const [editExamDate, setEditExamDate] = useState('');
+  const [editExamTotalMarks, setEditExamTotalMarks] = useState<number>(100);
+  const [editExamPassingMarks, setEditExamPassingMarks] = useState<number>(50);
+  const [isSavingExamMeta, setIsSavingExamMeta] = useState(false);
+
+  // Exam Hub Modals
+  const [isManualGradeModalOpen, setIsManualGradeModalOpen] = useState(false);
+  const [manualGradeTargetExamId, setManualGradeTargetExamId] = useState<string | undefined>(undefined);
+  const [isAIExamUploadModalOpen, setIsAIExamUploadModalOpen] = useState(false);
+  const [questionsEditorExam, setQuestionsEditorExam] = useState<Exam | null>(null);
+  const [previewExamId, setPreviewExamId] = useState<string | null>(null);
+  const [examCertInitialData, setExamCertInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
+  const [isExamCertModalOpen, setIsExamCertModalOpen] = useState(false);
+
+  const loadExamsList = useCallback(async () => {
+    setIsLoadingExams(true);
+    try {
+      const list = await api.getExams(activeBranchId && activeBranchId !== 'all' ? { branchId: activeBranchId } : undefined);
+      const safe = Array.isArray(list) ? list : [];
+      setExamsList(safe);
+    } catch (e) {
+      console.warn('Error loading exams list:', e);
+    } finally {
+      setIsLoadingExams(false);
+    }
+  }, [activeBranchId]);
+
+  const loadSelectedExamResults = useCallback(async (examId: string) => {
+    if (!examId) {
+      setSelectedExamResults([]);
+      return;
+    }
+    setIsLoadingExamResults(true);
+    try {
+      const res = await api.getExamResults(examId).catch(() => []);
+      setSelectedExamResults(Array.isArray(res) ? (res as RichExamResult[]) : []);
+    } catch (e) {
+      console.warn('Error loading exam results:', e);
+    } finally {
+      setIsLoadingExamResults(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'exams') {
+      loadExamsList();
+    }
+  }, [activeTab, loadExamsList]);
+
+  const prioritizedExams = useMemo(() => {
+    const q = examSearchQuery.trim().toLowerCase();
+    const filtered = examsList.filter((ex) => {
+      if (!q) return true;
+      const gName = groups.find((g) => g.id === ex.groupId)?.name || ex.groupName || '';
+      const cName = courses.find((c) => c.id === ex.courseId)?.name || ex.courseName || '';
+      return (
+        (ex.title || '').toLowerCase().includes(q) ||
+        gName.toLowerCase().includes(q) ||
+        cName.toLowerCase().includes(q)
+      );
+    });
+    return [...filtered].sort((a, b) => {
+      const aMatch = effectiveGroup?.id && a.groupId === effectiveGroup.id ? 2 : effectiveGroup?.courseId && a.courseId === effectiveGroup.courseId ? 1 : 0;
+      const bMatch = effectiveGroup?.id && b.groupId === effectiveGroup.id ? 2 : effectiveGroup?.courseId && b.courseId === effectiveGroup.courseId ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return String(b.examDate || b.createdAt || '').localeCompare(String(a.examDate || a.createdAt || ''));
+    });
+  }, [examsList, examSearchQuery, effectiveGroup?.id, effectiveGroup?.courseId, groups, courses]);
+
+  // Auto-select most relevant exam for current group if none chosen or missing
+  useEffect(() => {
+    if (activeTab !== 'exams') return;
+    if (prioritizedExams.length === 0) {
+      if (selectedExamId) setSelectedExamId('');
+      return;
+    }
+    const stillExists = prioritizedExams.some((ex) => ex.id === selectedExamId);
+    if (!selectedExamId || !stillExists) {
+      setSelectedExamId(prioritizedExams[0].id);
+    }
+  }, [activeTab, prioritizedExams, selectedExamId]);
+
+  const selectedExamObj = useMemo(() => {
+    return examsList.find((ex) => ex.id === selectedExamId) || null;
+  }, [examsList, selectedExamId]);
+
+  useEffect(() => {
+    if (activeTab === 'exams' && selectedExamId) {
+      loadSelectedExamResults(selectedExamId);
+      setIsEditingExamMeta(false);
+      setExpandedReviewResultId(null);
+      setConfirmDeleteExamId(null);
+    }
+  }, [activeTab, selectedExamId, loadSelectedExamResults]);
+
+  // Target roster for selected exam (supports group students + any extra trainees who already submitted online)
+  const examRosterRows = useMemo(() => {
+    if (!selectedExamObj) return [];
+    const targetGroupId = selectedExamObj.groupId || effectiveGroup?.id;
+    const targetGroup = groups.find((g) => g.id === targetGroupId);
+    const resultByTraineeId = new Map<string, RichExamResult>();
+    selectedExamResults.forEach((r) => {
+      if (r.traineeId) resultByTraineeId.set(String(r.traineeId), r);
+    });
+
+    const baseTrainees = targetGroup
+      ? trainees.filter((t) => {
+          const gId = t.groupId || (t as any).currentGroupId;
+          return (
+            gId === targetGroup.id ||
+            (Array.isArray((targetGroup as any).traineeIds) && (targetGroup as any).traineeIds.includes(t.id)) ||
+            resultByTraineeId.has(t.id)
+          );
+        })
+      : currentGroupTrainees;
+
+    const seenIds = new Set(baseTrainees.map((t) => String(t.id)));
+    const extraSubmitted: Trainee[] = selectedExamResults
+      .filter((r) => r.traineeId && !seenIds.has(String(r.traineeId)))
+      .map((r) => {
+        const matched = trainees.find((t) => t.id === r.traineeId);
+        if (matched) return matched;
+        return {
+          id: r.traineeId,
+          code: r.traineeCode || '',
+          fullName: r.traineeName || 'متدرب',
+          name: r.traineeName || 'متدرب',
+          phone: '',
+          branchId: selectedExamObj.branchId || activeBranchId,
+          totalPoints: 0,
+          status: 'active'
+        } as unknown as Trainee;
+      });
+
+    const combined = [...baseTrainees, ...extraSubmitted];
+    return combined.map((t) => {
+      const saved = resultByTraineeId.get(String(t.id));
+      return {
+        trainee: t,
+        savedResult: saved || null
+      };
+    });
+  }, [selectedExamObj, effectiveGroup?.id, groups, trainees, currentGroupTrainees, selectedExamResults, activeBranchId]);
+
+  // Hydrate inline draft scores cleanly whenever results or roster changes
+  useEffect(() => {
+    if (!selectedExamObj) {
+      setInlineDraftScores({});
+      return;
+    }
+    const nextDrafts: Record<string, { score: string; attendanceStatus: 'present' | 'absent' | 'excused'; notes: string }> = {};
+    examRosterRows.forEach(({ trainee, savedResult }) => {
+      nextDrafts[trainee.id] = {
+        score:
+          savedResult && savedResult.score !== undefined && savedResult.score !== null && savedResult.attendanceStatus !== 'absent'
+            ? String(savedResult.score)
+            : '',
+        attendanceStatus: savedResult?.attendanceStatus || 'present',
+        notes: savedResult?.notes || ''
+      };
+    });
+    setInlineDraftScores(nextDrafts);
+  }, [selectedExamObj?.id, selectedExamResults, examRosterRows.length]);
+
+  const examStatsAndRanks = useMemo(() => {
+    if (!selectedExamObj) {
+      return { graded: 0, passed: 0, avg: 0, highest: 0, total: 0, rankMap: {} as Record<string, number> };
+    }
+    const totalMarks = Number(selectedExamObj.totalMarks) || 100;
+    const passingMarks = Number(selectedExamObj.passingMarks) || Math.ceil(totalMarks * 0.5);
+
+    const gradedItems: { traineeId: string; score: number }[] = [];
+    let passedCount = 0;
+    let sumScores = 0;
+    let highest = 0;
+
+    examRosterRows.forEach(({ trainee }) => {
+      const d = inlineDraftScores[trainee.id];
+      if (!d) return;
+      if (d.attendanceStatus === 'absent') return;
+      const num = Number(d.score);
+      if (d.score !== '' && !isNaN(num)) {
+        gradedItems.push({ traineeId: trainee.id, score: num });
+        sumScores += num;
+        if (num > highest) highest = num;
+        if (num >= passingMarks) passedCount++;
+      }
+    });
+
+    const sorted = [...gradedItems].sort((a, b) => b.score - a.score);
+    const rankMap: Record<string, number> = {};
+    sorted.forEach((item, idx) => {
+      if (idx > 0 && item.score === sorted[idx - 1].score) {
+        rankMap[item.traineeId] = rankMap[sorted[idx - 1].traineeId];
+      } else {
+        rankMap[item.traineeId] = idx + 1;
+      }
+    });
+
+    return {
+      total: examRosterRows.length,
+      graded: gradedItems.length,
+      passed: passedCount,
+      avg: gradedItems.length > 0 ? Math.round((sumScores / gradedItems.length) * 10) / 10 : 0,
+      highest,
+      rankMap
+    };
+  }, [selectedExamObj, examRosterRows, inlineDraftScores]);
+
+  const handleBroadcastExamToLab = async (examToBroadcast: Exam) => {
+    try {
+      const targetGroupId = effectiveGroup?.id || examToBroadcast.groupId || '';
+      const res = await fetch('/api/lab/active-activity/broadcast', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          title: examToBroadcast.title,
+          platform: 'NagahExam',
+          url: `/?view=interactive-exam&examId=${encodeURIComponent(examToBroadcast.id)}`,
+          examId: examToBroadcast.id,
+          groupId: targetGroupId,
+          shuffleQuestions: examToBroadcast.policy?.shuffleQuestions !== false,
+          shuffleOptions: examToBroadcast.policy?.shuffleOptions !== false
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActiveBroadcast(data.activity);
+        audioService.playFanfare();
+        showToast(`🚀 تم بث اختبار "${examToBroadcast.title}" لجميع شاشات وبوابات المعمل بنجاح (نماذج عشوائية مؤمّنة)!`, 'success');
+      } else {
+        showToast(data.error || 'تعذر بث الاختبار للمعمل', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'فشل الاتصال بالسيرفر أثناء بث الاختبار', 'error');
+    }
+  };
+
+  const handleSaveInlineExamGrades = async () => {
+    if (!selectedExamObj) return;
+    const totalMarks = Number(selectedExamObj.totalMarks) || 100;
+    const payloadResults = examRosterRows
+      .map(({ trainee }) => {
+        const draft = inlineDraftScores[trainee.id];
+        if (!draft) return null;
+        const isAbsent = draft.attendanceStatus === 'absent';
+        const hasScore = draft.score !== '' && !isNaN(Number(draft.score));
+        if (!isAbsent && !hasScore) return null;
+        const scoreVal = isAbsent ? 0 : Math.min(Math.max(Number(draft.score) || 0, 0), totalMarks);
+        return {
+          traineeId: trainee.id,
+          traineeName: trainee.fullName || trainee.name,
+          traineeCode: trainee.code || '',
+          score: scoreVal,
+          attendanceStatus: draft.attendanceStatus,
+          notes: draft.notes || ''
+        };
+      })
+      .filter(Boolean);
+
+    if (payloadResults.length === 0) {
+      showToast('يرجى إدخال درجة طالب واحد على الأقل قبل الحفظ', 'warning');
+      return;
+    }
+
+    setIsSavingInlineGrades(true);
+    try {
+      await api.saveExamResultsBatch(selectedExamObj.id, {
+        results: payloadResults,
+        totalMarks
+      });
+      await loadSelectedExamResults(selectedExamObj.id);
+      if (refreshCoreData) refreshCoreData();
+      audioService.playStarSuccess();
+      showToast(`تم حفظ ومزامنة درجات ${payloadResults.length} متدرب في "${selectedExamObj.title}" بنجاح! يمكنكم استكمال باقي المجموعة بأي وقت ✅`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'حدث خطأ أثناء حفظ الدرجات', 'error');
+    } finally {
+      setIsSavingInlineGrades(false);
+    }
+  };
+
+  const handleSaveInlineExamMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedExamObj || !editExamTitle.trim()) return;
+    setIsSavingExamMeta(true);
+    try {
+      await api.updateExam(selectedExamObj.id, {
+        title: editExamTitle.trim(),
+        examDate: editExamDate || selectedExamObj.examDate,
+        totalMarks: Number(editExamTotalMarks) || 100,
+        passingMarks: Number(editExamPassingMarks) || 50
+      });
+      await loadExamsList();
+      setIsEditingExamMeta(false);
+      showToast('تم تحديث بيانات الاختبار بنجاح ✅', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر تعديل بيانات الاختبار', 'error');
+    } finally {
+      setIsSavingExamMeta(false);
+    }
+  };
+
+  const handleDeleteExamConfirmed = async (examId: string) => {
+    try {
+      await api.deleteExam(examId);
+      setConfirmDeleteExamId(null);
+      if (selectedExamId === examId) setSelectedExamId('');
+      await loadExamsList();
+      showToast('تم حذف الاختبار بنجاح', 'info');
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر حذف الاختبار', 'error');
+    }
+  };
+
+  const handlePrintSelectedExamSheet = () => {
+    if (!selectedExamObj) return;
+    const totalMarks = Number(selectedExamObj.totalMarks) || 100;
+    const passingMarks = Number(selectedExamObj.passingMarks) || Math.ceil(totalMarks * 0.5);
+    const groupObj = groups.find((g) => g.id === (selectedExamObj.groupId || effectiveGroup?.id));
+    const courseObj = courses.find((c) => c.id === (selectedExamObj.courseId || groupObj?.courseId));
+    const trainerObj = trainers.find((tr) => tr.id === (selectedExamObj.trainerId || groupObj?.trainerId));
+
+    const rowsForPrint = examRosterRows.map(({ trainee }, idx) => {
+      const draft = inlineDraftScores[trainee.id] || { score: '', attendanceStatus: 'present' as const, notes: '' };
+      const scoreNum = Number(draft.score);
+      const isGraded = draft.attendanceStatus === 'absent' || (draft.score !== '' && !isNaN(scoreNum));
+      const pct =
+        isGraded && draft.attendanceStatus !== 'absent'
+          ? Math.round((scoreNum / Math.max(totalMarks, 1)) * 100)
+          : 0;
+
+      let rating = 'لم يُرصد';
+      if (draft.attendanceStatus === 'absent') rating = 'غائب';
+      else if (isGraded) {
+        if (pct >= 90) rating = 'ممتاز';
+        else if (pct >= 80) rating = 'جيد جداً';
+        else if (pct >= 65) rating = 'جيد';
+        else if (pct >= 50) rating = 'مقبول';
+        else rating = 'راسب';
+      }
+
+      return {
+        index: idx + 1,
+        rank: examStatsAndRanks.rankMap[trainee.id] || null,
+        traineeCode: trainee.code || '',
+        traineeName: trainee.fullName || trainee.name,
+        attendanceStatus: draft.attendanceStatus,
+        score: isGraded ? (draft.attendanceStatus === 'absent' ? 0 : scoreNum) : null,
+        percentage: isGraded ? pct : null,
+        rating,
+        notes: draft.notes
+      };
+    });
+
+    setPrintData({
+      type: 'exam_results',
+      title: `كشف درجات ونتائج: ${selectedExamObj.title}`,
+      data: {
+        examTitle: selectedExamObj.title,
+        examDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
+        totalMarks,
+        passingMarks,
+        courseName: courseObj?.name || selectedExamObj.courseName || 'الدورة التدريبية',
+        groupName: groupObj?.name || selectedExamObj.groupName || 'المجموعة',
+        trainerName: trainerObj?.name || selectedExamObj.trainerName || 'المحاضر المشرف',
+        stats: {
+          total: examStatsAndRanks.total,
+          graded: examStatsAndRanks.graded,
+          avg: examStatsAndRanks.avg,
+          passRate:
+            examStatsAndRanks.graded > 0
+              ? Math.round((examStatsAndRanks.passed / examStatsAndRanks.graded) * 100)
+              : 0
+        },
+        rows: rowsForPrint
+      }
+    });
+  };
+
   // Answer tallies calculation for projector bar charts
   const answersList = useMemo(() => {
     return Object.values(activeQuickQuestion?.answers || {}) as any[];
@@ -1401,6 +1830,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <span>إنهاء الجلسة وتتويج النجوم 🏆</span>
           </button>
 
+          {/* Lab Open / Lock Master Switch */}
+          <button
+            type="button"
+            onClick={() => toggleTrainerLabSession(activeBranchId, 'المحاضر المشرف', !isTrainerLabActive)}
+            className={`px-4 py-2.5 font-black text-xs sm:text-sm rounded-2xl flex items-center gap-2 transition-all active:scale-95 cursor-pointer border shadow-sm whitespace-nowrap ${
+              isTrainerLabActive
+                ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40'
+                : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400 shadow-rose-500/25 animate-pulse'
+            }`}
+            title={isTrainerLabActive ? 'المعمل مفتوح للطلاب — اضغط لإغلاقه' : 'المعمل مغلق حالياً — اضغط لفتحه للطلاب الآن'}
+          >
+            <span className={`w-2.5 h-2.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-white'}`} />
+            <span>{isTrainerLabActive ? 'المعمل مفتوح 🟢' : 'افتح المعمل الآن 🔓'}</span>
+          </button>
+
           {/* Reset Session Button */}
           <button
             onClick={handleResetLab}
@@ -1473,6 +1917,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           >
             <Calendar className={`w-4 h-4 ${activeTab === 'calendar' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
             <span className={activeTab === 'calendar' ? 'text-white font-black' : ''}>📅 التقويم الدراسي ومواعيد الاختبارات</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('exams')}
+            className={`flex-1 sm:flex-initial px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'exams'
+                ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white shadow-lg shadow-rose-500/25 border border-rose-400'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            <FileCheck2 className={`w-4 h-4 ${activeTab === 'exams' ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
+            <span className={activeTab === 'exams' ? 'text-white font-black' : ''}>📝 الاختبارات ورصد الدرجات</span>
           </button>
         </div>
 
@@ -2926,6 +3382,702 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
+      {/* 7. TAB 5: EXAMS, PDF-TO-LAB & INCREMENTAL PAPER GRADING HUB */}
+      {activeTab === 'exams' && (
+        <div className="space-y-5 animate-fadeIn">
+          {/* Action Strip */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 text-[11px] font-black">
+                  مركز اختبارات المعمل والرصد التراكمي
+                </span>
+                {effectiveGroup && (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-[11px] font-black">
+                    المجموعة الحالية: {effectiveGroup.name}
+                  </span>
+                )}
+              </div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                إدارة الاختبارات الورقية، تحويل PDF إلى اختبار معمل عشوائي، وإصدار الكشوف والشهادات
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                يمكنك رصد درجات جزء من المجموعة الآن والعودة لاحقاً لاستكمال الباقي بدون ضياع أي درجة، أو رفع ملف PDF لبثه بنماذج مبعثرة على أجهزة المعمل.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setManualGradeTargetExamId(undefined);
+                  setIsManualGradeModalOpen(true);
+                }}
+                className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-md shadow-emerald-600/20 flex items-center gap-2 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ اختبار ورقي جديد / رصد درجات</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAIExamUploadModalOpen(true)}
+                className="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black text-xs rounded-2xl shadow-md shadow-indigo-600/20 flex items-center gap-2 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-4 h-4" />
+                <span>📄 رفع PDF اختبار وبثه للمعمل</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={loadExamsList}
+                className="p-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-2xl transition-all cursor-pointer"
+                title="تحديث قائمة الاختبارات"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoadingExams ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* 2-Column Cockpit */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Sidebar: Saved Exams */}
+            <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-rose-500" />
+                  <span>الاختبارات المحفوظة ({prioritizedExams.length})</span>
+                </h3>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={examSearchQuery}
+                  onChange={(e) => setExamSearchQuery(e.target.value)}
+                  placeholder="ابحث باسم الاختبار أو المجموعة..."
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl pr-9 pl-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
+                {isLoadingExams && prioritizedExams.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500 font-bold">جاري تحميل الاختبارات...</div>
+                ) : prioritizedExams.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500 font-bold bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-4">
+                    لا توجد اختبارات مسجلة حتى الآن. أضف اختباراً ورقياً جديداً أو ارفع ملف PDF للبدء!
+                  </div>
+                ) : (
+                  prioritizedExams.map((ex) => {
+                    const isSelected = selectedExamId === ex.id;
+                    const isGroupMatch = effectiveGroup?.id && ex.groupId === effectiveGroup.id;
+                    const isBroadcastLive = activeBroadcast?.examId === ex.id;
+                    const gObj = groups.find((g) => g.id === ex.groupId);
+                    const cObj = courses.find((c) => c.id === ex.courseId);
+                    return (
+                      <button
+                        key={ex.id}
+                        type="button"
+                        onClick={() => setSelectedExamId(ex.id)}
+                        className={`w-full text-right p-3.5 rounded-2xl border transition-all cursor-pointer space-y-1.5 ${
+                          isSelected
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 ring-2 ring-indigo-500/20 shadow-sm'
+                            : 'bg-slate-50/70 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-white leading-snug line-clamp-2">
+                            {ex.title}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black text-slate-700 dark:text-slate-300 tabular-nums shrink-0">
+                            {ex.totalMarks} د
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
+                          {isGroupMatch && (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                              ★ للمجموعة الحالية
+                            </span>
+                          )}
+                          {isBroadcastLive && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white animate-pulse">
+                              🔴 مبثوث بالمعمل
+                            </span>
+                          )}
+                          {gObj?.name && (
+                            <span className="text-slate-600 dark:text-slate-400">{gObj.name}</span>
+                          )}
+                          {cObj?.name && !gObj?.name && (
+                            <span className="text-slate-600 dark:text-slate-400">{cObj.name}</span>
+                          )}
+                          {ex.examDate && (
+                            <span className="text-slate-500 tabular-nums mr-auto">{ex.examDate}</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Main Panel: Selected Exam Details, Lab Broadcast & Incremental Results */}
+            <div className="lg:col-span-8 space-y-4">
+              {!selectedExamObj ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-10 text-center space-y-4 shadow-sm">
+                  <div className="w-16 h-16 rounded-3xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center mx-auto text-indigo-600 dark:text-indigo-400">
+                    <FileCheck2 className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      اختر اختباراً من القائمة أو ابدأ اختباراً جديداً
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      يمكنك رصد درجات اختبار ورقي على مراحل، تعديل الاسم أو الدرجة العظمى، طباعة كشف الدرجات والشهادات، أو رفع PDF لبثه على شاشات المعمل بترتيب عشوائي.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualGradeTargetExamId(undefined);
+                        setIsManualGradeModalOpen(true);
+                      }}
+                      className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-2xl cursor-pointer shadow-md"
+                    >
+                      + رصد اختبار ورقي جديد
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAIExamUploadModalOpen(true)}
+                      className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-2xl cursor-pointer shadow-md"
+                    >
+                      📄 رفع PDF وبثه للمعمل
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Exam Header & Controls Card */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-black">
+                            {selectedExamObj.questionsCount && selectedExamObj.questionsCount > 0 ? 'اختبار تفاعلي / أسئلة' : 'اختبار ورقي / تقييمي'}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold flex items-center gap-1">
+                            <Shuffle className="w-3 h-3" />
+                            <span>تبديل عشوائي للأسئلة والخيارات</span>
+                          </span>
+                          {(selectedExamObj as any).language === 'en' && (
+                            <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[11px] font-black">
+                              English / لغات
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                          {selectedExamObj.title}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-bold tabular-nums">
+                          التاريخ: {selectedExamObj.examDate || 'غير محدد'} &bull; الدرجة النهائية: {selectedExamObj.totalMarks} &bull; درجة النجاح: {selectedExamObj.passingMarks || Math.ceil((selectedExamObj.totalMarks || 100) * 0.5)}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditExamTitle(selectedExamObj.title || '');
+                            setEditExamDate(selectedExamObj.examDate || new Date().toISOString().split('T')[0]);
+                            setEditExamTotalMarks(Number(selectedExamObj.totalMarks) || 100);
+                            setEditExamPassingMarks(Number(selectedExamObj.passingMarks) || 50);
+                            setIsEditingExamMeta((prev) => !prev);
+                          }}
+                          className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>تعديل الاسم/الدرجة</span>
+                        </button>
+
+                        {confirmDeleteExamId === selectedExamObj.id ? (
+                          <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/30 px-2.5 py-1.5 rounded-xl">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteExamConfirmed(selectedExamObj.id)}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-black cursor-pointer"
+                            >
+                              تأكيد الحذف
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteExamId(null)}
+                              className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteExamId(selectedExamObj.id)}
+                            className="p-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-200 dark:border-rose-500/30 cursor-pointer"
+                            title="حذف الاختبار"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Inline Metadata Editor */}
+                    {isEditingExamMeta && (
+                      <form onSubmit={handleSaveInlineExamMeta} className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl">
+                        <div className="sm:col-span-5">
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">اسم الاختبار</label>
+                          <input
+                            type="text"
+                            required
+                            value={editExamTitle}
+                            onChange={(e) => setEditExamTitle(e.target.value)}
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-black text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">التاريخ</label>
+                          <input
+                            type="date"
+                            value={editExamDate}
+                            onChange={(e) => setEditExamDate(e.target.value)}
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">النهائية</label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={editExamTotalMarks}
+                            onChange={(e) => setEditExamTotalMarks(Number(e.target.value))}
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-black text-center text-slate-900 dark:text-white tabular-nums"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">النجاح</label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={editExamPassingMarks}
+                            onChange={(e) => setEditExamPassingMarks(Number(e.target.value))}
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-black text-center text-slate-900 dark:text-white tabular-nums"
+                          />
+                        </div>
+                        <div className="sm:col-span-12 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingExamMeta(false)}
+                            className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isSavingExamMeta}
+                            className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                          >
+                            {isSavingExamMeta ? 'جاري الحفظ...' : 'حفظ التعديلات ✅'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Primary Exam Action Toolbar */}
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      {activeBroadcast?.examId === selectedExamObj.id ? (
+                        <button
+                          type="button"
+                          onClick={handleClearExternalBroadcast}
+                          className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-md cursor-pointer animate-pulse"
+                        >
+                          <Radio className="w-4 h-4" />
+                          <span>🔴 إيقاف البث النشط للمعمل</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleBroadcastExamToLab(selectedExamObj)}
+                          className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-md cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>🚀 بث لشاشات المعمل الآن</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualGradeTargetExamId(selectedExamObj.id);
+                          setIsManualGradeModalOpen(true);
+                        }}
+                        className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Award className="w-3.5 h-3.5" />
+                        <span>✍️ نافذة الرصد المتقدمة</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setQuestionsEditorExam(selectedExamObj)}
+                        className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <HelpCircle className="w-3.5 h-3.5" />
+                        <span>❓ إدارة وتعديل الأسئلة</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPreviewExamId(selectedExamObj.id)}
+                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>👁️ معاينة كطالب</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handlePrintSelectedExamSheet}
+                        className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer mr-auto shadow-sm"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>🖨️ طباعة كشف الدرجات</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Stats Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
+                      <div className="text-[11px] font-bold text-slate-500">مرصود / الإجمالي</div>
+                      <div className="text-lg font-black text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
+                        {examStatsAndRanks.graded} / {examStatsAndRanks.total}
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
+                      <div className="text-[11px] font-bold text-slate-500">الناجحون</div>
+                      <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                        {examStatsAndRanks.passed} طالب
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
+                      <div className="text-[11px] font-bold text-slate-500">متوسط الدرجات</div>
+                      <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                        {examStatsAndRanks.avg} / {selectedExamObj.totalMarks}
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
+                      <div className="text-[11px] font-bold text-slate-500">أعلى درجة</div>
+                      <div className="text-lg font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                        {examStatsAndRanks.highest}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Incremental Grading Roster Table */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden">
+                    <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                          كشف درجات المتدربين (رصد واستكمال تراكمي)
+                        </h4>
+                        {isLoadingExamResults && (
+                          <span className="text-[11px] text-indigo-500 font-bold">جاري التحديث...</span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {(['all', 'pending', 'graded'] as const).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => setExamRosterFilter(f)}
+                            className={`px-3 py-1 rounded-xl text-[11px] font-black transition-all cursor-pointer ${
+                              examRosterFilter === f
+                                ? 'bg-indigo-600 text-white shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                            }`}
+                          >
+                            {f === 'all'
+                              ? `الكل (${examRosterRows.length})`
+                              : f === 'pending'
+                              ? `المتبقين للرصد (${examRosterRows.length - examStatsAndRanks.graded})`
+                              : `المرصودين (${examStatsAndRanks.graded})`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-right">
+                        <thead className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-black">
+                          <tr>
+                            <th className="p-3 w-14 text-center"># / الترتيب</th>
+                            <th className="p-3">المتدرب</th>
+                            <th className="p-3 w-28 text-center">الحالة</th>
+                            <th className="p-3 w-28 text-center">الدرجة (من {selectedExamObj.totalMarks})</th>
+                            <th className="p-3 w-24 text-center">التقدير</th>
+                            <th className="p-3">ملاحظات</th>
+                            <th className="p-3 w-40 text-center">إجراءات</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {examRosterRows
+                            .filter(({ trainee }) => {
+                              const d = inlineDraftScores[trainee.id];
+                              const hasVal = d && (d.attendanceStatus === 'absent' || (d.score !== '' && !isNaN(Number(d.score))));
+                              if (examRosterFilter === 'pending') return !hasVal;
+                              if (examRosterFilter === 'graded') return Boolean(hasVal);
+                              return true;
+                            })
+                            .map(({ trainee, savedResult }, idx) => {
+                              const draft = inlineDraftScores[trainee.id] || {
+                                score: '',
+                                attendanceStatus: 'present' as const,
+                                notes: ''
+                              };
+                              const totalMarks = Number(selectedExamObj.totalMarks) || 100;
+                              const isGraded = draft.attendanceStatus === 'absent' || (draft.score !== '' && !isNaN(Number(draft.score)));
+                              const pct =
+                                isGraded && draft.attendanceStatus !== 'absent'
+                                  ? Math.round((Number(draft.score) / Math.max(totalMarks, 1)) * 100)
+                                  : 0;
+                              const rank = examStatsAndRanks.rankMap[trainee.id];
+                              const hasReview = Boolean(savedResult?.answerReview && savedResult.answerReview.length > 0);
+                              const isExpanded = expandedReviewResultId === (savedResult?.id || trainee.id);
+
+                              return (
+                                <React.Fragment key={trainee.id}>
+                                  <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                                    <td className="p-3 text-center font-black tabular-nums">
+                                      {rank ? (
+                                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                                          #{rank}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400">{idx + 1}</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      <div className="font-black text-slate-900 dark:text-white">
+                                        {trainee.fullName || trainee.name}
+                                      </div>
+                                      <div className="text-[10px] font-mono font-bold text-slate-500">
+                                        {trainee.code || 'بدون كود'}
+                                      </div>
+                                    </td>
+                                    <td className="p-3 text-center">
+                                      <select
+                                        value={draft.attendanceStatus}
+                                        onChange={(e) => {
+                                          const st = e.target.value as 'present' | 'absent' | 'excused';
+                                          setInlineDraftScores((prev) => ({
+                                            ...prev,
+                                            [trainee.id]: {
+                                              ...(prev[trainee.id] || { score: '', notes: '' }),
+                                              attendanceStatus: st,
+                                              score: st === 'absent' ? '0' : (prev[trainee.id]?.score || '')
+                                            }
+                                          }));
+                                        }}
+                                        className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1 text-[11px] font-bold text-slate-800 dark:text-slate-200"
+                                      >
+                                        <option value="present">حاضر</option>
+                                        <option value="absent">غائب</option>
+                                        <option value="excused">مستأذن</option>
+                                      </select>
+                                    </td>
+                                    <td className="p-3 text-center">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={totalMarks}
+                                        step="0.5"
+                                        disabled={draft.attendanceStatus === 'absent'}
+                                        placeholder="—"
+                                        value={draft.attendanceStatus === 'absent' ? '0' : draft.score}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setInlineDraftScores((prev) => ({
+                                            ...prev,
+                                            [trainee.id]: {
+                                              ...(prev[trainee.id] || { attendanceStatus: 'present', notes: '' }),
+                                              score: val
+                                            }
+                                          }));
+                                        }}
+                                        className="w-20 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-indigo-500 rounded-xl px-2 py-1.5 text-center font-black text-slate-900 dark:text-white tabular-nums disabled:opacity-50"
+                                      />
+                                    </td>
+                                    <td className="p-3 text-center font-black tabular-nums">
+                                      {draft.attendanceStatus === 'absent' ? (
+                                        <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px]">غائب</span>
+                                      ) : isGraded ? (
+                                        <span
+                                          className={`px-2 py-0.5 rounded-lg text-[10px] ${
+                                            pct >= 90
+                                              ? 'bg-emerald-100 text-emerald-800'
+                                              : pct >= 65
+                                              ? 'bg-blue-100 text-blue-800'
+                                              : pct >= 50
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : 'bg-rose-100 text-rose-800'
+                                          }`}
+                                        >
+                                          {pct}%
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400 text-[10px]">لم يُرصد</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      <input
+                                        type="text"
+                                        placeholder="ملاحظة..."
+                                        value={draft.notes}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setInlineDraftScores((prev) => ({
+                                            ...prev,
+                                            [trainee.id]: {
+                                              ...(prev[trainee.id] || { score: '', attendanceStatus: 'present' }),
+                                              notes: val
+                                            }
+                                          }));
+                                        }}
+                                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1 text-[11px] text-slate-800 dark:text-slate-200"
+                                      />
+                                    </td>
+                                    <td className="p-3">
+                                      <div className="flex items-center justify-center gap-1.5">
+                                        {hasReview && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedReviewResultId(isExpanded ? null : (savedResult?.id || trainee.id))
+                                            }
+                                            className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                                            title="مراجعة إجابات الطالب والمقالي"
+                                          >
+                                            <span>إجابات</span>
+                                            {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const gObj = groups.find((g) => g.id === (trainee.groupId || selectedExamObj.groupId || effectiveGroup?.id));
+                                            const cObj = courses.find((c) => c.id === (trainee.courseId || selectedExamObj.courseId || gObj?.courseId));
+                                            const trObj = trainers.find((tr) => tr.id === (gObj?.trainerId || selectedExamObj.trainerId));
+                                            const currentScore = Number(draft.score) || savedResult?.score || totalMarks;
+                                            setExamCertInitialData({
+                                              traineeId: trainee.id,
+                                              traineeName: trainee.fullName || trainee.name,
+                                              traineeCode: trainee.code,
+                                              traineePhoto: trainee.photoUrl,
+                                              traineePhone: trainee.phone,
+                                              courseId: cObj?.id || selectedExamObj.courseId,
+                                              courseName: cObj?.name || selectedExamObj.courseName || 'الدورة التدريبية',
+                                              groupId: gObj?.id,
+                                              groupName: gObj?.name || selectedExamObj.groupName || 'المجموعة',
+                                              lectureTitle: `${selectedExamObj.title} (${currentScore}/${totalMarks})`,
+                                              lectureDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
+                                              points: Math.round((currentScore / Math.max(totalMarks, 1)) * 100),
+                                              awardTitle:
+                                                rank && rank <= 3
+                                                  ? `المركز #${rank} في ${selectedExamObj.title}`
+                                                  : `اجتياز وتميز في ${selectedExamObj.title}`,
+                                              trainerName: trObj?.name || 'المحاضر المشرف',
+                                              hallName: gObj?.hallName || 'معمل سنتر النجاح'
+                                            });
+                                            setIsExamCertModalOpen(true);
+                                          }}
+                                          className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                                          title="إصدار وطباعة شهادة تقدير للطالب"
+                                        >
+                                          <Award className="w-3 h-3" />
+                                          <span>شهادة</span>
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                  {isExpanded && savedResult?.answerReview && (
+                                    <tr className="bg-slate-50/90 dark:bg-slate-950/70">
+                                      <td colSpan={7} className="p-4">
+                                        <div className="space-y-2 border border-indigo-200 dark:border-indigo-500/30 rounded-2xl p-3 bg-white dark:bg-slate-900">
+                                          <div className="flex items-center justify-between text-xs font-black text-indigo-700 dark:text-indigo-300">
+                                            <span>تفاصيل إجابات الطالب: {trainee.fullName || trainee.name}</span>
+                                            <span className="text-[11px] text-slate-500">يمكنك تعديل الدرجة النهائية في الخانة أعلاه ثم الحفظ</span>
+                                          </div>
+                                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                            {savedResult.answerReview.map((rev: any, rIdx: number) => (
+                                              <div
+                                                key={rev.questionId || rIdx}
+                                                className={`p-2.5 rounded-xl border text-[11px] space-y-1 ${
+                                                  rev.isCorrect
+                                                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30'
+                                                    : 'bg-rose-50/70 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
+                                                }`}
+                                              >
+                                                <div className="flex items-center justify-between font-black">
+                                                  <span>س{rIdx + 1}: {rev.questionText}</span>
+                                                  <span className="tabular-nums shrink-0 mr-2">
+                                                    {rev.earnedMarks ?? (rev.isCorrect ? rev.marks : 0)} / {rev.marks}
+                                                  </span>
+                                                </div>
+                                                <div className="text-slate-700 dark:text-slate-300">
+                                                  <strong>إجابة الطالب:</strong> {rev.userAnswer || '—'}
+                                                </div>
+                                                <div className="text-slate-500 dark:text-slate-400">
+                                                  <strong>الإجابة النموذجية:</strong> {rev.correctAnswer || '—'}
+                                                </div>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Sticky Save Bar */}
+                    <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        💡 الخانات الفارغة لا تمسح ولا تُصفّر — احفظ الدرجات المتاحة الآن واستكمل باقي المجموعة لاحقاً بسهولة.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={isSavingInlineGrades}
+                        onClick={handleSaveInlineExamGrades}
+                        className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>{isSavingInlineGrades ? 'جاري حفظ ومزامنة الدرجات...' : '💾 حفظ التعديلات والدرجات الجديدة'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODALS */}
       {/* 1. Smart Whiteboard */}
       {isWhiteboardOpen && (
@@ -3272,6 +4424,107 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               </div>
             </form>
           </div>
+        </div>
+      )}
+      {/* Exam Hub Modals */}
+      <GroupManualGradeModal
+        isOpen={isManualGradeModalOpen}
+        onClose={() => {
+          setIsManualGradeModalOpen(false);
+          setManualGradeTargetExamId(undefined);
+        }}
+        courses={courses}
+        groups={groups}
+        trainees={trainees}
+        exams={examsList}
+        initialCourseId={effectiveGroup?.courseId || selectedExamObj?.courseId}
+        initialGroupId={effectiveGroup?.id || selectedExamObj?.groupId}
+        initialExamId={manualGradeTargetExamId}
+        onGradesSaved={async (savedExamId) => {
+          await loadExamsList();
+          if (savedExamId) {
+            setSelectedExamId(savedExamId);
+            await loadSelectedExamResults(savedExamId);
+          }
+        }}
+        onIssueCertificate={(traineeObj, examInfo) => {
+          const gObj = groups.find((g) => g.id === (traineeObj.groupId || effectiveGroup?.id));
+          const trObj = trainers.find((tr) => tr.id === gObj?.trainerId);
+          setExamCertInitialData({
+            traineeId: traineeObj.id,
+            traineeName: traineeObj.fullName || traineeObj.name,
+            traineeCode: traineeObj.code,
+            traineePhoto: traineeObj.photoUrl,
+            traineePhone: traineeObj.phone,
+            courseId: traineeObj.courseId || effectiveGroup?.courseId,
+            courseName: examInfo.courseName,
+            groupId: gObj?.id || effectiveGroup?.id,
+            groupName: examInfo.groupName,
+            lectureTitle: `${examInfo.title} (${examInfo.score}/${examInfo.totalMarks})`,
+            lectureDate: selectedExamObj?.examDate || new Date().toISOString().split('T')[0],
+            points: Math.round((examInfo.score / Math.max(examInfo.totalMarks, 1)) * 100),
+            awardTitle:
+              examInfo.rank <= 3
+                ? `المركز #${examInfo.rank} في ${examInfo.title}`
+                : `اجتياز وتميز في ${examInfo.title}`,
+            trainerName: trObj?.name || 'المحاضر المشرف',
+            hallName: gObj?.hallName || 'معمل سنتر النجاح'
+          });
+          setIsExamCertModalOpen(true);
+        }}
+      />
+
+      <AIExamUploadModal
+        isOpen={isAIExamUploadModalOpen}
+        onClose={() => setIsAIExamUploadModalOpen(false)}
+        courses={courses}
+        groups={groups}
+        initialCourseId={effectiveGroup?.courseId}
+        initialGroupId={effectiveGroup?.id}
+        onExamCreated={async (newExam) => {
+          await loadExamsList();
+          if (newExam?.id) {
+            setSelectedExamId(newExam.id);
+            await loadSelectedExamResults(newExam.id);
+          }
+        }}
+        onBroadcastToLab={(exam) => handleBroadcastExamToLab(exam)}
+      />
+
+      {questionsEditorExam && (
+        <ExamQuestionsEditorModal
+          exam={questionsEditorExam}
+          isOpen={Boolean(questionsEditorExam)}
+          onClose={() => setQuestionsEditorExam(null)}
+          onQuestionsUpdated={async () => {
+            await loadExamsList();
+          }}
+          onLaunchStudentPreview={(ex) => {
+            setQuestionsEditorExam(null);
+            setPreviewExamId(ex.id);
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {isExamCertModalOpen && (
+        <LectureExcellenceCertificateModal
+          isOpen={isExamCertModalOpen}
+          onClose={() => setIsExamCertModalOpen(false)}
+          initialData={examCertInitialData}
+          onCertificateIssued={() => {
+            showToast('تم إصدار وحفظ الشهادة بنجاح 🎓✨', 'success');
+          }}
+        />
+      )}
+
+      {previewExamId && (
+        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto">
+          <PublicInteractiveExamView
+            directExamId={previewExamId}
+            isPreviewMode={true}
+            onBack={() => setPreviewExamId(null)}
+          />
         </div>
       )}
     </div>

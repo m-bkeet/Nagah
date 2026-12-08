@@ -216,11 +216,38 @@ export function requireRole(allowedRoles: string[]) {
   };
 }
 
-export const STAFF_ROLES = ['super_admin', 'admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist', 'trainer'];
+export const STAFF_ROLES = ['super_admin', 'admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist'];
+export const LAB_OPERATIONAL_ROLES = [...STAFF_ROLES, 'trainer'];
 export const ADMIN_FINANCE_ROLES = ['super_admin', 'admin', 'branch_manager', 'accountant'];
 
 export function isStaffUser(req: AuthenticatedRequest): boolean {
   return Boolean(req.user && STAFF_ROLES.includes(req.user.role));
+}
+
+export function isGroupOwnedByTrainer(trainerId: string, group: any, courses?: any[]): boolean {
+  if (!trainerId || !group) return false;
+  if (group.trainerId === trainerId) return true;
+  if (Array.isArray(group.trainerIds) && group.trainerIds.includes(trainerId)) return true;
+  if (Array.isArray(courses)) {
+    const course = courses.find(c => c.id === group.courseId);
+    if (course && course.trainerId === trainerId) return true;
+  }
+  return false;
+}
+
+export function isTraineeOwnedByTrainer(trainerId: string, trainee: any, groups?: any[]): boolean {
+  if (!trainerId || !trainee) return false;
+  if (trainee.trainerId === trainerId) return true;
+  const trainerGroupIds = new Set(
+    (groups || [])
+      .filter(g => g.trainerId === trainerId || (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainerId)))
+      .map(g => g.id)
+  );
+  if (trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
+  if (Array.isArray(trainee.groupIds) && trainee.groupIds.some((gid: string) => trainerGroupIds.has(gid))) return true;
+  // Reject explicit single-trainer assignment outside shared trainer groups
+  if (trainee.trainerId && trainee.trainerId !== trainerId) return false;
+  return false;
 }
 
 /**
@@ -242,11 +269,8 @@ export function requirePortalOrStaff(
       });
     }
 
-    // Staff members have authorized access
-    if (STAFF_ROLES.includes(user.role) && user.role !== 'trainer') {
-      return next();
-    }
-    if (user.role === 'trainer' && expectedRole !== 'trainer') {
+    // Admin/staff members have authorized access
+    if (STAFF_ROLES.includes(user.role)) {
       return next();
     }
 
@@ -350,6 +374,10 @@ export function sanitizeTraineeDTO(trainee: any, role: string) {
       delete sanitized.paidAmount;
       delete sanitized.remainingAmount;
       delete sanitized.creditBalance;
+      delete sanitized.payments;
+      delete sanitized.paidMonths;
+      delete sanitized.paymentMethod;
+      delete sanitized.receiptNumber;
     }
   }
   return sanitized;

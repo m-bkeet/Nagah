@@ -678,6 +678,176 @@ export const PrintModal: React.FC = () => {
         );
       }
 
+      case 'exam_results': {
+        const payload = printData.data || {};
+        const rows: any[] = Array.isArray(payload.rows) ? payload.rows : [];
+        const stats = payload.stats || {};
+        const totalMarks = Number(payload.totalMarks) || 100;
+        const passingMarks = Number(payload.passingMarks) || Math.ceil(totalMarks * 0.5);
+
+        return (
+          <div className="bg-white text-slate-900 p-6 sm:p-8 rounded-2xl shadow-lg max-w-4xl mx-auto space-y-5 font-sans border border-slate-200" dir="rtl">
+            {/* Official Header */}
+            <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4 gap-4">
+              <div className="flex items-center gap-3">
+                <img
+                  src={centerLogo}
+                  alt={settings?.name || 'شعار السنتر'}
+                  onError={handleLogoError}
+                  className="w-16 h-16 rounded-2xl object-contain border border-slate-200 bg-white p-1 shrink-0"
+                />
+                <div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-950">
+                    {settings?.name || 'سنتر النجاح للتدريب والتكنولوجيا'}
+                  </h2>
+                  <p className="text-xs font-bold text-slate-600 mt-0.5">
+                    كشف رصد الدرجات ونتائج الاختبار التقييمي
+                  </p>
+                </div>
+              </div>
+              <div className="text-left space-y-1">
+                <span className="inline-block px-3 py-1 rounded-xl bg-slate-900 text-white text-xs font-black">
+                  {payload.examTitle || printData.title}
+                </span>
+                <p className="text-xs font-bold text-slate-600 tabular-nums">
+                  التاريخ: {payload.examDate || new Date().toISOString().split('T')[0]}
+                </p>
+              </div>
+            </div>
+
+            {/* Metadata Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+              <div>
+                <span className="text-slate-500 font-bold block">الدورة / البرنامج:</span>
+                <strong className="text-slate-950 font-black">{payload.courseName || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 font-bold block">المجموعة:</span>
+                <strong className="text-slate-950 font-black">{payload.groupName || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 font-bold block">المحاضر المشرف:</span>
+                <strong className="text-slate-950 font-black">{payload.trainerName || 'المحاضر المشرف'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 font-bold block">الدرجة العظمى / النجاح:</span>
+                <strong className="text-slate-950 font-black tabular-nums">{totalMarks} / {passingMarks}</strong>
+              </div>
+            </div>
+
+            {/* Summary Metrics */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                <div className="text-[11px] font-bold text-slate-500">إجمالي الطلاب</div>
+                <div className="text-lg font-black text-slate-900 tabular-nums">{stats.total ?? rows.length}</div>
+              </div>
+              <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/70">
+                <div className="text-[11px] font-bold text-indigo-700">تم رصد درجاتهم</div>
+                <div className="text-lg font-black text-indigo-900 tabular-nums">{stats.graded ?? rows.filter((r: any) => r.score !== null).length}</div>
+              </div>
+              <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70">
+                <div className="text-[11px] font-bold text-emerald-700">متوسط الدرجات</div>
+                <div className="text-lg font-black text-emerald-900 tabular-nums">{stats.avg ?? 0} / {totalMarks}</div>
+              </div>
+              <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70">
+                <div className="text-[11px] font-bold text-amber-800">نسبة النجاح</div>
+                <div className="text-lg font-black text-amber-900 tabular-nums">{stats.passRate ?? 0}%</div>
+              </div>
+            </div>
+
+            {/* Results Table */}
+            <div className="overflow-hidden rounded-2xl border border-slate-300">
+              <table className="w-full text-xs text-right border-collapse">
+                <thead>
+                  <tr className="bg-slate-900 text-white font-black">
+                    <th className="p-2.5 border-b border-slate-700 w-12 text-center">م</th>
+                    <th className="p-2.5 border-b border-slate-700 w-24 text-center">الترتيب</th>
+                    <th className="p-2.5 border-b border-slate-700 w-28">الكود</th>
+                    <th className="p-2.5 border-b border-slate-700">اسم المتدرب</th>
+                    <th className="p-2.5 border-b border-slate-700 w-20 text-center">الحالة</th>
+                    <th className="p-2.5 border-b border-slate-700 w-24 text-center">الدرجة</th>
+                    <th className="p-2.5 border-b border-slate-700 w-20 text-center">النسبة</th>
+                    <th className="p-2.5 border-b border-slate-700 w-24 text-center">التقدير</th>
+                    <th className="p-2.5 border-b border-slate-700">ملاحظات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="p-6 text-center text-slate-500 font-bold">
+                        لا توجد بيانات درجات للعرض في هذا الاختبار حتى الآن
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((r: any, i: number) => (
+                      <tr key={r.traineeCode || i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
+                        <td className="p-2.5 text-center font-bold text-slate-600 tabular-nums">{r.index ?? i + 1}</td>
+                        <td className="p-2.5 text-center font-black text-amber-700 tabular-nums">
+                          {r.rank ? `#${r.rank}` : '—'}
+                        </td>
+                        <td className="p-2.5 font-mono font-bold text-slate-700">{r.traineeCode || '—'}</td>
+                        <td className="p-2.5 font-black text-slate-900">{r.traineeName}</td>
+                        <td className="p-2.5 text-center font-bold">
+                          {r.attendanceStatus === 'absent' ? (
+                            <span className="text-rose-700">غائب</span>
+                          ) : r.attendanceStatus === 'excused' ? (
+                            <span className="text-blue-700">مستأذن</span>
+                          ) : (
+                            <span className="text-emerald-700">حاضر</span>
+                          )}
+                        </td>
+                        <td className="p-2.5 text-center font-black text-slate-950 tabular-nums">
+                          {r.score !== null && r.score !== undefined ? `${r.score} / ${totalMarks}` : 'لم يُرصد'}
+                        </td>
+                        <td className="p-2.5 text-center font-bold text-slate-700 tabular-nums">
+                          {r.percentage !== null && r.percentage !== undefined ? `${r.percentage}%` : '—'}
+                        </td>
+                        <td className="p-2.5 text-center font-black">
+                          <span
+                            className={`px-2 py-0.5 rounded-lg text-[11px] ${
+                              r.rating === 'ممتاز' || r.rating === 'جيد جداً'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : r.rating === 'جيد' || r.rating === 'مقبول'
+                                ? 'bg-blue-100 text-blue-800'
+                                : r.rating === 'راسب' || r.rating === 'غائب'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {r.rating || '—'}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-slate-600">{r.notes || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Footer Signatures */}
+            <div className="grid grid-cols-3 items-end pt-6 border-t border-slate-300 text-center text-xs">
+              <div className="space-y-2">
+                <p className="font-bold text-slate-600">توقيع المحاضر المشرف</p>
+                <p className="font-black text-slate-900">{payload.trainerName || 'المحاضر المشرف'}</p>
+                <div className="w-36 border-b border-slate-400 mx-auto pt-3" />
+              </div>
+              <div className="flex flex-col items-center justify-center">
+                <OfficialSealBadge
+                  centerName={settings?.name || 'أكاديمية النجاح'}
+                  size={74}
+                />
+              </div>
+              <div className="space-y-2">
+                <p className="font-bold text-slate-600">اعتماد إدارة المركز</p>
+                <p className="font-black text-slate-900">{settings?.managerName || 'د. محمد رمضان بخيت'}</p>
+                <div className="w-36 border-b border-slate-400 mx-auto pt-3" />
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       case 'attendance': {
         return (
           <AttendanceSheetReport

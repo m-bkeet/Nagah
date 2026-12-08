@@ -84,6 +84,17 @@ export interface DatabaseSchema {
     updatedAt: string;
     updatedBy?: string;
   }>;
+  languageProfiles?: Record<string, any>;
+  languageActivities?: any[];
+  languageSubmissions?: any[];
+  secretTreasuryState?: {
+    currentBalance?: number;
+    lastResetAt?: string;
+    lastResetBy?: string;
+    lastPreviousBalance?: number;
+    status?: string;
+    updatedAt?: string;
+  };
 }
 
 const isServerless = Boolean(
@@ -98,6 +109,7 @@ const BACKUPS_DIR = path.join(ACTUAL_DATA_DIR, 'backups');
 const DB_FILE = path.join(ACTUAL_DATA_DIR, 'database.json');
 const BACKUP_FILE = path.join(ACTUAL_DATA_DIR, 'database.backup.json');
 const VAULT_FILE = path.join(ACTUAL_DATA_DIR, 'trainees_vault.json');
+const POINTS_ARCHIVE_FILE = path.join(ACTUAL_DATA_DIR, 'pointTransactions_archive.json');
 const BUNDLED_DB_PATHS = [ path.join(process.cwd(), 'data', 'database.json'), path.join(process.cwd(), 'database.json'), '/var/task/data/database.json', '/vercel/path0/data/database.json' ];
 
 // Simple secure hash
@@ -3902,6 +3914,11 @@ class DatabaseManager {
       this.isFirestoreHydrated = true;
       setTimeout(() => {
         this.ensureHydrated(true).catch(() => {});
+        try {
+          if (Array.isArray(this.data.pointTransactions) && this.data.pointTransactions.length > 2000) {
+            this.archiveOldPointTransactions(60);
+          }
+        } catch {}
       }, 400);
     } else if (this.hasLocalDbFile && isServerlessRuntime) {
       // Serverless (Vercel) WITH bundled data/database.json: keep hasLocalDbFile = true so boot syncs compact deltas + changed collections (<400ms) instead of 35-doc timeouts!
@@ -3912,6 +3929,94 @@ class DatabaseManager {
       this.hasLocalDbFile = false;
       this.isFirestoreHydrated = false;
       this.hydrationPromise = this.ensureHydrated(true);
+    }
+  }
+
+  public pruneStaleDeviceCommands(commands: any[]): any[] {
+    if (!Array.isArray(commands) || commands.length === 0) return [];
+    const now = Date.now();
+    const maxPendingAgeMs = 24 * 60 * 60 * 1000;
+    const maxDeliveredAgeMs = 2 * 60 * 60 * 1000;
+    const filtered = commands.filter((cmd: any) => {
+      if (!cmd) return false;
+      const ts = new Date(cmd.deliveredAt || cmd.createdAt || cmd.timestamp || 0).getTime();
+      if (!ts || Number.isNaN(ts)) return false;
+      const age = now - ts;
+      if (cmd.status && cmd.status !== 'pending') {
+        return age <= maxDeliveredAgeMs;
+      }
+      return age <= maxPendingAgeMs;
+    });
+    return filtered.slice(-50);
+  }
+
+  public getArchivedPointTransactions(predicate?: (item: any) => boolean): any[] {
+    try {
+      if (!fs.existsSync(POINTS_ARCHIVE_FILE)) return [];
+      const raw = fs.readFileSync(POINTS_ARCHIVE_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : [];
+      return predicate ? list.filter(predicate) : list;
+    } catch {
+      return [];
+    }
+  }
+
+  public archiveOldPointTransactions(days = 60, minActiveKeep = 800): { archivedCount: number; activeRemaining: number; totalArchived: number } {
+    const active = Array.isArray(this.data.pointTransactions) ? this.data.pointTransactions : [];
+    if (active.length <= minActiveKeep) {
+      const existingArchive = this.getArchivedPointTransactions();
+      return { archivedCount: 0, activeRemaining: active.length, totalArchived: existingArchive.length };
+    }
+
+    const cutoffMs = Date.now() - Math.max(7, days) * 24 * 60 * 60 * 1000;
+    const sorted = [...active].sort(
+      (a: any, b: any) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime()
+    );
+
+    const keep: any[] = [];
+    const toArchive: any[] = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const item = sorted[i];
+      const ts = new Date(item?.createdAt || 0).getTime();
+      if (i < minActiveKeep || !ts || ts >= cutoffMs) {
+        keep.push(item);
+      } else {
+        toArchive.push(item);
+      }
+    }
+
+    if (toArchive.length === 0) {
+      const existingArchive = this.getArchivedPointTransactions();
+      return { archivedCount: 0, activeRemaining: active.length, totalArchived: existingArchive.length };
+    }
+
+    try {
+      this.ensureDataDir();
+      const existingArchive = this.getArchivedPointTransactions();
+      const archMap = new Map<string, any>();
+      for (const a of existingArchive) {
+        if (a && a.id) archMap.set(a.id, a);
+      }
+      for (const a of toArchive) {
+        if (a && a.id) archMap.set(a.id, a);
+      }
+      const mergedArchive = Array.from(archMap.values());
+      const tmpArch = `${POINTS_ARCHIVE_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpArch, JSON.stringify(mergedArchive, null, 2), 'utf-8');
+      fs.renameSync(tmpArch, POINTS_ARCHIVE_FILE);
+
+      // Update active ledger ONLY; NEVER alter trainee.totalPoints or trainee.points!
+      this.data.pointTransactions = keep;
+      this.saveLocalOnly().catch(() => {});
+      return {
+        archivedCount: toArchive.length,
+        activeRemaining: keep.length,
+        totalArchived: mergedArchive.length
+      };
+    } catch (err) {
+      console.warn('[DB] pointTransactions archiving skipped:', err);
+      return { archivedCount: 0, activeRemaining: active.length, totalArchived: 0 };
     }
   }
 
@@ -4627,6 +4732,7 @@ class DatabaseManager {
           exams: (parsed.exams && parsed.exams.length > 0) ? parsed.exams : initialData.exams,
           questions: (parsed.questions && parsed.questions.length > 0) ? parsed.questions : initialData.questions,
           pointTransactions: (parsed.pointTransactions && parsed.pointTransactions.length > 0) ? parsed.pointTransactions : initialData.pointTransactions,
+          deviceCommands: this.pruneStaleDeviceCommands(Array.isArray(parsed.deviceCommands) ? parsed.deviceCommands : (initialData as any).deviceCommands || []),
           certificates: (parsed.certificates && parsed.certificates.length > 0) ? parsed.certificates : initialData.certificates,
           trainerAttestations: parsed.trainerAttestations || [],
           portalMessages: Array.isArray(parsed.portalMessages) ? parsed.portalMessages : [],
@@ -4636,6 +4742,10 @@ class DatabaseManager {
           schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
           session_attendance_records: Array.isArray(parsed.session_attendance_records) ? parsed.session_attendance_records : [],
           sessionGrades: Array.isArray(parsed.sessionGrades) ? parsed.sessionGrades : [],
+          languageProfiles: (parsed.languageProfiles && typeof parsed.languageProfiles === 'object' && !Array.isArray(parsed.languageProfiles)) ? parsed.languageProfiles : {},
+          languageActivities: Array.isArray(parsed.languageActivities) ? parsed.languageActivities : [],
+          languageSubmissions: Array.isArray(parsed.languageSubmissions) ? parsed.languageSubmissions : [],
+          secretTreasuryState: parsed.secretTreasuryState || undefined,
           users: existingUsers,
           settings: {
             ...initialData.settings,
@@ -4708,6 +4818,9 @@ class DatabaseManager {
     }
     try {
       this.ensureDataDir();
+      if (Array.isArray((data as any).deviceCommands)) {
+        (data as any).deviceCommands = this.pruneStaleDeviceCommands((data as any).deviceCommands);
+      }
       // Automatically extract heavy embedded Base64 blobs (>4KB) to data/media/ so database.json stays lean & fast
       try {
         optimizeEmbeddedMediaInObject(data, 4096);
@@ -4959,7 +5072,9 @@ class DatabaseManager {
         
         // Find groups taught by trainer
         const groupsList = Array.isArray(this.data.groups) ? this.data.groups : [];
-        const trainerGroups = groupsList.filter(g => g && g.trainerId === trainer.id);
+        const trainerGroups = groupsList.filter(
+          g => g && (g.trainerId === trainer.id || (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)))
+        );
         const trainerGroupIds = new Set(trainerGroups.map(g => g.id));
         const trainerGroupCourseIds = new Set(trainerGroups.map(g => g.courseId).filter(Boolean));
 
