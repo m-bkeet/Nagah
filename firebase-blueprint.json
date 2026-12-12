@@ -205,10 +205,12 @@
         "periodEnd": { "type": "string" },
         "status": { "type": "string" },
         "paidAt": { "type": "string", "format": "date-time" },
+        "date": { "type": "string" },
+        "paymentMethod": { "type": "string" },
         "notes": { "type": "string" },
         "branchId": { "type": "string" }
       },
-      "required": ["id", "trainerId", "amount", "paidAt"]
+      "required": ["id", "trainerId", "amount"]
     },
     "PointTransaction": {
       "title": "PointTransaction",
@@ -344,6 +346,23 @@
         "examPassPercentage": { "type": "number" }
       },
       "required": ["id", "centerName"]
+    },
+    "NagahStorePartition": {
+      "title": "NagahStorePartition",
+      "description": "Serialized domain collection partition stored in Firestore backend store",
+      "type": "object",
+      "properties": {
+        "payload": { "type": "string" },
+        "isDelta": { "type": "boolean" },
+        "itemCount": { "type": "number" },
+        "isSplit": { "type": "boolean" },
+        "totalParts": { "type": "number" },
+        "part": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "version": { "type": "number" },
+        "lastUpdatedCollection": { "type": "string" },
+        "lastCollection": { "type": "string" }
+      }
     }
   },
   "firestore": {
@@ -424,7 +443,7 @@
       "description": "Center global settings"
     },
     "/nagah_store/{collectionName}": {
-      "schema": { "$ref": "CenterSettings" },
+      "schema": { "$ref": "NagahStorePartition" },
       "description": "Aggregated optimized data store partitions"
     }
   }

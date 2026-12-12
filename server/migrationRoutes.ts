@@ -5,7 +5,10 @@ import { MigrationService } from './migrationService';
 import { executeDatabaseImport, previewDatabaseImport } from './data/phase2b.ts';
 import { AuditLogRepo } from './data/index.ts';
 
+import { requireRole } from './securityMiddleware';
+
 export const migrationRouter = Router();
+migrationRouter.use(requireRole(['super_admin', 'admin']));
 
 // 1. Export Migration Package ZIP
 migrationRouter.get('/export-package', async (req: Request, res: Response) => {

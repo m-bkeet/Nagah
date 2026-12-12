@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { captureElementToCanvas } from '../utils/captureUtils';
+import { captureA4HtmlStringToCanvas } from '../utils/captureUtils';
+import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml } from '../utils/certificatePrintHelper';
 import { resilientOfflineService } from '../services/resilientOfflineService';
 import { cloudDb } from '../services/cloudDatabase';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
@@ -30,10 +31,13 @@ interface ChildRecord extends Trainee {
   attendance: AttendanceRecord[];
   attendanceCount: number;
   totalAttendance: number;
+  attendanceSummary?: { present: number; absent: number; late: number; excused: number; total: number; lastArchivedDate?: string };
+  starsCount?: number;
   schedules: LabScheduleSlot[];
   payments?: Payment[];
   messages?: any[];
   assignments?: any[];
+  homeworkArchiveNotes?: any[];
   recaps?: any[];
   groupDetails?: any;
   trainer?: {
@@ -754,24 +758,28 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     }
   };
 
-  // Download Certificate Image
-  const handleDownloadCertImage = async (certId: string, certName: string) => {
-    const el = document.getElementById(`parent-cert-card-${certId}`);
-    if (!el) {
-      showParentToast('تعذر الوصول لبطاقة الشهادة', 'warning');
-      return;
-    }
+  // Download Full-Bleed A4 Landscape Certificate PNG Image (2246×1588px exact 297:210)
+  const handleDownloadCertImage = async (certIdOrObj: any, certName?: string) => {
+    const certsList: any[] = (selectedChild as any)?.certificates || [];
+    const certObj = typeof certIdOrObj === 'object'
+      ? certIdOrObj
+      : certsList.find((c: any) => c.id === certIdOrObj) || {};
     try {
-      const canvas = await captureElementToCanvas(el, { scale: 2, backgroundColor: '#ffffff' });
+      const a4Html = buildA4CertificateStandaloneHtml({
+        ...certObj,
+        traineeName: certObj.traineeName || certName || selectedChild?.fullName || (selectedChild as any)?.name || 'الطالب المتميز',
+        traineeCode: certObj.traineeCode || selectedChild?.code
+      });
+      const canvas = await captureA4HtmlStringToCanvas(a4Html, 2);
       if (!canvas) throw new Error('Capture failed');
-      const imgData = canvas.toDataURL('image/png');
+      const imgData = canvas.toDataURL('image/png', 1.0);
       const link = document.createElement('a');
       link.href = imgData;
-      link.download = `شهادة-${certName || 'النجاح'}.png`;
+      link.download = `شهادة-${(certName || certObj.traineeName || 'النجاح').replace(/\s+/g, '_')}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      showParentToast('تم تنزيل الشهادة بنجاح! 🎉', 'success');
+      showParentToast('تم تنزيل الشهادة بمقاس A4 كامل عالي الدقة بنجاح! 🎉', 'success');
     } catch (err) {
       showParentToast('حدث خطأ أثناء تنزيل الشهادة كصورة', 'error');
     }
@@ -899,7 +907,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         )}
 
         {/* 2. MAIN CONTAINER */}
-        <main className="max-w-4xl mx-auto px-4 py-5 space-y-5">
+        <main className="max-w-4xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 space-y-3.5 sm:space-y-5">
 
         {/* LOGIN SCREEN (If not logged in) */}
         {children.length === 0 ? (
@@ -982,10 +990,10 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           </div>
         ) : (
           /* LOGGED IN DASHBOARD */
-          <div className="space-y-5">
+          <div className="space-y-3.5 sm:space-y-5">
 
             {/* 2.5 DEDICATED 1-TAP FAMILY CHILDREN SWITCHER STRIP */}
-            <div className="bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-900/60 rounded-3xl p-3 sm:p-4 shadow-md space-y-2.5">
+            <div className="bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-900/60 rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 shadow-md space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-xl bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center text-indigo-700 dark:text-indigo-300 font-bold text-xs shrink-0">
@@ -1061,19 +1069,19 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
             </div>
 
             {/* 3. PROMINENT ELEGANT CHILD SELECTOR BAR (Day & Royal Gold Theme) */}
-            <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 dark:from-purple-900 dark:via-indigo-900 dark:to-purple-950 p-4 sm:p-5 rounded-3xl border border-amber-300 dark:border-purple-500/40 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4 text-slate-950 dark:text-white">
+            <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 dark:from-purple-900 dark:via-indigo-900 dark:to-purple-950 p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-amber-300 dark:border-purple-500/40 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 text-slate-950 dark:text-white">
               
               {/* Selected Child Info Badge */}
-              <div className="flex items-center gap-3.5 w-full sm:w-auto">
+              <div className="flex items-center gap-3 w-full sm:w-auto">
                 <div className="relative shrink-0">
                   {selectedChild?.photoUrl || (selectedChild as any)?.photo ? (
                     <img 
                       src={selectedChild?.photoUrl || (selectedChild as any)?.photo} 
                       alt={selectedChild?.fullName} 
-                      className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-200 dark:border-amber-400 shadow-md bg-white dark:bg-purple-950"
+                      className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-200 dark:border-amber-400 shadow-md bg-white dark:bg-purple-950"
                     />
                   ) : (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-400 text-slate-950 font-black text-xl flex items-center justify-center border-2 border-amber-100 shadow-md">
+                    <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-400 text-slate-950 font-black text-lg sm:text-xl flex items-center justify-center border-2 border-amber-100 shadow-md">
                       {selectedChild?.fullName?.charAt(0) || 'ط'}
                     </div>
                   )}
@@ -1200,50 +1208,50 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               const isSuspended = selectedChild.status === 'suspended' || selectedChild.status === 'stopped' || selectedChild.status === 'withdrawn' || selectedChild.status === 'inactive' || (selectedChild as any).isSuspended;
 
               return (
-                <div className="space-y-5">
+                <div className="space-y-3.5 sm:space-y-5">
                   
                   {/* Stats Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
                       <div className="flex items-center justify-between text-indigo-600 dark:text-indigo-400">
                         <Clock className="w-4 h-4" />
                         <span className="text-[10px] font-black bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 px-2 py-0.5 rounded-full">نسبة الحضور</span>
                       </div>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white">
+                      <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white">
                         {selectedChild.totalAttendance > 0 
                           ? `${Math.round((selectedChild.attendanceCount / selectedChild.totalAttendance) * 100)}%` 
                           : '100%'}
                       </p>
-                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">حضر {selectedChild.attendanceCount} من أصل {selectedChild.totalAttendance || 1} محاضرة</p>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">حضر {selectedChild.attendanceCount} من أصل {selectedChild.totalAttendance || 1} محاضرة</p>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
                       <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
                         <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
                         <span className="text-[10px] font-black bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 px-2 py-0.5 rounded-full">رصيد النقاط</span>
                       </div>
-                      <p className="text-2xl font-black text-amber-600 dark:text-amber-400">{selectedChild.totalPoints || selectedChild.points || 0}</p>
-                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">نجمة مكافأة وتميز</p>
+                      <p className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-400">{selectedChild.totalPoints || selectedChild.points || 0}</p>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">نجمة مكافأة وتميز</p>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
                       <div className="flex items-center justify-between text-rose-600 dark:text-rose-400">
                         <Award className="w-4 h-4 text-rose-500" />
                         <span className="text-[10px] font-black bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 px-2 py-0.5 rounded-full">الأوسمة والشارات</span>
                       </div>
-                      <p className="text-2xl font-black text-rose-600 dark:text-rose-400">{selectedChild.badges?.length || 0}</p>
-                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">وسام تكريم مكتسب</p>
+                      <p className="text-lg sm:text-2xl font-black text-rose-600 dark:text-rose-400">{selectedChild.badges?.length || 0}</p>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">وسام تكريم مكتسب</p>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
                       <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
                         <DollarSign className="w-4 h-4 text-emerald-500" />
                         <span className="text-[10px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full">المتبقي</span>
                       </div>
-                      <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                      <p className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
                         {isSuspended ? '0 ج.م' : `${selectedChild.remainingAmount || 0} ج.م`}
                       </p>
-                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">
                         {isSuspended ? 'حساب متوقف / معفي من السداد 🛑' : 'رسوم متبقية للدورة'}
                       </p>
                     </div>
@@ -1379,28 +1387,57 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {((selectedChild as any).certificates || []).map((cert: any) => {
-                        const isMedal = cert.type === 'excellence' || cert.certificateTitle?.includes('وسام') || cert.grade?.includes('وسام');
+                        const isMedal = cert.type === 'excellence' || String(cert.certificateTitle || '').includes('وسام') || String(cert.grade || '').includes('وسام');
+                        const resolvedTraineeName = cert.traineeName || selectedChild?.fullName || (selectedChild as any)?.name;
                         return (
                           <div 
                             key={cert.id} 
                             id={`parent-cert-card-${cert.id}`}
-                            className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2 relative overflow-hidden"
+                            className="p-4 rounded-xl bg-amber-50/40 dark:bg-slate-800/70 border border-amber-300 dark:border-amber-500/40 space-y-2.5 relative overflow-hidden"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <span className={`text-[10px] font-black px-2 py-0.5 rounded-lg border ${
+                              <span className={`text-[10px] font-black px-2 py-0.5 rounded-md border ${
                                 isMedal 
-                                  ? 'bg-amber-400 text-slate-950 border-amber-500 font-bold' 
-                                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                  ? 'bg-amber-100 text-amber-900 border-amber-400' 
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-300'
                               }`}>
-                                {isMedal ? '🏅 وسام تميز ملكي' : '📜 شهادة تقدير معتمدة'}
+                                {isMedal ? '🏅 وسام تميز معتمد' : '📜 شهادة تقدير معتمدة'}
                               </span>
-                              <span className="text-[9px] font-mono text-slate-400">{cert.serialNumber || cert.certificateNumber}</span>
+                              <span className="text-[9px] font-mono text-slate-600 dark:text-slate-300 font-bold">{cert.serialNumber || cert.certificateNumber}</span>
                             </div>
-                            <h4 className="text-xs font-bold text-white">{cert.certificateTitle || cert.grade}</h4>
-                            <p className="text-[11px] text-amber-400 font-semibold">{cert.courseName}</p>
-                            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-2 border-t border-slate-800/80">
+                            <h4 className="text-xs font-black text-slate-900 dark:text-white">{cert.certificateTitle || cert.grade}</h4>
+                            <p className="text-[11px] text-amber-700 dark:text-amber-300 font-bold">{cert.courseName}</p>
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-slate-300 pt-2 border-t border-amber-200/70 dark:border-slate-700">
                               <span>التاريخ: {cert.issueDate}</span>
-                              <span className="text-emerald-400 font-bold">موثقة بالباركود والـ QR ✅</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 font-bold">موثقة بالـ QR ✅</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const enrichedCert = {
+                                    ...cert,
+                                    traineeName: resolvedTraineeName,
+                                    traineeCode: cert.traineeCode || selectedChild?.code
+                                  };
+                                  printCertificateHtmlAsA4(
+                                    buildA4CertificateStandaloneHtml(enrichedCert),
+                                    `شهادة-${resolvedTraineeName || 'الطالب'}`
+                                  );
+                                }}
+                                className="py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>طباعة A4</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadCertImage(cert, resolvedTraineeName)}
+                                className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5 text-amber-400" />
+                                <span>تحميل صورة A4</span>
+                              </button>
                             </div>
                           </div>
                         );
@@ -1517,6 +1554,35 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                       <p className="text-[11px] text-slate-500">
                         سيظهر هنا أي تكليف جديد يعتمده المدرب مباشرة ليتابعه ولي الأمر خطوة بخطوة.
                       </p>
+                    </div>
+                  )}
+
+                  {Array.isArray(selectedChild.homeworkArchiveNotes) && selectedChild.homeworkArchiveNotes.length > 0 && (
+                    <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-black text-slate-600 dark:text-slate-400">
+                        <span>ملاحظات ملخصة للواجبات السابقة (أكثر من أسبوع)</span>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px]">
+                          {selectedChild.homeworkArchiveNotes.length} سجل محفوظ
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        {selectedChild.homeworkArchiveNotes.slice(0, 12).map((noteItem: any) => (
+                          <div
+                            key={noteItem.id}
+                            className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-2 text-[11px]"
+                          >
+                            <div className="space-y-0.5">
+                              <div className="font-bold text-slate-800 dark:text-slate-200">{noteItem.taskTitle}</div>
+                              <div className="text-slate-600 dark:text-slate-400">{noteItem.note}</div>
+                            </div>
+                            {noteItem.grade !== undefined && noteItem.grade !== null && (
+                              <span className="shrink-0 font-mono font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-lg">
+                                {noteItem.grade}/{noteItem.maxGrade || 100}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>

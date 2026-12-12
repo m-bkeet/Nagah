@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Users,
   Search,
@@ -14,10 +14,13 @@ import {
   BookOpen,
   RefreshCw,
   Save,
-  UserCheck
+  UserCheck,
+  UserPlus,
+  DollarSign
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee } from '../../types';
 import { formatTimeAMPM } from '../../utils/timeFormat';
+import { TrainerAddStudentModal } from './TrainerAddStudentModal';
 
 interface TrainerGroupsManagerProps {
   trainer: Trainer;
@@ -27,6 +30,8 @@ interface TrainerGroupsManagerProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onRefreshData: () => void;
   onOpenStudentProfile?: (trainee: Trainee) => void;
+  onOpenAddStudent?: (defaultGroupId?: string) => void;
+  onCollectSubscription?: (trainee: Trainee) => void;
 }
 
 const getTrainerAuthHeaders = (): Record<string, string> => {
@@ -50,13 +55,21 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
   trainees,
   onShowToast,
   onRefreshData,
-  onOpenStudentProfile
+  onOpenStudentProfile,
+  onOpenAddStudent,
+  onCollectSubscription
 }) => {
+  const [isLocalAddStudentOpen, setIsLocalAddStudentOpen] = useState(false);
   // Filter trainer groups (supports primary trainerId and co-trainers via trainerIds)
-  const trainerGroups = groups.filter(g =>
-    g.trainerId === trainer.id ||
-    (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)) ||
-    courses.some(c => c.id === g.courseId && c.trainerId === trainer.id)
+  const trainerGroups = useMemo(
+    () =>
+      groups.filter(
+        g =>
+          g.trainerId === trainer.id ||
+          (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)) ||
+          courses.some(c => c.id === g.courseId && c.trainerId === trainer.id)
+      ),
+    [groups, trainer.id, courses]
   );
 
   const [selectedGroupId, setSelectedGroupId] = useState<string>(trainerGroups[0]?.id || groups[0]?.id || '');
@@ -350,6 +363,20 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                     />
                   </div>
                   <button
+                    onClick={() => {
+                      if (onOpenAddStudent) {
+                        onOpenAddStudent(activeGroup.id);
+                      } else {
+                        setIsLocalAddStudentOpen(true);
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                    title="إضافة طالب جديد وتوليد كود رسمي له داخل هذه المجموعة"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>+ إضافة طالب</span>
+                  </button>
+                  <button
                     onClick={handleSendGroupWhatsAppSummary}
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shadow-xs"
                     title="إرسال ملخص المجموعة على واتساب"
@@ -364,6 +391,17 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>تعديل القاعة</span>
                   </button>
+                  {isLocalAddStudentOpen && (
+                    <TrainerAddStudentModal
+                      isOpen={isLocalAddStudentOpen}
+                      onClose={() => setIsLocalAddStudentOpen(false)}
+                      trainer={trainer}
+                      groups={trainerGroups}
+                      defaultGroupId={activeGroup?.id}
+                      onStudentAdded={() => onRefreshData()}
+                      onShowToast={onShowToast}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -399,7 +437,18 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                       </div>
 
                       {/* Profile & Transfer Action Buttons */}
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        {onCollectSubscription && (
+                          <button
+                            type="button"
+                            onClick={() => onCollectSubscription(st)}
+                            className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/20 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white text-xs font-bold border border-emerald-200 dark:border-emerald-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            title="تحصيل اشتراك الطالب وإصدار وصل رسمي"
+                          >
+                            <DollarSign className="w-3.5 h-3.5" />
+                            <span>تحصيل 💰</span>
+                          </button>
+                        )}
                         {onOpenStudentProfile && (
                           <button
                             type="button"

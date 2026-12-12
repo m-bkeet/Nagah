@@ -75,7 +75,7 @@ export const TrainerPasscodeModal: React.FC<TrainerPasscodeModalProps> = ({
             الرقم السري لبوابة المدرب 👨‍🏫
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-            أدخل الرقم السري المخصص للمدربين للوصول إلى شاشة تسجيل الدخول بكود المدرب. (الرقم الافتراضي: 3030)
+            أدخل الرقم السري المخصص لبوابة المدربين للوصول إلى شاشة تسجيل الدخول بكود المدرب.
           </p>
         </div>
 

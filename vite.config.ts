@@ -16,7 +16,18 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, './src'),
       },
-      dedupe: ['react', 'react-dom'],
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'motion/react',
+      ],
     },
     build: {
       outDir: 'dist',
@@ -28,7 +39,7 @@ export default defineConfig(() => {
             if (id.includes('node_modules')) {
               if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'vendor-react';
               if (id.includes('firebase') || id.includes('@firebase')) return 'vendor-firebase';
-              if (id.includes('xlsx')) return 'vendor-xlsx';
+              if (id.includes('read-excel-file') || id.includes('write-excel-file')) return 'vendor-excel';
               if (id.includes('lucide-react')) return 'vendor-lucide';
               if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
               if (id.includes('html2canvas') || id.includes('html-to-image') || id.includes('jszip')) return 'vendor-export';

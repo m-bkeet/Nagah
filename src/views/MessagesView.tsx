@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 import {
   MessageSquare,
   Send,
@@ -123,7 +124,9 @@ export const MessagesView: React.FC = () => {
 
   const loadInboxMessagesSilently = async () => {
     try {
-      const res = await fetch('/api/messages/all-portal');
+      const res = await fetch('/api/messages/all-portal', {
+        headers: getStaffAuthHeaders(false)
+      });
       if (res.ok) {
         const contentType = res.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
@@ -167,7 +170,9 @@ export const MessagesView: React.FC = () => {
   const loadInboxMessages = async () => {
     setIsLoadingInbox(true);
     try {
-      const res = await fetch('/api/messages/all-portal');
+      const res = await fetch('/api/messages/all-portal', {
+        headers: getStaffAuthHeaders(false)
+      });
       if (res.ok) {
         const contentType = res.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
@@ -232,7 +237,7 @@ export const MessagesView: React.FC = () => {
         try {
           await fetch('/api/messages/send-portal-message', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getStaffAuthHeaders(true),
             body: JSON.stringify({
               traineeId: targetTrainee.id,
               recipientType: 'student',
@@ -264,7 +269,7 @@ export const MessagesView: React.FC = () => {
 
           await fetch('/api/messages/send-portal-message', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getStaffAuthHeaders(true),
             body: JSON.stringify({
               traineeId: t.id,
               recipientType: 'student',
@@ -287,7 +292,7 @@ export const MessagesView: React.FC = () => {
     try {
       await fetch('/api/messages/mark-as-read', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({ traineeId })
       });
       loadInboxMessages();
@@ -310,7 +315,7 @@ export const MessagesView: React.FC = () => {
 
       const res = await fetch('/api/messages/send-portal-message', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           traineeId: activeChatId,
           recipientType: activeChat.messages[0]?.portalSource === 'parent' ? 'parent' : 'student',
@@ -344,7 +349,10 @@ export const MessagesView: React.FC = () => {
   const handleClearAllMessages = async () => {
     if (!window.confirm('هل أنت متأكد من رغبتك في مسح وتصفير كافة الرسائل والمحادثات؟')) return;
     try {
-      const res = await fetch('/api/messages/clear-all', { method: 'POST' });
+      const res = await fetch('/api/messages/clear-all', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(false)
+      });
       if (res.ok) {
         setPortalMessages([]);
         setActiveChatId(null);
@@ -361,7 +369,10 @@ export const MessagesView: React.FC = () => {
     if (!traineeId) return;
     if (!window.confirm('هل أنت متأكد من حذف هذه المحادثة بالكامل؟')) return;
     try {
-      const res = await fetch(`/api/messages/thread/${encodeURIComponent(traineeId)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/messages/thread/${encodeURIComponent(traineeId)}`, {
+        method: 'DELETE',
+        headers: getStaffAuthHeaders(false)
+      });
       if (res.ok) {
         setPortalMessages(prev => prev.filter(m => m.traineeId !== traineeId && m.traineeCode !== traineeId));
         if (activeChatId === traineeId) {

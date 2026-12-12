@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   X,
   Upload,
@@ -145,12 +145,23 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     }
   }, [isOpen, initialCourseId, initialGroupId, groups]);
 
+  const stopLiveCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsLiveCameraActive(false);
+  }, []);
+
   // Clean up camera on unmount or close
   useEffect(() => {
     return () => {
       stopLiveCamera();
     };
-  }, []);
+  }, [stopLiveCamera]);
 
   if (!isOpen) return null;
 
@@ -353,17 +364,6 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
         cameraInputRef.current?.click();
       }, 300);
     }
-  };
-
-  const stopLiveCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setIsLiveCameraActive(false);
   };
 
   const toggleCameraFacing = async () => {

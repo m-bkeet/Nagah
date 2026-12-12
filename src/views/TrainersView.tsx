@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 import { cloudDb } from '../services/cloudDatabase';
 import {
   GraduationCap,
@@ -382,7 +383,9 @@ export const TrainersView: React.FC = () => {
   const handleOpenTrainerSchedule = async (t: Trainer) => {
     setActiveTrainer(t);
     try {
-      const res = await fetch('/api/lab-schedules');
+      const res = await fetch('/api/lab-schedules', {
+        headers: getStaffAuthHeaders(false)
+      });
       const data = await res.json();
       if (Array.isArray(data)) {
         const slots = data.filter((s: LabScheduleSlot) => s.trainerId === t.id || s.trainerName === t.name);
@@ -1644,8 +1647,13 @@ export const TrainersView: React.FC = () => {
                               onClick={async () => {
                                 if (!confirm('هل أنت متأكد من حذف هذه المحاضرة من جدول المدرب؟')) return;
                                 try {
-                                  await fetch(`/api/lab-schedules/${encodeURIComponent(slot.id)}`, { method: 'DELETE' });
-                                  const res = await fetch('/api/lab-schedules');
+                                  await fetch(`/api/lab-schedules/${encodeURIComponent(slot.id)}`, {
+                                    method: 'DELETE',
+                                    headers: getStaffAuthHeaders(false)
+                                  });
+                                  const res = await fetch('/api/lab-schedules', {
+                                    headers: getStaffAuthHeaders(false)
+                                  });
                                   const data = await res.json();
                                   setTrainerScheduleSlots(data.filter((s: any) => s.trainerId === activeTrainer?.id || s.trainerName === activeTrainer?.name));
                                 } catch (e) {

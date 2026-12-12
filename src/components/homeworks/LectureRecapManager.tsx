@@ -306,7 +306,35 @@ interface LectureRecapManagerProps {
   mode?: 'trainer_admin' | 'student_view' | 'parent_view';
   onSelectTaskToSubmit?: (taskTitle: string, gradeLevel: string) => void;
   onNavigateToHomework?: (taskTitle: string) => void;
+  scopedGroups?: any[];
+  scopedCourses?: any[];
+  defaultTrainerId?: string;
+  defaultTrainerName?: string;
 }
+
+const getRecapAuthHeaders = (withJson = false): Record<string, string> => {
+  let token: string | null = null;
+  if (typeof window !== 'undefined') {
+    const pathLower = window.location.pathname.toLowerCase();
+    const searchLower = window.location.search.toLowerCase();
+    const isTrainerView =
+      searchLower.includes('view=trainer_portal') ||
+      searchLower.includes('view=trainer-portal') ||
+      pathLower.includes('/trainer');
+    const trainerToken =
+      sessionStorage.getItem('nagah_trainer_portal_token') ||
+      localStorage.getItem('nagah_trainer_portal_token');
+    const staffToken =
+      sessionStorage.getItem('success_v7_token') ||
+      localStorage.getItem('success_v7_token') ||
+      localStorage.getItem('token');
+    token = isTrainerView && trainerToken ? trainerToken : (staffToken || trainerToken);
+  }
+  return {
+    ...(withJson ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+};
 
 export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   currentGradeLevel,
@@ -315,7 +343,11 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   studentName,
   mode = 'student_view',
   onSelectTaskToSubmit,
-  onNavigateToHomework
+  onNavigateToHomework,
+  scopedGroups,
+  scopedCourses,
+  defaultTrainerId,
+  defaultTrainerName
 }) => {
   const [recaps, setRecaps] = useState<LectureRecap[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -383,8 +415,16 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   const [customGroupInput, setCustomGroupInput] = useState<string>('');
   const [selectedSubject, setSelectedSubject] = useState<string>(SUBJECT_OPTIONS[0]);
   const [selectedBranch, setSelectedBranch] = useState<string>(BRANCH_OPTIONS[0]);
-  const [availableCourses, setAvailableCourses] = useState<any[]>([]);
-  const [availableGroups, setAvailableGroups] = useState<any[]>([]);
+  const [availableCourses, setAvailableCourses] = useState<any[]>(() => scopedCourses || []);
+  const [availableGroups, setAvailableGroups] = useState<any[]>(() => scopedGroups || []);
+
+  useEffect(() => {
+    if (Array.isArray(scopedCourses)) setAvailableCourses(scopedCourses);
+  }, [scopedCourses]);
+
+  useEffect(() => {
+    if (Array.isArray(scopedGroups)) setAvailableGroups(scopedGroups);
+  }, [scopedGroups]);
 
   // Available Official 2026/2027 Curriculum Lessons for selected grade and term
   const availableCurriculumLessons = useMemo(() => {
@@ -499,10 +539,15 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   const loadRecaps = async () => {
     setIsLoading(true);
     try {
+      const authHeaders = getRecapAuthHeaders(false);
       const [res, coursesRes, groupsRes] = await Promise.all([
-        fetch('/api/lecture-recaps').then(r => r.json()).catch(() => ({ success: false })),
-        fetch('/api/courses').then(r => r.json()).catch(() => []),
-        fetch('/api/groups').then(r => r.json()).catch(() => [])
+        fetch('/api/lecture-recaps', { headers: authHeaders }).then(r => r.json()).catch(() => ({ success: false })),
+        Array.isArray(scopedCourses)
+          ? Promise.resolve(scopedCourses)
+          : fetch('/api/courses', { headers: authHeaders }).then(r => r.json()).catch(() => []),
+        Array.isArray(scopedGroups)
+          ? Promise.resolve(scopedGroups)
+          : fetch('/api/groups', { headers: authHeaders }).then(r => r.json()).catch(() => [])
       ]);
 
       if (res.success && Array.isArray(res.recaps)) {
@@ -923,7 +968,7 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
         try {
           const res = await fetch('/api/lecture-recaps/ai-structure-voice', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getRecapAuthHeaders(true),
             body: JSON.stringify({
               audioBase64: voiceAudioBase64 || undefined,
               mimeType: 'audio/webm',
@@ -985,6 +1030,8 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
         groupName: finalGroupName,
         subject: selectedSubject,
         branchId: selectedBranch,
+        ...(defaultTrainerId ? { trainerId: defaultTrainerId } : {}),
+        ...(defaultTrainerName ? { trainerName: formData.trainerName || defaultTrainerName } : {}),
         voiceAudioUrl: voiceAudioBlobUrl || voiceAudioBase64 || formData.voiceAudioUrl,
         voiceAudioBase64: voiceAudioBase64 || formData.voiceAudioBase64,
         audioVoiceUrl: voiceAudioBlobUrl || voiceAudioBase64 || formData.audioVoiceUrl,
@@ -1020,7 +1067,7 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
 
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: getRecapAuthHeaders(true),
         body: JSON.stringify(payload)
       });
       const data = await res.json();
@@ -1049,7 +1096,10 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     e.stopPropagation();
     if (!confirm('هل أنت متأكد من حذف ملخص وتكليف هذه المحاضرة؟')) return;
     try {
-      const res = await fetch(`/api/lecture-recaps/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/lecture-recaps/${id}`, {
+        method: 'DELETE',
+        headers: getRecapAuthHeaders(false)
+      });
       const data = await res.json();
       if (data.success) {
         setRecaps(prev => prev.filter(r => r.id !== id));

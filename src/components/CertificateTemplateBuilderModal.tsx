@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { X, Upload, Move, Type, Droplet, AlignLeft, AlignCenter, AlignRight, Save, Sparkles, AlertCircle, CheckCircle2, RotateCcw, HelpCircle, Eye, Plus, Trash2 } from 'lucide-react';
 import { CertificateTemplate, VisualTemplateField } from '../types';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 
 interface CertificateTemplateBuilderModalProps {
   isOpen: boolean;
@@ -127,6 +128,33 @@ const PRESET_BACKGROUNDS = [
         <circle cx="940" cy="60" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
         <circle cx="60" cy="647" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
         <circle cx="940" cy="647" r="14" fill="none" stroke="#d97706" stroke-width="2"/>
+      </svg>
+    `)}`
+  },
+  {
+    id: 'rose_pearl',
+    name: 'الوردي اللؤلؤي المزهر (Rose Pearl)',
+    theme: 'rose_blossom',
+    primaryColor: '#db2777',
+    accentColor: '#f472b6',
+    dataUri: `data:image/svg+xml;utf8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="707" viewBox="0 0 1000 707">
+        <defs>
+          <linearGradient id="roseBg" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fff1f5"/>
+            <stop offset="50%" stop-color="#ffffff"/>
+            <stop offset="100%" stop-color="#fce7f3"/>
+          </linearGradient>
+        </defs>
+        <rect width="1000" height="707" fill="url(#roseBg)"/>
+        <rect x="24" y="24" width="952" height="659" rx="28" fill="none" stroke="#db2777" stroke-width="5"/>
+        <rect x="36" y="36" width="928" height="635" rx="22" fill="none" stroke="#f472b6" stroke-width="2"/>
+        <rect x="44" y="44" width="912" height="619" rx="18" fill="none" stroke="#f9a8d4" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <circle cx="500" cy="353" r="165" fill="none" stroke="#f472b6" stroke-width="1.2" opacity="0.1"/>
+        <circle cx="62" cy="62" r="18" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+        <circle cx="938" cy="62" r="18" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+        <circle cx="62" cy="645" r="18" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+        <circle cx="938" cy="645" r="18" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
       </svg>
     `)}`
   }
@@ -313,7 +341,7 @@ export const CertificateTemplateBuilderModal: React.FC<CertificateTemplateBuilde
     try {
       const response = await fetch('/api/ai/design-certificate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           visualFields: template.visualFields,
           userPrompt: aiPrompt,

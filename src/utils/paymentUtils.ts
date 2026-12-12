@@ -371,36 +371,128 @@ export function getPaymentReceiptWhatsAppUrl(
   return `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
 }
 
+function normalizeMonthDigits(val: string): string {
+  return String(val || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+const MONTH_KEYWORDS_CLIENT: Array<[string, number]> = [
+  ['يناير', 1], ['january', 1], ['jan', 1],
+  ['فبراير', 2], ['february', 2], ['feb', 2],
+  ['مارس', 3], ['march', 3], ['mar', 3],
+  ['أبريل', 4], ['ابريل', 4], ['إبريل', 4], ['april', 4], ['apr', 4],
+  ['مايو', 5], ['may', 5],
+  ['يونيو', 6], ['يونيه', 6], ['june', 6], ['jun', 6],
+  ['يوليو', 7], ['يوليه', 7], ['july', 7], ['jul', 7],
+  ['أغسطس', 8], ['اغسطس', 8], ['august', 8], ['aug', 8],
+  ['سبتمبر', 9], ['september', 9], ['sep', 9], ['sept', 9],
+  ['أكتوبر', 10], ['اكتوبر', 10], ['october', 10], ['oct', 10],
+  ['نوفمبر', 11], ['november', 11], ['nov', 11],
+  ['ديسمبر', 12], ['december', 12], ['dec', 12]
+];
+
 /**
- * Extracts a normalized YYYY-MM key (e.g. "2026-09", "2026-10") from any ISO date or Arabic month text.
+ * Extracts a normalized YYYY-MM key (e.g. "2026-09", "2026-10") from any ISO date or Arabic/English month text.
+ * When multiple months appear in one string (e.g. "سبتمبر + أكتوبر 2026"), returns the chronologically latest month.
  */
 export function parseYearMonthKey(val?: string | null): string | null {
   if (!val) return null;
-  const str = String(val).trim();
-  const isoMatch = str.match(/^(\d{4})-(\d{2})/);
-  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}`;
+  const str = normalizeMonthDigits(String(val)).trim();
+  const lower = str.toLowerCase();
+  const keys: string[] = [];
 
-  const monthMap: Record<string, string> = {
-    'يناير': '01', 'فبراير': '02', 'مارس': '03', 'أبريل': '04', 'ابريل': '04',
-    'مايو': '05', 'يونيو': '06', 'يوليو': '07', 'أغسطس': '08', 'اغسطس': '08',
-    'سبتمبر': '09', 'أكتوبر': '10', 'اكتوبر': '10', 'نوفمبر': '11', 'ديسمبر': '12'
-  };
-
-  const yearMatch = str.match(/202[4-9]/);
-  const year = yearMatch ? yearMatch[0] : '2026';
-
-  for (const [mName, mNum] of Object.entries(monthMap)) {
-    if (str.includes(mName)) {
-      return `${year}-${mNum}`;
+  const isoRegex = /\b(20\d{2})[-/](\d{1,2})\b/g;
+  let isoMatch: RegExpExecArray | null;
+  while ((isoMatch = isoRegex.exec(str)) !== null) {
+    const m = Number(isoMatch[2]);
+    if (m >= 1 && m <= 12) {
+      keys.push(`${isoMatch[1]}-${String(m).padStart(2, '0')}`);
     }
   }
 
-  const numMatch = str.match(/شهر\s*(\d{1,2})/);
-  if (numMatch) {
-    return `${year}-${numMatch[1].padStart(2, '0')}`;
+  const yearMatch = str.match(/\b(20\d{2})\b/);
+  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+
+  for (const [mName, mNum] of MONTH_KEYWORDS_CLIENT) {
+    if (lower.includes(mName)) {
+      keys.push(`${year}-${String(mNum).padStart(2, '0')}`);
+    }
   }
 
-  return null;
+  const shahrRegex = /شهر\s*(\d{1,2})/g;
+  let shahrMatch: RegExpExecArray | null;
+  while ((shahrMatch = shahrRegex.exec(str)) !== null) {
+    const m = Number(shahrMatch[1]);
+    if (m >= 1 && m <= 12) {
+      keys.push(`${year}-${String(m).padStart(2, '0')}`);
+    }
+  }
+
+  const slashMatch = str.match(/\b(\d{1,2})\/(20\d{2})\b/);
+  if (slashMatch) {
+    const m = Number(slashMatch[1]);
+    if (m >= 1 && m <= 12) {
+      keys.push(`${slashMatch[2]}-${String(m).padStart(2, '0')}`);
+    }
+  }
+
+  if (keys.length === 0) return null;
+  keys.sort();
+  return keys[keys.length - 1];
+}
+
+export function getLatestYearMonthKey(targetMonth?: string | null, paidMonths?: string[] | null): string | null {
+  const keys: string[] = [];
+  if (Array.isArray(paidMonths)) {
+    for (const m of paidMonths) {
+      const k = parseYearMonthKey(m);
+      if (k) keys.push(k);
+    }
+  }
+  const tmKey = parseYearMonthKey(targetMonth);
+  if (tmKey) keys.push(tmKey);
+  if (keys.length === 0) return null;
+  keys.sort();
+  return keys[keys.length - 1];
+}
+
+export function getEndOfTargetMonthIso(
+  targetMonth?: string | null,
+  paidMonths?: string[] | null,
+  fallbackDate: Date = new Date()
+): string {
+  const key = getLatestYearMonthKey(targetMonth, paidMonths);
+  if (key) {
+    const [yStr, mStr] = key.split('-');
+    const year = Number(yStr);
+    const month = Number(mStr);
+    if (Number.isFinite(year) && Number.isFinite(month) && month >= 1 && month <= 12) {
+      const lastDay = new Date(year, month, 0).getDate();
+      return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    }
+  }
+  const fy = fallbackDate.getFullYear();
+  const fm = fallbackDate.getMonth() + 1;
+  const fLast = new Date(fy, fm, 0).getDate();
+  return `${fy}-${String(fm).padStart(2, '0')}-${String(fLast).padStart(2, '0')}`;
+}
+
+export function resolveDisplayNextDueDate(data: {
+  nextDueDate?: string | null;
+  targetMonth?: string | null;
+  month?: string | null;
+  paidMonths?: string[] | null;
+  date?: string | null;
+}): string {
+  const targetStr = data.targetMonth || data.month || '';
+  const targetKey = getLatestYearMonthKey(targetStr, data.paidMonths);
+  if (targetKey) {
+    return getEndOfTargetMonthIso(targetStr, data.paidMonths);
+  }
+  if (data.nextDueDate) return String(data.nextDueDate).trim();
+  const fallbackRef = data.date ? new Date(data.date) : new Date();
+  return getEndOfTargetMonthIso(undefined, undefined, isNaN(fallbackRef.getTime()) ? new Date() : fallbackRef);
 }
 
 /**

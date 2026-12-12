@@ -51,7 +51,8 @@ import {
   Crown,
   Trophy,
   Share2,
-  Copy
+  Copy,
+  Printer
 } from 'lucide-react';
 import {
   Exam,
@@ -78,12 +79,21 @@ import { ExamGroupBroadcastModal } from '../components/ExamGroupBroadcastModal';
 import { EditStudentExamResultModal } from '../components/EditStudentExamResultModal';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
+import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
+import { getResolvedTraineePhoto, getEffectiveCenterLogo } from '../utils/centerLogo';
+import {
+  buildA4CertificateStandaloneHtml,
+  printBatchCertificatesAsA4Pdf,
+  CERTIFICATE_LIGHT_THEMES,
+  CertificateThemeId
+} from '../utils/certificatePrintHelper';
 
 export const ExamsView: React.FC = () => {
   const { 
     activeBranchId, 
     showToast, 
     refreshKey,
+    settings,
     courses: ctxCourses,
     trainees: ctxTrainees,
     groups: ctxGroups,
@@ -156,6 +166,7 @@ export const ExamsView: React.FC = () => {
   // Edit Single Trainee Exam Result Modal
   const [isEditResultModalOpen, setIsEditResultModalOpen] = useState(false);
   const [selectedResultToEdit, setSelectedResultToEdit] = useState<ExamResult | null>(null);
+  const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
 
   // AI Question Generator Form
   const [aiGenCourseId, setAiGenCourseId] = useState('');
@@ -1621,13 +1632,110 @@ export const ExamsView: React.FC = () => {
 
             const validResults = sortedResults.filter(r => r.score !== undefined && !isNaN(Number(r.score)));
             const avg = validResults.length > 0 ? Math.round(validResults.reduce((s, r) => s + Number(r.score), 0) / validResults.length) : 0;
-            const topScore = validResults.length > 0 ? Math.max(...validResults.map(r => Number(r.score) || 0)) : 0;
-            const passedCount = validResults.filter(r => Number(r.score) >= (curExam?.passingMarks || 60)).length;
+            const passMarkForExam = curExam?.passingMarks || Math.round(totMarks * 0.6);
+            const passedResultsForRank = validResults.filter(r => Number(r.score) >= passMarkForExam && r.rating !== 'راسب' && Number(r.score) > 0);
+            const { rankMap: examRankMap, topScore: computedTopScore } = assignTraineeExamRanks(
+              passedResultsForRank.map(r => ({ traineeId: r.traineeId, score: Number(r.score) }))
+            );
+            const topScore = computedTopScore ?? (validResults.length > 0 ? Math.max(...validResults.map(r => Number(r.score) || 0)) : 0);
+            const passedCount = validResults.filter(r => Number(r.score) >= passMarkForExam).length;
             const passPercent = validResults.length > 0 ? Math.round((passedCount / validResults.length) * 100) : 0;
 
-            // Find top student with the ACTUAL maximum score
-            const topStudentResult = validResults.find(r => Number(r.score) === topScore && topScore > 0);
+            // Find ALL top students tied with the ACTUAL maximum score
+            const topWinnerResults = validResults.filter(r => Number(r.score) === topScore && topScore > 0);
+            const topStudentResult = topWinnerResults[0];
             const topTraineeObj = topStudentResult ? trainees.find(t => t.id === topStudentResult.traineeId) : null;
+
+            const handleBatchPrintAnalyticsCertificates = (mode: 'top_only' | 'top_three' | 'all_passed') => {
+              const eligible = sortedResults.filter(r => {
+                const sc = Number(r.score) || 0;
+                if (sc <= 0 || sc < passMarkForExam || r.rating === 'راسب') return false;
+                const rk = examRankMap[r.traineeId] || 999;
+                if (mode === 'top_only') return rk === 1 || sc === topScore;
+                if (mode === 'top_three') return rk <= 3;
+                return true;
+              });
+              if (eligible.length === 0) {
+                showToast('لا توجد نتائج ناجحة أو أوائل للطباعة حالياً', 'warning');
+                return;
+              }
+              const logoUrl = getEffectiveCenterLogo(settings?.logoUrl);
+              const certsHtml = eligible.map((res, idx) => {
+                const traineeObj = trainees.find(t => t.id === res.traineeId);
+                const resolvedGroupId = traineeObj?.groupId || curExam?.groupId;
+                const group = groups.find(g => g.id === resolvedGroupId);
+                const course = courses.find(c => c.id === (traineeObj?.courseId || curExam?.courseId || group?.courseId));
+                const trainer = ctxTrainers.find((tr: any) => tr.id === (course?.trainerId || group?.trainerId));
+                const sc = Number(res.score) || 0;
+                const tot = Number(res.totalMarks || curExam?.totalMarks || totMarks || 100);
+                const rk = examRankMap[res.traineeId] || 1;
+                const certText = buildExamCertificateText({
+                  examTitle: curExam?.title || 'الاختبار التقييمي',
+                  score: sc,
+                  totalMarks: tot,
+                  rank: rk,
+                  courseName: course?.name
+                });
+                const serialNumber = `${course?.code || 'ICT'}-${res.traineeCode || traineeObj?.code || `C${idx + 1}`}-C${rk}`;
+
+                api.createCertificate({
+                  certificateNumber: serialNumber,
+                  serialNumber,
+                  traineeId: res.traineeId,
+                  traineeCode: res.traineeCode || traineeObj?.code,
+                  traineeName: res.traineeName || traineeObj?.fullName || 'متدرب متميز',
+                  courseId: course?.id || curExam?.courseId,
+                  courseName: course?.name || 'الدورة التدريبية',
+                  groupId: group?.id || '',
+                  groupName: group?.name || '',
+                  branchId: traineeObj?.branchId || 'branch-1',
+                  issueDate: curExam?.examDate || new Date().toISOString().split('T')[0],
+                  grade: `${certText.awardTitle} (${sc}/${tot})`,
+                  awardTitle: certText.awardTitle,
+                  customPraise: certText.customPraise,
+                  certificateText: certText.customPraise,
+                  lectureTitle: `اختبار: ${curExam?.title || 'التقييم'} (${sc}/${tot})`,
+                  pointsEarned: certText.points,
+                  starsCount: certText.stars,
+                  trainerName: trainer?.name || (course as any)?.trainerName || 'المحاضر المشرف',
+                  managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+                  certificateTitle: rk === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+                  type: rk === 1 ? 'excellence' : 'appreciation',
+                  templateTheme: batchCertTheme,
+                  qrPayload: serialNumber
+                }).catch(() => {});
+
+                return buildA4CertificateStandaloneHtml({
+                  id: `exam-batch-${res.traineeId}`,
+                  certificateTitle: rk === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+                  type: rk === 1 ? 'excellence' : 'appreciation',
+                  traineeName: res.traineeName || traineeObj?.fullName || 'متدرب متميز',
+                  traineeCode: res.traineeCode || traineeObj?.code,
+                  traineePhoto: getResolvedTraineePhoto(traineeObj) || traineeObj?.photoUrl || '',
+                  courseName: course?.name || 'الدورة التدريبية',
+                  groupName: group?.name || '',
+                  grade: `${certText.awardTitle} (${sc}/${tot})`,
+                  awardTitle: certText.awardTitle,
+                  customPraise: certText.customPraise,
+                  lectureTitle: `اختبار: ${curExam?.title || 'التقييم'} (${sc}/${tot})`,
+                  issueDate: curExam?.examDate || new Date().toISOString().split('T')[0],
+                  serialNumber,
+                  trainerName: trainer?.name || (course as any)?.trainerName || 'المحاضر المشرف',
+                  managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+                  logoUrl,
+                  signatureImageUrl: settings?.signatureImageUrl,
+                  trainerSignatureUrl: settings?.trainerSignatureUrl,
+                  templateTheme: batchCertTheme,
+                  pointsEarned: certText.points,
+                  starsCount: certText.stars
+                });
+              });
+
+              const modeLabel = mode === 'top_only' ? 'الأوائل' : mode === 'top_three' ? 'الثلاثة_الأوائل' : 'الناجحين';
+              if (printBatchCertificatesAsA4Pdf(certsHtml, `شهادات_${modeLabel}_${curExam?.title || 'الاختبار'}`)) {
+                showToast(`تم تجهيز ملف PDF موحد لطباعة ${eligible.length} شهادة دفعة واحدة (A4)! 🖨️🎓`, 'success');
+              }
+            };
 
             return (
               <div className="space-y-6">
@@ -1654,9 +1762,9 @@ export const ExamsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 1st Place Podium Banner */}
+                {/* 1st Place Podium Banner (supports tied #1 co-champions cleanly + batch PDF print) */}
                 {topStudentResult && (
-                  <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 p-5 rounded-3xl text-slate-950 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4 animate-in fade-in">
+                  <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 p-5 rounded-3xl text-slate-950 shadow-xl flex flex-col lg:flex-row items-center justify-between gap-4 animate-in fade-in">
                     <div className="flex items-center gap-4 text-right">
                       <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur border border-white/40 flex items-center justify-center text-3xl shadow-inner shrink-0">
                         🥇
@@ -1664,48 +1772,126 @@ export const ExamsView: React.FC = () => {
                       <div>
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-slate-950/20 rounded-full text-slate-950 text-xs font-black mb-1">
                           <Crown className="w-3.5 h-3.5 text-yellow-200" />
-                          <span>المركز الأول على الاختبار</span>
+                          <span>
+                            {topWinnerResults.length > 1
+                              ? `المركز الأول مكرر (${topWinnerResults.length} أبطال)`
+                              : 'المركز الأول على الاختبار'}
+                          </span>
                         </div>
                         <h4 className="text-lg font-black text-slate-950 leading-tight">
-                          {topStudentResult.traineeName || topTraineeObj?.fullName}
+                          {topWinnerResults.map((w, wi) => {
+                            const wTr = trainees.find(t => t.id === w.traineeId);
+                            return (
+                              <span key={w.traineeId || wi}>
+                                {wi > 0 ? ' • ' : ''}
+                                {w.traineeName || wTr?.fullName}
+                              </span>
+                            );
+                          })}
                         </h4>
                         <p className="text-xs font-bold text-slate-900/80">
-                          الدرجة المحققة: {topStudentResult.score} من {topStudentResult.totalMarks || totMarks} ({topStudentResult.percentage}%) • كود: {topStudentResult.traineeCode || topTraineeObj?.code}
+                          الدرجة المحققة: {topStudentResult.score} من {topStudentResult.totalMarks || totMarks} ({topStudentResult.percentage}%)
+                          {topWinnerResults.length === 1 && (topStudentResult.traineeCode || topTraineeObj?.code)
+                            ? ` • كود: ${topStudentResult.traineeCode || topTraineeObj?.code}`
+                            : ''}
                         </p>
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => {
-                        const trName = topStudentResult.traineeName || topTraineeObj?.fullName || 'المتدرب الأول';
-                        const resolvedGroup = groups.find(g => g.id === (curExam?.groupId || topTraineeObj?.groupId));
-                        const course = courses.find(c => c.id === (curExam?.courseId || resolvedGroup?.courseId || topTraineeObj?.courseId));
-                        const trainer = ctxTrainers.find((tr: any) => tr.id === (course?.trainerId || resolvedGroup?.trainerId));
-                        setCertificateInitialData({
-                          traineeId: topStudentResult.traineeId || topTraineeObj?.id,
-                          traineeName: trName,
-                          traineeCode: topStudentResult.traineeCode || topTraineeObj?.code,
-                          traineePhoto: topTraineeObj?.photoUrl,
-                          traineePhone: topTraineeObj?.phone,
-                          courseId: course?.id || curExam?.courseId,
-                          courseName: course?.name || 'الدورة التدريبية',
-                          groupId: resolvedGroup?.id,
-                          groupName: resolvedGroup?.name,
-                          whatsappGroupLink: resolvedGroup?.whatsappGroupLink || (resolvedGroup as any)?.whatsappLink,
-                          lectureTitle: `اختبار التقييم: ${curExam?.title}`,
-                          lectureDate: curExam?.examDate || new Date().toISOString().split('T')[0],
-                          awardTitle: 'نجم الاختبار والمركز الأول 🥇🏆',
-                          trainerName: trainer?.name || (course as any)?.trainerName,
-                          points: 30,
-                          stars: 5
-                        });
-                        setIsCertificateModalOpen(true);
-                      }}
-                      className="px-5 py-3 bg-slate-950 hover:bg-slate-900 text-amber-300 font-extrabold text-xs rounded-2xl shadow-xl flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0"
-                    >
-                      <Trophy className="w-4 h-4 text-amber-400" />
-                      <span>إصدار شهادة تقدير للمركز الأول 📜✨</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        value={batchCertTheme}
+                        onChange={(e) => setBatchCertTheme(e.target.value as CertificateThemeId)}
+                        className="bg-white/95 border border-slate-900/20 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-900 cursor-pointer"
+                        title="تصميم الشهادات للطباعة الجماعية"
+                      >
+                        {(Object.values(CERTIFICATE_LIGHT_THEMES)).map(th => (
+                          <option key={th.id} value={th.id}>{th.shortLabel}</option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => handleBatchPrintAnalyticsCertificates('top_only')}
+                        className="px-3.5 py-2.5 bg-slate-950 hover:bg-slate-900 text-amber-300 font-black text-xs rounded-2xl shadow-lg flex items-center gap-1.5 transition-all cursor-pointer"
+                        title="طباعة شهادات أوائل الاختبار معاً في ملف PDF واحد"
+                      >
+                        <Printer className="w-4 h-4" />
+                        <span>طباعة الأوائل (PDF)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleBatchPrintAnalyticsCertificates('top_three')}
+                        className="px-3 py-2.5 bg-white/90 hover:bg-white text-slate-950 font-black text-xs rounded-2xl shadow flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>الثلاثة الأوائل PDF</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleBatchPrintAnalyticsCertificates('all_passed')}
+                        className="px-3 py-2.5 bg-emerald-900 hover:bg-emerald-800 text-white font-black text-xs rounded-2xl shadow flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>كل الناجحين PDF</span>
+                      </button>
+
+                      {topWinnerResults.slice(0, 2).map((winner, wi) => {
+                        const winnerTr = trainees.find(t => t.id === winner.traineeId);
+                        const trName = winner.traineeName || winnerTr?.fullName || 'المتدرب الأول';
+                        const shortFirst = trName.split(' ').slice(0, 2).join(' ');
+                        return (
+                          <button
+                            key={winner.traineeId || wi}
+                            onClick={() => {
+                              const resolvedGroupId = winnerTr?.groupId || curExam?.groupId;
+                              const resolvedGroup = groups.find(g => g.id === resolvedGroupId);
+                              const course = courses.find(c => c.id === (winnerTr?.courseId || curExam?.courseId || resolvedGroup?.courseId));
+                              const trainer = ctxTrainers.find((tr: any) => tr.id === (course?.trainerId || resolvedGroup?.trainerId));
+                              const wScore = Number(winner.score) || 0;
+                              const examTotal = Number(winner.totalMarks || curExam?.totalMarks || totMarks || 100);
+                              const certText = buildExamCertificateText({
+                                examTitle: curExam?.title || 'الاختبار التقييمي',
+                                score: wScore,
+                                totalMarks: examTotal,
+                                rank: 1,
+                                courseName: course?.name
+                              });
+                              setCertificateInitialData({
+                                traineeId: winner.traineeId || winnerTr?.id,
+                                traineeName: trName,
+                                traineeCode: winner.traineeCode || winnerTr?.code,
+                                traineePhoto: getResolvedTraineePhoto(winnerTr) || winnerTr?.photoUrl,
+                                traineePhone: winnerTr?.phone,
+                                courseId: course?.id || curExam?.courseId,
+                                courseName: course?.name || 'الدورة التدريبية',
+                                groupId: resolvedGroup?.id,
+                                groupName: resolvedGroup?.name,
+                                whatsappGroupLink: resolvedGroup?.whatsappGroupLink || (resolvedGroup as any)?.whatsappLink,
+                                lectureTitle: `اختبار: ${curExam?.title}`,
+                                lectureDate: curExam?.examDate || new Date().toISOString().split('T')[0],
+                                awardTitle: certText.awardTitle,
+                                customPraise: certText.customPraise,
+                                trainerName: trainer?.name || (course as any)?.trainerName,
+                                points: certText.points,
+                                stars: certText.stars
+                              });
+                              setIsCertificateModalOpen(true);
+                            }}
+                            className="px-3 py-2.5 bg-amber-950/90 hover:bg-slate-950 text-amber-200 font-bold text-xs rounded-2xl shadow flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0"
+                          >
+                            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                            <span>
+                              {topWinnerResults.length > 1
+                                ? `تعديل/مشاركة: ${shortFirst}`
+                                : 'تعديل ومشاركة الأول'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -1809,17 +1995,18 @@ export const ExamsView: React.FC = () => {
                             const pct = res.percentage !== undefined ? res.percentage : Math.round((scoreNum / Math.max(tot, 1)) * 100);
                             const passScore = curExam?.passingMarks || Math.round(tot * 0.6);
                             const isPassed = scoreNum >= passScore && res.rating !== 'راسب';
-                            const isTop = isPassed && scoreNum === topScore && topScore > 0;
+                            const computedRank = examRankMap[res.traineeId];
+                            const isTop = isPassed && (computedRank === 1 || (scoreNum === topScore && topScore > 0));
                             const traineeObj = trainees.find(t => t.id === res.traineeId);
 
-                            // Accurate rank display: tied top scores get 🥇, second rank gets 🥈, third gets 🥉
-                            let rankDisplay: React.ReactNode = rIdx + 1;
+                            // Strictly tie-aware competition ranking
+                            let rankDisplay: React.ReactNode = computedRank || rIdx + 1;
                             if (isPassed && scoreNum > 0) {
-                              if (scoreNum === topScore) {
+                              if (computedRank === 1 || scoreNum === topScore) {
                                 rankDisplay = '🥇';
-                              } else if (rIdx === 1 || (sortedResults[0] && scoreNum >= Number(sortedResults[1]?.score || 0))) {
+                              } else if (computedRank === 2) {
                                 rankDisplay = '🥈';
-                              } else if (rIdx === 2) {
+                              } else if (computedRank === 3) {
                                 rankDisplay = '🥉';
                               }
                             }
@@ -1888,26 +2075,35 @@ export const ExamsView: React.FC = () => {
                                   {isPassed ? (
                                     <button
                                       onClick={() => {
-                                        const group = groups.find(g => g.id === (curExam?.groupId || traineeObj?.groupId));
-                                        const course = courses.find(c => c.id === (curExam?.courseId || group?.courseId || traineeObj?.courseId));
+                                        const resolvedGroupId = traineeObj?.groupId || curExam?.groupId;
+                                        const group = groups.find(g => g.id === resolvedGroupId);
+                                        const course = courses.find(c => c.id === (traineeObj?.courseId || curExam?.courseId || group?.courseId));
                                         const trainer = ctxTrainers.find((tr: any) => tr.id === (course?.trainerId || group?.trainerId));
+                                        const certText = buildExamCertificateText({
+                                          examTitle: curExam?.title || 'الاختبار التقييمي',
+                                          score: scoreNum,
+                                          totalMarks: tot,
+                                          rank: isTop ? 1 : computedRank,
+                                          courseName: course?.name
+                                        });
                                         setCertificateInitialData({
                                           traineeId: res.traineeId || traineeObj?.id,
                                           traineeName: res.traineeName || traineeObj?.fullName,
                                           traineeCode: res.traineeCode || traineeObj?.code,
-                                          traineePhoto: traineeObj?.photoUrl,
+                                          traineePhoto: getResolvedTraineePhoto(traineeObj) || traineeObj?.photoUrl,
                                           traineePhone: traineeObj?.phone,
                                           courseId: course?.id || curExam?.courseId,
                                           courseName: course?.name || 'الدورة التدريبية',
                                           groupId: group?.id,
-                                          groupName: group?.name || 'المجموعة',
+                                          groupName: group?.name || '',
                                           whatsappGroupLink: group?.whatsappGroupLink || (group as any)?.whatsappLink,
-                                          lectureTitle: `اختبار: ${curExam?.title || 'الاختبار التقييمي'}`,
+                                          lectureTitle: `اختبار: ${curExam?.title || 'الاختبار التقييمي'} (${scoreNum}/${tot})`,
                                           lectureDate: curExam?.examDate || new Date().toISOString().split('T')[0],
-                                          awardTitle: isTop ? 'نجم الاختبار والمركز الأول 🥇🏆' : 'شهادة تميز وتفوق في الاختبار 📜🌟',
+                                          awardTitle: certText.awardTitle,
+                                          customPraise: certText.customPraise,
                                           trainerName: trainer?.name || (course as any)?.trainerName,
-                                          points: isTop ? 30 : 20,
-                                          stars: isTop ? 5 : 4
+                                          points: certText.points,
+                                          stars: certText.stars
                                         });
                                         setIsCertificateModalOpen(true);
                                       }}
@@ -2301,26 +2497,35 @@ export const ExamsView: React.FC = () => {
           }}
           onIssueCertificate={(tr, info) => {
             const matchedExam = exams.find(e => e.id === (info as any).examId);
-            const matchedGroup = groups.find(g => g.id === (matchedExam?.groupId || tr.groupId));
-            const matchedCourse = courses.find(c => c.id === (matchedExam?.courseId || matchedGroup?.courseId || tr.courseId) || c.name === info.courseName);
+            const resolvedGroupId = tr.groupId || matchedExam?.groupId;
+            const matchedGroup = groups.find(g => g.id === resolvedGroupId);
+            const matchedCourse = courses.find(c => c.id === (tr.courseId || matchedExam?.courseId || matchedGroup?.courseId) || c.name === info.courseName);
             const matchedTrainer = ctxTrainers.find((t: any) => t.id === (matchedCourse?.trainerId || matchedGroup?.trainerId));
+            const certText = buildExamCertificateText({
+              examTitle: info.title,
+              score: info.score,
+              totalMarks: info.totalMarks,
+              rank: info.rank,
+              courseName: info.courseName || matchedCourse?.name
+            });
             setCertificateInitialData({
               traineeId: tr.id,
               traineeName: tr.fullName,
               traineeCode: tr.code,
-              traineePhoto: tr.photoUrl,
+              traineePhoto: getResolvedTraineePhoto(tr) || tr.photoUrl,
               traineePhone: tr.phone,
               courseId: matchedCourse?.id || matchedExam?.courseId || tr.courseId,
               courseName: info.courseName || matchedCourse?.name,
               groupId: matchedGroup?.id,
-              groupName: info.groupName || matchedGroup?.name,
+              groupName: matchedGroup?.name || (info as any).groupName || '',
               whatsappGroupLink: matchedGroup?.whatsappGroupLink || (matchedGroup as any)?.whatsappLink,
               lectureTitle: `اختبار التقييم: ${info.title}`,
               lectureDate: matchedExam?.examDate || new Date().toISOString().split('T')[0],
-              awardTitle: info.rank === 1 ? 'نجم الاختبار والمركز الأول 🥇🏆' : 'شهادة تميز وتفوق في الاختبار 🌟📜',
+              awardTitle: certText.awardTitle,
+              customPraise: certText.customPraise,
               trainerName: matchedTrainer?.name || (matchedCourse as any)?.trainerName,
-              points: info.rank === 1 ? 30 : 20,
-              stars: info.rank === 1 ? 5 : 4
+              points: certText.points,
+              stars: certText.stars
             });
             setIsCertificateModalOpen(true);
           }}
@@ -2545,29 +2750,44 @@ export const ExamsView: React.FC = () => {
           }}
           onOpenSingleCertificate={(traineeId, res) => {
             const traineeObj = trainees.find(t => t.id === traineeId);
-            const group = groups.find(g => g.id === (broadcastTargetExam.groupId || traineeObj?.groupId));
-            const course = courses.find(c => c.id === (broadcastTargetExam.courseId || group?.courseId || traineeObj?.courseId));
+            const resolvedGroupId = traineeObj?.groupId || broadcastTargetExam.groupId;
+            const group = groups.find(g => g.id === resolvedGroupId);
+            const course = courses.find(c => c.id === (traineeObj?.courseId || broadcastTargetExam.courseId || group?.courseId));
             const trainer = ctxTrainers.find((t: any) => t.id === (course?.trainerId || group?.trainerId));
             const scoreNum = Number(res.score) || 0;
-            const isTop = scoreNum === Math.max(...selectedExamResults.map(r => Number(r.score) || 0));
+            const totalMarksNum = Number(res.totalMarks || broadcastTargetExam.totalMarks) || 100;
+            const { rankMap } = assignTraineeExamRanks(
+              selectedExamResults
+                .filter(r => r.score !== undefined && !isNaN(Number(r.score)))
+                .map(r => ({ traineeId: r.traineeId, score: Number(r.score) }))
+            );
+            const computedRank = rankMap[traineeId];
+            const certText = buildExamCertificateText({
+              examTitle: broadcastTargetExam.title,
+              score: scoreNum,
+              totalMarks: totalMarksNum,
+              rank: computedRank,
+              courseName: course?.name
+            });
 
             setCertificateInitialData({
               traineeId,
               traineeName: res.traineeName || traineeObj?.fullName,
               traineeCode: res.traineeCode || traineeObj?.code,
-              traineePhoto: traineeObj?.photoUrl,
+              traineePhoto: getResolvedTraineePhoto(traineeObj) || traineeObj?.photoUrl,
               traineePhone: traineeObj?.phone,
               courseId: course?.id || broadcastTargetExam.courseId,
               courseName: course?.name || 'الدورة التدريبية',
               groupId: group?.id,
-              groupName: group?.name || 'المجموعة',
+              groupName: group?.name || '',
               whatsappGroupLink: group?.whatsappGroupLink || (group as any)?.whatsappLink,
-              lectureTitle: `اختبار: ${broadcastTargetExam.title}`,
+              lectureTitle: `اختبار: ${broadcastTargetExam.title} (${scoreNum}/${totalMarksNum})`,
               lectureDate: broadcastTargetExam.examDate || new Date().toISOString().split('T')[0],
-              awardTitle: isTop ? 'نجم الاختبار والمركز الأول 🥇🏆' : 'شهادة تميز وتفوق في الاختبار 📜🌟',
+              awardTitle: certText.awardTitle,
+              customPraise: certText.customPraise,
               trainerName: trainer?.name || (course as any)?.trainerName,
-              points: isTop ? 30 : 20,
-              stars: isTop ? 5 : 4
+              points: certText.points,
+              stars: certText.stars
             });
             setIsCertificateModalOpen(true);
           }}

@@ -22,6 +22,10 @@ import {
 import { Course, Group, Trainee, Exam, ExamResult } from '../types';
 import { api } from '../services/api';
 import { useCenter } from '../context/CenterContext';
+import { buildA4CertificateStandaloneHtml, printBatchCertificatesAsA4Pdf, CERTIFICATE_LIGHT_THEMES, CertificateThemeId } from '../utils/certificatePrintHelper';
+import { buildExamCertificateText } from '../utils/certificateHelpers';
+import { getEffectiveCenterLogo, getResolvedTraineePhoto } from '../utils/centerLogo';
+import { audioService } from '../services/audioService';
 
 interface GroupManualGradeModalProps {
   isOpen: boolean;
@@ -77,6 +81,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
   const lastLoadedGroupExamRef = React.useRef<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingExisting, setIsLoadingExisting] = useState<boolean>(false);
+  const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
 
   // Sync initial props when modal opens
   useEffect(() => {
@@ -190,7 +195,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
     loadData();
   }, [isOpen, selectedGroupId, selectedExamId, trainees.length]);
 
-  // Calculate ranks and top scorers
+  // Calculate ranks and top scorers (handles ties cleanly so multiple full scorers all share rank 1)
   const rankedStudents = useMemo(() => {
     const scored = gradeRows
       .filter(r => r.score !== '' && !isNaN(Number(r.score)) && r.attendanceStatus === 'present')
@@ -201,8 +206,12 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
       .sort((a, b) => b.score - a.score);
 
     const rankMap: Record<string, number> = {};
+    let currentRank = 1;
     scored.forEach((s, idx) => {
-      rankMap[s.traineeId] = idx + 1;
+      if (idx > 0 && s.score < scored[idx - 1].score) {
+        currentRank = idx + 1;
+      }
+      rankMap[s.traineeId] = currentRank;
     });
 
     const topScore = scored.length > 0 ? scored[0].score : null;
@@ -389,8 +398,9 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
     const traineeObj = trainees.find(t => t.id === row.traineeId);
     if (!traineeObj) return;
 
-    const courseObj = courses.find(c => c.id === selectedCourseId);
-    const groupObj = groups.find(g => g.id === selectedGroupId);
+    const studentGroup = groups.find(g => g.id === traineeObj.groupId);
+    const groupObj = studentGroup || groups.find(g => g.id === selectedGroupId);
+    const courseObj = courses.find(c => c.id === (traineeObj.courseId || selectedCourseId || groupObj?.courseId));
     const examObj = exams.find(e => e.id === selectedExamId);
 
     const rank = rankedStudents.rankMap[row.traineeId] || 1;
@@ -403,8 +413,108 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
         totalMarks: totalMarks || 100,
         rank,
         courseName: courseObj?.name || 'الدورة التدريبية',
-        groupName: groupObj?.name || 'المجموعة'
+        groupName: studentGroup?.name || groupObj?.name || ''
       });
+    }
+  };
+
+  // Batch print certificates for top scorers or all passed students directly into a single PDF / printer job
+  const handleBatchPrintCertificates = (mode: 'top_only' | 'top_three' | 'all_passed') => {
+    const eligibleRows = gradeRows.filter(r => {
+      if (r.attendanceStatus !== 'present') return false;
+      const score = Number(r.score);
+      if (isNaN(score) || score <= 0 || score < passingMarks) return false;
+      const rank = rankedStudents.rankMap[r.traineeId] || 999;
+      if (mode === 'top_only') return rank === 1 || score === totalMarks;
+      if (mode === 'top_three') return rank <= 3;
+      return true;
+    });
+
+    if (eligibleRows.length === 0) {
+      showToast('لا توجد درجات مرصودة لطلاب ناجحين أو أوائل للطباعة حالياً.', 'warning');
+      return;
+    }
+
+    const courseObj = courses.find(c => c.id === selectedCourseId);
+    const groupObj = groups.find(g => g.id === selectedGroupId);
+    const examObj = exams.find(e => e.id === selectedExamId);
+    const trainerObj = trainers.find(tr => tr.id === (courseObj?.trainerId || groupObj?.trainerId));
+    const effectiveTrainer = trainerObj?.name || 'د. محمد رمضان بخيت';
+
+    const certsHtml = eligibleRows.map((row, idx) => {
+      const traineeObj = trainees.find(t => t.id === row.traineeId);
+      const studentGroup = groups.find(g => g.id === traineeObj?.groupId);
+      const studentCourse = courses.find(c => c.id === (traineeObj?.courseId || selectedCourseId));
+      const rank = rankedStudents.rankMap[row.traineeId] || 1;
+      const score = Number(row.score) || 100;
+
+      const certText = buildExamCertificateText({
+        examTitle: examObj?.title || customExamTitle || 'اختبار تقييم المجموعة',
+        score,
+        totalMarks: Number(totalMarks) || 100,
+        rank,
+        courseName: studentCourse?.name || courseObj?.name
+      });
+
+      const certSerial = `${(studentCourse?.code || 'ICT4')}-${traineeObj?.code || 'C' + String(idx + 1).padStart(3, '0')}-C${rank}`;
+
+      // Persist to certificates archive
+      api.createCertificate({
+        certificateNumber: certSerial,
+        serialNumber: certSerial,
+        traineeId: row.traineeId,
+        traineeCode: traineeObj?.code || row.traineeCode,
+        traineeName: traineeObj?.fullName || row.traineeName,
+        courseId: studentCourse?.id || courseObj?.id || 'manual',
+        courseName: studentCourse?.name || courseObj?.name || 'الدورة التدريبية',
+        groupId: studentGroup?.id || groupObj?.id || '',
+        groupName: studentGroup?.name || groupObj?.name || '',
+        branchId: traineeObj?.branchId || groupObj?.branchId || 'branch-1',
+        issueDate: examObj?.examDate || new Date().toISOString().split('T')[0],
+        grade: `${certText.awardTitle} (${score}/${totalMarks})`,
+        awardTitle: certText.awardTitle,
+        customPraise: certText.customPraise,
+        certificateText: certText.customPraise,
+        lectureTitle: examObj?.title || customExamTitle,
+        pointsEarned: certText.points,
+        starsCount: certText.stars,
+        durationText: `اختبار تقييمي (${score}/${totalMarks})`,
+        trainerName: effectiveTrainer,
+        managerName: 'د. محمد رمضان بخيت',
+        type: rank === 1 ? 'excellence' : 'appreciation',
+        templateTheme: batchCertTheme
+      }).catch(() => {});
+
+      return buildA4CertificateStandaloneHtml({
+        id: `batch-${row.traineeId}`,
+        certificateTitle: rank === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+        type: rank === 1 ? 'excellence' : 'appreciation',
+        traineeName: traineeObj?.fullName || row.traineeName,
+        traineeCode: traineeObj?.code || row.traineeCode,
+        traineePhoto: getResolvedTraineePhoto(traineeObj) || traineeObj?.photoUrl || '',
+        groupName: studentGroup?.name || groupObj?.name || '',
+        courseName: studentCourse?.name || courseObj?.name || 'الدورة التدريبية',
+        awardTitle: certText.awardTitle,
+        grade: `${certText.awardTitle} (${score}/${totalMarks})`,
+        customPraise: certText.customPraise,
+        durationText: `اختبار تقييمي (${score}/${totalMarks})`,
+        lectureTitle: examObj?.title || customExamTitle || 'اختبار تقييم المجموعة',
+        issueDate: examObj?.examDate || new Date().toISOString().split('T')[0],
+        serialNumber: certSerial,
+        trainerName: effectiveTrainer,
+        managerName: 'د. محمد رمضان بخيت',
+        logoUrl: getEffectiveCenterLogo(),
+        templateTheme: batchCertTheme,
+        pointsEarned: certText.points,
+        starsCount: certText.stars
+      });
+    });
+
+    const docTitle = `شهادات_${mode === 'top_only' ? 'المركز_الأول' : mode === 'top_three' ? 'الثلاثة_الأوائل' : 'كافة_الناجحين'}_${groupObj?.name || 'المجموعة'}`;
+    const printed = printBatchCertificatesAsA4Pdf(certsHtml, docTitle);
+    if (printed) {
+      showToast(`تم فتح نافذة الطباعة لـ ${eligibleRows.length} شهادة دفعة واحدة (A4 Landscape PDF)! 🖨️🎓`, 'success');
+      audioService.playClapping(2);
     }
   };
 
@@ -833,17 +943,31 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
 
                         {/* Certificate Button */}
                         <td className="p-3 text-center">
-                          <button
-                            onClick={() => handleOpenCertificate(row)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 mx-auto transition-all shadow-sm ${
-                              isFirstPlace
-                                ? 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-slate-950 font-black shadow-amber-500/25 active:scale-95'
-                                : 'bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 text-purple-700 dark:text-purple-300'
-                            }`}
-                          >
-                            <Trophy className="w-3.5 h-3.5" />
-                            <span>{isFirstPlace ? 'شهادة الأول 🥇' : 'شهادة تقدير 📜'}</span>
-                          </button>
+                          {(() => {
+                            const numericScore = Number(row.score);
+                            const isFullMark = row.score !== '' && !isNaN(numericScore) && numericScore >= (totalMarks || 100);
+                            return (
+                              <button
+                                onClick={() => handleOpenCertificate(row)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 mx-auto transition-all shadow-sm cursor-pointer ${
+                                  isFullMark || isFirstPlace
+                                    ? 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-slate-950 font-black shadow-amber-500/25 active:scale-95'
+                                    : 'bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 text-purple-700 dark:text-purple-300'
+                                }`}
+                              >
+                                <Trophy className="w-3.5 h-3.5" />
+                                <span>
+                                  {isFullMark && isFirstPlace
+                                    ? 'الدرجة النهائية والأول 🥇'
+                                    : isFullMark
+                                    ? 'الدرجة النهائية 🌟'
+                                    : isFirstPlace
+                                    ? 'شهادة الأول 🥇'
+                                    : 'شهادة تقدير 📜'}
+                                </span>
+                              </button>
+                            );
+                          })()}
                         </td>
                       </tr>
                     );
@@ -855,12 +979,56 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="shrink-0 p-4 sm:p-5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            يُحفظ كل طالب تُدخل درجته مع إبقاء الباقين جاهزين لاستكمال الرصد لاحقاً في أي وقت.
-          </p>
+        <div className="shrink-0 p-4 sm:p-5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-wrap w-full md:w-auto justify-start">
+            <select
+              value={batchCertTheme}
+              onChange={(e) => setBatchCertTheme(e.target.value as CertificateThemeId)}
+              title="اختيار شكل وتصميم الشهادة عند الطباعة الجماعية"
+              className="px-2.5 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-amber-400 outline-none cursor-pointer"
+            >
+              {Object.values(CERTIFICATE_LIGHT_THEMES).map((th) => (
+                <option key={th.id} value={th.id}>
+                  {th.shortLabel}
+                </option>
+              ))}
+            </select>
 
-          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto justify-end">
+            <button
+              type="button"
+              onClick={() => handleBatchPrintCertificates('top_only')}
+              disabled={rankedStudents.count === 0}
+              className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-slate-950 font-black text-xs rounded-xl shadow-md flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 disabled:opacity-50"
+              title="طباعة شهادات المركز الأول والأعلى درجة دفعة واحدة في ملف PDF واحد"
+            >
+              <Printer className="w-4 h-4" />
+              <span>طباعة شهادات الأوائل (PDF) 🖨️🥇</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleBatchPrintCertificates('top_three')}
+              disabled={rankedStudents.count === 0}
+              className="px-3.5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 disabled:opacity-50"
+              title="طباعة شهادات المراكز الثلاثة الأولى"
+            >
+              <Trophy className="w-4 h-4 text-amber-300" />
+              <span>الثلاثة الأوائل 🏆</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleBatchPrintCertificates('all_passed')}
+              disabled={rankedStudents.count === 0}
+              className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 disabled:opacity-50"
+              title="طباعة شهادات جميع الطلاب الناجحين في الاختبار"
+            >
+              <Award className="w-4 h-4" />
+              <span>كافة الناجحين 📜</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap w-full md:w-auto justify-end">
             <button
               type="button"
               onClick={onClose}
@@ -876,7 +1044,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
               className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Save className="w-4 h-4" />
-              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ الدرجات والبقاء للطباعة'}</span>
+              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ الدرجات'}</span>
             </button>
 
             <button

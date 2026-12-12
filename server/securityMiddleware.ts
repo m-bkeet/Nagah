@@ -51,14 +51,19 @@ function loadOrCreateSessionSecret(): string {
     }
   } catch {}
 
+  if (isServerlessRuntime && !process.env.SESSION_SECRET) {
+    console.warn('[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets.');
+  }
+
+  const envSeed = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || process.env.VERCEL_PROJECT_ID || process.env.VERCEL_URL || '';
   const generated = isServerlessRuntime
     ? crypto
-        .createHmac('sha256', `nagah_serverless_hmac_v1:${process.env.ADMIN_PASSCODE || '2026'}`)
-        .update(projectSeed)
+        .createHmac('sha256', envSeed || projectSeed)
+        .update(`${projectSeed}:${process.env.VERCEL_PROJECT_ID || ''}`)
         .digest('hex') +
       crypto
-        .createHmac('sha256', projectSeed)
-        .update(`nagah_salt_v2:${process.env.VERCEL_PROJECT_ID || 'nagah'}`)
+        .createHmac('sha256', `${projectSeed}:${envSeed}`)
+        .update(`nagah_salt_v2:${process.env.VERCEL_GIT_REPO_ID || 'serverless'}`)
         .digest('hex')
     : crypto.randomBytes(48).toString('hex');
 
@@ -75,6 +80,53 @@ function loadOrCreateSessionSecret(): string {
 
 const SESSION_SECRET = loadOrCreateSessionSecret();
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+
+export function constantTimeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(String(a), 'utf8');
+  const bufB = Buffer.from(String(b), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function getAllowedCorsOrigin(originHeader?: string, requestHost?: string): string | null {
+  if (!originHeader || typeof originHeader !== 'string') return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(originHeader);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+
+  const normalizedOrigin = parsed.origin.toLowerCase();
+  const explicitEnv = [
+    process.env.ALLOWED_CORS_ORIGINS || '',
+    process.env.APP_URL || '',
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ''
+  ]
+    .join(',')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (explicitEnv.includes(normalizedOrigin)) return originHeader;
+
+  if (requestHost && parsed.host.toLowerCase() === String(requestHost).toLowerCase()) {
+    return originHeader;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname.endsWith('.run.app') ||
+    hostname.endsWith('.vercel.app')
+  ) {
+    return originHeader;
+  }
+
+  return null;
+}
 
 function toBase64Url(str: string): string {
   return Buffer.from(str, 'utf8').toString('base64url');

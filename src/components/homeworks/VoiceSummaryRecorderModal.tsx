@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Mic,
   MicOff,
@@ -117,6 +117,19 @@ export const VoiceSummaryRecorderModal: React.FC<VoiceSummaryRecorderModalProps>
     }
   }, [effectiveInitialTopic]);
 
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch (e) {}
+    }
+    setIsRecording(false);
+    setIsPaused(false);
+  }, []);
+
   // Handle Recording Timer
   useEffect(() => {
     if (isRecording && !isPaused) {
@@ -135,7 +148,7 @@ export const VoiceSummaryRecorderModal: React.FC<VoiceSummaryRecorderModalProps>
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isRecording, isPaused]);
+  }, [isRecording, isPaused, stopRecording]);
 
   // Clean up on unmount
   useEffect(() => {
@@ -220,19 +233,6 @@ export const VoiceSummaryRecorderModal: React.FC<VoiceSummaryRecorderModalProps>
       console.error('Error accessing microphone:', err);
       setErrorMsg('تعذر الوصول إلى الميكروفون. يرجى التأكد من منح الإذن للمتصفح أو رفع ملف صوتي مسجل مسبقاً.');
     }
-  };
-
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch (e) {}
-    }
-    setIsRecording(false);
-    setIsPaused(false);
   };
 
   const resetRecording = () => {

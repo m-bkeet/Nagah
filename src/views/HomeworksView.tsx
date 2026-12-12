@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import { HomeworkSubmission, AssignmentTask, Course, Group, Trainee, KahootQuestion, KahootQuizGame } from '../types';
+import { HomeworkSubmission, HomeworkArchiveNote, AssignmentTask, Course, Group, Trainee, KahootQuestion, KahootQuizGame } from '../types';
 import { 
   CheckSquare, Search, Calendar, FileText, CheckCircle2, 
   X, Eye, BookOpen, User, Image as ImageIcon, MessageSquare, Star, Edit, Save,
@@ -15,6 +15,7 @@ import { PrintAssignmentModal } from '../components/homeworks/PrintAssignmentMod
 import { KahootStudio } from '../components/kahoot/KahootStudio';
 import { AIHomeworkScannerModal } from '../components/AIHomeworkScannerModal';
 import { getPublicBaseUrl } from '../utils/urlHelper';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 
 export const HomeworksView: React.FC = () => {
   const { 
@@ -29,6 +30,7 @@ export const HomeworksView: React.FC = () => {
 
   // Primary Data - Initialized from unified context for 0ms instant display
   const [homeworks, setHomeworks] = useState<HomeworkSubmission[]>([]);
+  const [homeworkArchiveNotes, setHomeworkArchiveNotes] = useState<HomeworkArchiveNote[]>([]);
   const [assignments, setAssignments] = useState<AssignmentTask[]>([]);
   const [courses, setCourses] = useState<Course[]>(() => ctxCourses || []);
   const [groups, setGroups] = useState<Group[]>(() => ctxGroups || []);
@@ -136,12 +138,15 @@ export const HomeworksView: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [hwRes, assignRes] = await Promise.all([
-        fetch('/api/homeworks').then(r => r.json()).catch(() => []),
+      const headers = getStaffAuthHeaders(false);
+      const [hwRes, archiveRes, assignRes] = await Promise.all([
+        fetch('/api/homeworks', { headers }).then(r => r.json()).catch(() => []),
+        fetch('/api/homeworks/archive-notes', { headers }).then(r => r.json()).catch(() => []),
         api.getAssignments(activeBranchId !== 'all' ? { branchId: activeBranchId } : undefined).catch(() => [])
       ]);
 
       setHomeworks(Array.isArray(hwRes) ? hwRes : []);
+      setHomeworkArchiveNotes(Array.isArray(archiveRes) ? archiveRes : []);
       setAssignments(Array.isArray(assignRes) ? assignRes : []);
     } catch (err) {
       console.error(err);
@@ -419,7 +424,7 @@ export const HomeworksView: React.FC = () => {
     try {
       const res = await fetch(`/api/homeworks/${selectedSubmission.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           grade: editForm.grade,
           trainerNotes: editForm.trainerNotes,
@@ -1577,6 +1582,40 @@ export const HomeworksView: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {homeworkArchiveNotes.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-amber-500" />
+                  <span>سجل الملاحظات المختصر للواجبات السابقة (أكثر من 7 أيام)</span>
+                </h4>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                  {homeworkArchiveNotes.length} ملاحظة محفوظة
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                {homeworkArchiveNotes.slice(0, 40).map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {item.traineeName || 'متدرب'} {item.traineeCode ? `(${item.traineeCode})` : ''}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">{item.note}</div>
+                    </div>
+                    {item.grade !== undefined && item.grade !== null && (
+                      <span className="shrink-0 font-mono font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-xl text-[11px]">
+                        {item.grade}/{item.maxGrade || 100}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

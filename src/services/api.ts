@@ -60,7 +60,16 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
   let branchId = 'all';
 
   if (typeof window !== 'undefined') {
-    const isTrainerView = window.location.search.includes('view=trainer_portal');
+    const pathLower = window.location.pathname.toLowerCase();
+    const searchLower = window.location.search.toLowerCase();
+    const hashLower = window.location.hash.toLowerCase();
+    const isTrainerView =
+      searchLower.includes('view=trainer_portal') ||
+      searchLower.includes('view=trainer-portal') ||
+      searchLower.includes('role=trainer') ||
+      searchLower.includes('trainer=true') ||
+      pathLower.includes('/trainer') ||
+      hashLower.includes('trainer');
     const trainerToken = sessionStorage.getItem('nagah_trainer_portal_token') || localStorage.getItem('nagah_trainer_portal_token');
     const staffToken = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token') || localStorage.getItem('token');
     token = isTrainerView && trainerToken ? trainerToken : (staffToken || trainerToken);
@@ -105,7 +114,8 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
         token &&
         typeof window !== 'undefined' &&
         !endpoint.includes('/auth/login') &&
-        !endpoint.includes('/auth/verify-passcode')
+        !endpoint.includes('/auth/verify-passcode') &&
+        !endpoint.includes('/auth/verify-trainer-passcode')
       ) {
         window.dispatchEvent(new CustomEvent('nagah_auth_expired'));
       }
@@ -160,15 +170,37 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
 
 export const api = {
   // Migration & Forensic Backup Center
-  exportMigrationPackage: () => {
-    window.location.href = '/api/migration/export-package';
+  exportMigrationPackage: async () => {
+    const res = await fetch('/api/migration/export-package', {
+      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+    });
+    if (!res.ok) throw new Error('Failed to export migration package');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nagah_migration_package.zip';
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    a.remove();
   },
-  exportFullDatabaseExcel: () => {
-    window.location.href = '/api/migration/export-excel';
+  exportFullDatabaseExcel: async () => {
+    const res = await fetch('/api/migration/export-excel', {
+      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+    });
+    if (!res.ok) throw new Error('Failed to export database excel');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nagah_database.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    a.remove();
   },
   exportDeltaSyncPackage: async () => {
-    // If it returns NO_CHANGES_DETECTED it's a 400 error, so we should fetch it first or use window.location if we just want the browser to download it.
-    // Better to fetch to check for error, then download.
     const res = await fetch('/api/migration/export-delta', {
       headers: {
         'Authorization': `Bearer ${localStorage.getItem('token')}`
@@ -179,7 +211,6 @@ export const api = {
       if (data.error === 'NO_CHANGES_DETECTED') throw new Error('NO_CHANGES_DETECTED');
       throw new Error(data.error || 'Failed to export delta sync package');
     }
-    // It's a file, so trigger download
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -198,8 +229,36 @@ export const api = {
   },
   getMigrationManifest: () => request<{ success: boolean; manifest: any }>('/migration/manifest'),
   getMigrationHistory: () => request<{ success: boolean; history: any[] }>('/migration/history'),
-  exportLegacyExcel: () => { window.location.href = '/api/migration/legacy-export-excel'; },
-  exportLegacyJson: () => { window.location.href = '/api/migration/legacy-export-json'; },
+  exportLegacyExcel: async () => {
+    const res = await fetch('/api/migration/legacy-export-excel', {
+      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+    });
+    if (!res.ok) throw new Error('Failed to export legacy excel');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'legacy_export.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    a.remove();
+  },
+  exportLegacyJson: async () => {
+    const res = await fetch('/api/migration/legacy-export-json', {
+      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+    });
+    if (!res.ok) throw new Error('Failed to export legacy json');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'legacy_export.json';
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    a.remove();
+  },
   generateFullBackupArchive: () => request<{ success: boolean; filename: string; checksum: string; sizeBytes: number; backupData: any }>('/migration/full-backup', { method: 'POST' }),
   verifyIntegrity: (data?: any) => request<{ success: boolean; result: any }>('/migration/verify', { method: 'POST', body: JSON.stringify(data || {}) }),
   previewImportPackage: (data: any) => request<{ success: boolean; preview: any }>('/migration/preview-import', { method: 'POST', body: JSON.stringify(data) }),
@@ -1372,6 +1431,11 @@ export const api = {
   createCertificate: (certData: Partial<Certificate>) =>
     request<{ success: boolean; certificate: Certificate }>('/certificates', {
       method: 'POST',
+      body: JSON.stringify(certData)
+    }),
+  updateCertificate: (id: string, certData: Partial<Certificate>) =>
+    request<{ success: boolean; certificate: Certificate }>(`/certificates/${id}`, {
+      method: 'PUT',
       body: JSON.stringify(certData)
     }),
   deleteCertificate: (id: string) =>

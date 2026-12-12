@@ -195,16 +195,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   }
 
   return (
-    <div className="dir-rtl text-slate-900 dark:text-slate-100 font-sans max-w-7xl mx-auto min-h-[calc(100vh-4rem)] flex flex-col justify-between p-2 sm:p-3 overflow-x-hidden relative select-none">
+    <div className="dir-rtl text-slate-900 dark:text-slate-100 font-sans max-w-7xl mx-auto min-h-full w-full flex flex-col justify-between p-1.5 sm:p-3 overflow-x-hidden relative select-none">
       
       {/* 1. TOP SECTION: STARS OF THE WEEK HONOR BAR (لوحة نجوم الأسبوع) */}
-      <div className="w-full flex items-center justify-between gap-2 sm:gap-3 mb-2.5 shrink-0 select-none">
+      <div className="w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 mb-2 sm:mb-2.5 shrink-0 select-none">
         
         {/* Right side title: نجوم الأسبوع */}
         <button
           type="button"
           onClick={() => setShowHonorModal(true)}
-          className="px-3.5 sm:px-4 py-2 rounded-2xl text-xs font-bold shrink-0 flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 transition-all border
+          className="order-1 px-3 sm:px-3.5 xl:px-4 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold shrink-0 flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 transition-all border whitespace-nowrap
             bg-amber-500/10 border-amber-400/80 text-amber-900 shadow-xs
             dark:bg-[#0f172a]/90 dark:border-amber-500/70 dark:text-amber-300 dark:shadow-[0_0_15px_rgba(245,158,11,0.25)]"
           title="عرض لوحة شرف المتميزين الكاملة"
@@ -214,7 +214,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </button>
 
         {/* Center 3 compact slim trainee cards */}
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3 flex-1 max-w-3xl mx-auto justify-items-center">
+        <div className="order-3 sm:order-2 w-full sm:w-auto grid grid-cols-3 gap-1.5 sm:gap-2.5 xl:gap-3 flex-1 max-w-3xl mx-auto justify-items-center">
           {honorTrainees.length === 0 ? (
             <div className="col-span-3 text-center text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-center gap-2 py-2">
               <span>✨</span>
@@ -256,33 +256,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     setShowCelebration(true);
                     audioService.playChime([523, 659, 783, 1046, 1318]);
                   }}
-                  className={`w-full px-3 py-1.5 rounded-2xl border-2 flex items-center justify-between relative group/card hover:scale-[1.03] transition-all cursor-pointer backdrop-blur-xl ${cardStyles}`}
+                  className={`w-full px-1.5 sm:px-2.5 xl:px-3 py-1 sm:py-1.5 rounded-2xl border-2 flex items-center justify-between gap-1 relative group/card hover:scale-[1.03] transition-all cursor-pointer backdrop-blur-xl min-w-0 ${cardStyles}`}
                 >
                   {/* Medal pinned on top right */}
-                  <div className={`absolute -top-2.5 -right-2 text-[11px] w-6 h-6 rounded-full flex items-center justify-center shadow-md border ${badgeBorder}`}>
+                  <div className={`absolute -top-2 -right-1.5 sm:-top-2.5 sm:-right-2 text-[10px] sm:text-[11px] w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-md border ${badgeBorder}`}>
                     {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}
                   </div>
 
                   {/* Avatar & Name */}
-                  <div className="flex items-center gap-2 min-w-0 pr-2">
+                  <div className="flex items-center gap-1 sm:gap-2 min-w-0 pr-1.5 sm:pr-2">
                     {trainee.avatar ? (
                       <img 
                         src={trainee.avatar} 
                         alt={trainee.name} 
-                        className={`w-6 h-6 rounded-full object-cover border shadow-xs shrink-0 ${avatarBorder}`}
+                        className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full object-cover border shadow-xs shrink-0 ${avatarBorder}`}
                       />
                     ) : (
-                      <div className={`w-6 h-6 rounded-full border flex items-center justify-center font-bold text-[10px] shadow-xs shrink-0 ${avatarBorder}`}>
+                      <div className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full border flex items-center justify-center font-bold text-[9px] sm:text-[10px] shadow-xs shrink-0 ${avatarBorder}`}>
                         {trainee.initial}
                       </div>
                     )}
-                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    <span className="text-[10px] sm:text-xs font-bold text-slate-900 dark:text-white truncate">
                       {trainee.name}
                     </span>
                   </div>
 
                   {/* Points Pill */}
-                  <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border shadow-xs shrink-0 flex items-center gap-1 ${pointsChip}`}>
+                  <span className={`text-[10px] sm:text-[11px] font-mono font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full border shadow-xs shrink-0 flex items-center gap-0.5 sm:gap-1 ${pointsChip}`}>
                     <span>{trainee.points}</span>
                     <span className="text-amber-500">⭐</span>
                   </span>
@@ -296,7 +296,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <button
           type="button"
           onClick={() => setShowHonorModal(true)}
-          className="px-3.5 sm:px-4 py-2 rounded-2xl text-xs font-bold shrink-0 flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 transition-all border
+          className="order-2 sm:order-3 px-3 sm:px-3.5 xl:px-4 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold shrink-0 flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 transition-all border whitespace-nowrap
             bg-purple-500/10 border-purple-400/80 text-purple-900 shadow-xs
             dark:bg-[#0f172a]/90 dark:border-purple-500/70 dark:text-purple-300 dark:shadow-[0_0_15px_rgba(168,85,247,0.25)]"
           title="تكريم المتميزين"
@@ -307,14 +307,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* 2. MAIN 3-COLUMN LAYOUT: LEFT (FINANCE), CENTER (LOGO ORBIT STAGE), RIGHT (METRICS) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center flex-1 my-auto">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center flex-1 my-auto">
         
         {/* LEFT COLUMN: 5 FINANCIAL & SYSTEM CARDS */}
-        <div className="lg:col-span-3 space-y-2.5 order-2 lg:order-1">
+        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 order-2 lg:order-1">
 
           {/* Revenue Card (Green Bar Graph) */}
           <div
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-emerald-300/80 dark:border-emerald-500/40 hover:border-emerald-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-emerald-300/80 dark:border-emerald-500/40 hover:border-emerald-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
             onClick={() => onNavigate('finance')}
           >
             <div className="flex items-center justify-between">
@@ -358,7 +358,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           {/* Expenses Card (Red Bar Graph) */}
           <div
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-rose-300/80 dark:border-rose-500/40 hover:border-rose-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-rose-300/80 dark:border-rose-500/40 hover:border-rose-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
             onClick={() => onNavigate('expenses')}
           >
             <div className="flex items-center justify-between">
@@ -400,7 +400,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           {/* Treasury Card (Gold Bar Graph) */}
           <div
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
             onClick={() => onNavigate('finance')}
           >
             <div className="flex items-center justify-between">
@@ -440,19 +440,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('attendance')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 rounded-2xl border border-cyan-300/80 dark:border-cyan-500/40 hover:border-cyan-500 flex items-center justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2 sm:p-2.5 rounded-2xl border border-cyan-300/80 dark:border-cyan-500/40 hover:border-cyan-500 flex items-center justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
-            <div className="relative w-10 h-10 flex items-center justify-center shrink-0">
+            <div className="relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center shrink-0">
               <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
                 <path className="text-slate-200 dark:text-slate-800" strokeWidth="3" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
                 <path className="text-cyan-600 dark:text-cyan-400" strokeDasharray="98, 100" strokeWidth="3.5" strokeLinecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
               </svg>
-              <span className="absolute text-[10px] font-black text-cyan-800 dark:text-white font-mono">98%</span>
+              <span className="absolute text-[9px] sm:text-[10px] font-black text-cyan-800 dark:text-white font-mono">98%</span>
             </div>
-            <div className="flex-1 mr-2 flex flex-col justify-center">
+            <div className="flex-1 mr-2 flex flex-col justify-center min-w-0">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">الانضباط العام</span>
-                <Activity className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 animate-pulse" />
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">الانضباط العام</span>
+                <Activity className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 animate-pulse shrink-0" />
               </div>
               <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-950 rounded-full overflow-hidden flex items-center">
                 <div className="w-full h-full bg-gradient-to-r from-sky-500 to-blue-600 rounded-full"></div>
@@ -464,7 +464,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('branches')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-purple-300/80 dark:border-blue-500/40 hover:border-purple-500 flex items-center justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="col-span-2 lg:col-span-1 w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-purple-300/80 dark:border-blue-500/40 hover:border-purple-500 flex items-center justify-between h-[64px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
             <div>
               <div className="text-xs font-bold text-slate-800 dark:text-slate-100">الفروع والمقرات</div>
@@ -481,22 +481,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="lg:col-span-6 flex flex-col items-center justify-center relative py-1 order-1 lg:order-2">
 
           {/* Ambient Royal Purple & Gold Aura */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 bg-gradient-to-r from-purple-500/15 via-amber-500/20 to-purple-600/15 rounded-full blur-3xl pointer-events-none"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 sm:w-80 h-64 sm:h-80 bg-gradient-to-r from-purple-500/15 via-amber-500/20 to-purple-600/15 rounded-full blur-3xl pointer-events-none"></div>
 
           {/* 3D Floor Shadow */}
-          <div className="absolute top-[200px] left-1/2 -translate-x-1/2 w-48 h-8 bg-amber-500/20 rounded-full blur-xl pointer-events-none transform scale-y-50"></div>
+          <div className="absolute top-[165px] sm:top-[200px] left-1/2 -translate-x-1/2 w-40 sm:w-48 h-8 bg-amber-500/20 rounded-full blur-xl pointer-events-none transform scale-y-50"></div>
 
           {/* Futuristic 3D Cyber Shield Framework & Orbit Stage */}
-          <div className="flex flex-col items-center justify-center relative w-full h-[290px] sm:h-[320px]">
+          <div className="flex flex-col items-center justify-center relative w-full h-[240px] sm:h-[290px] xl:h-[320px]">
             
             {/* Outer Rotating Cyber Rings */}
-            <div className="absolute inset-0 m-auto w-[230px] h-[230px] sm:w-[270px] sm:h-[270px] rounded-full border-2 border-purple-400/40 dark:border-cyan-400/40 border-dashed animate-[spin_90s_linear_infinite] pointer-events-none"></div>
-            <div className="absolute inset-0 m-auto w-[180px] h-[180px] sm:w-[210px] sm:h-[210px] rounded-full border border-amber-400/50 dark:border-amber-400/45 border-dashed animate-[spin_60s_linear_infinite_reverse] pointer-events-none"></div>
+            <div className="absolute inset-0 m-auto w-[186px] h-[186px] sm:w-[235px] sm:h-[235px] xl:w-[270px] xl:h-[270px] rounded-full border-2 border-purple-400/40 dark:border-cyan-400/40 border-dashed animate-[spin_90s_linear_infinite] pointer-events-none"></div>
+            <div className="absolute inset-0 m-auto w-[146px] h-[146px] sm:w-[185px] sm:h-[185px] xl:w-[210px] xl:h-[210px] rounded-full border border-amber-400/50 dark:border-amber-400/45 border-dashed animate-[spin_60s_linear_infinite_reverse] pointer-events-none"></div>
 
             {/* Central 3D Elevated Circular Logo Shield Frame */}
             <label 
               htmlFor="logo-file-input"
-              className="relative z-20 w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-gradient-to-b from-purple-100 via-white to-amber-50 dark:from-[#1e293b] dark:via-[#0f172a] dark:to-[#090d16] p-3 shadow-2xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.9),0_0_60px_rgba(245,158,11,0.35)] border-4 border-amber-400 ring-8 ring-amber-500/30 flex flex-col items-center justify-center cursor-pointer transition-all duration-300 transform hover:scale-105 group"
+              className="relative z-20 w-28 h-28 sm:w-36 sm:h-36 xl:w-44 xl:h-44 rounded-full bg-gradient-to-b from-purple-100 via-white to-amber-50 dark:from-[#1e293b] dark:via-[#0f172a] dark:to-[#090d16] p-2 sm:p-3 shadow-2xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.9),0_0_60px_rgba(245,158,11,0.35)] border-[3px] sm:border-4 border-amber-400 ring-4 sm:ring-8 ring-amber-500/30 flex flex-col items-center justify-center cursor-pointer transition-all duration-300 transform hover:scale-105 group"
               title="اضغط هنا مباشرة لتغيير شعار المركز"
             >
               <input 
@@ -527,7 +527,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                  }} 
                />
 
-              <div className="w-full h-full rounded-full bg-white dark:bg-[#0c1020] border-4 border-amber-400 p-2 flex flex-col items-center justify-center relative overflow-hidden shadow-inner">
+              <div className="w-full h-full rounded-full bg-white dark:bg-[#0c1020] border-[3px] sm:border-4 border-amber-400 p-1.5 sm:p-2 flex flex-col items-center justify-center relative overflow-hidden shadow-inner">
                 <img 
                   src={getEffectiveCenterLogo(settings?.logoUrl)} 
                   alt={settings?.centerName || "Center Logo"} 
@@ -535,8 +535,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   onError={handleLogoError}
                 />
                 <div className="absolute inset-0 bg-purple-950/80 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center transition-opacity text-amber-300 p-2 text-center rounded-full backdrop-blur-xs">
-                  <Upload className="w-6 h-6 mb-1 animate-bounce text-amber-400" />
-                  <span className="text-[11px] font-black tracking-wide">تغيير الشعار</span>
+                  <Upload className="w-5 h-5 sm:w-6 sm:h-6 mb-1 animate-bounce text-amber-400" />
+                  <span className="text-[10px] sm:text-[11px] font-black tracking-wide">تغيير الشعار</span>
                 </div>
               </div>
             </label>
@@ -545,71 +545,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('trainees')}
-              className="absolute -top-1 sm:top-1 left-1/2 -translate-x-1/2 z-10 w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-purple-500 text-purple-900 dark:text-purple-200 py-1.5 rounded-full text-xs font-black shadow-[0_0_20px_rgba(168,85,247,0.35)] ring-2 ring-purple-400/50 flex items-center justify-center gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(168,85,247,0.6)] cursor-pointer"
+              className="absolute -top-1 sm:top-0 xl:top-1 left-1/2 -translate-x-1/2 z-10 w-[90px] sm:w-24 xl:w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-purple-500 text-purple-900 dark:text-purple-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_0_20px_rgba(168,85,247,0.35)] ring-2 ring-purple-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(168,85,247,0.6)] cursor-pointer whitespace-nowrap"
             >
-              <Users className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
+              <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
               <span>المتدربون</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              className="absolute top-12 sm:top-14 right-2 sm:right-6 z-10 w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-amber-500 text-amber-900 dark:text-amber-200 py-1.5 rounded-full text-xs font-black shadow-[0_0_20px_rgba(245,158,11,0.35)] ring-2 ring-amber-400/50 flex items-center justify-center gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(245,158,11,0.6)] cursor-pointer"
+              className="absolute top-10 sm:top-12 xl:top-14 right-1 sm:right-2 xl:right-6 z-10 w-[90px] sm:w-24 xl:w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-amber-500 text-amber-900 dark:text-amber-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_0_20px_rgba(245,158,11,0.35)] ring-2 ring-amber-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(245,158,11,0.6)] cursor-pointer whitespace-nowrap"
             >
-              <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 animate-pulse shrink-0" />
+              <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-600 dark:text-amber-400 animate-pulse shrink-0" />
               <span>الإعدادات</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="absolute bottom-12 sm:bottom-14 right-2 sm:right-6 z-10 w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-purple-500 text-purple-900 dark:text-purple-200 py-1.5 rounded-full text-xs font-black shadow-[0_0_20px_rgba(168,85,247,0.35)] ring-2 ring-purple-400/50 flex items-center justify-center gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(168,85,247,0.6)] cursor-pointer"
+              className="absolute bottom-10 sm:bottom-12 xl:bottom-14 right-1 sm:right-2 xl:right-6 z-10 w-[90px] sm:w-24 xl:w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-purple-500 text-purple-900 dark:text-purple-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_0_20px_rgba(168,85,247,0.35)] ring-2 ring-purple-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(168,85,247,0.6)] cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
+              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
               <span>التقارير</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('finance')}
-              className="absolute -bottom-1 sm:bottom-1 left-1/2 -translate-x-1/2 z-10 w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-emerald-500 text-emerald-900 dark:text-emerald-200 py-1.5 rounded-full text-xs font-black shadow-[0_0_20px_rgba(160,185,129,0.35)] ring-2 ring-emerald-400/50 flex items-center justify-center gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(16,185,129,0.6)] cursor-pointer"
+              className="absolute -bottom-1 sm:bottom-0 xl:bottom-1 left-1/2 -translate-x-1/2 z-10 w-[90px] sm:w-24 xl:w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-emerald-500 text-emerald-900 dark:text-emerald-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_0_20px_rgba(160,185,129,0.35)] ring-2 ring-emerald-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(16,185,129,0.6)] cursor-pointer whitespace-nowrap"
             >
-              <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
+              <DollarSign className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
               <span>الماليّة</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('certificates')}
-              className="absolute bottom-12 sm:bottom-14 left-2 sm:left-6 z-10 w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-rose-500 text-rose-900 dark:text-rose-200 py-1.5 rounded-full text-xs font-black shadow-[0_0_20px_rgba(244,63,94,0.35)] ring-2 ring-rose-400/50 flex items-center justify-center gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(244,63,94,0.6)] cursor-pointer"
+              className="absolute bottom-10 sm:bottom-12 xl:bottom-14 left-1 sm:left-2 xl:left-6 z-10 w-[90px] sm:w-24 xl:w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-rose-500 text-rose-900 dark:text-rose-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_0_20px_rgba(244,63,94,0.35)] ring-2 ring-rose-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(244,63,94,0.6)] cursor-pointer whitespace-nowrap"
             >
-              <Award className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 animate-pulse shrink-0" />
+              <Award className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-600 dark:text-rose-400 animate-pulse shrink-0" />
               <span>الشهادات</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('interactive')}
-              className="absolute top-12 sm:top-14 left-2 sm:left-6 z-10 w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-cyan-500 text-cyan-900 dark:text-cyan-200 py-1.5 rounded-full text-xs font-black shadow-[0_0_20px_rgba(6,182,212,0.35)] ring-2 ring-cyan-400/50 flex items-center justify-center gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(6,182,212,0.6)] cursor-pointer"
+              className="absolute top-10 sm:top-12 xl:top-14 left-1 sm:left-2 xl:left-6 z-10 w-[90px] sm:w-24 xl:w-28 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-cyan-500 text-cyan-900 dark:text-cyan-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_0_20px_rgba(6,182,212,0.35)] ring-2 ring-cyan-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(6,182,212,0.6)] cursor-pointer whitespace-nowrap"
               title="الجلسات التفاعلية وتحديات المعمل"
             >
-              <Zap className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 animate-pulse shrink-0" />
+              <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-cyan-600 dark:text-cyan-400 animate-pulse shrink-0" />
               <span>الجلسات</span>
             </button>
 
           </div>
 
           {/* Center Title Box */}
-          <div className="text-center mt-2 relative z-10 w-full flex flex-col items-center justify-center">
-            <div className="inline-flex items-center gap-3 px-6 py-2 rounded-2xl bg-white/75 dark:bg-gradient-to-b dark:from-[#111827]/90 dark:via-[#0f172a]/90 dark:to-[#070b14]/90 border-2 border-amber-400/80 shadow-[0_4px_20px_rgba(245,158,11,0.2),inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[0_0_20px_rgba(245,158,11,0.25)] backdrop-blur-xl">
-              <div className="p-1.5 bg-amber-100 dark:bg-amber-500/20 rounded-xl text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40">
-                <Crown className="w-4 h-4 text-amber-600 dark:text-amber-300 animate-pulse" />
+          <div className="text-center mt-1.5 sm:mt-2 relative z-10 w-full flex flex-col items-center justify-center px-1">
+            <div className="inline-flex items-center gap-2 sm:gap-3 px-3.5 sm:px-6 py-1.5 sm:py-2 rounded-2xl bg-white/75 dark:bg-gradient-to-b dark:from-[#111827]/90 dark:via-[#0f172a]/90 dark:to-[#070b14]/90 border-2 border-amber-400/80 shadow-[0_4px_20px_rgba(245,158,11,0.2),inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[0_0_20px_rgba(245,158,11,0.25)] backdrop-blur-xl max-w-full">
+              <div className="p-1 sm:p-1.5 bg-amber-100 dark:bg-amber-500/20 rounded-xl text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 shrink-0">
+                <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600 dark:text-amber-300 animate-pulse" />
               </div>
-              <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-transparent dark:bg-clip-text dark:bg-gradient-to-r dark:from-amber-200 dark:via-white dark:to-amber-200 tracking-wide font-sans">
+              <h2 className="text-xs sm:text-base xl:text-xl font-black text-slate-900 dark:text-transparent dark:bg-clip-text dark:bg-gradient-to-r dark:from-amber-200 dark:via-white dark:to-amber-200 tracking-wide font-sans truncate">
                 {settings?.centerName || 'مركز النجاح للتدريب والاستشارات'}
               </h2>
-              <div className="p-1.5 bg-amber-100 dark:bg-amber-500/20 rounded-xl text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40">
-                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-300 animate-pulse" />
+              <div className="p-1 sm:p-1.5 bg-amber-100 dark:bg-amber-500/20 rounded-xl text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 shrink-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600 dark:text-amber-300 animate-pulse" />
               </div>
             </div>
           </div>
@@ -617,13 +617,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
 
         {/* RIGHT COLUMN: 5 METRICS CARDS */}
-        <div className="lg:col-span-3 space-y-2.5 order-3">
+        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 order-3">
           
           {/* Card 1: Total Trainees */}
           <button
             type="button"
             onClick={() => onNavigate('trainees')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-cyan-300/80 dark:border-cyan-500/40 hover:border-cyan-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-cyan-300/80 dark:border-cyan-500/40 hover:border-cyan-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -650,16 +650,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('attendance')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-purple-300/80 dark:border-purple-500/40 hover:border-purple-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-purple-300/80 dark:border-purple-500/40 hover:border-purple-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <div className="p-1 bg-purple-100 dark:bg-purple-500/25 rounded-lg text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-500/40">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="p-1 bg-purple-100 dark:bg-purple-500/25 rounded-lg text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-500/40 shrink-0">
                   <CalendarCheck className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">حضور اليوم</span>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">حضور اليوم</span>
               </div>
-              <span className="text-lg font-black text-purple-700 dark:text-purple-300 font-mono">
+              <span className="text-base sm:text-lg font-black text-purple-700 dark:text-purple-300 font-mono">
                 {todayAttendanceCount}
               </span>
             </div>
@@ -675,16 +675,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('courses')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-indigo-300/80 dark:border-indigo-500/40 hover:border-indigo-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-indigo-300/80 dark:border-indigo-500/40 hover:border-indigo-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <div className="p-1 bg-indigo-100 dark:bg-indigo-500/25 rounded-lg text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-500/40">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="p-1 bg-indigo-100 dark:bg-indigo-500/25 rounded-lg text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-500/40 shrink-0">
                   <BookOpen className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">دورات تدريبية فعالة</span>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">دورات تدريبية فعالة</span>
               </div>
-              <span className="text-lg font-black text-indigo-700 dark:text-indigo-300 font-mono">
+              <span className="text-base sm:text-lg font-black text-indigo-700 dark:text-indigo-300 font-mono">
                 {courses.length}
               </span>
             </div>
@@ -701,16 +701,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('reports')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-pink-300/80 dark:border-pink-500/40 hover:border-pink-500 flex flex-col justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-pink-300/80 dark:border-pink-500/40 hover:border-pink-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <div className="p-1 bg-pink-100 dark:bg-pink-500/25 rounded-lg text-pink-700 dark:text-pink-300 border border-pink-300 dark:border-pink-500/40">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="p-1 bg-pink-100 dark:bg-pink-500/25 rounded-lg text-pink-700 dark:text-pink-300 border border-pink-300 dark:border-pink-500/40 shrink-0">
                   <Flame className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">تقييم المدربين</span>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">تقييم المدربين</span>
               </div>
-              <span className="text-lg font-black text-pink-700 dark:text-pink-300 font-mono">
+              <span className="text-base sm:text-lg font-black text-pink-700 dark:text-pink-300 font-mono">
                 4.9
               </span>
             </div>
@@ -727,7 +727,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('exams')}
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-500 flex items-center justify-between h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="col-span-2 lg:col-span-1 w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-500 flex items-center justify-between h-[64px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
           >
             <div>
               <div className="text-xs font-bold text-slate-800 dark:text-slate-100">الاختبارات والتقييمات</div>
@@ -743,24 +743,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* 2. BOTTOM SYSTEM BAR (DISCIPLINE BAR & EXPORT) */}
-      <div className="bg-white/90 dark:bg-gradient-to-r dark:from-[#0f172a] dark:via-[#0b101d] dark:to-[#0f172a] p-2.5 rounded-2xl border border-purple-200 dark:border-slate-800 shadow-md flex flex-wrap items-center justify-between gap-3 shrink-0 mt-2">
+      <div className="bg-white/90 dark:bg-gradient-to-r dark:from-[#0f172a] dark:via-[#0b101d] dark:to-[#0f172a] p-2 sm:p-2.5 rounded-2xl border border-purple-200 dark:border-slate-800 shadow-md flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0 mt-2">
         
         {/* Export & Backup Pill Button */}
         <button 
           type="button"
           onClick={() => showToast('جاري تصدير نسخة احتياطية واسعة من النظام...', 'info')}
-          className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-600/25 border border-emerald-300 dark:border-emerald-500/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95 cursor-pointer shadow-sm"
+          className="flex items-center gap-1.5 sm:gap-2 bg-emerald-50 dark:bg-emerald-600/25 border border-emerald-300 dark:border-emerald-500/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all shrink-0 active:scale-95 cursor-pointer shadow-sm"
         >
           <Download className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
           <span>تصدير واسع للاحتياطي</span>
         </button>
 
         {/* General Discipline Progress Bar */}
-        <div className="flex-1 min-w-[200px] flex flex-col gap-1 px-2">
-          <div className="flex items-center justify-between text-[11px] font-bold">
+        <div className="flex-1 min-w-[160px] sm:min-w-[200px] flex flex-col gap-1 px-1 sm:px-2">
+          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold gap-1">
              <span className="text-cyan-700 dark:text-cyan-400">الانضباط العام: 98.2%</span>
-             <span className="text-amber-700 dark:text-amber-400">المقر الرئيسي: 65%</span>
-             <span className="text-purple-700 dark:text-blue-400">فرع بدر: 35%</span>
+             <span className="text-amber-700 dark:text-amber-400 hidden sm:inline">المقر الرئيسي: 65%</span>
+             <span className="text-purple-700 dark:text-blue-400 hidden sm:inline">فرع بدر: 35%</span>
           </div>
           <div className="h-2 bg-slate-100 dark:bg-slate-950 rounded-full w-full flex overflow-hidden border border-slate-200 dark:border-slate-800 shadow-inner">
              <div className="bg-purple-600 dark:bg-blue-500 h-full w-[35%]" />

@@ -5,8 +5,12 @@ coverage/
 .env*
 !.env.example
 
-# Runtime data backups
+# Runtime data backups & ephemeral caches
 data/backups/
+data/.session_secret
+data/attendance_archive.json
+data/pointTransactions_archive.json
+crash-log.txt
 *.backup.json
 
 # Temporary root scripts & patches

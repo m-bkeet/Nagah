@@ -300,6 +300,7 @@ const AppContent: React.FC = () => {
       <Suspense fallback={<ViewLoadingFallback />}>
         {standaloneView}
         <ToastContainer />
+        <PrintModal />
         <PwaUpdateToast />
       </Suspense>
     );

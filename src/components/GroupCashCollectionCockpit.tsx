@@ -33,7 +33,7 @@ import { api } from '../services/api';
 import { Trainee, Group, Payment, Course, Branch } from '../types';
 import { OfficialReceiptModal } from './OfficialReceiptModal';
 import { numberToArabicWords } from '../utils/numberToArabicWords';
-import { parseYearMonthKey, formatYearMonthName, getTraineeStartMonthKey } from '../utils/paymentUtils';
+import { parseYearMonthKey, formatYearMonthName, getTraineeStartMonthKey, getEndOfTargetMonthIso, resolveDisplayNextDueDate } from '../utils/paymentUtils';
 
 export interface GroupCashCollectionCockpitProps {
   onPaymentSuccess?: (payment: Payment, updatedTrainee?: Trainee) => void;
@@ -392,7 +392,9 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       isJoinedLater,
       joinMonthReadable,
       latestPayment: monthLatestPayment,
-      nextPaymentDueDate: t.nextPaymentDueDate
+      nextPaymentDueDate: monthLatestPayment
+        ? resolveDisplayNextDueDate(monthLatestPayment)
+        : (isPaidForTargetMonth ? getEndOfTargetMonthIso(targetQuickMonth) : t.nextPaymentDueDate)
     };
   };
 
@@ -493,13 +495,11 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     setPaymentMethod('cash');
 
     // Default target month = currently selected targetQuickMonth
-    setPaymentTargetMonth(targetQuickMonth || 'أكتوبر 2026');
+    const initialMonth = targetQuickMonth || now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+    setPaymentTargetMonth(initialMonth);
 
-    // Default next due date = Day 25 of next cycle
-    const dueYear = now.getFullYear();
-    const dueMonth = now.getMonth();
-    const calcNextDueDate = new Date(dueYear, dueMonth + 1, 25);
-    setNextDueDateInput(calcNextDueDate.toISOString().split('T')[0]);
+    // Default next due date = exact last day of the selected target month
+    setNextDueDateInput(getEndOfTargetMonthIso(initialMonth));
 
     setIsCollectionModalOpen(true);
   };
@@ -1554,41 +1554,69 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                   <input
                     type="text"
                     value={paymentTargetMonth}
-                    onChange={(e) => setPaymentTargetMonth(e.target.value)}
-                    placeholder="مثال: سبتمبر 2026"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPaymentTargetMonth(val);
+                      setNextDueDateInput(getEndOfTargetMonthIso(val));
+                    }}
+                    placeholder="مثال: نوفمبر 2026 أو فبراير 2027"
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
                   />
                   <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => {
-                        setPaymentTargetMonth('سبتمبر 2026 (شهر 9)');
-                        setNextDueDateInput('2026-10-25');
+                        const m = 'سبتمبر 2026';
+                        setPaymentTargetMonth(m);
+                        setNextDueDateInput(getEndOfTargetMonthIso(m));
                       }}
                       className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
                     >
-                      شهر 9 (سبتمبر)
+                      سبتمبر (30/9)
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setPaymentTargetMonth('أكتوبر 2026 (شهر 10)');
-                        setNextDueDateInput('2026-11-25');
+                        const m = 'أكتوبر 2026';
+                        setPaymentTargetMonth(m);
+                        setNextDueDateInput(getEndOfTargetMonthIso(m));
                       }}
                       className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
                     >
-                      شهر 10 (أكتوبر)
+                      أكتوبر (31/10)
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setPaymentTargetMonth('سبتمبر + أكتوبر 2026 (شهرين)');
-                        setPaymentAmount(400);
-                        setNextDueDateInput('2026-11-25');
+                        const m = 'نوفمبر 2026';
+                        setPaymentTargetMonth(m);
+                        setNextDueDateInput(getEndOfTargetMonthIso(m));
                       }}
-                      className="px-2 py-0.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 text-emerald-300 text-[10px] font-bold border border-emerald-700/60 cursor-pointer"
+                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
                     >
-                      شهرين 9 + 10 (400 ج.م)
+                      نوفمبر (30/11)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const m = 'ديسمبر 2026';
+                        setPaymentTargetMonth(m);
+                        setNextDueDateInput(getEndOfTargetMonthIso(m));
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
+                    >
+                      ديسمبر (31/12)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const m = 'فبراير 2027';
+                        setPaymentTargetMonth(m);
+                        setNextDueDateInput(getEndOfTargetMonthIso(m));
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
+                    >
+                      فبراير (28/2)
                     </button>
                   </div>
                 </div>

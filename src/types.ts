@@ -115,6 +115,15 @@ export interface Trainee {
   notes?: string;
   totalPoints: number; // النقاط
   points?: number; // Alias for totalPoints
+  starsCount?: number; // رصيد النجوم الرقمي المختصر (totalPoints / 10) لتخفيف الحجم
+  attendanceSummary?: {
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    total: number;
+    lastArchivedDate?: string;
+  };
   ranking?: number; // الترتيب
   photoUrl?: string;
   photoDriveFileId?: string;
@@ -126,6 +135,7 @@ export interface Trainee {
   siblingNames?: string[];
   portalPassword?: string;
   parentPortalPassword?: string;
+  englishTraineeName?: string;
   socialLinks?: {
     facebook?: string;
     twitter?: string;
@@ -357,6 +367,8 @@ export interface Payment {
   trainerCode?: string;
   courseId?: string;
   courseName?: string;
+  groupId?: string;
+  groupName?: string;
   branchId: string;
   amount: number;
   paymentMethod: PaymentMethod;
@@ -364,7 +376,15 @@ export interface Payment {
   receivedByUserName?: string;
   notes?: string;
   createdAt: string;
+  time?: string;
   targetMonth?: string; // e.g. "أغسطس 2026"
+  nextDueDate?: string;
+  paidMonths?: string[];
+  previousDebt?: number;
+  discountAmount?: number;
+  isExempt?: boolean;
+  parentPhone?: string;
+  traineePhone?: string;
   proofImageUrl?: string; // photo/screenshot of receipt uploaded by parent
   status?: 'approved' | 'pending' | 'rejected';
   rejectionReason?: string;
@@ -372,6 +392,9 @@ export interface Payment {
   submittedAt?: string;
   verifiedAt?: string;
   verifiedByUserName?: string;
+  collectedVia?: 'admin' | 'trainer_portal' | string;
+  collectedByTrainerId?: string;
+  collectedByTrainerName?: string;
 }
 
 export interface TrainerAttestation {
@@ -811,7 +834,7 @@ export interface VisualTemplateField {
 export interface CertificateTemplate {
   id: string;
   name: string;
-  theme: 'classic_gold' | 'modern_tech' | 'royal_emerald' | 'diamond_blue' | 'custom_uploaded';
+  theme: 'classic_gold' | 'modern_tech' | 'royal_emerald' | 'diamond_blue' | 'imperial_ruby' | 'andalusian_teal' | 'rose_blossom' | 'custom_uploaded' | string;
   bgImageUrl?: string;
   primaryColor?: string;
   accentColor?: string;
@@ -900,6 +923,8 @@ export interface SystemSettings {
   autoCodeLength?: number;
   gradePrefixes?: Record<string, string>;
   academicYear?: string;
+  adminPasscode?: string;
+  trainerPasscode?: string;
   rolePermissions?: RolePermissionConfig[];
 }
 
@@ -929,6 +954,8 @@ export interface CenterSettings {
   email?: string;
   address?: string;
   taxNumber?: string;
+  adminPasscode?: string;
+  trainerPasscode?: string;
   pointRules?: PointRule[];
   rolePermissions?: RolePermissionConfig[];
 }
@@ -1460,4 +1487,23 @@ export interface AIModelRouteConfig {
   fallbackModel: string;
   latencyMs?: number;
 }
+
+export interface HomeworkArchiveNote {
+  id: string;
+  traineeId: string;
+  traineeCode?: string;
+  traineeName?: string;
+  taskTitle: string;
+  courseName?: string;
+  grade?: number;
+  maxGrade?: number;
+  percentage?: number;
+  rating?: string;
+  stars?: number;
+  pointsAwarded?: number;
+  submittedAt: string;
+  archivedAt: string;
+  note: string;
+}
+
 

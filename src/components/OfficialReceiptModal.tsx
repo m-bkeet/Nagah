@@ -3,6 +3,7 @@ import { X, Printer, Download, Share2, CheckCircle2, ShieldCheck, Building2, Cal
 import { captureElementToCanvas } from '../utils/captureUtils';
 import { Payment } from '../types';
 import { numberToArabicWords } from '../utils/numberToArabicWords';
+import { resolveDisplayNextDueDate } from '../utils/paymentUtils';
 import { getPublicBaseUrl } from '../utils/urlHelper';
 import { api } from '../services/api';
 
@@ -43,6 +44,7 @@ interface OfficialReceiptModalProps {
     logoUrl?: string;
     vodafoneCash?: string;
   };
+  allowDelete?: boolean;
 }
 
 export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
@@ -65,18 +67,20 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
   isExempt,
   nextDueDate,
   paidMonths,
-  centerSettings
+  centerSettings,
+  allowDelete = true
 }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [isThermalMode, setIsThermalMode] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   if (!isOpen || !payment) return null;
 
   const displayName = payment.traineeName || studentName || traineeName || 'اسم الطالب غير محدد';
 
   const formatNextDueString = (dateStr?: string) => {
-    if (!dateStr) return 'مسدد حتى 25/10';
+    if (!dateStr) return 'مسدد لنهاية الشهر';
     if (dateStr.startsWith('مسدد حتى')) return dateStr;
     try {
       const parts = dateStr.split('-');
@@ -95,8 +99,13 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
   const displayBranch = branchName || 'الفرع الرئيسي';
   const displayGroupName = payment.groupName || groupName || '';
   const amountWords = numberToArabicWords(payment.amount);
-  const targetMonthStr = payment.targetMonth || 'أكتوبر 2026';
-  const displayNextDueDate = payment.nextDueDate || nextDueDate;
+  const targetMonthStr = payment.targetMonth || 'الشهر الحالي';
+  const displayNextDueDate = resolveDisplayNextDueDate({
+    nextDueDate: payment.nextDueDate || nextDueDate,
+    targetMonth: payment.targetMonth,
+    paidMonths: payment.paidMonths || paidMonths,
+    date: payment.date
+  });
   const displayPreviousDebt = payment.previousDebt !== undefined ? payment.previousDebt : previousDebt;
   const displayDiscount = payment.discountAmount !== undefined ? payment.discountAmount : discountAmount;
   const displayTime = payment.time || new Date(payment.createdAt || Date.now()).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -214,13 +223,14 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
       (displayDiscount && displayDiscount > 0 ? `🏷️ *الخصم المطبق:* ${displayDiscount} ج.م\n` : '') +
       (displayNextDueDate ? `🟢 *مسدد حتى تاريخ:* ${displayNextDueDate}\n` : '') +
       (displayPreviousDebt && displayPreviousDebt > 0 ? `⚠️ *المديونية المتبقية:* ${displayPreviousDebt} ج.م\n` : `✅ *حالة المديونية:* لا توجد مديونية سابقة\n`) +
-      `💳 *طريقة السداد:* ${getMethodLabel(payment.paymentMethod)}\n` +
-      `📆 *تاريخ ووقت التحصيل:* ${payment.date} - ${displayTime}\n` +
-      `🛡️ *حالة السند:* معتمد وموثق بالسحابة والخزينة المركزية\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `🔍 *رابط التحقق الإلكتروني المباشر:*\n${verifyUrl}\n\n` +
-      `📁 *ملاحظة:* تم حفظ السند وأرشفته إلكترونياً على سحابة المركز.\n` +
-      `شكراً لثقتكم بنا! 🌟`;
+        `💳 *طريقة السداد:* ${getMethodLabel(payment.paymentMethod)}\n` +
+        (payment.receivedByUserName ? `✍️ *المحصل / المستلم:* ${payment.receivedByUserName}\n` : '') +
+        `📆 *تاريخ ووقت التحصيل:* ${payment.date} - ${displayTime}\n` +
+        `🛡️ *حالة السند:* معتمد وموثق بالسحابة والخزينة المركزية\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `🔍 *رابط التحقق الإلكتروني المباشر:*\n${verifyUrl}\n\n` +
+        `📁 *ملاحظة:* تم حفظ السند وأرشفته إلكترونياً على سحابة المركز.\n` +
+        `شكراً لثقتكم بنا! 🌟`;
 
     let url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     if (formattedWhatsAppPhone) {
@@ -236,8 +246,6 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   };
-
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const handleDeleteReceipt = async () => {
     if (!payment?.id) return;
@@ -319,15 +327,17 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
               <Share2 className="w-3.5 h-3.5" />
               <span>واتساب {formattedWhatsAppPhone ? `📱` : ''}</span>
             </button>
-            <button
-              onClick={handleDeleteReceipt}
-              disabled={isDeleting}
-              className="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/40 text-xs font-bold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
-              title="إلغاء وحذف هذا السند وإعادة ضبط حساب الطالب كغير مسدد"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-              <span>حذف السند 🗑️</span>
-            </button>
+            {allowDelete && (
+              <button
+                onClick={handleDeleteReceipt}
+                disabled={isDeleting}
+                className="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/40 text-xs font-bold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                title="إلغاء وحذف هذا السند وإعادة ضبط حساب الطالب كغير مسدد"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                <span>حذف السند 🗑️</span>
+              </button>
+            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer"
@@ -396,8 +406,8 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
                 </div>
                 {displayNextDueDate && (
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400 print:text-black font-bold">
-                    <span>مسدد حتى:</span>
-                    <span className="dir-ltr">{displayNextDueDate}</span>
+                    <span>حالة الاستحقاق:</span>
+                    <span className="dir-ltr">{formatNextDueString(displayNextDueDate)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-black text-sm text-emerald-700 dark:text-emerald-400 print:text-black pt-1 border-t border-slate-200 dark:border-slate-700">
@@ -484,6 +494,12 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
                   <div>
                     <span className="text-[10px] text-slate-500 dark:text-slate-400 print:text-slate-500 font-bold block mb-0.5">كود المحاضر:</span>
                     <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 print:text-indigo-800">{displayTrainerCode} {displayTrainerName ? `(${displayTrainerName})` : ''}</span>
+                  </div>
+                )}
+                {payment.receivedByUserName && (
+                  <div>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 print:text-slate-500 font-bold block mb-0.5">جهة / مسؤول التحصيل:</span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400 print:text-emerald-800">{payment.receivedByUserName}</span>
                   </div>
                 )}
               </div>

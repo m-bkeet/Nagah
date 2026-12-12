@@ -75,6 +75,14 @@ import { ExamQuestionsEditorModal } from '../components/ExamQuestionsEditorModal
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
+import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
+import {
+  buildA4CertificateStandaloneHtml,
+  printBatchCertificatesAsA4Pdf,
+  CERTIFICATE_LIGHT_THEMES,
+  CertificateThemeId
+} from '../utils/certificatePrintHelper';
+import { getResolvedTraineePhoto, getEffectiveCenterLogo } from '../utils/centerLogo';
 import {
   pickLaptopDirectory,
   saveLocalSessionData,
@@ -83,11 +91,24 @@ import {
   LaptopStorageStatus
 } from '../services/laptopLocalStorage';
 
-interface InteractiveSessionsViewProps {
-  initialTab?: 'activities' | 'roster' | 'recap' | 'calendar' | 'exams';
+export interface InteractiveSessionsTrainerScope {
+  trainer: Trainer;
+  groups: Group[];
+  courses: Course[];
+  trainees: Trainee[];
+  onRefreshData?: () => void;
+  onOpenAddStudent?: (defaultGroupId?: string) => void;
 }
 
-export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = ({ initialTab = 'roster' }) => {
+interface InteractiveSessionsViewProps {
+  initialTab?: 'activities' | 'roster' | 'recap' | 'calendar' | 'exams';
+  trainerScope?: InteractiveSessionsTrainerScope;
+}
+
+export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = ({
+  initialTab = 'roster',
+  trainerScope
+}) => {
   const { 
     activeBranchId, 
     branches, 
@@ -98,12 +119,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     groups: ctxGroups,
     courses: ctxCourses,
     trainees: ctxTrainees,
+    settings,
     setTrainees: setCtxTrainees,
     refreshCoreData,
     addPointsOptimistic,
     isTrainerLabActive,
     toggleTrainerLabSession
   } = useCenter();
+  const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [isFortuneWheelOpen, setIsFortuneWheelOpen] = useState(false);
   const [isAllInOneModalOpen, setIsAllInOneModalOpen] = useState(false);
@@ -113,31 +136,59 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   // Main Active Tab
   const [activeTab, setActiveTab] = useState<'activities' | 'roster' | 'recap' | 'calendar' | 'exams'>(initialTab);
 
-  // Center Data - Initialized from unified context for 0ms instant display
-  const [trainers, setTrainers] = useState<Trainer[]>(() => ctxTrainers || []);
-  const [groups, setGroups] = useState<Group[]>(() => ctxGroups || []);
-  const [courses, setCourses] = useState<Course[]>(() => ctxCourses || []);
-  const [trainees, setTrainees] = useState<Trainee[]>(() => ctxTrainees || []);
-  const [isLoading, setIsLoading] = useState<boolean>(() => !ctxGroups || ctxGroups.length === 0);
+  const isTrainerScoped = Boolean(trainerScope?.trainer);
+  const scopedTrainer = trainerScope?.trainer;
+  const scopedGroups = trainerScope?.groups;
+  const scopedCourses = trainerScope?.courses;
+  const scopedTrainees = trainerScope?.trainees;
+  const onRefreshTrainerDataRef = useRef(trainerScope?.onRefreshData);
+  onRefreshTrainerDataRef.current = trainerScope?.onRefreshData;
+
+  // Center Data - Initialized strictly from trainerScope when in Trainer Portal, else from unified context
+  const [trainers, setTrainers] = useState<Trainer[]>(() =>
+    scopedTrainer ? [scopedTrainer] : (ctxTrainers || [])
+  );
+  const [groups, setGroups] = useState<Group[]>(() =>
+    trainerScope ? (scopedGroups || []) : (ctxGroups || [])
+  );
+  const [courses, setCourses] = useState<Course[]>(() =>
+    trainerScope ? (scopedCourses || []) : (ctxCourses || [])
+  );
+  const [trainees, setTrainees] = useState<Trainee[]>(() =>
+    trainerScope ? (scopedTrainees || []) : (ctxTrainees || [])
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(() =>
+    trainerScope ? false : (!ctxGroups || ctxGroups.length === 0)
+  );
 
   useEffect(() => {
-    if (ctxTrainers && ctxTrainers.length > 0) setTrainers(ctxTrainers);
-  }, [ctxTrainers]);
+    if (scopedTrainer) {
+      setTrainers([scopedTrainer]);
+      setGroups(scopedGroups || []);
+      setCourses(scopedCourses || []);
+      setTrainees(scopedTrainees || []);
+      setIsLoading(false);
+    }
+  }, [scopedTrainer, scopedGroups, scopedCourses, scopedTrainees]);
 
   useEffect(() => {
-    if (ctxGroups && ctxGroups.length > 0) {
+    if (!isTrainerScoped && ctxTrainers && ctxTrainers.length > 0) setTrainers(ctxTrainers);
+  }, [isTrainerScoped, ctxTrainers]);
+
+  useEffect(() => {
+    if (!isTrainerScoped && ctxGroups && ctxGroups.length > 0) {
       setGroups(ctxGroups);
       setIsLoading(false);
     }
-  }, [ctxGroups]);
+  }, [isTrainerScoped, ctxGroups]);
 
   useEffect(() => {
-    if (ctxCourses && ctxCourses.length > 0) setCourses(ctxCourses);
-  }, [ctxCourses]);
+    if (!isTrainerScoped && ctxCourses && ctxCourses.length > 0) setCourses(ctxCourses);
+  }, [isTrainerScoped, ctxCourses]);
 
   useEffect(() => {
-    if (ctxTrainees && ctxTrainees.length > 0) setTrainees(ctxTrainees);
-  }, [ctxTrainees]);
+    if (!isTrainerScoped && ctxTrainees && ctxTrainees.length > 0) setTrainees(ctxTrainees);
+  }, [isTrainerScoped, ctxTrainees]);
 
   // Selected Group for the session
   const [selectedGroupId, setSelectedGroupId] = useState<string>('auto');
@@ -237,9 +288,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (st) setLaptopStatus(st);
   }, []);
 
-  // Load Initial Data (Always refreshes trainees & lab devices so newly registered or lab-logged-in students appear immediately)
+  // Load Initial Data (Strictly honors trainerScope when embedded in Trainer Portal without causing parent refetch loops)
   const loadData = useCallback(async () => {
     try {
+      if (isTrainerScoped) {
+        const [schedRes] = await Promise.all([
+          api.getLabSchedules().catch(() => []),
+          loadDevices(),
+          refreshLaptopStatus()
+        ]);
+        if (Array.isArray(schedRes)) setLabSchedules(schedRes);
+        return;
+      }
+
       if (!ctxGroups || ctxGroups.length === 0) {
         setIsLoading(true);
         const [trainersData, groupsData, coursesData, traineesData] = await Promise.all([
@@ -271,20 +332,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } finally {
       setIsLoading(false);
     }
-  }, [ctxGroups, loadDevices, refreshLaptopStatus]);
+  }, [isTrainerScoped, ctxGroups, loadDevices, refreshLaptopStatus]);
 
   const getStaffAuthHeaders = useCallback((withJson = false): Record<string, string> => {
-    const token =
-      typeof window !== 'undefined'
-        ? sessionStorage.getItem('success_v7_token') ||
-          localStorage.getItem('success_v7_token') ||
-          localStorage.getItem('token')
-        : null;
+    let token: string | null = null;
+    if (typeof window !== 'undefined') {
+      const trainerToken =
+        sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token');
+      const staffToken =
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('token');
+      token = isTrainerScoped && trainerToken ? trainerToken : (staffToken || trainerToken);
+    }
     return {
       ...(withJson ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     };
-  }, []);
+  }, [isTrainerScoped]);
 
   // Poll current active Question & External Activity from Server (authenticated as staff via signed Bearer token)
   const fetchActiveLabState = useCallback(async () => {
@@ -309,7 +375,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } catch (e) {
       // silent
     }
-  }, []);
+  }, [getStaffAuthHeaders]);
 
   useEffect(() => {
     loadData();
@@ -323,17 +389,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     };
 
     const handleTraineeMutated = () => {
-      api.getTrainees().then((fresh) => {
-        if (Array.isArray(fresh) && fresh.length > 0) setTrainees(fresh);
-      }).catch(() => {});
+      if (isTrainerScoped) {
+        onRefreshTrainerDataRef.current?.();
+      } else {
+        api.getTrainees().then((fresh) => {
+          if (Array.isArray(fresh) && fresh.length > 0) setTrainees(fresh);
+        }).catch(() => {});
+      }
       loadDevices();
     };
 
-    // Lightweight zero-quota local RAM poll every 15s while visible so students logging into Lab PCs appear live
+    // Lightweight zero-quota local RAM poll every 20s while visible so students logging into Lab PCs appear live
     const labPollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       loadDevices();
-    }, 15000);
+    }, 20000);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -343,18 +413,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('nagah_trainee_mutated', handleTraineeMutated);
     };
-  }, [loadData, loadDevices, fetchActiveLabState, refreshKey]);
+  }, [loadData, loadDevices, fetchActiveLabState, refreshKey, isTrainerScoped]);
 
-  // Available groups for active branch
+  // Available groups (all assigned trainer groups when scoped, otherwise active branch)
   const branchGroups = useMemo(() => {
-    if (!activeBranchId || activeBranchId === 'all') return groups;
+    if (isTrainerScoped || !activeBranchId || activeBranchId === 'all') return groups;
     return groups.filter(g => g.branchId === activeBranchId);
-  }, [groups, activeBranchId]);
+  }, [isTrainerScoped, groups, activeBranchId]);
 
   // Smart schedule match for current day & time
   const scheduleMatch = useMemo(
-    () => findScheduledGroupForNow(groups, labSchedules, activeBranchId),
-    [groups, labSchedules, activeBranchId]
+    () => findScheduledGroupForNow(groups, labSchedules, isTrainerScoped ? 'all' : activeBranchId),
+    [groups, labSchedules, activeBranchId, isTrainerScoped]
   );
 
   // Current active group
@@ -396,8 +466,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     );
   }, [devices]);
 
-  // Trainees of active group + any student actively logged in on a Lab PC right now (so online lab students are never hidden)
+  // Trainees of active group + any student actively logged in on a Lab PC right now (strictly scoped in Trainer Portal)
   const currentGroupTrainees = useMemo(() => {
+    if (isTrainerScoped) {
+      if (selectedGroupId === 'all_branch' || !effectiveGroup) {
+        return trainees;
+      }
+      return trainees.filter(t => {
+        const gId = t.groupId || (t as any).currentGroupId;
+        return gId === effectiveGroup.id || (Array.isArray(effectiveGroup.traineeIds) && effectiveGroup.traineeIds.includes(t.id));
+      });
+    }
     if (selectedGroupId === 'all_branch') {
       return trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId);
     }
@@ -411,7 +490,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       return inGroup || isOnlineInLab;
     });
     return matched;
-  }, [trainees, effectiveGroup, selectedGroupId, activeBranchId, getOnlineDeviceForTrainee]);
+  }, [isTrainerScoped, trainees, effectiveGroup, selectedGroupId, activeBranchId, getOnlineDeviceForTrainee]);
 
   // Attendance map and database records initialization (plus local session grades)
   const loadGroupAttendanceRecords = useCallback(async (groupId: string, dateStr: string) => {
@@ -733,7 +812,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
   const handleRenewLaptopStorageInline = async () => {
     try {
-      const backupData = await api.getBackupData().catch(() => null);
+      const backupData = isTrainerScoped
+        ? { trainers, groups, courses, trainees, exportedAt: new Date().toISOString() }
+        : await api.getBackupData().catch(() => null);
       const res = await renewLaptopStorage(backupData);
       await refreshLaptopStatus();
       showToast(
@@ -792,7 +873,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             return u ? { ...t, totalPoints: u.totalPoints, points: u.points } : t;
           });
         setTrainees(updateTraineeArray);
-        if (setCtxTrainees) setCtxTrainees(updateTraineeArray);
+        if (!isTrainerScoped && setCtxTrainees) setCtxTrainees(updateTraineeArray);
       }
 
       // Persist snapshot locally on laptop (IndexedDB + user folder if authorized)
@@ -816,7 +897,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       api.flushPendingSync().catch(() => {});
 
       window.dispatchEvent(new CustomEvent('nagah_attendance_updated'));
-      if (refreshCoreData) {
+      if (isTrainerScoped) {
+        onRefreshTrainerDataRef.current?.();
+      } else if (refreshCoreData) {
         refreshCoreData();
       }
 
@@ -1087,7 +1170,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     }
 
     try {
-      if (addPointsOptimistic) {
+      if (!isTrainerScoped && addPointsOptimistic) {
         await addPointsOptimistic([trainee.id], pVal, reason || 'تفاعل وتميز بالحصة التدريبية');
       } else {
         await api.addPoints({
@@ -1099,6 +1182,54 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } catch (err: any) {
       console.warn('Point award sync error:', err);
     }
+  };
+
+  // 1-Click Issue Lecture Excellence Certificate for Any Specific Student in the Session
+  const handleOpenStudentLectureCert = (trainee: Trainee) => {
+    const activeGroup =
+      groups.find(g => g.id === (trainee.groupId || (trainee as any).currentGroupId)) ||
+      effectiveGroup;
+    const activeCourse =
+      courses.find(c => c.id === (activeGroup?.courseId || trainee.courseId || trainee.courseIds?.[0]));
+    const assignedGroupTrainerIds = Array.from(
+      new Set([
+        ...(Array.isArray(activeGroup?.trainerIds) ? activeGroup.trainerIds : []),
+        ...(activeGroup?.trainerId ? [activeGroup.trainerId] : [])
+      ].filter(Boolean))
+    );
+    const assignedTrainer =
+      assignedGroupTrainerIds.map(id => trainers.find(tr => tr.id === id)).find(Boolean) ||
+      trainers.find(tr => tr.id === activeCourse?.trainerId) ||
+      trainerScope?.trainer;
+
+    const currentPts = Number(trainee.totalPoints !== undefined ? trainee.totalPoints : (trainee.points || 0));
+    const currentGrade = sessionGradesMap[trainee.id];
+    const hasGrade = currentGrade !== undefined && currentGrade !== '' && !isNaN(Number(currentGrade));
+    const sessionDesc = hasGrade
+      ? `محاضرة ${activeGroup?.name || activeCourse?.name || 'التدريب العملي'} (درجة التطبيق: ${currentGrade}/${sessionMaxScore})`
+      : `محاضرة ${activeGroup?.name || activeCourse?.name || 'التدريب التفاعلي والعملي'}`;
+
+    setExamCertInitialData({
+      traineeId: trainee.id,
+      traineeName: trainee.fullName || (trainee as any).name,
+      traineeCode: trainee.code,
+      traineePhoto: getResolvedTraineePhoto(trainee) || trainee.photoUrl,
+      traineePhone: trainee.phone || trainee.parentPhone,
+      courseId: activeCourse?.id || trainee.courseId,
+      courseName: activeCourse?.name || activeCourse?.title || activeGroup?.name || 'الدورة التدريبية',
+      groupId: activeGroup?.id,
+      groupName: activeGroup?.name || '',
+      whatsappGroupLink: activeGroup?.whatsappGroupLink || (activeGroup as any)?.whatsappLink,
+      lectureTitle: sessionDesc,
+      lectureDate: selectedDate || new Date().toISOString().split('T')[0],
+      awardTitle: 'شهادة تفوق وتميز في المحاضرة 🏅',
+      awardTitleEn: 'Certificate of Excellence & Distinction in the Lecture',
+      points: currentPts > 0 ? Math.min(50, Math.max(15, currentPts)) : 25,
+      stars: 5,
+      trainerName: assignedTrainer?.name || activeCourse?.trainerName || 'المحاضر المشرف',
+      hallName: activeGroup?.hallName || (activeGroup as any)?.roomName || 'معمل الحاسب والذكاء الاصطناعي'
+    });
+    setIsExamCertModalOpen(true);
   };
 
   // Mass Points to All Present
@@ -1123,7 +1254,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
 
     setTrainees(updateMassFn);
-    if (setCtxTrainees) {
+    if (!isTrainerScoped && setCtxTrainees) {
       setCtxTrainees(updateMassFn);
     }
 
@@ -1136,7 +1267,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     });
 
     try {
-      if (addPointsOptimistic) {
+      if (!isTrainerScoped && addPointsOptimistic) {
         await addPointsOptimistic(ids, pointsToAdd, 'مكافأة جماعية لتفاعل وتميز الحصة');
       } else {
         await api.addPoints({
@@ -1370,15 +1501,33 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const loadExamsList = useCallback(async () => {
     setIsLoadingExams(true);
     try {
-      const list = await api.getExams(activeBranchId && activeBranchId !== 'all' ? { branchId: activeBranchId } : undefined);
+      const list = await api.getExams(
+        !isTrainerScoped && activeBranchId && activeBranchId !== 'all'
+          ? { branchId: activeBranchId }
+          : undefined
+      );
       const safe = Array.isArray(list) ? list : [];
-      setExamsList(safe);
+      if (isTrainerScoped && scopedTrainer) {
+        const myGroupIds = new Set((scopedGroups || []).map(g => g.id));
+        const myCourseIds = new Set((scopedCourses || []).map(c => c.id));
+        const myTrainerId = scopedTrainer.id;
+        setExamsList(
+          safe.filter(
+            (ex) =>
+              ex.trainerId === myTrainerId ||
+              (ex.groupId && myGroupIds.has(ex.groupId)) ||
+              (ex.courseId && myCourseIds.has(ex.courseId))
+          )
+        );
+      } else {
+        setExamsList(safe);
+      }
     } catch (e) {
       console.warn('Error loading exams list:', e);
     } finally {
       setIsLoadingExams(false);
     }
-  }, [activeBranchId]);
+  }, [activeBranchId, isTrainerScoped, scopedTrainer, scopedGroups, scopedCourses]);
 
   const loadSelectedExamResults = useCallback(async (examId: string) => {
     if (!examId) {
@@ -1529,12 +1678,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     let sumScores = 0;
     let highest = 0;
 
-    examRosterRows.forEach(({ trainee }) => {
+    examRosterRows.forEach(({ trainee, savedResult }) => {
       const d = inlineDraftScores[trainee.id];
-      if (!d) return;
-      if (d.attendanceStatus === 'absent') return;
-      const num = Number(d.score);
-      if (d.score !== '' && !isNaN(num)) {
+      if (d?.attendanceStatus === 'absent') return;
+      const rawScoreStr = d && d.score !== '' ? String(d.score).trim() : (
+        savedResult && savedResult.attendanceStatus !== 'absent' && savedResult.score !== undefined && savedResult.score !== null
+          ? String(savedResult.score).trim()
+          : ''
+      );
+      const num = Number(rawScoreStr);
+      if (rawScoreStr !== '' && !isNaN(num)) {
         gradedItems.push({ traineeId: trainee.id, score: num });
         sumScores += num;
         if (num > highest) highest = num;
@@ -1542,15 +1695,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     });
 
-    const sorted = [...gradedItems].sort((a, b) => b.score - a.score);
-    const rankMap: Record<string, number> = {};
-    sorted.forEach((item, idx) => {
-      if (idx > 0 && item.score === sorted[idx - 1].score) {
-        rankMap[item.traineeId] = rankMap[sorted[idx - 1].traineeId];
-      } else {
-        rankMap[item.traineeId] = idx + 1;
-      }
-    });
+    const { rankMap } = assignTraineeExamRanks(gradedItems);
 
     return {
       total: examRosterRows.length,
@@ -1625,13 +1770,121 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         totalMarks
       });
       await loadSelectedExamResults(selectedExamObj.id);
-      if (refreshCoreData) refreshCoreData();
+      if (isTrainerScoped) {
+        onRefreshTrainerDataRef.current?.();
+      } else if (refreshCoreData) {
+        refreshCoreData();
+      }
       audioService.playStarSuccess();
-      showToast(`تم حفظ ومزامنة درجات ${payloadResults.length} متدرب في "${selectedExamObj.title}" بنجاح! يمكنكم استكمال باقي المجموعة بأي وقت ✅`, 'success');
+      showToast(`تم حفظ ومزامنة درجات ${payloadResults.length} متدرب في "${selectedExamObj.title}" بنجاح! يمكنك طباعة شهادات الأوائل الآن 🖨️✅`, 'success');
     } catch (err: any) {
       showToast(err?.message || 'حدث خطأ أثناء حفظ الدرجات', 'error');
     } finally {
       setIsSavingInlineGrades(false);
+    }
+  };
+
+  const handleBatchPrintInlineExamCertificates = (mode: 'top_only' | 'top_three' | 'all_passed') => {
+    if (!selectedExamObj) return;
+    const totalMarks = Number(selectedExamObj.totalMarks) || 100;
+    const passingMarks = Number(selectedExamObj.passingMarks) || Math.ceil(totalMarks * 0.5);
+
+    const eligible = examRosterRows.filter(({ trainee, savedResult }) => {
+      const draft = inlineDraftScores[trainee.id];
+      if (draft?.attendanceStatus === 'absent') return false;
+      const rawScoreStr = draft && draft.score !== ''
+        ? String(draft.score).trim()
+        : (savedResult && savedResult.attendanceStatus !== 'absent' && savedResult.score !== undefined && savedResult.score !== null ? String(savedResult.score).trim() : '');
+      const sc = Number(rawScoreStr);
+      if (rawScoreStr === '' || isNaN(sc) || sc <= 0 || sc < passingMarks) return false;
+      const rank = examStatsAndRanks.rankMap[trainee.id] || 999;
+      if (mode === 'top_only') return rank === 1 || (examStatsAndRanks.highest > 0 && sc === examStatsAndRanks.highest);
+      if (mode === 'top_three') return rank <= 3;
+      return true;
+    });
+
+    if (eligible.length === 0) {
+      showToast('لا توجد درجات مرصودة لطلاب ناجحين أو أوائل للطباعة حالياً', 'warning');
+      return;
+    }
+
+    const logoUrl = getEffectiveCenterLogo(settings?.logoUrl);
+    const certsHtml = eligible.map(({ trainee, savedResult }, idx) => {
+      const draft = inlineDraftScores[trainee.id];
+      const rawScoreStr = draft && draft.score !== '' ? draft.score : String(savedResult?.score ?? totalMarks);
+      const sc = Number(rawScoreStr) || 0;
+      const rank = examStatsAndRanks.rankMap[trainee.id] || 1;
+      const gObj = groups.find((g) => g.id === (trainee.groupId || selectedExamObj.groupId || effectiveGroup?.id));
+      const cObj = courses.find((c) => c.id === (trainee.courseId || selectedExamObj.courseId || gObj?.courseId));
+      const trObj = trainers.find((tr) => tr.id === (cObj?.trainerId || gObj?.trainerId || selectedExamObj.trainerId));
+      const cName = cObj?.name || selectedExamObj.courseName || 'الدورة التدريبية';
+
+      const wording = buildExamCertificateText({
+        examTitle: selectedExamObj.title,
+        score: sc,
+        totalMarks,
+        rank,
+        courseName: cName
+      });
+      const serialNumber = `${cObj?.code || 'ICT'}-${trainee.code || `C${idx + 1}`}-C${rank}`;
+
+      api.createCertificate({
+        certificateNumber: serialNumber,
+        serialNumber,
+        traineeId: trainee.id,
+        traineeCode: trainee.code,
+        traineeName: trainee.fullName || trainee.name,
+        courseId: cObj?.id || selectedExamObj.courseId,
+        courseName: cName,
+        groupId: gObj?.id || '',
+        groupName: gObj?.name || '',
+        branchId: trainee.branchId || activeBranchId || 'branch-1',
+        issueDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
+        grade: `${wording.awardTitle} (${sc}/${totalMarks})`,
+        awardTitle: wording.awardTitle,
+        customPraise: wording.customPraise,
+        certificateText: wording.customPraise,
+        lectureTitle: `${selectedExamObj.title} (${sc}/${totalMarks})`,
+        pointsEarned: wording.points,
+        starsCount: wording.stars,
+        trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
+        managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+        certificateTitle: rank === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+        type: rank === 1 ? 'excellence' : 'appreciation',
+        templateTheme: batchCertTheme,
+        qrPayload: serialNumber
+      }).catch(() => {});
+
+      return buildA4CertificateStandaloneHtml({
+        id: `inline-batch-${trainee.id}`,
+        certificateTitle: rank === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+        type: rank === 1 ? 'excellence' : 'appreciation',
+        traineeName: trainee.fullName || trainee.name,
+        traineeCode: trainee.code,
+        traineePhoto: getResolvedTraineePhoto(trainee) || trainee.photoUrl || '',
+        courseName: cName,
+        groupName: gObj?.name || '',
+        grade: `${wording.awardTitle} (${sc}/${totalMarks})`,
+        awardTitle: wording.awardTitle,
+        customPraise: wording.customPraise,
+        lectureTitle: `${selectedExamObj.title} (${sc}/${totalMarks})`,
+        issueDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
+        serialNumber,
+        trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
+        managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+        logoUrl,
+        signatureImageUrl: settings?.signatureImageUrl,
+        trainerSignatureUrl: settings?.trainerSignatureUrl,
+        templateTheme: batchCertTheme,
+        pointsEarned: wording.points,
+        starsCount: wording.stars
+      });
+    });
+
+    const modeLabel = mode === 'top_only' ? 'الأوائل' : mode === 'top_three' ? 'الثلاثة_الأوائل' : 'الناجحين';
+    if (printBatchCertificatesAsA4Pdf(certsHtml, `شهادات_${modeLabel}_${selectedExamObj.title}`)) {
+      showToast(`تم تجهيز ملف PDF موحد لطباعة ${eligible.length} شهادة دفعة واحدة (A4)! 🖨️🥇`, 'success');
+      audioService.playClapping(2);
     }
   };
 
@@ -1833,7 +2086,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           {/* Lab Open / Lock Master Switch */}
           <button
             type="button"
-            onClick={() => toggleTrainerLabSession(activeBranchId, 'المحاضر المشرف', !isTrainerLabActive)}
+            onClick={() =>
+              toggleTrainerLabSession(
+                trainerScope?.trainer.branchId || activeBranchId,
+                trainerScope?.trainer.name || 'المحاضر المشرف',
+                !isTrainerLabActive
+              )
+            }
             className={`px-4 py-2.5 font-black text-xs sm:text-sm rounded-2xl flex items-center gap-2 transition-all active:scale-95 cursor-pointer border shadow-sm whitespace-nowrap ${
               isTrainerLabActive
                 ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40'
@@ -1844,6 +2103,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <span className={`w-2.5 h-2.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-white'}`} />
             <span>{isTrainerLabActive ? 'المعمل مفتوح 🟢' : 'افتح المعمل الآن 🔓'}</span>
           </button>
+
+          {/* Add Student directly inside Trainer Scope */}
+          {isTrainerScoped && trainerScope?.onOpenAddStudent && (
+            <button
+              type="button"
+              onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
+              className="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs sm:text-sm rounded-2xl flex items-center gap-1.5 shadow-lg shadow-indigo-600/25 transition-all active:scale-95 cursor-pointer border border-indigo-400/50 whitespace-nowrap"
+              title="تسجيل طالب جديد وإصدار كود رسمي له ضمن مجموعاتك"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>+ إضافة طالب جديد</span>
+            </button>
+          )}
 
           {/* Reset Session Button */}
           <button
@@ -1947,7 +2219,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 <option value="auto">
                   تلقائي ذكي (حسب اليوم والساعة الآن{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''})
                 </option>
-                <option value="all_branch">جميع طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length} طالب مسجل)</option>
+                {isTrainerScoped ? (
+                  <option value="all_branch">جميع طلاب مجموعاتك ({trainees.length} طالب)</option>
+                ) : (
+                  <option value="all_branch">جميع طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length} طالب مسجل)</option>
+                )}
                 {branchGroups.map(g => {
                   const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
                   const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
@@ -2477,6 +2753,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 <UserPlus className="w-4 h-4" />
                 <span>تسجيل يدوي / استثنائي ✍️</span>
               </button>
+
+              {isTrainerScoped && trainerScope?.onOpenAddStudent && (
+                <button
+                  type="button"
+                  onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer border border-indigo-500"
+                  title="إضافة طالب جديد وتوليد كود رسمي له ضمن مجموعاتك"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>+ إضافة طالب للمجموعة</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2918,18 +3206,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 </div>
                               </td>
                               <td className="p-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedHistoryStudentId(trainee.id);
-                                    setRosterSubTab('student_history');
-                                  }}
-                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1 mx-auto cursor-pointer"
-                                  title="عرض جميع أيام وتواريخ حضور الطالب"
-                                >
-                                  <History className="w-3.5 h-3.5 text-indigo-600" />
-                                  <span>سجل الأيام</span>
-                                </button>
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenStudentLectureCert(trainee)}
+                                    className="px-2.5 py-1 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95"
+                                    title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
+                                  >
+                                    <Award className="w-3.5 h-3.5" />
+                                    <span>شهادة تفوق</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedHistoryStudentId(trainee.id);
+                                      setRosterSubTab('student_history');
+                                    }}
+                                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer"
+                                    title="عرض جميع أيام وتواريخ حضور الطالب"
+                                  >
+                                    <History className="w-3.5 h-3.5 text-indigo-600" />
+                                    <span>سجل الأيام</span>
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3156,6 +3455,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               >
                                 -2
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenStudentLectureCert(trainee)}
+                                className="px-2 py-1 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-slate-950 rounded-lg text-[11px] font-black shadow-xs transition-all active:scale-90 cursor-pointer flex items-center gap-1 border border-amber-500/50"
+                                title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
+                              >
+                                <Award className="w-3 h-3" />
+                                <span>شهادة تفوق</span>
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -3367,6 +3675,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <LectureRecapManager
             mode="trainer_admin"
             currentGradeLevel={selectedGroupId !== 'auto' ? branchGroups.find(g => g.id === selectedGroupId)?.name : undefined}
+            scopedGroups={isTrainerScoped ? groups : undefined}
+            scopedCourses={isTrainerScoped ? courses : undefined}
+            defaultTrainerId={trainerScope?.trainer.id}
+            defaultTrainerName={trainerScope?.trainer.name}
           />
         </div>
       )}
@@ -3377,6 +3689,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <AcademicCalendarAndExamsWidget
             courses={courses}
             groups={groups}
+            trainerId={trainerScope?.trainer.id}
             onOpenCurriculumPlan={() => setShowCurriculumPlanModal(true)}
           />
         </div>
@@ -3747,6 +4060,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                       <button
                         type="button"
+                        onClick={() => handleBatchPrintInlineExamCertificates('top_only')}
+                        className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm"
+                        title="طباعة شهادات الأوائل في ملف PDF واحد"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>🖨️ طباعة شهادات الأوائل (PDF)</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={handlePrintSelectedExamSheet}
                         className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer mr-auto shadow-sm"
                       >
@@ -3980,24 +4303,34 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             const cObj = courses.find((c) => c.id === (trainee.courseId || selectedExamObj.courseId || gObj?.courseId));
                                             const trObj = trainers.find((tr) => tr.id === (gObj?.trainerId || selectedExamObj.trainerId));
                                             const currentScore = Number(draft.score) || savedResult?.score || totalMarks;
+                                            const cName = cObj?.name || selectedExamObj.courseName || 'الدورة التدريبية';
+                                            const effectiveRank =
+                                              currentScore >= totalMarks || (examStatsAndRanks.highest > 0 && currentScore === examStatsAndRanks.highest)
+                                                ? 1
+                                                : rank;
+                                            const wording = buildExamCertificateText({
+                                              examTitle: selectedExamObj.title,
+                                              score: currentScore,
+                                              totalMarks,
+                                              rank: effectiveRank,
+                                              courseName: cName
+                                            });
                                             setExamCertInitialData({
                                               traineeId: trainee.id,
                                               traineeName: trainee.fullName || trainee.name,
                                               traineeCode: trainee.code,
-                                              traineePhoto: trainee.photoUrl,
+                                              traineePhoto: getResolvedTraineePhoto(trainee) || trainee.photoUrl,
                                               traineePhone: trainee.phone,
                                               courseId: cObj?.id || selectedExamObj.courseId,
-                                              courseName: cObj?.name || selectedExamObj.courseName || 'الدورة التدريبية',
+                                              courseName: cName,
                                               groupId: gObj?.id,
-                                              groupName: gObj?.name || selectedExamObj.groupName || 'المجموعة',
+                                              groupName: gObj?.name || '',
                                               lectureTitle: `${selectedExamObj.title} (${currentScore}/${totalMarks})`,
                                               lectureDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
-                                              points: Math.round((currentScore / Math.max(totalMarks, 1)) * 100),
-                                              awardTitle:
-                                                rank && rank <= 3
-                                                  ? `المركز #${rank} في ${selectedExamObj.title}`
-                                                  : `اجتياز وتميز في ${selectedExamObj.title}`,
-                                              trainerName: trObj?.name || 'المحاضر المشرف',
+                                              points: wording.points,
+                                              awardTitle: wording.awardTitle,
+                                              customPraise: wording.customPraise,
+                                              trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
                                               hallName: gObj?.hallName || 'معمل سنتر النجاح'
                                             });
                                             setIsExamCertModalOpen(true);
@@ -4055,20 +4388,56 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       </table>
                     </div>
 
-                    {/* Sticky Save Bar */}
+                    {/* Sticky Save Bar + Batch PDF Print Controls */}
                     <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                       <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                        💡 الخانات الفارغة لا تمسح ولا تُصفّر — احفظ الدرجات المتاحة الآن واستكمل باقي المجموعة لاحقاً بسهولة.
+                        💡 بعد حفظ الدرجات، يمكنك طباعة شهادات الأوائل أو كل الناجحين في ملف PDF واحد مباشرة.
                       </p>
-                      <button
-                        type="button"
-                        disabled={isSavingInlineGrades}
-                        onClick={handleSaveInlineExamGrades}
-                        className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Save className="w-4 h-4" />
-                        <span>{isSavingInlineGrades ? 'جاري حفظ ومزامنة الدرجات...' : '💾 حفظ التعديلات والدرجات الجديدة'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={batchCertTheme}
+                          onChange={(e) => setBatchCertTheme(e.target.value as CertificateThemeId)}
+                          className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+                          title="اختر تصميم الشهادة للطباعة الجماعية"
+                        >
+                          {(Object.values(CERTIFICATE_LIGHT_THEMES)).map(th => (
+                            <option key={th.id} value={th.id}>{th.shortLabel}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleBatchPrintInlineExamCertificates('top_only')}
+                          className="px-3.5 py-2.5 bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-105 text-slate-950 font-black text-xs rounded-2xl shadow flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>طباعة الأوائل (PDF) 🥇</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleBatchPrintInlineExamCertificates('top_three')}
+                          className="px-3 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-2xl shadow flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>الثلاثة الأوائل 🏆</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleBatchPrintInlineExamCertificates('all_passed')}
+                          className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs rounded-2xl shadow flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>كافة الناجحين 📜</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingInlineGrades}
+                          onClick={handleSaveInlineExamGrades}
+                          className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Save className="w-4 h-4" />
+                          <span>{isSavingInlineGrades ? 'جاري حفظ ومزامنة الدرجات...' : '💾 حفظ التعديلات والدرجات الجديدة'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </>
@@ -4450,24 +4819,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         onIssueCertificate={(traineeObj, examInfo) => {
           const gObj = groups.find((g) => g.id === (traineeObj.groupId || effectiveGroup?.id));
           const trObj = trainers.find((tr) => tr.id === gObj?.trainerId);
+          const wording = buildExamCertificateText({
+            examTitle: examInfo.title,
+            score: examInfo.score,
+            totalMarks: examInfo.totalMarks,
+            rank: examInfo.rank,
+            courseName: examInfo.courseName
+          });
           setExamCertInitialData({
             traineeId: traineeObj.id,
             traineeName: traineeObj.fullName || traineeObj.name,
             traineeCode: traineeObj.code,
-            traineePhoto: traineeObj.photoUrl,
+            traineePhoto: getResolvedTraineePhoto(traineeObj) || traineeObj.photoUrl,
             traineePhone: traineeObj.phone,
             courseId: traineeObj.courseId || effectiveGroup?.courseId,
             courseName: examInfo.courseName,
             groupId: gObj?.id || effectiveGroup?.id,
-            groupName: examInfo.groupName,
+            groupName: gObj?.name || examInfo.groupName || '',
             lectureTitle: `${examInfo.title} (${examInfo.score}/${examInfo.totalMarks})`,
             lectureDate: selectedExamObj?.examDate || new Date().toISOString().split('T')[0],
-            points: Math.round((examInfo.score / Math.max(examInfo.totalMarks, 1)) * 100),
-            awardTitle:
-              examInfo.rank <= 3
-                ? `المركز #${examInfo.rank} في ${examInfo.title}`
-                : `اجتياز وتميز في ${examInfo.title}`,
-            trainerName: trObj?.name || 'المحاضر المشرف',
+            points: wording.points,
+            awardTitle: wording.awardTitle,
+            customPraise: wording.customPraise,
+            trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
             hallName: gObj?.hallName || 'معمل سنتر النجاح'
           });
           setIsExamCertModalOpen(true);

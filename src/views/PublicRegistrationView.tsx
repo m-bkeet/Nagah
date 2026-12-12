@@ -235,7 +235,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({ 
 
 
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 font-sans relative overflow-hidden transition-colors" dir="rtl">
+      <div className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-3 sm:p-4 font-sans relative overflow-x-hidden overflow-y-auto transition-colors" dir="rtl">
         {/* Glow effect */}
         <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
 
@@ -441,7 +441,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({ 
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center py-10 px-4 font-sans relative overflow-hidden transition-colors" dir="rtl">
+    <div className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center py-6 sm:py-10 px-3 sm:px-4 font-sans relative overflow-x-hidden overflow-y-auto transition-colors" dir="rtl">
       {/* Top action controls */}
       <div className="w-full max-w-xl flex items-center justify-between mb-4 z-20">
         {onBack ? (

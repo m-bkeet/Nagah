@@ -1331,6 +1331,7 @@ var DB_FILE = path3.join(ACTUAL_DATA_DIR, "database.json");
 var BACKUP_FILE = path3.join(ACTUAL_DATA_DIR, "database.backup.json");
 var VAULT_FILE = path3.join(ACTUAL_DATA_DIR, "trainees_vault.json");
 var POINTS_ARCHIVE_FILE = path3.join(ACTUAL_DATA_DIR, "pointTransactions_archive.json");
+var ATTENDANCE_ARCHIVE_FILE = path3.join(ACTUAL_DATA_DIR, "attendance_archive.json");
 var BUNDLED_DB_PATHS = [path3.join(process.cwd(), "data", "database.json"), path3.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/vercel/path0/data/database.json"];
 function hashPassword(password) {
   return crypto3.createHash("sha256").update(password + "_success_v7_salt").digest("hex");
@@ -4973,6 +4974,8 @@ function calculateTraineeFeeAndFinancials(t, coursesList = []) {
 var DatabaseManager = class {
   constructor() {
     this.saveTimeout = null;
+    this.lastVaultWriteTime = 0;
+    this.lastVaultTraineesCount = -1;
     this.hasLocalDbFile = false;
     this.isFirestoreHydrated = false;
     this.lastHydrationTime = 0;
@@ -4997,9 +5000,7 @@ var DatabaseManager = class {
         this.ensureHydrated(true).catch(() => {
         });
         try {
-          if (Array.isArray(this.data.pointTransactions) && this.data.pointTransactions.length > 2e3) {
-            this.archiveOldPointTransactions(60);
-          }
+          this.compactDatabase({ pointDays: 14, pointMinKeep: 120, homeworkDays: 7, attendanceDays: 60, auditKeep: 200, onlyIfNeeded: true });
         } catch {
         }
       }, 400);
@@ -5073,11 +5074,13 @@ var DatabaseManager = class {
           nationalId: existing.nationalId || t.nationalId,
           totalPoints: mergedTotalPoints,
           points: mergedTotalPoints,
+          starsCount: Math.max(0, Math.floor(mergedTotalPoints / 10)),
           paidAmount: mergedPaidAmount,
           notes: existing.notes ? t.notes && !existing.notes.includes(t.notes) ? `${existing.notes} | ${t.notes}` : existing.notes : t.notes || ""
         });
       } else {
-        const record = { ...t, code: cleanCode };
+        const pts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
+        const record = { ...t, code: cleanCode, totalPoints: pts, points: pts, starsCount: Math.max(0, Math.floor(pts / 10)) };
         if (cleanCode && byCode.has(cleanCode)) {
           const pfx = cleanCode.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || "A";
           let num = 1;
@@ -5092,6 +5095,63 @@ var DatabaseManager = class {
       }
     }
     return result;
+  }
+  deduplicateCertificates(list, traineesList, groupsList) {
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const norm = (str) => String(str || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const traineesById = new Map((traineesList || []).map((t) => [t.id, t]));
+    const groupsById = new Map((groupsList || []).map((g) => [g.id, g]));
+    const isFullScore = (txt) => {
+      const m = String(txt || "").match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+      return Boolean(m && Number(m[2]) > 0 && Number(m[1]) >= Number(m[2]));
+    };
+    const extractExamTitle = (txt) => String(txt || "").replace(/\s*\(\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\)\s*$/, "").trim();
+    const byKey = /* @__PURE__ */ new Map();
+    for (const raw of list) {
+      if (!raw || typeof raw !== "object") continue;
+      const serial = String(raw.serialNumber || raw.certificateNumber || "").trim();
+      const hasName = String(raw.traineeName || raw.studentName || "").trim().length > 0;
+      if (!serial && !hasName) continue;
+      const c = { ...raw };
+      if (!c.serialNumber && c.certificateNumber) c.serialNumber = c.certificateNumber;
+      if (!c.certificateNumber && c.serialNumber) c.certificateNumber = c.serialNumber;
+      const tr = traineesById.get(c.traineeId) || traineesById.get(c.studentId);
+      const grp = groupsById.get(c.groupId || tr?.groupId);
+      if (!c.traineeCode && tr?.code) c.traineeCode = tr.code;
+      if (!c.groupId && tr?.groupId) c.groupId = tr.groupId;
+      if (!c.groupName && (grp?.name || tr?.groupName)) c.groupName = grp?.name || tr?.groupName;
+      const ctxText = c.durationText || c.lectureTitle || "";
+      if (isFullScore(ctxText) && /المركز\s*#?[12]/.test(String(c.grade || c.awardTitle || ""))) {
+        const examName = extractExamTitle(ctxText) || c.courseName || "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631";
+        const fullGrade = `\u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u0647\u0627\u0626\u064A\u0629 \u0648\u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0623\u0648\u0644 \u0641\u064A ${examName} (100 \u0646\u0642\u0637\u0629)`;
+        c.grade = fullGrade;
+        c.awardTitle = fullGrade;
+        if (!c.customPraise) {
+          const scorePart = (ctxText.match(/\(([^)]+)\)/) || [])[1] || "100%";
+          c.customPraise = `\u062A\u0642\u062F\u064A\u0631\u0627\u064B \u0644\u0647 \u0628\u0645\u0646\u0627\u0633\u0628\u0629 \u062A\u0641\u0648\u0642\u0647 \u0648\u062D\u0635\u0648\u0644\u0647 \u0639\u0644\u0649 \u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u0647\u0627\u0626\u064A\u0629 (${scorePart}) \u0648\u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0623\u0648\u0644 \u0641\u064A ${examName}\u060C \u0645\u0639 \u0623\u0637\u064A\u0628 \u0627\u0644\u062A\u0645\u0646\u064A\u0627\u062A \u0628\u062F\u0648\u0627\u0645 \u0627\u0644\u0646\u062C\u0627\u062D \u0648\u0627\u0644\u0631\u064A\u0627\u062F\u0629.`;
+          c.certificateText = c.customPraise;
+        }
+      }
+      const serialKey = serial && serial.toUpperCase() !== "NAGAH-CERT" ? `S:${serial.toUpperCase()}` : "";
+      const traineeKey = norm(c.traineeId || c.traineeName || c.studentName);
+      const courseKey = norm(c.courseId || c.courseName);
+      const dateKey = norm(c.issueDate);
+      const ctxKey = `C:${traineeKey}__${courseKey}__${dateKey}__${norm(ctxText)}`;
+      const existing = serialKey && byKey.get(serialKey) || byKey.get(ctxKey);
+      if (existing) {
+        for (const [k, v] of Object.entries(c)) {
+          if (v !== void 0 && v !== null && v !== "" && (existing[k] === void 0 || existing[k] === null || existing[k] === "")) {
+            existing[k] = v;
+          }
+        }
+        if (serialKey) byKey.set(serialKey, existing);
+        byKey.set(ctxKey, existing);
+      } else {
+        if (serialKey) byKey.set(serialKey, c);
+        byKey.set(ctxKey, c);
+      }
+    }
+    return Array.from(new Set(byKey.values()));
   }
   pruneStaleDeviceCommands(commands) {
     if (!Array.isArray(commands) || commands.length === 0) return [];
@@ -5121,13 +5181,30 @@ var DatabaseManager = class {
       return [];
     }
   }
-  archiveOldPointTransactions(days = 60, minActiveKeep = 800) {
+  syncAllTraineeStarsCounts() {
+    let updated = 0;
+    if (!Array.isArray(this.data.trainees)) return 0;
+    for (const t of this.data.trainees) {
+      if (!t) continue;
+      const pts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
+      const stars = Math.max(0, Math.floor(pts / 10));
+      if (t.starsCount !== stars || t.totalPoints !== pts || t.points !== pts) {
+        t.totalPoints = pts;
+        t.points = pts;
+        t.starsCount = stars;
+        updated++;
+      }
+    }
+    return updated;
+  }
+  archiveOldPointTransactions(days = 14, minActiveKeep = 120) {
+    this.syncAllTraineeStarsCounts();
     const active = Array.isArray(this.data.pointTransactions) ? this.data.pointTransactions : [];
     if (active.length <= minActiveKeep) {
       const existingArchive = this.getArchivedPointTransactions();
       return { archivedCount: 0, activeRemaining: active.length, totalArchived: existingArchive.length };
     }
-    const cutoffMs = Date.now() - Math.max(7, days) * 24 * 60 * 60 * 1e3;
+    const cutoffMs = Date.now() - Math.max(3, days) * 24 * 60 * 60 * 1e3;
     const sorted = [...active].sort(
       (a, b) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime()
     );
@@ -5136,7 +5213,7 @@ var DatabaseManager = class {
     for (let i = 0; i < sorted.length; i++) {
       const item = sorted[i];
       const ts = new Date(item?.createdAt || 0).getTime();
-      if (i < minActiveKeep || !ts || ts >= cutoffMs) {
+      if (i < minActiveKeep || (!ts ? i < minActiveKeep : ts >= cutoffMs && i < minActiveKeep * 2)) {
         keep.push(item);
       } else {
         toArchive.push(item);
@@ -5158,11 +5235,10 @@ var DatabaseManager = class {
       }
       const mergedArchive = Array.from(archMap.values());
       const tmpArch = `${POINTS_ARCHIVE_FILE}.${process.pid}.${Date.now()}.tmp`;
-      fs3.writeFileSync(tmpArch, JSON.stringify(mergedArchive, null, 2), "utf-8");
+      fs3.writeFileSync(tmpArch, JSON.stringify(mergedArchive), "utf-8");
       fs3.renameSync(tmpArch, POINTS_ARCHIVE_FILE);
       this.data.pointTransactions = keep;
-      this.saveLocalOnly().catch(() => {
-      });
+      this.scheduleLocalSave(300);
       return {
         archivedCount: toArchive.length,
         activeRemaining: keep.length,
@@ -5172,6 +5248,194 @@ var DatabaseManager = class {
       console.warn("[DB] pointTransactions archiving skipped:", err);
       return { archivedCount: 0, activeRemaining: active.length, totalArchived: 0 };
     }
+  }
+  pruneOldHomeworkSubmissions(days = 7) {
+    const active = Array.isArray(this.data.homeworkSubmissions) ? this.data.homeworkSubmissions : [];
+    if (!Array.isArray(this.data.homeworkArchiveNotes)) {
+      this.data.homeworkArchiveNotes = [];
+    }
+    if (active.length === 0) {
+      return { prunedCount: 0, remainingCount: 0, notesCount: this.data.homeworkArchiveNotes.length };
+    }
+    const cutoffMs = Date.now() - Math.max(1, days) * 24 * 60 * 60 * 1e3;
+    const keep = [];
+    const prunedNotes = [];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    for (const sub of active) {
+      if (!sub) continue;
+      const rawDate = sub.submittedAt || sub.createdAt || "";
+      const ts = new Date(rawDate).getTime();
+      if (!ts || Number.isNaN(ts) || ts < cutoffMs) {
+        const gradeVal = sub.grade !== void 0 && sub.grade !== null ? Number(sub.grade) : void 0;
+        const maxVal = Number(sub.maxGrade || 100);
+        const pctVal = sub.percentage !== void 0 ? Number(sub.percentage) : gradeVal !== void 0 ? Math.round(gradeVal / maxVal * 100) : void 0;
+        const dateLabel = rawDate ? String(rawDate).split("T")[0] : "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F";
+        const scorePart = gradeVal !== void 0 ? `\u0627\u0644\u062F\u0631\u062C\u0629: ${gradeVal}/${maxVal}${pctVal !== void 0 ? ` (${pctVal}%)` : ""}` : "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645";
+        const ratingPart = sub.rating ? ` \u2014 \u0627\u0644\u062A\u0642\u062F\u064A\u0631: ${sub.rating}` : "";
+        prunedNotes.push({
+          id: sub.id,
+          traineeId: sub.traineeId || sub.studentId || "",
+          traineeCode: sub.traineeCode || sub.studentCode || "",
+          traineeName: sub.traineeName || sub.studentName || "",
+          taskTitle: sub.taskTitle || sub.lessonName || "\u0648\u0627\u062C\u0628 \u0648\u062A\u0642\u064A\u064A\u0645",
+          courseName: sub.courseName || "",
+          grade: gradeVal,
+          maxGrade: maxVal,
+          percentage: pctVal,
+          rating: sub.rating || "",
+          stars: sub.stars || void 0,
+          pointsAwarded: sub.pointsAwarded || void 0,
+          submittedAt: rawDate || nowIso,
+          archivedAt: nowIso,
+          note: `\u062A\u0645 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628 (${sub.taskTitle || sub.lessonName || "\u0648\u0627\u062C\u0628"}) \u0628\u062A\u0627\u0631\u064A\u062E ${dateLabel} \u2014 ${scorePart}${ratingPart} (\u0645\u0644\u062E\u0635 \u0645\u062D\u0641\u0648\u0638 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0628\u0639\u062F \u0645\u0631\u0648\u0631 \u0623\u0633\u0628\u0648\u0639).`
+        });
+      } else {
+        keep.push(sub);
+      }
+    }
+    if (prunedNotes.length === 0) {
+      return { prunedCount: 0, remainingCount: active.length, notesCount: this.data.homeworkArchiveNotes.length };
+    }
+    const noteMap = /* @__PURE__ */ new Map();
+    for (const existingNote of this.data.homeworkArchiveNotes) {
+      if (existingNote && existingNote.id) noteMap.set(existingNote.id, existingNote);
+    }
+    for (const n of prunedNotes) {
+      if (n && n.id) noteMap.set(n.id, n);
+    }
+    this.data.homeworkArchiveNotes = Array.from(noteMap.values()).sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime()).slice(0, 300);
+    this.data.homeworkSubmissions = keep;
+    this.scheduleLocalSave(300);
+    return {
+      prunedCount: prunedNotes.length,
+      remainingCount: keep.length,
+      notesCount: this.data.homeworkArchiveNotes.length
+    };
+  }
+  archiveOldAttendanceRecords(days = 60) {
+    const active = Array.isArray(this.data.attendance) ? this.data.attendance : [];
+    if (active.length === 0) return { archivedCount: 0, activeRemaining: 0 };
+    if (!this.data.attendanceArchiveSummary || typeof this.data.attendanceArchiveSummary !== "object") {
+      this.data.attendanceArchiveSummary = {};
+    }
+    const cutoffMs = Date.now() - Math.max(14, days) * 24 * 60 * 60 * 1e3;
+    const keep = [];
+    const toArchive = [];
+    for (const rec of active) {
+      if (!rec) continue;
+      const ts = new Date(rec.date || rec.createdAt || 0).getTime();
+      if (ts && !Number.isNaN(ts) && ts < cutoffMs) {
+        toArchive.push(rec);
+      } else {
+        keep.push(rec);
+      }
+    }
+    if (toArchive.length === 0) {
+      return { archivedCount: 0, activeRemaining: active.length };
+    }
+    try {
+      this.ensureDataDir();
+      let existingArch = [];
+      if (fs3.existsSync(ATTENDANCE_ARCHIVE_FILE)) {
+        try {
+          const parsed = JSON.parse(fs3.readFileSync(ATTENDANCE_ARCHIVE_FILE, "utf-8"));
+          if (Array.isArray(parsed)) existingArch = parsed;
+        } catch {
+        }
+      }
+      const archMap = /* @__PURE__ */ new Map();
+      for (const item of existingArch) {
+        if (item && item.id) archMap.set(item.id, item);
+      }
+      const newlyArchived = [];
+      for (const rec of toArchive) {
+        const key = rec.id || `${rec.traineeId}_${rec.date}`;
+        if (!archMap.has(key)) {
+          archMap.set(key, rec);
+          newlyArchived.push(rec);
+        }
+      }
+      const merged = Array.from(archMap.values());
+      const tmp = `${ATTENDANCE_ARCHIVE_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs3.writeFileSync(tmp, JSON.stringify(merged), "utf-8");
+      fs3.renameSync(tmp, ATTENDANCE_ARCHIVE_FILE);
+      for (const rec of newlyArchived) {
+        const tid = rec.traineeId || rec.studentId;
+        if (!tid) continue;
+        if (!this.data.attendanceArchiveSummary[tid]) {
+          this.data.attendanceArchiveSummary[tid] = { present: 0, absent: 0, late: 0, excused: 0, total: 0 };
+        }
+        const summary = this.data.attendanceArchiveSummary[tid];
+        const st = String(rec.status || "").toLowerCase();
+        if (st === "present" || st === "\u062D\u0627\u0636\u0631") summary.present += 1;
+        else if (st === "absent" || st === "\u063A\u0627\u0626\u0628") summary.absent += 1;
+        else if (st === "late" || st === "\u0645\u062A\u0623\u062E\u0631") summary.late += 1;
+        else if (st === "excused" || st === "\u0645\u0639\u062A\u0630\u0631") summary.excused += 1;
+        summary.total += 1;
+        if (rec.date && (!summary.lastArchivedDate || rec.date > summary.lastArchivedDate)) {
+          summary.lastArchivedDate = rec.date;
+        }
+      }
+      if (Array.isArray(this.data.trainees)) {
+        for (const tr of this.data.trainees) {
+          if (tr && tr.id && this.data.attendanceArchiveSummary[tr.id]) {
+            tr.attendanceSummary = { ...this.data.attendanceArchiveSummary[tr.id] };
+          }
+        }
+      }
+      this.data.attendance = keep;
+      this.scheduleLocalSave(300);
+      return { archivedCount: toArchive.length, activeRemaining: keep.length };
+    } catch (err) {
+      console.warn("[DB] Attendance archiving skipped:", err);
+      return { archivedCount: 0, activeRemaining: active.length };
+    }
+  }
+  trimAuditLogs(maxKeep = 200) {
+    if (!Array.isArray(this.data.auditLogs)) return 0;
+    const before = this.data.auditLogs.length;
+    if (before > maxKeep) {
+      this.data.auditLogs = this.data.auditLogs.slice(0, maxKeep);
+      return before - maxKeep;
+    }
+    return 0;
+  }
+  compactDatabase(options) {
+    const pointDays = options?.pointDays ?? 14;
+    const pointMinKeep = options?.pointMinKeep ?? 120;
+    const homeworkDays = options?.homeworkDays ?? 7;
+    const attendanceDays = options?.attendanceDays ?? 60;
+    const auditKeep = options?.auditKeep ?? 200;
+    const beforeBytes = fs3.existsSync(DB_FILE) ? fs3.statSync(DB_FILE).size : Buffer.byteLength(JSON.stringify(this.data));
+    const starsSynced = this.syncAllTraineeStarsCounts();
+    const hwRes = this.pruneOldHomeworkSubmissions(homeworkDays);
+    const ptRes = !options?.onlyIfNeeded || (this.data.pointTransactions?.length || 0) > 180 ? this.archiveOldPointTransactions(pointDays, pointMinKeep) : { archivedCount: 0, activeRemaining: this.data.pointTransactions?.length || 0, totalArchived: this.getArchivedPointTransactions().length };
+    const attRes = this.archiveOldAttendanceRecords(attendanceDays);
+    const auditTrimmed = this.trimAuditLogs(auditKeep);
+    if (Array.isArray(this.data.notifications) && this.data.notifications.length > 50) {
+      this.data.notifications = this.data.notifications.slice(0, 50);
+    }
+    if (Array.isArray(this.data.deviceCommands)) {
+      this.data.deviceCommands = this.pruneStaleDeviceCommands(this.data.deviceCommands);
+    }
+    if (!options?.onlyIfNeeded || starsSynced > 0 || hwRes.prunedCount > 0 || ptRes.archivedCount > 0 || attRes.archivedCount > 0 || auditTrimmed > 0) {
+      this.saveDataDirect(this.data, true, true).catch(() => {
+      });
+    }
+    const afterBytes = fs3.existsSync(DB_FILE) ? fs3.statSync(DB_FILE).size : Buffer.byteLength(JSON.stringify(this.data));
+    return {
+      beforeKB: Math.round(beforeBytes / 1024 * 10) / 10,
+      afterKB: Math.round(afterBytes / 1024 * 10) / 10,
+      savedKB: Math.max(0, Math.round((beforeBytes - afterBytes) / 1024 * 10) / 10),
+      starsSynced,
+      homeworkPruned: hwRes.prunedCount,
+      homeworkArchiveNotesCount: hwRes.notesCount,
+      pointsArchived: ptRes.archivedCount,
+      pointsActiveRemaining: ptRes.activeRemaining,
+      attendanceArchived: attRes.archivedCount,
+      attendanceActiveRemaining: attRes.activeRemaining,
+      auditLogsTrimmed: auditTrimmed
+    };
   }
   isHydrated() {
     return this.isFirestoreHydrated;
@@ -5658,12 +5922,19 @@ var DatabaseManager = class {
             try {
               if (Array.isArray(merged.trainees) && merged.trainees.length > 0) {
                 const tempVault = `${VAULT_FILE}.${process.pid}.${Date.now()}.tmp`;
-                fs3.writeFileSync(tempVault, JSON.stringify(merged.trainees, null, 2), "utf-8");
+                fs3.writeFileSync(tempVault, JSON.stringify(merged.trainees), "utf-8");
                 fs3.renameSync(tempVault, VAULT_FILE);
               }
             } catch (vErr) {
               console.warn("[DB] Non-critical vault write notice in ensureHydrated:", vErr);
             }
+          }
+          if (Array.isArray(merged.certificates)) {
+            merged.certificates = this.deduplicateCertificates(
+              merged.certificates,
+              merged.trainees,
+              merged.groups
+            );
           }
           this.data = merged;
           this.isFirestoreHydrated = true;
@@ -5671,7 +5942,7 @@ var DatabaseManager = class {
           this.lastRemoteSyncMetaTime = remoteTime || Date.now();
           try {
             this.ensureDataDir();
-            const jsonStr = JSON.stringify(this.data, null, 2);
+            const jsonStr = JSON.stringify(this.data);
             const tempFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
             fs3.writeFileSync(tempFile, jsonStr, "utf-8");
             fs3.renameSync(tempFile, DB_FILE);
@@ -5786,9 +6057,13 @@ var DatabaseManager = class {
         const coursesList = Array.isArray(parsed.courses) && parsed.courses.length > 0 ? parsed.courses : initialData.courses;
         const normalizedTrainees = combinedTraineesList.map((t) => {
           const fin = calculateTraineeFeeAndFinancials(t, coursesList);
+          const pts = Number(t.totalPoints !== void 0 ? t.totalPoints : t.points || 0);
           return {
             ...t,
-            ...fin
+            ...fin,
+            totalPoints: pts,
+            points: pts,
+            starsCount: Math.max(0, Math.floor(pts / 10))
           };
         });
         return {
@@ -5800,16 +6075,22 @@ var DatabaseManager = class {
           courses: parsed.courses && parsed.courses.length > 0 ? parsed.courses : initialData.courses,
           groups: parsed.groups && parsed.groups.length > 0 ? parsed.groups : initialData.groups,
           attendance: parsed.attendance && parsed.attendance.length > 0 ? parsed.attendance : initialData.attendance || [],
+          attendanceArchiveSummary: parsed.attendanceArchiveSummary && typeof parsed.attendanceArchiveSummary === "object" ? parsed.attendanceArchiveSummary : {},
           certificateTemplates: parsed.certificateTemplates && parsed.certificateTemplates.length > 0 ? parsed.certificateTemplates : initialData.certificateTemplates,
           exams: parsed.exams && parsed.exams.length > 0 ? parsed.exams : initialData.exams,
           questions: parsed.questions && parsed.questions.length > 0 ? parsed.questions : initialData.questions,
           pointTransactions: parsed.pointTransactions && parsed.pointTransactions.length > 0 ? parsed.pointTransactions : initialData.pointTransactions,
           deviceCommands: this.pruneStaleDeviceCommands(Array.isArray(parsed.deviceCommands) ? parsed.deviceCommands : initialData.deviceCommands || []),
-          certificates: parsed.certificates && parsed.certificates.length > 0 ? parsed.certificates : initialData.certificates,
+          certificates: this.deduplicateCertificates(
+            parsed.certificates && parsed.certificates.length > 0 ? parsed.certificates : initialData.certificates,
+            normalizedTrainees,
+            parsed.groups && parsed.groups.length > 0 ? parsed.groups : initialData.groups
+          ),
           trainerAttestations: parsed.trainerAttestations || [],
           portalMessages: Array.isArray(parsed.portalMessages) ? parsed.portalMessages : [],
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
           homeworkSubmissions: Array.isArray(parsed.homeworkSubmissions) ? parsed.homeworkSubmissions : [],
+          homeworkArchiveNotes: Array.isArray(parsed.homeworkArchiveNotes) ? parsed.homeworkArchiveNotes : [],
           badges: Array.isArray(parsed.badges) ? parsed.badges : [],
           schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
           session_attendance_records: Array.isArray(parsed.session_attendance_records) ? parsed.session_attendance_records : [],
@@ -5848,6 +6129,17 @@ var DatabaseManager = class {
     this.data = txData;
     this.saveDataDirect(this.data);
   }
+  scheduleLocalSave(delayMs = 500) {
+    this.lastLocalMutationTime = Date.now();
+    if (this.saveTimeout) {
+      clearTimeout(this.saveTimeout);
+    }
+    this.saveTimeout = setTimeout(() => {
+      this.saveTimeout = null;
+      this.saveDataDirect(this.data, false, true).catch(() => {
+      });
+    }, delayMs);
+  }
   async save() {
     return await this.saveDataDirect(this.data, false, true);
   }
@@ -5882,41 +6174,49 @@ var DatabaseManager = class {
       } catch (mediaErr) {
         console.warn("[DB] Media extraction notice:", mediaErr);
       }
-      const jsonStr = JSON.stringify(data, null, 2);
+      const jsonStr = JSON.stringify(data);
       const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
       const tempFile = `${DB_FILE}.${uniqueSuffix}`;
       fs3.writeFileSync(tempFile, jsonStr, "utf-8");
       fs3.renameSync(tempFile, DB_FILE);
-      try {
-        const tempBackup = `${BACKUP_FILE}.${uniqueSuffix}`;
-        fs3.writeFileSync(tempBackup, jsonStr, "utf-8");
-        fs3.renameSync(tempBackup, BACKUP_FILE);
-      } catch (err) {
-        console.warn("[DB] Non-critical BACKUP_FILE write notice:", err);
-      }
-      try {
-        if (Array.isArray(data.trainees) && data.trainees.length > 0) {
-          const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
-          fs3.writeFileSync(tempVault, JSON.stringify(data.trainees, null, 2), "utf-8");
-          fs3.renameSync(tempVault, VAULT_FILE);
+      if (!isServerless2) {
+        try {
+          const tempBackup = `${BACKUP_FILE}.${uniqueSuffix}`;
+          fs3.writeFileSync(tempBackup, jsonStr, "utf-8");
+          fs3.renameSync(tempBackup, BACKUP_FILE);
+        } catch (err) {
+          console.warn("[DB] Non-critical BACKUP_FILE write notice:", err);
         }
-      } catch (err) {
-        console.warn("[DB] Non-critical VAULT_FILE write notice:", err);
-      }
-      try {
-        const now = /* @__PURE__ */ new Date();
-        const dateStr = now.toISOString().slice(0, 13).replace("T", "_");
-        const rotateFile = path3.join(BACKUPS_DIR, `backup_${dateStr}.json`);
-        fs3.writeFileSync(rotateFile, jsonStr, "utf-8");
-        const oldSnapshots = fs3.readdirSync(BACKUPS_DIR).filter((f) => /^backup_.*\.json$/.test(f)).sort().reverse();
-        for (const stale of oldSnapshots.slice(3)) {
-          try {
-            fs3.unlinkSync(path3.join(BACKUPS_DIR, stale));
-          } catch {
+        try {
+          const nowMs = Date.now();
+          const tLen = Array.isArray(data.trainees) ? data.trainees.length : 0;
+          if (tLen > 0 && (tLen !== this.lastVaultTraineesCount || nowMs - this.lastVaultWriteTime > 5 * 60 * 1e3 || !fs3.existsSync(VAULT_FILE))) {
+            const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
+            fs3.writeFileSync(tempVault, JSON.stringify(data.trainees), "utf-8");
+            fs3.renameSync(tempVault, VAULT_FILE);
+            this.lastVaultWriteTime = nowMs;
+            this.lastVaultTraineesCount = tLen;
           }
+        } catch (err) {
+          console.warn("[DB] Non-critical VAULT_FILE write notice:", err);
         }
-      } catch (err) {
-        console.warn("[DB] Non-critical rotating backup write notice:", err);
+        try {
+          const now = /* @__PURE__ */ new Date();
+          const dateStr = now.toISOString().slice(0, 13).replace("T", "_");
+          const rotateFile = path3.join(BACKUPS_DIR, `backup_${dateStr}.json`);
+          if (!fs3.existsSync(rotateFile)) {
+            fs3.writeFileSync(rotateFile, jsonStr, "utf-8");
+            const oldSnapshots = fs3.readdirSync(BACKUPS_DIR).filter((f) => /^backup_.*\.json$/.test(f)).sort().reverse();
+            for (const stale of oldSnapshots.slice(3)) {
+              try {
+                fs3.unlinkSync(path3.join(BACKUPS_DIR, stale));
+              } catch {
+              }
+            }
+          }
+        } catch (err) {
+          console.warn("[DB] Non-critical rotating backup write notice:", err);
+        }
       }
     } catch (err) {
       console.warn("[DB] Note: saveDataDirect could not persist to local disk (stateless/read-only environment):", err);
@@ -5937,11 +6237,10 @@ var DatabaseManager = class {
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     };
     this.data.auditLogs.unshift(newLog);
-    if (this.data.auditLogs.length > 2e3) {
-      this.data.auditLogs = this.data.auditLogs.slice(0, 2e3);
+    if (this.data.auditLogs.length > 200) {
+      this.data.auditLogs = this.data.auditLogs.slice(0, 200);
     }
-    this.saveLocalOnly().catch(() => {
-    });
+    this.scheduleLocalSave(500);
   }
   addNotification(notification) {
     const newNotif = {
@@ -5951,11 +6250,10 @@ var DatabaseManager = class {
       read: false
     };
     this.data.notifications.unshift(newNotif);
-    if (this.data.notifications.length > 100) {
-      this.data.notifications = this.data.notifications.slice(0, 100);
+    if (this.data.notifications.length > 50) {
+      this.data.notifications = this.data.notifications.slice(0, 50);
     }
-    this.saveLocalOnly().catch(() => {
-    });
+    this.scheduleLocalSave(500);
   }
   getPrefixForGradeOrCourse(gradeOrCourse) {
     if (!gradeOrCourse) {
@@ -6049,14 +6347,19 @@ var DatabaseManager = class {
       if (!this.data.trainees || !Array.isArray(this.data.trainees)) return;
       const validTrainees = this.data.trainees.filter((t) => t && t.id);
       const sorted = [...validTrainees].sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0));
+      let currentRank = 1;
       sorted.forEach((t, index) => {
+        if (index > 0 && (t.totalPoints || 0) < (sorted[index - 1].totalPoints || 0)) {
+          currentRank = index + 1;
+        }
         const found = this.data.trainees.find((tr) => tr && tr.id === t.id);
         if (found) {
-          found.ranking = index + 1;
+          found.ranking = currentRank;
+          const pts = Number(found.totalPoints !== void 0 ? found.totalPoints : found.points || 0);
+          found.starsCount = Math.max(0, Math.floor(pts / 10));
         }
       });
-      this.saveLocalOnly().catch(() => {
-      });
+      this.scheduleLocalSave(500);
     } catch (err) {
       console.warn("[DB] recalculateTraineeRankings notice:", err);
     }
@@ -6072,7 +6375,9 @@ var DatabaseManager = class {
       for (const trainer of trainersToUpdate) {
         if (!trainer || !trainer.id) continue;
         const groupsList = Array.isArray(this.data.groups) ? this.data.groups : [];
-        const trainerGroups = groupsList.filter((g) => g && g.trainerId === trainer.id);
+        const trainerGroups = groupsList.filter(
+          (g) => g && (g.trainerId === trainer.id || Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id))
+        );
         const trainerGroupIds = new Set(trainerGroups.map((g) => g.id));
         const trainerGroupCourseIds = new Set(trainerGroups.map((g) => g.courseId).filter(Boolean));
         const trainerCourses = coursesList.filter((c) => c && (c.trainerId === trainer.id || Array.isArray(trainer.courseIds) && trainer.courseIds.includes(c.id) || trainerGroupCourseIds.has(c.id)));
@@ -6100,8 +6405,7 @@ var DatabaseManager = class {
         trainer.balanceDue = Math.max(0, totalEarned - paid);
         trainer.remainingDues = trainer.balanceDue;
       }
-      this.saveLocalOnly().catch(() => {
-      });
+      this.scheduleLocalSave(500);
     } catch (err) {
       console.warn("[DB] recalculateTrainerFinances notice:", err);
     }
@@ -6511,7 +6815,11 @@ function loadOrCreateSessionSecret() {
     }
   } catch {
   }
-  const generated = isServerlessRuntime ? crypto4.createHmac("sha256", `nagah_serverless_hmac_v1:${process.env.ADMIN_PASSCODE || "2026"}`).update(projectSeed).digest("hex") + crypto4.createHmac("sha256", projectSeed).update(`nagah_salt_v2:${process.env.VERCEL_PROJECT_ID || "nagah"}`).digest("hex") : crypto4.randomBytes(48).toString("hex");
+  if (isServerlessRuntime && !process.env.SESSION_SECRET) {
+    console.warn("[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets.");
+  }
+  const envSeed = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || process.env.VERCEL_PROJECT_ID || process.env.VERCEL_URL || "";
+  const generated = isServerlessRuntime ? crypto4.createHmac("sha256", envSeed || projectSeed).update(`${projectSeed}:${process.env.VERCEL_PROJECT_ID || ""}`).digest("hex") + crypto4.createHmac("sha256", `${projectSeed}:${envSeed}`).update(`nagah_salt_v2:${process.env.VERCEL_GIT_REPO_ID || "serverless"}`).digest("hex") : crypto4.randomBytes(48).toString("hex");
   for (const p of secretCandidates) {
     try {
       const dir = path4.dirname(p);
@@ -6525,6 +6833,12 @@ function loadOrCreateSessionSecret() {
 }
 var SESSION_SECRET = loadOrCreateSessionSecret();
 var TOKEN_TTL_MS = 1e3 * 60 * 60 * 24 * 14;
+function constantTimeEqual(a, b) {
+  const bufA = Buffer.from(String(a), "utf8");
+  const bufB = Buffer.from(String(b), "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto4.timingSafeEqual(bufA, bufB);
+}
 function toBase64Url(str) {
   return Buffer.from(str, "utf8").toString("base64url");
 }
@@ -6649,12 +6963,12 @@ function isGroupOwnedByTrainer(trainerId, group, courses) {
 function isTraineeOwnedByTrainer(trainerId, trainee, groups) {
   if (!trainerId || !trainee) return false;
   if (trainee.trainerId === trainerId) return true;
-  if (trainee.trainerId && trainee.trainerId !== trainerId) return false;
   const trainerGroupIds = new Set(
     (groups || []).filter((g) => g.trainerId === trainerId || Array.isArray(g.trainerIds) && g.trainerIds.includes(trainerId)).map((g) => g.id)
   );
   if (trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
   if (Array.isArray(trainee.groupIds) && trainee.groupIds.some((gid) => trainerGroupIds.has(gid))) return true;
+  if (trainee.trainerId && trainee.trainerId !== trainerId) return false;
   return false;
 }
 function requirePortalOrStaff(expectedRole, getTargetId) {
@@ -7173,7 +7487,61 @@ import path5 from "path";
 import crypto5 from "crypto";
 import os4 from "os";
 import JSZip from "jszip";
-import * as XLSX from "xlsx";
+
+// server/excelHelper.ts
+import readXlsxFile from "read-excel-file/node";
+import writeXlsxFile from "write-excel-file/node";
+function normalizeCellValue(val) {
+  if (val === void 0 || val === null) return "";
+  if (val instanceof Date) return isNaN(val.getTime()) ? "" : val;
+  if (typeof val === "number") return Number.isFinite(val) ? val : "";
+  if (typeof val === "boolean") return val;
+  if (typeof val === "object") {
+    try {
+      return JSON.stringify(val).slice(0, 32e3);
+    } catch {
+      return String(val).slice(0, 32e3);
+    }
+  }
+  return String(val).slice(0, 32e3);
+}
+function sanitizeSheetName(name, index, seen) {
+  const cleaned = String(name || `Sheet_${index + 1}`).replace(/[\\/?*[\]:]/g, "_").trim().slice(0, 31) || `Sheet_${index + 1}`;
+  if (!seen.has(cleaned)) {
+    seen.add(cleaned);
+    return cleaned;
+  }
+  const suffix = `_${index + 1}`;
+  const candidate = `${cleaned.slice(0, 31 - suffix.length)}${suffix}`;
+  seen.add(candidate);
+  return candidate;
+}
+function rowsToSheetMatrix(rows) {
+  const safeRows = Array.isArray(rows) && rows.length > 0 ? rows : [{ info: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0628\u064A\u0627\u0646\u0627\u062A" }];
+  const headerSet = /* @__PURE__ */ new Set();
+  for (const row of safeRows) {
+    if (row && typeof row === "object") {
+      Object.keys(row).forEach((k) => headerSet.add(k));
+    }
+  }
+  const headers = Array.from(headerSet);
+  if (headers.length === 0) {
+    return [[{ value: "info", fontWeight: "bold" }], [{ value: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0628\u064A\u0627\u0646\u0627\u062A" }]];
+  }
+  const headerRow = headers.map((h) => ({ value: h, fontWeight: "bold" }));
+  const dataRows = safeRows.map(
+    (row) => headers.map((h) => ({ value: normalizeCellValue(row?.[h]) }))
+  );
+  return [headerRow, ...dataRows];
+}
+async function buildExcelBuffer(sheets) {
+  const seen = /* @__PURE__ */ new Set();
+  const payload = sheets.map((s, idx) => ({
+    sheet: sanitizeSheetName(s.name, idx, seen),
+    data: rowsToSheetMatrix(s.rows)
+  }));
+  return await writeXlsxFile(payload).toBuffer();
+}
 
 // src/domain/studentCodeEngine.ts
 function formatStudentCode(letter, sequenceNumber) {
@@ -8677,48 +9045,44 @@ var MigrationService = class {
   }
   static async buildFullDatabaseExcel() {
     const data = await this.extractAllData();
-    const wb = XLSX.utils.book_new();
-    const addSheet = (sheetName, items) => {
-      const formatted = (items || []).map((item) => {
-        const clean = {};
-        for (const [k, v] of Object.entries(item)) {
-          let val = v;
-          if (typeof v === "object" && v !== null) {
-            val = JSON.stringify(v);
-          }
-          if (typeof val === "string") {
-            if (val.length > 32e3) {
-              val = val.substring(0, 32e3) + "... [\u0645\u062E\u062A\u0635\u0631 \u062A\u062C\u0627\u0648\u0632 32 \u0623\u0644\u0641 \u062D\u0631\u0641]";
-            }
-          } else if (val !== null && val !== void 0 && typeof val !== "number" && typeof val !== "boolean") {
-            val = String(val);
-            if (val.length > 32e3) {
-              val = val.substring(0, 32e3) + "... [\u0645\u062E\u062A\u0635\u0631 \u062A\u062C\u0627\u0648\u0632 32 \u0623\u0644\u0641 \u062D\u0631\u0641]";
-            }
-          }
-          clean[k] = val;
+    const formatRows = (items) => (items || []).map((item) => {
+      const clean = {};
+      for (const [k, v] of Object.entries(item || {})) {
+        let val = v;
+        if (typeof v === "object" && v !== null) {
+          val = JSON.stringify(v);
         }
-        return clean;
-      });
-      const ws = XLSX.utils.json_to_sheet(formatted.length > 0 ? formatted : [{ info: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0628\u064A\u0627\u0646\u0627\u062A" }]);
-      XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31));
-    };
-    addSheet("\u0627\u0644\u0637\u0644\u0627\u0628 (Students)", data.allStudents);
-    addSheet("\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (Trainers)", data.allTrainers);
-    addSheet("\u0627\u0644\u062F\u0648\u0631\u0627\u062A (Courses)", data.allCourses);
-    addSheet("\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A (Groups)", data.allGroups);
-    addSheet("\u0627\u0644\u0641\u0631\u0648\u0639 (Branches)", data.allBranches);
-    addSheet("\u0627\u0644\u0645\u0639\u0627\u0645\u0644 (Labs)", data.allLabs);
-    addSheet("\u0627\u0644\u062D\u0636\u0648\u0631 (Attendance)", data.allAttendance);
-    addSheet("\u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Payments)", data.allPayments);
-    addSheet("\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A (Expenses)", data.allExpenses);
-    addSheet("\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A (Certificates)", data.allCertificates);
-    addSheet("\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Exams)", data.allExams);
-    addSheet("\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Results)", data.allExamResults);
-    addSheet("\u0646\u0642\u0627\u0637 \u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A (Points)", data.allPointTransactions);
-    addSheet("\u0633\u062C\u0644 \u0627\u0644\u0646\u0634\u0627\u0637\u0627\u062A (AuditLogs)", data.allAuditLogs);
-    addSheet("\u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u0648\u0646 (Users)", data.allUsers);
-    const excelBuffer = XLSX.write(wb, { bookType: "xlsx", type: "buffer" });
+        if (typeof val === "string") {
+          if (val.length > 32e3) {
+            val = val.substring(0, 32e3) + "... [\u0645\u062E\u062A\u0635\u0631 \u062A\u062C\u0627\u0648\u0632 32 \u0623\u0644\u0641 \u062D\u0631\u0641]";
+          }
+        } else if (val !== null && val !== void 0 && typeof val !== "number" && typeof val !== "boolean") {
+          val = String(val);
+          if (val.length > 32e3) {
+            val = val.substring(0, 32e3) + "... [\u0645\u062E\u062A\u0635\u0631 \u062A\u062C\u0627\u0648\u0632 32 \u0623\u0644\u0641 \u062D\u0631\u0641]";
+          }
+        }
+        clean[k] = val;
+      }
+      return clean;
+    });
+    const excelBuffer = await buildExcelBuffer([
+      { name: "\u0627\u0644\u0637\u0644\u0627\u0628 (Students)", rows: formatRows(data.allStudents) },
+      { name: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (Trainers)", rows: formatRows(data.allTrainers) },
+      { name: "\u0627\u0644\u062F\u0648\u0631\u0627\u062A (Courses)", rows: formatRows(data.allCourses) },
+      { name: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A (Groups)", rows: formatRows(data.allGroups) },
+      { name: "\u0627\u0644\u0641\u0631\u0648\u0639 (Branches)", rows: formatRows(data.allBranches) },
+      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644 (Labs)", rows: formatRows(data.allLabs) },
+      { name: "\u0627\u0644\u062D\u0636\u0648\u0631 (Attendance)", rows: formatRows(data.allAttendance) },
+      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Payments)", rows: formatRows(data.allPayments) },
+      { name: "\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A (Expenses)", rows: formatRows(data.allExpenses) },
+      { name: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A (Certificates)", rows: formatRows(data.allCertificates) },
+      { name: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Exams)", rows: formatRows(data.allExams) },
+      { name: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Results)", rows: formatRows(data.allExamResults) },
+      { name: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A (Points)", rows: formatRows(data.allPointTransactions) },
+      { name: "\u0633\u062C\u0644 \u0627\u0644\u0646\u0634\u0627\u0637\u0627\u062A (AuditLogs)", rows: formatRows(data.allAuditLogs) },
+      { name: "\u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u0648\u0646 (Users)", rows: formatRows(data.allUsers) }
+    ]);
     const filename = `Nagah_Full_Database_Center_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`;
     return { excelBuffer, filename };
   }
@@ -8754,7 +9118,6 @@ var MigrationService = class {
   static async exportLegacyBasicDataExcel() {
     const legacy = this.getLegacySourceFilesData();
     const data = legacy.students.length > 0 ? legacy : await this.extractAllData();
-    const workbook = XLSX.utils.book_new();
     const rawStudents = legacy.students.length > 0 ? legacy.students : data.allStudents || data.students || [];
     const studentsRows = rawStudents.map((s) => ({
       student_code: s.code || s.studentCode || s.traineeCode || "",
@@ -8765,8 +9128,6 @@ var MigrationService = class {
       courseName: s.courseName || "",
       groupName: s.groupName || ""
     }));
-    const wsStudents = XLSX.utils.json_to_sheet(studentsRows.length > 0 ? studentsRows : [{ student_code: "", name: "No Students" }]);
-    XLSX.utils.book_append_sheet(workbook, wsStudents, "Students");
     const rawCourses = legacy.courses.length > 0 ? legacy.courses : data.allCourses || data.courses || [];
     const coursesRows = rawCourses.map((c) => ({
       id: c.id || "",
@@ -8774,8 +9135,6 @@ var MigrationService = class {
       name: c.name || c.title || "",
       description: c.description || ""
     }));
-    const wsCourses = XLSX.utils.json_to_sheet(coursesRows.length > 0 ? coursesRows : [{ id: "", name: "No Courses" }]);
-    XLSX.utils.book_append_sheet(workbook, wsCourses, "Courses");
     const rawGroups = legacy.groups.length > 0 ? legacy.groups : data.allGroups || data.groups || [];
     const groupsRows = rawGroups.map((g) => ({
       id: g.id || "",
@@ -8783,8 +9142,6 @@ var MigrationService = class {
       name: g.name || "",
       branchId: g.branchId || ""
     }));
-    const wsGroups = XLSX.utils.json_to_sheet(groupsRows.length > 0 ? groupsRows : [{ id: "", name: "No Groups" }]);
-    XLSX.utils.book_append_sheet(workbook, wsGroups, "Groups");
     const rawTrainers = legacy.trainers.length > 0 ? legacy.trainers : data.allTrainers || data.trainers || [];
     const trainersRows = rawTrainers.map((t) => ({
       id: t.id || "",
@@ -8792,9 +9149,12 @@ var MigrationService = class {
       phone: t.phone || "",
       email: t.email || ""
     }));
-    const wsTrainers = XLSX.utils.json_to_sheet(trainersRows.length > 0 ? trainersRows : [{ id: "", name: "No Trainers" }]);
-    XLSX.utils.book_append_sheet(workbook, wsTrainers, "Trainers");
-    const excelBuffer = XLSX.write(workbook, { bookType: "xlsx", type: "buffer" });
+    const excelBuffer = await buildExcelBuffer([
+      { name: "Students", rows: studentsRows.length > 0 ? studentsRows : [{ student_code: "", name: "No Students" }] },
+      { name: "Courses", rows: coursesRows.length > 0 ? coursesRows : [{ id: "", name: "No Courses" }] },
+      { name: "Groups", rows: groupsRows.length > 0 ? groupsRows : [{ id: "", name: "No Groups" }] },
+      { name: "Trainers", rows: trainersRows.length > 0 ? trainersRows : [{ id: "", name: "No Trainers" }] }
+    ]);
     const filename = "NAGAH_BASIC_DATA_EXPORT_v1.xlsx";
     return {
       excelBuffer,
@@ -8865,6 +9225,7 @@ var MigrationService = class {
 
 // server/migrationRoutes.ts
 var migrationRouter = Router();
+migrationRouter.use(requireRole(["super_admin", "admin"]));
 migrationRouter.get("/export-package", async (req, res) => {
   try {
     const { zipBuffer, filename } = await MigrationService.buildMigrationZipPackage();
@@ -10333,6 +10694,395 @@ function getOfficialLessonsForGrade(gradeQuery, term) {
   return list.filter((l) => l.term === term);
 }
 
+// server/pdfExamParser.ts
+var pdfjsLibPromise = null;
+async function getPdfJs() {
+  if (!pdfjsLibPromise) {
+    pdfjsLibPromise = import("pdfjs-dist/legacy/build/pdf.mjs");
+  }
+  return pdfjsLibPromise;
+}
+async function extractTextFromPdfBuffer(pdfBuffer) {
+  const pdfjs = await getPdfJs();
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(pdfBuffer),
+    verbosity: 0,
+    isEvalSupported: false,
+    useSystemFonts: true
+  });
+  try {
+    const doc2 = await loadingTask.promise;
+    const pageCount = doc2.numPages || 0;
+    const allLines = [];
+    for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
+      const page = await doc2.getPage(pageNum);
+      const content = await page.getTextContent();
+      const items = content.items || [];
+      const rows = [];
+      for (const item of items) {
+        const str = (item.str || "").replace(/\u0000/g, "");
+        if (!str.trim() && !item.hasEOL) continue;
+        const x = Array.isArray(item.transform) ? item.transform[4] : 0;
+        const y = Array.isArray(item.transform) ? item.transform[5] : 0;
+        let bucket = rows.find((r) => Math.abs(r.y - y) <= 4.5);
+        if (!bucket) {
+          bucket = { y, chunks: [] };
+          rows.push(bucket);
+        }
+        if (str.trim()) {
+          bucket.chunks.push({ x, text: str });
+        }
+      }
+      rows.sort((a, b) => b.y - a.y);
+      for (const row of rows) {
+        if (row.chunks.length === 0) continue;
+        const combinedSample = row.chunks.map((c) => c.text).join(" ");
+        const hasArabic = /[\u0600-\u06FF]/.test(combinedSample);
+        const hasStrongLatin = /[a-zA-Z]{3,}/.test(combinedSample);
+        if (hasArabic && !hasStrongLatin) {
+          row.chunks.sort((a, b) => b.x - a.x);
+        } else {
+          row.chunks.sort((a, b) => a.x - b.x);
+        }
+        const line = row.chunks.map((c) => c.text.trim()).filter(Boolean).join(" ").replace(/\s{2,}/g, " ").trim();
+        if (line) {
+          allLines.push(line);
+        }
+      }
+    }
+    return {
+      fullText: allLines.join("\n"),
+      pageCount,
+      lines: allLines
+    };
+  } finally {
+    await loadingTask.destroy().catch(() => {
+    });
+  }
+}
+function detectSectionHeader(line) {
+  const clean = line.trim();
+  const lower = clean.toLowerCase();
+  if (/^(model\s*answers?|answer\s*key|answers\s*:?|key\s*answers?|نموذج\s*الإجاب[ةه]|الإجابات\s*(النموذجية)?)/i.test(clean) && clean.length < 75) {
+    return "answer_key";
+  }
+  const startsWithBareNumber = /^\s*\d{1,3}\s*[.):\-–]\s+/.test(clean);
+  const looksLikeHeading = clean.length < 150 && (/^(question|sec|section|part|i|ii|iii|iv|v|first|second|third|fourth|fifth)\b/i.test(clean) || /^(?:أولا[ً]?|أولاً|ثانيا[ً]?|ثانياً|ثالثا[ً]?|ثالثاً|رابعا[ً]?|رابعاً|خامسا[ً]?|خامساً|السؤال|س\s*\d+)(?:\s|[:.):\-–]|$)/i.test(clean) || /^Q\s*\d+\s*[.):\-–]/i.test(clean) || /^[a-e]\s*[.):\-]\s*(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|true)/i.test(clean) || /^(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|أكمل|اكمل|اختر|ضع\s*علامة|أجب\s*(عن|على))/i.test(clean) || startsWithBareNumber && /(true\s*(&|and|or|\/)\s*false|multiple\s*choice|choose\s*(the\s*)?(correct|right)|complete\s*(the\s*)?following|fill\s*in\s*(the\s*)?blanks?|answer\s*(the\s*)?following|صح\s*(أم|أو|و)\s*خطأ|اختر\s*الإجابة|أكمل\s*العبارات|أجب\s*(عن|على)\s*الأسئلة)/i.test(
+    lower
+  ));
+  if (!looksLikeHeading && !/(true\s*(&|and|or|\/)\s*false|multiple\s*choice|fill\s*in\s*(the\s*)?blanks|صح\s*(أم|أو|و)\s*خطأ)/i.test(lower)) {
+    return null;
+  }
+  if (/(true\s*(&|and|or|\/)\s*false|put\s*\(?\s*(✓|✔|√|t|true)\s*\)?\s*(or|\/)?\s*\(?\s*(✗|✘|×|x|f|false)\s*\)?|mark\s+t\s+or\s+f|صح\s*(أم|أو|و)\s*خطأ|صواب\s*(أم|أو|و)\s*خطأ|علامة\s*\(?\s*صح|ضع\s*علامة)/i.test(
+    lower
+  )) {
+    return "true_false";
+  }
+  if (/(choose\s*(the\s*)?(correct|right)|multiple\s*choice|circle\s*(the\s*)?correct|select\s*(the\s*)?correct|mcq|اختر\s*(الإجابة|الاجابة|الصواب))/i.test(
+    lower
+  ) && !/from\s+the\s+(box|brackets|list|words)|من\s*بين\s*القوسين|من\s*الكلمات/i.test(lower)) {
+    return "mcq";
+  }
+  if (/(complete(\s+the\s+following)?|fill\s*in\s*(the\s*)?blanks?|use\s+words\s+from\s+the\s+box|choose\s+from\s+the\s+(box|brackets|list)|أكمل(\s*العبارات|\s*الجمل|\s*ما\s*يلي)?|اكمل)/i.test(
+    lower
+  )) {
+    return "fill_blanks";
+  }
+  if (/(answer\s*(the\s*following)?|short\s*answer|essay|أجب\s*(عن|على)\s*(الأسئلة|ما\s*يلي)|سؤال\s*مقالي|أسئلة\s*مقالية)/i.test(lower) || !startsWithBareNumber && /(explain|why\s+do|what\s+is\s+meant|give\s+reason|write\s+(a\s+)?(short|brief)|compare|define|علل|ما\s*المقصود|بم\s*تفسر|اذكر|قارن)/i.test(lower)) {
+    return "short_answer";
+  }
+  return null;
+}
+function splitInlineMcqOptions(text) {
+  const optRegex = /(?:^|\s)(\(?([a-dA-D]|[أبجد])\s*[).:\-])\s+/g;
+  const matches = [];
+  let m;
+  while ((m = optRegex.exec(text)) !== null) {
+    matches.push({
+      index: m.index,
+      label: (m[2] || "").toLowerCase(),
+      fullMatchLen: m[0].length
+    });
+  }
+  const distinctLabels = new Set(matches.map((item) => item.label));
+  if (matches.length >= 2 && distinctLabels.size >= 2) {
+    const firstOptStart = matches[0].index;
+    const stem = text.slice(0, firstOptStart).trim();
+    const options = [];
+    for (let i = 0; i < matches.length; i++) {
+      const start = matches[i].index + matches[i].fullMatchLen;
+      const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
+      const opt = text.slice(start, end).trim().replace(/^[\-:]+/, "").trim();
+      if (opt) options.push(opt);
+    }
+    if (options.length >= 2) {
+      return { stem, options };
+    }
+  }
+  return null;
+}
+function cleanQuestionPrefix(line) {
+  const m = line.match(/^\s*(?:Q|S|س)?\s*(\d{1,3})\s*[.):\-–]\s*(.+)$/i) || line.match(/^\s*\((\d{1,3})\)\s*(.+)$/);
+  if (m) {
+    return { num: Number(m[1]), text: m[2].trim() };
+  }
+  const bulletMatch = line.match(/^\s*[•\-–*▪●]\s+(.+)$/);
+  if (bulletMatch) {
+    return { text: bulletMatch[1].trim() };
+  }
+  return { text: line.trim() };
+}
+function isStandaloneOptionLine(line) {
+  const m = line.match(/^\s*\(?([a-dA-D]|[أبجد])\s*[).:\-–]\s*(.+)$/);
+  if (m) {
+    return { label: m[1].toLowerCase(), text: m[2].trim() };
+  }
+  return null;
+}
+function detectLanguageFromText(text) {
+  const arabicChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinChars = (text.match(/[a-zA-Z]/g) || []).length;
+  return latinChars > arabicChars * 1.1 ? "en" : "ar";
+}
+function normalizeAnswerHint(raw, lang, qType) {
+  const clean = raw.trim();
+  if (qType === "true_false") {
+    if (/^(t|true|✓|✔|√|ص|صح|صواب)$/i.test(clean)) {
+      return lang === "en" ? "True" : "\u0635\u062D";
+    }
+    if (/^(f|false|✗|✘|×|x|خ|خطأ|غلط)$/i.test(clean)) {
+      return lang === "en" ? "False" : "\u062E\u0637\u0623";
+    }
+  }
+  return clean;
+}
+function matchAnswerToMcqOption(rawAnswer, options) {
+  if (!rawAnswer || !Array.isArray(options) || options.length === 0) return null;
+  const trimmed = rawAnswer.trim().replace(/[،,;]+$/, "").trim();
+  if (!trimmed) return null;
+  if (options.includes(trimmed)) return trimmed;
+  const normalizedTarget = trimmed.replace(/\.+$/, "").toLowerCase();
+  const ciMatch = options.find((opt) => opt.trim().replace(/\.+$/, "").toLowerCase() === normalizedTarget);
+  if (ciMatch) return ciMatch;
+  const idxMap = { a: 0, b: 1, c: 2, d: 3, \u0623: 0, \u0628: 1, \u062C: 2, \u062F: 3 };
+  const letterPrefix = trimmed.match(/^\(?([a-dA-D]|[أبجد])\)?\s*(?:[).:\-–]\s*(.*))?$/);
+  if (letterPrefix) {
+    const letterIdx = idxMap[letterPrefix[1].toLowerCase()];
+    const remainder = (letterPrefix[2] || "").trim();
+    if (remainder) {
+      const remainderMatch = options.find((opt) => opt.trim().toLowerCase() === remainder.toLowerCase());
+      if (remainderMatch) return remainderMatch;
+    }
+    if (letterIdx !== void 0 && options[letterIdx]) {
+      return options[letterIdx];
+    }
+  }
+  return null;
+}
+function parseExamTextIntoQuestions(rawText, options) {
+  const normalized = (rawText || "").replace(/\r\n/g, "\n").replace(/\u200f|\u200e/g, "").trim();
+  if (normalized.length < 15) return null;
+  const rawLines = normalized.split("\n").map((l) => l.replace(/\s{2,}/g, " ").trim()).filter(Boolean);
+  if (rawLines.length === 0) return null;
+  const detectedLang = options?.targetLanguage === "en" ? "en" : options?.targetLanguage === "ar" ? "ar" : detectLanguageFromText(normalized);
+  let examTitle = "";
+  let currentSection = "unknown";
+  let currentWordBank = [];
+  const extractedQuestions = [];
+  const answerKeyMap = /* @__PURE__ */ new Map();
+  let globalQCounter = 0;
+  const pushQuestion = (q) => {
+    if (q.questionType === "fill_blanks") {
+      q.questionText = q.questionText.replace(/\.{3,}|_{2,}/g, "_____");
+      if ((!q.options || q.options.length === 0) && currentWordBank.length > 0) {
+        q.options = [...currentWordBank];
+      }
+      if (!q.correctAnswer && q.options && q.options.length > 0) {
+        q.correctAnswer = q.options[0];
+      }
+    }
+    if (q.questionType === "true_false") {
+      q.options = detectedLang === "en" ? ["True", "False"] : ["\u0635\u062D", "\u062E\u0637\u0623"];
+      if (!q.correctAnswer || !q.options.includes(q.correctAnswer)) {
+        q.correctAnswer = q.options[0];
+      }
+    }
+    if (q.questionType === "mcq" && Array.isArray(q.options) && q.options.length > 0) {
+      const matchedOpt = matchAnswerToMcqOption(q.correctAnswer, q.options);
+      q.correctAnswer = matchedOpt || q.options[0];
+    }
+    if (!q.correctAnswer) {
+      q.correctAnswer = q.questionType === "true_false" ? detectedLang === "en" ? "True" : "\u0635\u062D" : q.questionType === "short_answer" ? detectedLang === "en" ? "Model answer reviewed by instructor" : "\u0625\u062C\u0627\u0628\u0629 \u0645\u0642\u0627\u0644\u064A\u0629 \u062A\u0642\u0628\u0644 \u0627\u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0646\u0645\u0648\u0630\u062C\u064A \u0645\u0646 \u0627\u0644\u0645\u062F\u0631\u0628" : "\u2014";
+    }
+    extractedQuestions.push(q);
+  };
+  let pendingQuestion = null;
+  const flushPending = () => {
+    if (!pendingQuestion) return;
+    if (currentSection === "unknown" || pendingQuestion.questionType === "short_answer") {
+      if (pendingQuestion.options && pendingQuestion.options.length >= 2) {
+        pendingQuestion.questionType = "mcq";
+      } else if (/(\.{3,}|_{2,}|\[?\s*\.{2,}\s*\]?)/.test(pendingQuestion.questionText)) {
+        pendingQuestion.questionType = "fill_blanks";
+      } else if (/\(\s*(✓|✔|✗|✘|t\s*\/\s*f|true\s*\/\s*false|صح\s*\/\s*خطأ)?\s*\)\s*$/i.test(pendingQuestion.questionText)) {
+        pendingQuestion.questionType = "true_false";
+      }
+    }
+    pushQuestion(pendingQuestion);
+    pendingQuestion = null;
+  };
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    if (i < 4 && !examTitle && currentSection === "unknown" && !/^\d+[.)\-]/.test(line) && !detectSectionHeader(line)) {
+      if (line.length >= 5 && line.length <= 110 && !/^(name|date|grade|class|time|marks|الاسم|التاريخ|الصف|الدرجة)/i.test(line)) {
+        examTitle = line;
+        continue;
+      }
+    }
+    if (/^(name|student\s*name|date|class|grade|time|score|total\s*marks|الاسم|اسم\s*الطالب|الفصل|التاريخ|الزمن|الدرجة)\s*[:\-_.]*$/i.test(line)) {
+      continue;
+    }
+    const detectedSec = detectSectionHeader(line);
+    if (detectedSec) {
+      flushPending();
+      currentSection = detectedSec;
+      if (detectedSec !== "fill_blanks") {
+        currentWordBank = [];
+      }
+      if (detectedSec === "fill_blanks") {
+        const bracketed = line.match(/\(([^)]{4,})\)|\[([^\]]{4,})\]/);
+        const afterColon = !bracketed ? line.match(/.*:\s*([^:]{4,})$/) : null;
+        const candidate = (bracketed?.[1] || bracketed?.[2] || afterColon?.[1] || "").trim();
+        if (candidate) {
+          const words = candidate.split(/[\-,،/|•]+/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 35);
+          if (words.length >= 2) {
+            currentWordBank = words;
+          }
+        }
+      }
+      continue;
+    }
+    if (currentSection === "answer_key") {
+      const ansPairs = line.matchAll(/(?:^|\s)(?:Q|S|س)?(\d{1,3})\s*[.):\-–]\s*(.+?)(?=\s+(?:Q|S|س)?\d{1,3}\s*[.):\-–]|$)/gi);
+      let matchedAny = false;
+      for (const m of ansPairs) {
+        matchedAny = true;
+        const val = m[2].trim().replace(/[،,;]+$/, "").trim();
+        if (val) {
+          answerKeyMap.set(Number(m[1]), val);
+        }
+      }
+      if (matchedAny) continue;
+    }
+    if (currentSection === "fill_blanks" && (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) || /^(?:word\s*(?:bank|box)|words|الكلمات)\s*[:\-]\s*(.+)$/i.test(line))) {
+      const inner = line.replace(/^(?:word\s*(?:bank|box)|words|الكلمات)\s*[:\-]\s*/i, "").replace(/^[\s(\[]+|[\s)\]]+$/g, "");
+      const words = inner.split(/[\-,،/|•]+/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
+      if (words.length >= 2) {
+        currentWordBank = words;
+        continue;
+      }
+    }
+    const lineInlineMcq = splitInlineMcqOptions(line);
+    if (lineInlineMcq && !lineInlineMcq.stem && pendingQuestion) {
+      if (!pendingQuestion.options) pendingQuestion.options = [];
+      pendingQuestion.options.push(...lineInlineMcq.options);
+      pendingQuestion.questionType = "mcq";
+      continue;
+    }
+    const optLine = isStandaloneOptionLine(line);
+    if (optLine && pendingQuestion) {
+      if (!pendingQuestion.options) pendingQuestion.options = [];
+      pendingQuestion.options.push(optLine.text);
+      if (pendingQuestion.questionType === "short_answer" || currentSection === "unknown") {
+        pendingQuestion.questionType = "mcq";
+      }
+      continue;
+    }
+    const { num, text } = cleanQuestionPrefix(line);
+    const hasExplicitNumber = num !== void 0 || /^\s*[•\-–*▪●]\s+/.test(line);
+    let inlineHint = "";
+    let cleanBody = text;
+    const inlineAnsMatch = cleanBody.match(/[\(\[]\s*(?:ans(?:wer)?\s*[:\-]?\s*)?(true|false|✓|✔|✗|✘|صح|خطأ)\s*[\)\]]\s*$/i) || cleanBody.match(/(?:\bans(?:wer)?|\bالإجابة|(?:^|\s)الإجابة)\s*[:\-]\s*(.+)$/i);
+    if (inlineAnsMatch) {
+      inlineHint = inlineAnsMatch[1].trim();
+      cleanBody = cleanBody.slice(0, inlineAnsMatch.index).trim();
+    }
+    const inlineMcq = splitInlineMcqOptions(cleanBody);
+    if (inlineMcq) {
+      flushPending();
+      globalQCounter++;
+      const qNum = num || globalQCounter;
+      const qType = "mcq";
+      pendingQuestion = {
+        questionNumber: qNum,
+        questionType: qType,
+        questionText: inlineMcq.stem || cleanBody,
+        options: inlineMcq.options,
+        correctAnswer: normalizeAnswerHint(inlineHint, detectedLang, qType),
+        marks: 2
+      };
+      continue;
+    }
+    const startsWithQuestionWord = /^(what|why|how|when|where|which|who|define|explain|write|compare|mention|list|is|are|do|does|can)\b/i.test(line) || /^(?:ما|ماذا|لماذا|كيف|اذكر|علل|اشرح|قارن|عرف|هل)(?:\s|$)/i.test(line);
+    const endsSentenceLikeItem = line.endsWith("?") || line.endsWith("\u061F") || /\(\s*\)\s*$/.test(line) || /\.{3,}|_{2,}/.test(line);
+    if (!hasExplicitNumber && pendingQuestion && !startsWithQuestionWord && !(currentSection !== "unknown" && (endsSentenceLikeItem || pendingQuestion.questionText.endsWith("?") || pendingQuestion.questionText.endsWith("\u061F") || pendingQuestion.questionText.endsWith(".")))) {
+      pendingQuestion.questionText = `${pendingQuestion.questionText} ${cleanBody}`.trim();
+      if (inlineHint && !pendingQuestion.correctAnswer) {
+        pendingQuestion.correctAnswer = normalizeAnswerHint(inlineHint, detectedLang, pendingQuestion.questionType);
+      }
+      continue;
+    }
+    if (/^(page\s*\d+(\s*of\s*\d+)?|\d+\s*\/\s*\d+|صفحة\s*\d+)$/i.test(line)) {
+      continue;
+    }
+    if (hasExplicitNumber || currentSection !== "unknown" || startsWithQuestionWord || endsSentenceLikeItem) {
+      flushPending();
+      globalQCounter++;
+      const qNum = num || globalQCounter;
+      let inferredType = currentSection !== "unknown" && currentSection !== "answer_key" ? currentSection : /(\.{3,}|_{2,})/.test(cleanBody) ? "fill_blanks" : /\(\s*(✓|✔|✗|✘|t|f|true|false|صح|خطأ)?\s*\)\s*$/i.test(cleanBody) ? "true_false" : "short_answer";
+      const cleanedStem = cleanBody.replace(/^\s*\(\s*\)\s*/, "").replace(/\s*\(\s*\)\s*$/, "").trim();
+      if (!cleanedStem || cleanedStem.length < 3) continue;
+      pendingQuestion = {
+        questionNumber: qNum,
+        questionType: inferredType,
+        questionText: cleanedStem,
+        options: inferredType === "true_false" ? detectedLang === "en" ? ["True", "False"] : ["\u0635\u062D", "\u062E\u0637\u0623"] : [],
+        correctAnswer: inlineHint ? normalizeAnswerHint(inlineHint, detectedLang, inferredType) : "",
+        marks: inferredType === "short_answer" ? 4 : 2
+      };
+    }
+  }
+  flushPending();
+  if (extractedQuestions.length === 0) return null;
+  if (answerKeyMap.size > 0) {
+    extractedQuestions.forEach((q, idx) => {
+      const mapped = answerKeyMap.get(q.questionNumber || idx + 1) || answerKeyMap.get(idx + 1);
+      if (mapped) {
+        q.correctAnswer = normalizeAnswerHint(mapped, detectedLang, q.questionType);
+        if (q.questionType === "mcq" && q.options && q.options.length > 0) {
+          const matchedOpt = matchAnswerToMcqOption(q.correctAnswer, q.options);
+          if (matchedOpt) {
+            q.correctAnswer = matchedOpt;
+          }
+        }
+      }
+    });
+  }
+  const totalMarks = extractedQuestions.reduce((sum, q) => sum + (Number(q.marks) || 2), 0);
+  const passingMarks = Math.max(1, Math.round(totalMarks * 0.6));
+  const defaultTitle = examTitle || (detectedLang === "en" ? `Interactive Exam${options?.courseName ? ` - ${options.courseName}` : ""}` : `\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0641\u0627\u0639\u0644\u064A${options?.courseName ? ` - ${options.courseName}` : ""}`);
+  return {
+    title: defaultTitle,
+    subject: options?.courseName || (detectedLang === "en" ? "ICT / Languages" : "\u0627\u0644\u0645\u0627\u062F\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"),
+    language: detectedLang,
+    suggestedDurationMinutes: Math.max(15, Math.min(60, extractedQuestions.length * 2)),
+    totalMarks,
+    passingMarks,
+    questions: extractedQuestions,
+    summary: detectedLang === "en" ? `Extracted ${extractedQuestions.length} interactive questions directly from the uploaded PDF.` : `\u062A\u0645 \u0627\u0633\u062A\u062E\u0631\u0627\u062C ${extractedQuestions.length} \u0633\u0624\u0627\u0644\u0627\u064B \u0628\u0646\u062C\u0627\u062D \u0645\u0646 \u0645\u0644\u0641 PDF \u0627\u0644\u0645\u0631\u0641\u0642.`
+  };
+}
+
 // server/gemini.ts
 var aiClient = null;
 function getAI() {
@@ -10349,9 +11099,9 @@ function getAI() {
   return aiClient;
 }
 var GEMINI_MODEL_CASCADE = [
-  "gemini-2.5-flash",
-  "gemini-2.5-pro",
-  "gemini-flash-latest"
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+  "gemini-4-neon"
 ];
 var ttsCache = /* @__PURE__ */ new Map();
 var MAX_TTS_CACHE_ITEMS = 300;
@@ -10702,13 +11452,17 @@ function generateSmartFallbackKnowledge(prompt) {
 async function generateWithModelCascade(params) {
   totalAiRequests++;
   let extractedPrompt = "";
+  let hasMedia = false;
   try {
-    if (params.contents && params.contents[0]?.parts && params.contents[0].parts[0]?.text) {
-      extractedPrompt = params.contents[0].parts[0].text;
+    const partsArr = params.contents?.[0]?.parts || [];
+    hasMedia = partsArr.some((p) => Boolean(p?.inlineData));
+    const textPart = partsArr.find((p) => typeof p?.text === "string" && p.text.trim().length > 0);
+    if (textPart) {
+      extractedPrompt = textPart.text;
     }
   } catch (e) {
   }
-  const cacheKey = extractedPrompt.trim();
+  const cacheKey = hasMedia ? "" : extractedPrompt.trim();
   if (cacheKey && textGenCache.has(cacheKey)) {
     cachedAiHits++;
     const hit = textGenCache.get(cacheKey);
@@ -10750,58 +11504,90 @@ async function generateWithModelCascade(params) {
 }
 async function extractExamFromMediaOrText(params) {
   const parts = [];
-  const lang = params.targetLanguage || "ar";
-  const langName = lang === "ar" ? "\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629" : "English Language";
+  const langPref = params.targetLanguage || "auto";
+  const langInstruction = langPref === "en" ? 'English Language (keep English questions and options strictly in English, use ["True", "False"] for True/False).' : langPref === "ar" ? '\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 (\u0627\u0633\u062A\u062E\u062F\u0645 ["\u0635\u062D", "\u062E\u0637\u0623"] \u0644\u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0635\u0648\u0627\u0628 \u0648\u0627\u0644\u062E\u0637\u0623).' : 'Detect the exact original language of the uploaded paper/PDF automatically (if the exam is in English or Languages, keep EVERYTHING in English and use ["True", "False"]; if in Arabic, keep EVERYTHING in Arabic and use ["\u0635\u062D", "\u062E\u0637\u0623"]).';
+  let hasUploadedMedia = false;
+  let isPdfUpload = false;
+  let pdfExtractedText = (params.extractedText || "").trim();
   if (params.imageBase64) {
+    const rawStr = params.imageBase64.trim();
+    const cleanBase64 = rawStr.replace(/^data:[^;]+;base64,/, "").trim();
     let detectedMime = params.mimeType || "image/jpeg";
-    if (params.imageBase64.includes("data:application/pdf") || params.imageBase64.startsWith("JVBERi0") || params.imageBase64.includes(";base64,JVBERi0")) {
+    if (rawStr.includes("data:application/pdf") || detectedMime === "application/pdf" || cleanBase64.startsWith("JVBERi0")) {
       detectedMime = "application/pdf";
-    } else if (params.imageBase64.includes("data:image/png")) {
+      isPdfUpload = true;
+    } else if (rawStr.includes("data:image/png")) {
       detectedMime = "image/png";
-    } else if (params.imageBase64.includes("data:image/webp")) {
+    } else if (rawStr.includes("data:image/webp")) {
       detectedMime = "image/webp";
     }
-    const cleanBase64 = params.imageBase64.replace(/^data:[^;]+;base64,/, "").trim();
     if (cleanBase64.length > 0) {
-      parts.push({
-        inlineData: {
-          data: cleanBase64,
-          mimeType: detectedMime
+      hasUploadedMedia = true;
+      if (isPdfUpload && !pdfExtractedText) {
+        try {
+          const pdfBuffer = Buffer.from(cleanBase64, "base64");
+          const parsedPdf = await extractTextFromPdfBuffer(pdfBuffer);
+          if (parsedPdf?.fullText) {
+            pdfExtractedText = parsedPdf.fullText.trim();
+          }
+        } catch (pdfErr) {
+          console.warn("PDF native text extraction warning:", pdfErr?.message || pdfErr);
         }
-      });
+      }
+      if (isPdfUpload && Array.isArray(params.pageImages) && params.pageImages.length > 0 && pdfExtractedText.length < 30) {
+        for (const imgUrl of params.pageImages.slice(0, 6)) {
+          const imgB64 = String(imgUrl).replace(/^data:[^;]+;base64,/, "").trim();
+          if (imgB64) {
+            parts.push({
+              inlineData: {
+                data: imgB64,
+                mimeType: "image/jpeg"
+              }
+            });
+          }
+        }
+      } else {
+        parts.push({
+          inlineData: {
+            data: cleanBase64,
+            mimeType: detectedMime
+          }
+        });
+      }
     }
   }
-  const prompt = `\u0623\u0646\u062A \u062E\u0628\u064A\u0631 \u062A\u0631\u0628\u0648\u064A \u0648\u0645\u0633\u062A\u0634\u0627\u0631 \u0627\u0645\u062A\u062D\u0627\u0646\u0627\u062A \u0645\u062A\u0642\u062F\u0645 \u0641\u064A "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A".
-\u0645\u0647\u0645\u062A\u0643 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0647\u064A \u0642\u0631\u0627\u0621\u0629 \u0648\u062A\u062D\u0644\u064A\u0644 \u0648\u0631\u0642\u0629 \u0623\u0648 \u0635\u0648\u0631\u0629 \u0623\u0648 \u0645\u0644\u0641 PDF \u0644\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0631\u0641\u0642 \u0628\u062F\u0642\u0629 \u0641\u0627\u0626\u0642\u0629:
-1. \u0625\u0630\u0627 \u0643\u0627\u0646\u062A \u0627\u0644\u0635\u0648\u0631\u0629/\u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0645\u0631\u0641\u0642 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u0623\u0633\u0626\u0644\u0629 \u0645\u0648\u062C\u0648\u062F\u0629 \u0628\u0627\u0644\u0641\u0639\u0644\u060C \u0642\u0645 \u0628\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u062C\u0645\u064A\u0639 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0648\u0627\u0631\u062F\u0629 \u062D\u0631\u0641\u064A\u0627\u064B \u0628\u0646\u0641\u0633 \u0646\u0635\u0648\u0635\u0647\u0627 \u0648\u062E\u064A\u0627\u0631\u0627\u062A\u0647\u0627 \u0643\u0645\u0627 \u0647\u064A \u0641\u064A \u0627\u0644\u0648\u0631\u0642\u0629\u060C \u0648\u062D\u062F\u062F \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0644\u0643\u0644 \u0633\u0624\u0627\u0644 \u0645\u0639 \u0634\u0631\u062D \u0645\u0648\u062C\u0632.
-2. \u0625\u0630\u0627 \u0643\u0627\u0646 \u0627\u0644\u0645\u0631\u0641\u0642 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u062F\u0631\u0633 \u0623\u0648 \u0645\u0644\u062E\u0635 \u0623\u0648 \u062A\u0639\u0644\u064A\u0645\u0627\u062A\u060C \u0642\u0645 \u0628\u0635\u064A\u0627\u063A\u0629 \u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0639\u0627\u0644\u064A \u0627\u0644\u062C\u0648\u062F\u0629 \u064A\u0642\u064A\u0633 \u0627\u0633\u062A\u064A\u0639\u0627\u0628 \u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645.
-3. \u064A\u062C\u0628 \u0623\u0646 \u062A\u0643\u0648\u0646 \u0644\u063A\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 ${langName}.
+  const combinedTextContext = [pdfExtractedText, params.textPrompt].filter(Boolean).join("\n\n").trim();
+  const prompt = `You are a precision academic exam digitizer for "Nagah Training Center".
+Analyze the attached exam paper / PDF / image (or extracted text) and extract ALL questions faithfully into structured JSON:
 
-${params.courseName ? `\u0627\u0644\u062F\u0648\u0631\u0629 / \u0627\u0644\u0645\u0627\u062F\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0633\u062A\u0647\u062F\u0641\u0629: ${params.courseName}` : ""}
-${params.textPrompt ? `\u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0648 \u062A\u0648\u062C\u064A\u0647\u0627\u062A \u0625\u0636\u0627\u0641\u064A\u0629: ${params.textPrompt}` : ""}
+CRITICAL RULES:
+1. Extract EVERY question verbatim as written in the attached document/PDF \u2014 do NOT translate, omit, or invent unrelated questions when real questions exist in the document.
+2. Language handling: ${langInstruction}
+   Set top-level "language" to "en" if the questions are primarily in English, otherwise "ar".
+3. Supported question types (map the paper's sections accurately):
+   - "true_false" (True & False / Put (\u2713) or (\u2717) / \u0635\u0648\u0627\u0628 \u0623\u0645 \u062E\u0637\u0623):
+     * For English exams: options MUST be ["True", "False"] and correctAnswer MUST be exactly "True" or "False".
+     * For Arabic exams: options MUST be ["\u0635\u062D", "\u062E\u0637\u0623"] and correctAnswer MUST be exactly "\u0635\u062D" or "\u062E\u0637\u0623".
+   - "mcq" (Choose the correct answer / Multiple Choice / \u0627\u062E\u062A\u0631):
+     * Extract all choices (3 or 4 options) into "options" and set "correctAnswer" to the EXACT matching option text.
+   - "fill_blanks" (Complete the following sentences / Complete from the box / \u0623\u0643\u0645\u0644):
+     * Keep blanks represented clearly as "_____" in "questionText".
+     * If the exam provides a Word Bank / word box for that Complete section, put the word bank choices inside "options"; otherwise leave "options": [].
+     * Set "correctAnswer" to the exact missing word/phrase (if multiple blanks in one item, separate with " | ").
+   - "short_answer" (Answer the following questions / Explain / Why / How / Write / \u0623\u0633\u0626\u0644\u0629 \u0645\u0642\u0627\u0644\u064A\u0629):
+     * Set "options": [].
+     * Set "correctAnswer" to a clear, accurate model answer expected from students.
+4. Distribute or preserve "marks" fairly so their sum matches "totalMarks".
+${params.courseName ? `Target Course / Grade: ${params.courseName}` : ""}
+${params.textPrompt ? `Teacher Notes / Text: ${params.textPrompt}` : ""}
+${pdfExtractedText ? `
+--- EXTRACTED PDF TEXT FOR HIGH PRECISION ---
+${pdfExtractedText.slice(0, 24e3)}
+--- END EXTRACTED PDF TEXT ---` : ""}
 
-\u0623\u0646\u0648\u0627\u0639 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0645\u062F\u0639\u0648\u0645\u0629:
-- 'mcq': \u0627\u062E\u062A\u064A\u0627\u0631 \u0645\u0646 \u0645\u062A\u0639\u062F\u062F (4 \u062E\u064A\u0627\u0631\u0627\u062A \u0648\u0627\u0636\u062D\u0629 \u0645\u0639 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u062E\u064A\u0627\u0631 \u0627\u0644\u0635\u062D\u064A\u062D \u0628\u062F\u0642\u0629 \u0641\u064A correctAnswer).
-- 'true_false': \u0635\u0648\u0627\u0628 \u0623\u0648 \u062E\u0637\u0623 (\u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A: ["\u0635\u062D", "\u062E\u0637\u0623"]).
-- 'fill_blanks': \u0623\u0643\u0645\u0644 \u0627\u0644\u0641\u0631\u0627\u063A\u0627\u062A \u0623\u0648 \u0633\u0624\u0627\u0644 \u0642\u0635\u064A\u0631.
-- 'short_answer': \u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A \u0623\u0648 \u0625\u062C\u0627\u0628\u0629 \u0642\u0635\u064A\u0631\u0629.
-
-\u064A\u0631\u062C\u0649 \u0625\u062E\u0631\u0627\u062C \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0628\u062A\u0646\u0633\u064A\u0642 JSON \u062D\u0635\u0631\u0627\u064B:
-1. \u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0642\u062A\u0631\u062D (title) - \u0645\u0633\u062A\u0648\u062D\u0649 \u0645\u0646 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u0648\u0631\u0642\u0629/\u0627\u0644\u0635\u0648\u0631\u0629.
-2. \u0627\u0644\u0645\u0627\u062F\u0629 \u0623\u0648 \u0627\u0644\u062F\u0648\u0631\u0629 (subject)
-3. \u0627\u0644\u0645\u062F\u0629 \u0627\u0644\u0645\u0642\u062A\u0631\u062D\u0629 \u0628\u0627\u0644\u062F\u0642\u0627\u0626\u0642 (suggestedDurationMinutes) - \u0631\u0642\u0645
-4. \u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0643\u0644\u064A\u0629 (totalMarks) \u0648\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u062C\u0627\u062D (passingMarks) - \u0623\u0631\u0642\u0627\u0645
-5. \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 (questions) \u0643\u0643\u0627\u0626\u0646\u0627\u062A \u062A\u062D\u062A\u0648\u064A \u0639\u0644\u0649:
-   - questionNumber: \u0631\u0642\u0645 \u0627\u0644\u0633\u0624\u0627\u0644
-   - questionType: \u0646\u0648\u0639 \u0627\u0644\u0633\u0624\u0627\u0644 (mcq, true_false, fill_blanks, short_answer)
-   - questionText: \u0646\u0635 \u0627\u0644\u0633\u0624\u0627\u0644 \u0628\u062F\u0642\u0629 \u0643\u0645\u0627 \u0648\u0631\u062F \u0641\u064A \u0627\u0644\u0648\u0631\u0642\u0629
-   - options: \u0645\u0635\u0641\u0648\u0641\u0629 \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A (\u0644\u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u0645\u0646 \u0645\u062A\u0639\u062F\u062F \u0648\u0627\u0644\u0635\u0648\u0627\u0628 \u0648\u0627\u0644\u062E\u0637\u0623)
-   - correctAnswer: \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0646\u0645\u0648\u0630\u062C\u064A\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0627\u0644\u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0623\u062D\u062F \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A
-   - explanation: \u0634\u0631\u062D \u0645\u0648\u062C\u0632 \u0644\u0633\u0628\u0628 \u0635\u062D\u0629 \u0627\u0644\u0625\u062C\u0627\u0628\u0629
-   - marks: \u062F\u0631\u062C\u0629 \u0627\u0644\u0633\u0624\u0627\u0644 (\u0645\u062B\u0644\u0627\u064B 5\u060C 10\u060C 20)
-   - difficulty: 'easy', 'medium', 'hard'
-6. \u0645\u0644\u062E\u0635 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 (summary)`;
+Output strictly valid JSON matching the schema.`;
   parts.push({ text: prompt });
+  let lastExtractionError = null;
   if (process.env.GEMINI_API_KEY) {
     try {
       const { text } = await generateWithModelCascade({
@@ -10818,6 +11604,7 @@ ${params.textPrompt ? `\u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0648 \
             properties: {
               title: { type: Type.STRING },
               subject: { type: Type.STRING },
+              language: { type: Type.STRING, enum: ["ar", "en"] },
               suggestedDurationMinutes: { type: Type.NUMBER },
               totalMarks: { type: Type.NUMBER },
               passingMarks: { type: Type.NUMBER },
@@ -10833,10 +11620,6 @@ ${params.textPrompt ? `\u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0648 \
                     options: {
                       type: Type.ARRAY,
                       items: { type: Type.STRING }
-                    },
-                    matchingPairs: {
-                      type: Type.OBJECT,
-                      additionalProperties: { type: Type.STRING }
                     },
                     correctAnswer: { type: Type.STRING },
                     explanation: { type: Type.STRING },
@@ -10860,8 +11643,28 @@ ${params.textPrompt ? `\u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0648 \
         }
       }
     } catch (apiError) {
-      console.warn("Gemini API generateContent notice, utilizing smart educational fallback engine:", apiError?.message);
+      lastExtractionError = apiError?.message || "AI extraction failed";
+      console.warn("Gemini API exam extraction error:", lastExtractionError);
     }
+  }
+  if (combinedTextContext.length >= 15) {
+    const parsedFromText = parseExamTextIntoQuestions(combinedTextContext, {
+      courseName: params.courseName,
+      targetLanguage: langPref
+    });
+    if (parsedFromText && parsedFromText.questions.length > 0) {
+      return parsedFromText;
+    }
+  }
+  if (hasUploadedMedia) {
+    if (isPdfUpload && pdfExtractedText.length < 15) {
+      throw new Error(
+        process.env.GEMINI_API_KEY ? `\u0645\u0644\u0641 \u0627\u0644\u0640 PDF \u0627\u0644\u0645\u0631\u0641\u0642 \u064A\u0628\u062F\u0648 \u0643\u0635\u0648\u0631 \u0645\u0645\u0633\u0648\u062D\u0629 \u0636\u0648\u0626\u064A\u0627\u064B (${lastExtractionError || "\u062A\u0639\u0630\u0631 \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0635\u0648\u0635"}). \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u0648\u0636\u0648\u062D \u0627\u0644\u0635\u0641\u062D\u0627\u062A \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0645\u0644\u0641 PDF \u0646\u0635\u064A.` : "\u0645\u0644\u0641 \u0627\u0644\u0640 PDF \u0627\u0644\u0645\u0631\u0641\u0642 \u0639\u0628\u0627\u0631\u0629 \u0639\u0646 \u0635\u0648\u0631 \u0645\u0645\u0633\u0648\u062D\u0629 \u0636\u0648\u0626\u064A\u0627\u064B (\u0628\u062F\u0648\u0646 \u0646\u0635 \u0642\u0627\u0628\u0644 \u0644\u0644\u0646\u0633\u062E)\u060C \u0628\u064A\u0646\u0645\u0627 \u0645\u0641\u062A\u0627\u062D \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644 \u062D\u0627\u0644\u064A\u0627\u064B \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645. \u064A\u0645\u0643\u0646\u0643 \u0631\u0641\u0639 \u0645\u0644\u0641 PDF \u0646\u0635\u064A (Word / PDF \u0623\u0635\u0644\u064A) \u0623\u0648 \u0644\u0635\u0642 \u0646\u0635 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0641\u064A \u062E\u0627\u0646\u0629 \u0627\u0644\u062A\u0648\u062C\u064A\u0647\u0627\u062A \u0648\u0633\u064A\u062A\u0645 \u062A\u062D\u0648\u064A\u0644\u0647 \u0641\u0648\u0631\u0627\u064B."
+      );
+    }
+    throw new Error(
+      process.env.GEMINI_API_KEY ? `\u062A\u0639\u0630\u0631 \u0642\u0631\u0627\u0621\u0629 \u0623\u0648 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0645\u0631\u0641\u0642 (${lastExtractionError || "\u062A\u0623\u0643\u062F \u0645\u0646 \u0648\u0636\u0648\u062D \u0645\u0644\u0641 PDF \u0623\u0648 \u0627\u0644\u0635\u0648\u0631\u0629"}). \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.` : "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A (GEMINI_API_KEY) \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631 \u062D\u0627\u0644\u064A\u0627\u064B\u060C \u0644\u0643\u0646 \u064A\u0645\u0643\u0646\u0643 \u0631\u0641\u0639 \u0645\u0644\u0641 PDF \u0646\u0635\u064A \u0623\u0648 \u0644\u0635\u0642 \u0646\u0635 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0648\u0633\u064A\u062A\u0645 \u062A\u062D\u0648\u064A\u0644\u0647 \u0641\u0648\u0631\u0627\u064B."
+    );
   }
   const courseStr = (params.courseName || "").toLowerCase();
   const promptStr = (params.textPrompt || "").toLowerCase();
@@ -11203,6 +12006,98 @@ ${params.textPrompt ? `\u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0648 \
       }
     ]
   };
+}
+async function evaluateOpenExamAnswersWithAI(items) {
+  const results = {};
+  if (!items || items.length === 0) return results;
+  const tokenize = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length >= 2 && !["the", "and", "for", "are", "is", "in", "on", "to", "of", "a", "an", "\u0645\u0646", "\u0641\u064A", "\u0639\u0644\u0649", "\u0639\u0646", "\u0625\u0644\u0649", "\u0623\u0648"].includes(w));
+  for (const item of items) {
+    const stu = (item.studentAnswer || "").trim();
+    const mod = (item.modelAnswer || "").trim();
+    if (!stu) {
+      results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
+      continue;
+    }
+    const alternatives = mod.split(/\s*[|/]\s*/).filter(Boolean);
+    const normStu = stu.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const exactAlt = alternatives.some((alt) => {
+      const normAlt = alt.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      return normAlt.length > 0 && (normStu === normAlt || normStu.includes(normAlt) || normStu.length >= 3 && normAlt.includes(normStu));
+    });
+    if (exactAlt) {
+      results[item.questionId] = { questionId: item.questionId, isCorrect: true, marksEarned: item.maxMarks };
+      continue;
+    }
+    const modTokens = tokenize(mod);
+    const stuTokens = new Set(tokenize(stu));
+    if (modTokens.length > 0) {
+      const matched = modTokens.filter((t) => stuTokens.has(t)).length;
+      const ratio = matched / modTokens.length;
+      if (ratio >= 0.65) {
+        results[item.questionId] = { questionId: item.questionId, isCorrect: true, marksEarned: item.maxMarks };
+      } else if (ratio >= 0.35 && item.questionType === "short_answer") {
+        results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: Math.round(item.maxMarks * 0.5) };
+      } else {
+        results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
+      }
+    } else {
+      results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
+    }
+  }
+  const pendingForAI = items.filter((it) => it.studentAnswer.trim().length > 0 && results[it.questionId]?.marksEarned < it.maxMarks);
+  if (pendingForAI.length > 0 && process.env.GEMINI_API_KEY) {
+    try {
+      const { text } = await generateWithModelCascade({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `Grade these student exam answers fairly based on meaning and correctness against the model answer. Accept minor spelling/grammar variations if the meaning is right.
+Items:
+${JSON.stringify(pendingForAI)}`
+              }
+            ]
+          }
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                questionId: { type: Type.STRING },
+                marksEarned: { type: Type.NUMBER },
+                isCorrect: { type: Type.BOOLEAN },
+                feedback: { type: Type.STRING }
+              },
+              required: ["questionId", "marksEarned", "isCorrect"]
+            }
+          }
+        }
+      });
+      if (text) {
+        const parsed = JSON.parse(text.replace(/```json\s*|\s*```/g, "").trim());
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            const orig = pendingForAI.find((p) => p.questionId === item.questionId);
+            if (orig) {
+              const clamped = Math.max(0, Math.min(orig.maxMarks, Math.round(Number(item.marksEarned) || 0)));
+              results[orig.questionId] = {
+                questionId: orig.questionId,
+                isCorrect: Boolean(item.isCorrect) || clamped >= orig.maxMarks * 0.7,
+                marksEarned: clamped,
+                feedback: item.feedback || ""
+              };
+            }
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  return results;
 }
 async function gradeHomeworkOrExamFromImage(params) {
   const parts = [];
@@ -12284,12 +13179,21 @@ async function generateTrainerAdvancedExam(params) {
   const lang = params.language || "ar";
   const langName = lang === "ar" ? "\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629" : "English Language";
   let hasUploadedDoc = false;
+  let pdfExtractedText = "";
   if (params.image) {
-    const mimeMatch = params.image.match(/^data:([^;]+);base64,/);
-    const mimeType = mimeMatch ? mimeMatch[1] : params.image.startsWith("JVBERi0") ? "application/pdf" : "image/jpeg";
-    const cleanBase64 = params.image.replace(/^data:[^;]+;base64,/, "").trim();
+    const rawStr = params.image.trim();
+    const cleanBase64 = rawStr.replace(/^data:[^;]+;base64,/, "").trim();
+    const mimeMatch = rawStr.match(/^data:([^;]+);base64,/);
+    const mimeType = rawStr.includes("application/pdf") || cleanBase64.startsWith("JVBERi0") ? "application/pdf" : mimeMatch ? mimeMatch[1] : "image/jpeg";
     if (cleanBase64.length > 0) {
       hasUploadedDoc = true;
+      if (mimeType === "application/pdf") {
+        try {
+          const parsedPdf = await extractTextFromPdfBuffer(Buffer.from(cleanBase64, "base64"));
+          if (parsedPdf?.fullText) pdfExtractedText = parsedPdf.fullText.trim();
+        } catch {
+        }
+      }
       parts.push({
         inlineData: {
           data: cleanBase64,
@@ -12300,6 +13204,10 @@ async function generateTrainerAdvancedExam(params) {
   }
   const prompt = `\u0623\u0646\u062A \u0645\u0635\u0645\u0645 \u0627\u0645\u062A\u062D\u0627\u0646\u0627\u062A \u0648\u0642\u064A\u0627\u0633 \u062A\u0642\u064A\u064A\u0645\u064A \u0645\u062A\u0642\u062F\u0645 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0641\u064A "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A".
 ${hasUploadedDoc ? `\u{1F4C4} \u062A\u0645 \u0625\u0631\u0641\u0627\u0642 \u0645\u0644\u0641 \u0643\u062A\u0627\u0628 \u0645\u062F\u0631\u0633\u064A / \u0648\u0631\u0642\u0629 \u0623\u0633\u0626\u0644\u0629 / \u0645\u0633\u062A\u0646\u062F (PDF \u0623\u0648 \u0635\u0648\u0631\u0629). \u0642\u0645 \u0628\u0642\u0631\u0627\u0621\u0629 \u0648\u0641\u062D\u0635 \u0643\u0627\u0641\u0629 \u0627\u0644\u0646\u0635\u0648\u0635 \u0648\u0627\u0644\u0641\u0642\u0631\u0627\u062A \u0648\u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0648\u0627\u0644\u062A\u0645\u0627\u0631\u064A\u0646 \u0627\u0644\u0648\u0627\u0631\u062F\u0629 \u0641\u064A \u0627\u0644\u0645\u0633\u062A\u0646\u062F \u0627\u0644\u0645\u0631\u0641\u0642 \u0628\u062F\u0642\u0629 \u0641\u0627\u0626\u0642\u0629\u060C \u0648\u0642\u0645 \u0628\u0635\u064A\u0627\u063A\u0629 \u0648\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0628\u0646\u0627\u0621\u064B \u0639\u0644\u0649 \u0627\u0644\u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u062D\u0642\u064A\u0642\u064A \u0641\u064A \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0645\u0631\u0641\u0642 \u062F\u0648\u0646 \u0623\u064A \u0627\u062E\u062A\u0644\u0627\u0642.` : ""}
+${pdfExtractedText ? `
+--- \u0646\u0635 PDF \u0627\u0644\u0645\u0633\u062A\u062E\u0631\u062C ---
+${pdfExtractedText.slice(0, 18e3)}
+--- \u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u0646\u0635 ---` : ""}
 \u0642\u0645 \u0628\u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0628\u0627\u0631 \u0630\u0643\u064A \u0645\u062A\u0643\u0627\u0645\u0644 \u0644\u0637\u0644\u0627\u0628 ${params.grade} \u0641\u064A \u0645\u0627\u062F\u0629 ${params.courseName} \u062D\u0648\u0644 \u0627\u0644\u0645\u0648\u0636\u0648\u0639: "${params.topic}".
 \u0627\u0644\u0635\u0639\u0648\u0628\u0629: ${params.difficulty}.
 \u0639\u062F\u062F \u0627\u0644\u0623\u0633\u0626\u0644\u0629: ${numQuestions}.
@@ -12336,6 +13244,36 @@ ${hasUploadedDoc ? `\u{1F4C4} \u062A\u0645 \u0625\u0631\u0641\u0627\u0642 \u0645
       }
     } catch (e) {
       console.warn("Gemini advanced exam generation warning:", e?.message);
+    }
+  }
+  if (pdfExtractedText.length >= 15) {
+    const parsedFromPdf = parseExamTextIntoQuestions(pdfExtractedText, {
+      courseName: params.courseName,
+      targetLanguage: lang
+    });
+    if (parsedFromPdf && parsedFromPdf.questions.length > 0) {
+      return {
+        title: parsedFromPdf.title,
+        description: parsedFromPdf.summary,
+        grade: params.grade,
+        courseName: params.courseName,
+        totalMarks: parsedFromPdf.totalMarks,
+        durationMinutes: parsedFromPdf.suggestedDurationMinutes,
+        questions: parsedFromPdf.questions.map((q, idx) => {
+          const mappedType = q.questionType === "mcq" ? "multiple_choice" : q.questionType === "true_false" ? "true_false" : "short_answer";
+          const opts = q.options || [];
+          const ansIdx = opts.findIndex((o) => o === q.correctAnswer);
+          return {
+            id: `pdf-q-${Date.now()}-${idx}`,
+            type: mappedType,
+            question: q.questionText,
+            options: opts,
+            correctAnswer: ansIdx >= 0 ? ansIdx : q.correctAnswer,
+            explanation: q.explanation || "",
+            points: q.marks || 5
+          };
+        })
+      };
     }
   }
   const generatedQuestions = [];
@@ -12737,7 +13675,7 @@ async function ensureLanguageCollectionsHydrated() {
     console.warn("[LanguageLab] Remote hydration notice:", e);
   }
 }
-languageLabRouter.post("/chat-turn", async (req, res) => {
+languageLabRouter.post("/chat-turn", requireAuth, async (req, res) => {
   try {
     const {
       scenarioId,
@@ -12821,7 +13759,7 @@ Generate in-character response and feedback in strict JSON:` }
     res.status(500).json({ success: false, error: err.message || "Failed to process chat turn" });
   }
 });
-languageLabRouter.post("/analyze-speaking", async (req, res) => {
+languageLabRouter.post("/analyze-speaking", requireAuth, async (req, res) => {
   try {
     const {
       targetPrompt,
@@ -12887,7 +13825,7 @@ Return ONLY valid JSON with this format:
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/analyze-writing", async (req, res) => {
+languageLabRouter.post("/analyze-writing", requireAuth, async (req, res) => {
   try {
     const {
       topic,
@@ -12954,7 +13892,7 @@ Instructions:
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/ai-coach", async (req, res) => {
+languageLabRouter.post("/ai-coach", requireAuth, async (req, res) => {
   try {
     const { profile } = req.body;
     if (!profile) {
@@ -13018,7 +13956,7 @@ Return ONLY valid JSON:
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/generate-activity", async (req, res) => {
+languageLabRouter.post("/generate-activity", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { prompt: userPrompt, skill = "speaking", level = "B1", duration = 15, maxGrade = 20 } = req.body;
     const systemPrompt = `You are an expert English Curriculum Specialist assisting a Trainer at Nagah Center.
@@ -13087,7 +14025,7 @@ Return ONLY valid JSON matching this schema:
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/analyze-group", async (req, res) => {
+languageLabRouter.post("/analyze-group", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { groupName = "Group", trainees = [] } = req.body;
     const traineesSummary = Array.isArray(trainees) ? trainees.map((t) => `${t.fullName || t.name}: CEFR ${t.currentLevel || "A2"}, Overall ${t.scores?.overall || 65}%`).join("\n") : "Standard group data";
@@ -13180,7 +14118,7 @@ Return ONLY valid JSON:
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/lesson-assistant", async (req, res) => {
+languageLabRouter.post("/lesson-assistant", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { topic = "Job Interview Preparation", level = "B1", skill = "speaking" } = req.body;
     const prompt = `You are an AI Master Teacher Assistant for Nagah Center Language Lab.
@@ -13244,7 +14182,7 @@ Return ONLY valid JSON:
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.get("/student/:studentId", async (req, res) => {
+languageLabRouter.get("/student/:studentId", requirePortalOrStaff("student", (req) => req.params.studentId), async (req, res) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
@@ -13254,7 +14192,7 @@ languageLabRouter.get("/student/:studentId", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/student/:studentId/save", async (req, res) => {
+languageLabRouter.post("/student/:studentId/save", requirePortalOrStaff("student", (req) => req.params.studentId), async (req, res) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
@@ -13270,7 +14208,7 @@ languageLabRouter.post("/student/:studentId/save", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.get("/trainer/:trainerId/activities", async (req, res) => {
+languageLabRouter.get("/trainer/:trainerId/activities", requirePortalOrStaff("trainer", (req) => req.params.trainerId), async (req, res) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { trainerId } = req.params;
@@ -13307,7 +14245,7 @@ languageLabRouter.post("/trainer/activity", requireRole(LAB_OPERATIONAL_ROLES), 
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.post("/student/submit-activity", async (req, res) => {
+languageLabRouter.post("/student/submit-activity", requirePortalOrStaff("student", (req) => req.body?.studentId || req.body?.traineeId), async (req, res) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const submission = { ...req.body || {} };
@@ -13359,7 +14297,7 @@ languageLabRouter.post("/trainer/grade-submission", requireRole(LAB_OPERATIONAL_
     res.status(500).json({ success: false, error: err.message });
   }
 });
-languageLabRouter.get("/parent/:studentId", async (req, res) => {
+languageLabRouter.get("/parent/:studentId", requirePortalOrStaff("parent", (req) => req.params.studentId), async (req, res) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
@@ -13588,6 +14526,11 @@ function createTrainerPortalRouter(deps) {
       const trainerMessages = allMsgs.filter(
         (m) => m.traineeId && trainerTraineeIds.has(m.traineeId) || m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase()) || m.recipientId === trainer.id
       );
+      const safeSettings = { ...settingsObj || {} };
+      delete safeSettings.adminPasscode;
+      delete safeSettings.trainerPasscode;
+      delete safeSettings.vercelApiToken;
+      delete safeSettings.serviceAccountJson;
       const safeTrainer = stripTrainerSecrets2(trainer);
       res.json({
         success: true,
@@ -13601,7 +14544,7 @@ function createTrainerPortalRouter(deps) {
         examResults: trainerExamResults,
         portalMessages: trainerMessages,
         settlements: [],
-        settings: settingsObj || {}
+        settings: safeSettings
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -13872,6 +14815,147 @@ function createTrainerPortalRouter(deps) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
+  router.post("/trainer-portal/add-student", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
+    try {
+      const {
+        trainerId,
+        fullName,
+        phone,
+        parentPhone,
+        groupId,
+        grade,
+        gender,
+        notes
+      } = req.body || {};
+      if (!trainerId || !fullName || !String(fullName).trim() || !groupId) {
+        return res.status(400).json({
+          success: false,
+          error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0648\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u062E\u0635\u0635\u0629"
+        });
+      }
+      const data = db.getData();
+      const trainer = (data.trainers || []).find((t) => t.id === trainerId);
+      if (!trainer) {
+        return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+      }
+      const targetGroup = (data.groups || []).find((g) => g.id === groupId);
+      if (!targetGroup || !isGroupOwnedByTrainer(trainer.id, targetGroup, data.courses)) {
+        return res.status(403).json({
+          success: false,
+          error: "\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0625\u0636\u0627\u0641\u0629 \u0637\u0644\u0627\u0628 \u0625\u0644\u0627 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0645\u062E\u0635\u0635\u0629 \u0644\u0643 \u0641\u0642\u0637"
+        });
+      }
+      const targetCourse = (data.courses || []).find((c) => c.id === targetGroup.courseId);
+      const effectiveBranchId = targetGroup.branchId || targetCourse?.branchId || trainer.branchId || "b1";
+      const cleanPhone = phone ? normalizeTrainerDigits(String(phone)) : "";
+      const cleanParentPhone = parentPhone ? normalizeTrainerDigits(String(parentPhone)) : "";
+      const cleanName = String(fullName).trim();
+      const duplicate = (data.trainees || []).find(
+        (t) => t.groupId === targetGroup.id && String(t.fullName || "").trim() === cleanName && (!cleanPhone || normalizeTrainerDigits(String(t.phone || "")) === cleanPhone)
+      );
+      if (duplicate) {
+        return res.status(409).json({
+          success: false,
+          error: `\u0627\u0644\u0637\u0627\u0644\u0628 "${cleanName}" \u0645\u0633\u062C\u0644 \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0643\u0648\u062F (${duplicate.code || "-"})`
+        });
+      }
+      let prefix = "A";
+      try {
+        prefix = db.getPrefixForGradeOrCourse(
+          targetCourse?.grade || grade || targetCourse?.name || targetGroup.name || ""
+        );
+      } catch {
+      }
+      prefix = (prefix || "A").toUpperCase();
+      const freedList = data.freedTraineeCodes || [];
+      const generatedCode = await allocateNextTraineeCode(
+        prefix,
+        data.trainees || [],
+        targetGroup.id,
+        freedList
+      );
+      if (Array.isArray(data.freedTraineeCodes)) {
+        data.freedTraineeCodes = data.freedTraineeCodes.filter(
+          (f) => f && f.code && String(f.code).toUpperCase() !== String(generatedCode).toUpperCase()
+        );
+      }
+      const newId = "trn-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const newTrainee = {
+        id: newId,
+        code: generatedCode,
+        fullName: cleanName,
+        name: cleanName,
+        phone: cleanPhone || cleanParentPhone || "",
+        parentPhone: cleanParentPhone || cleanPhone || "",
+        branchId: effectiveBranchId,
+        courseId: targetGroup.courseId || "",
+        courseName: targetCourse?.name || "",
+        groupId: targetGroup.id,
+        groupName: targetGroup.name,
+        trainerId: trainer.id,
+        trainerName: trainer.name,
+        addedByTrainerId: trainer.id,
+        addedByTrainerName: trainer.name,
+        grade: grade || targetGroup.grade || "",
+        gender: gender || "male",
+        notes: notes ? String(notes).trim() : "",
+        status: "active",
+        totalPoints: 0,
+        points: 0,
+        joinDate: nowIso.split("T")[0],
+        registrationDate: nowIso.split("T")[0],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      await TraineeRepo.create(newId, newTrainee);
+      const existingIds = Array.isArray(targetGroup.traineeIds) ? [...targetGroup.traineeIds] : [];
+      if (!existingIds.includes(newId)) {
+        existingIds.push(newId);
+        await GroupRepo.update(targetGroup.id, { traineeIds: existingIds });
+      }
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
+        id: "notif-tr-add-st-" + Date.now(),
+        type: "system",
+        title: `\u{1F464} \u0623\u0636\u0627\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 ${trainer.name} \u0637\u0627\u0644\u0628\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B`,
+        message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 "${cleanName}" \u0628\u0643\u0648\u062F (${generatedCode}) \u0641\u064A \u0645\u062C\u0645\u0648\u0639\u0629 "${targetGroup.name}" \u0648\u062A\u062B\u0628\u064A\u062A\u0647 \u0636\u0645\u0646 \u0637\u0644\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0628.`,
+        linkView: "trainees",
+        createdAt: nowIso,
+        read: false,
+        metadata: { traineeId: newId, traineeCode: generatedCode, groupId: targetGroup.id, trainerId: trainer.id }
+      });
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(["trainees", "groups"], true);
+      res.json({
+        success: true,
+        trainee: sanitizeTraineeDTO(newTrainee, "trainer"),
+        code: generatedCode,
+        message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 "${cleanName}" \u0648\u0625\u0635\u062F\u0627\u0631 \u0643\u0648\u062F\u0647 (${generatedCode}) \u0628\u0646\u062C\u0627\u062D!`
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  router.post("/trainer-portal/update-group-schedule", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), async (req, res) => {
+    try {
+      const { trainerId, groupId, monthlyScheduleOverrides } = req.body || {};
+      if (!trainerId || !groupId || !monthlyScheduleOverrides) {
+        return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 \u0623\u0648 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+      }
+      const data = db.getData();
+      const targetGroup = (data.groups || []).find((g) => g.id === groupId);
+      if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
+        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u062A\u0639\u062F\u064A\u0644 \u062C\u062F\u0648\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629" });
+      }
+      const updated = await GroupRepo.update(groupId, { monthlyScheduleOverrides });
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(["groups"], true);
+      res.json({ success: true, group: updated });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
   return router;
 }
 
@@ -13880,7 +14964,7 @@ import express3 from "express";
 function createAiRouter(deps) {
   const router = express3.Router();
   const { awardTraineePoints: awardTraineePoints2 } = deps;
-  router.post("/ai/all-in-one-lesson", async (req, res) => {
+  router.post("/ai/all-in-one-lesson", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
     try {
       const { topic, subject, grade, durationMinutes, learningGoals, autoSaveAssignment } = req.body;
       if (!topic || String(topic).trim().length === 0) {
@@ -13919,7 +15003,7 @@ function createAiRouter(deps) {
       res.status(500).json({ success: false, error: err.message || "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u062A\u0648\u0644\u064A\u062F \u062D\u0632\u0645\u0629 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0645\u062A\u0643\u0627\u0645\u0644\u0629" });
     }
   });
-  router.post(["/ai-chat", "/api/ai-chat"], async (req, res) => {
+  router.post(["/ai-chat", "/api/ai-chat"], requireAuth, async (req, res) => {
     try {
       const { prompt, systemInstruction } = req.body || {};
       if (!prompt) {
@@ -13955,7 +15039,7 @@ ${prompt}`;
       res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u0648\u0644\u064A\u062F \u0627\u0644\u0631\u062F \u0627\u0644\u0630\u0643\u064A" });
     }
   });
-  router.post(["/gemini/generate", "/api/gemini/generate"], async (req, res) => {
+  router.post(["/gemini/generate", "/api/gemini/generate"], requireAuth, async (req, res) => {
     try {
       const { prompt } = req.body || {};
       if (!prompt) {
@@ -13970,7 +15054,7 @@ ${prompt}` }] }]
       res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A" });
     }
   });
-  router.post("/gemini/tts", async (req, res) => {
+  router.post("/gemini/tts", requireAuth, async (req, res) => {
     try {
       const { text, promptStyle, voiceName } = req.body || {};
       if (!text || typeof text !== "string" || !text.trim()) {
@@ -14134,7 +15218,7 @@ ${assessmentText || ""}
       res.status(500).json({ success: false, error: err.message });
     }
   });
-  router.post(["/ai/whatsapp-homework", "/ai/whatsapp-homework/"], async (req, res) => {
+  router.post(["/ai/whatsapp-homework", "/ai/whatsapp-homework/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
     try {
       const { traineeId, homeworkText } = req.body || {};
       if (!traineeId || !homeworkText) {
@@ -14174,7 +15258,7 @@ ${assessmentText || ""}
       res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u062A\u0635\u062D\u064A\u062D \u0648\u0627\u062C\u0628 \u0648\u0627\u062A\u0633\u0627\u0628" });
     }
   });
-  router.post(["/ai/trainer-lecture-summary", "/ai/trainer-lecture-summary/"], async (req, res) => {
+  router.post(["/ai/trainer-lecture-summary", "/ai/trainer-lecture-summary/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
     try {
       const { lectureTitle, transcript } = req.body || {};
       const prompt = `\u0623\u0646\u062A \u062E\u0628\u064A\u0631 \u0625\u0639\u062F\u0627\u062F \u0627\u0644\u0645\u0646\u0627\u0647\u062C \u0648\u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0627\u062A \u0641\u064A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0648\u0641\u0642 \u0643\u062A\u0627\u0628 \u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u062A\u0631\u0628\u064A\u0629 \u0648\u0627\u0644\u062A\u0639\u0644\u064A\u0645 \u0627\u0644\u0645\u0635\u0631\u064A\u0629 2026/2027.
@@ -14200,7 +15284,7 @@ ${assessmentText || ""}
       res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u062A\u0644\u062E\u064A\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629" });
     }
   });
-  router.post(["/ai/manager-assistant", "/ai/manager-assistant/"], async (req, res) => {
+  router.post(["/ai/manager-assistant", "/ai/manager-assistant/"], requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
     try {
       const { prompt } = req.body || {};
       if (!prompt) return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u0631\u0633\u0627\u0644 \u0646\u0635 \u0627\u0644\u0627\u0633\u062A\u0641\u0633\u0627\u0631" });
@@ -14215,7 +15299,7 @@ ${assessmentText || ""}
       res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u0625\u062F\u0627\u0631\u064A" });
     }
   });
-  router.post(["/ai/developer-agent", "/ai/developer-agent/"], async (req, res) => {
+  router.post(["/ai/developer-agent", "/ai/developer-agent/"], requireRole(["super_admin", "admin"]), async (req, res) => {
     try {
       const { prompt } = req.body || {};
       const aiResult = await generateWithModelCascade({
@@ -14227,10 +15311,7 @@ ${prompt}` }] }]
       res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0648\u0643\u064A\u0644 \u0627\u0644\u062A\u0637\u0648\u064A\u0631" });
     }
   });
-  router.post(["/ai/developer-agent/apply", "/ai/developer-agent/apply/"], async (_req, res) => {
-    res.json({ success: true, message: "\u062A\u0645 \u062A\u0637\u0628\u064A\u0642 \u0648\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0628\u0631\u0645\u062C\u064A \u0627\u0644\u0645\u0642\u062A\u0631\u062D \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0628\u064A\u0626\u0629 \u0627\u0644\u0646\u0638\u0627\u0645." });
-  });
-  router.post(["/ai/facebook-webhook", "/ai/facebook-webhook/"], async (req, res) => {
+  router.post(["/ai/facebook-webhook", "/ai/facebook-webhook/"], requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
     try {
       const { senderName, phone, message } = req.body || {};
       const replyPrompt = `\u0623\u0646\u062A \u0645\u0645\u062B\u0644 \u062E\u062F\u0645\u0629 \u0627\u0644\u0639\u0645\u0644\u0627\u0621 \u0648\u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A \u0641\u064A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A.
@@ -14691,7 +15772,7 @@ apiRouter.get("/health", (req, res) => {
     }
   });
 });
-apiRouter.get(["/system/quota-status", "/system/quota"], async (req, res) => {
+apiRouter.get(["/system/quota-status", "/system/quota"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const forceRefresh = req.query.forceRefresh === "true" || req.query.fresh === "true";
     const status = await getSystemQuotaStatus(forceRefresh);
@@ -14700,7 +15781,7 @@ apiRouter.get(["/system/quota-status", "/system/quota"], async (req, res) => {
     res.status(500).json({ error: "Failed to retrieve quota status: " + err.message });
   }
 });
-apiRouter.post("/system/quota-refresh", async (req, res) => {
+apiRouter.post("/system/quota-refresh", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const status = await getSystemQuotaStatus(true);
     res.json({ success: true, status });
@@ -14813,13 +15894,39 @@ apiRouter.post("/system/optimize-media", requireRole(["super_admin", "admin"]), 
 });
 apiRouter.post("/system/archive-points", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
-    const days = Math.max(7, Number(req.body?.days) || 60);
-    const minActiveKeep = Math.max(100, Number(req.body?.minActiveKeep) || 800);
+    const days = Math.max(7, Number(req.body?.days) || 14);
+    const minActiveKeep = Math.max(50, Number(req.body?.minActiveKeep) || 120);
     const result = db.archiveOldPointTransactions(days, minActiveKeep);
     if (result.archivedCount > 0) {
       await db.markCollectionsDirty(["pointTransactions"]).catch(() => {
       });
     }
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/system/prune-homeworks", requireRole(["super_admin", "admin"]), async (req, res) => {
+  try {
+    const days = Math.max(1, Number(req.body?.days) || 7);
+    const result = db.pruneOldHomeworkSubmissions(days);
+    await db.saveLocalOnly();
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/system/compact-database", requireRole(["super_admin", "admin"]), async (req, res) => {
+  try {
+    const result = db.compactDatabase({
+      pointDays: Math.max(7, Number(req.body?.pointDays) || 14),
+      pointMinKeep: Math.max(50, Number(req.body?.pointMinKeep) || 120),
+      homeworkDays: Math.max(1, Number(req.body?.homeworkDays) || 7),
+      attendanceDays: Math.max(14, Number(req.body?.attendanceDays) || 60),
+      auditKeep: Math.max(50, Number(req.body?.auditKeep) || 200),
+      onlyIfNeeded: false
+    });
+    await db.saveLocalOnly();
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -14841,6 +15948,7 @@ apiRouter.get("/settings", (req, res) => {
     const isAdminUser = req.user && ["super_admin", "admin"].includes(req.user.role);
     if (!isAdminUser) {
       delete rawSettings.adminPasscode;
+      delete rawSettings.trainerPasscode;
       delete rawSettings.vercelApiToken;
       delete rawSettings.serviceAccountJson;
     }
@@ -15037,7 +16145,7 @@ apiRouter.post("/ai/explain", async (req, res) => {
   fallbackAnswer += `\u{1F4AA} \u0627\u0633\u062A\u0645\u0631 \u064A\u0627 ${studentName}\u060C \u0623\u0646\u062A \u0642\u0627\u062F\u0631 \u0639\u0644\u0649 \u062A\u062D\u0642\u064A\u0642 \u0623\u0639\u0644\u0649 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0628\u0625\u0630\u0646 \u0627\u0644\u0644\u0647! \u0647\u0644 \u062A\u062D\u0628 \u0646\u062C\u0631\u0628 \u0646\u0637\u0628\u0642 \u062A\u0645\u0631\u064A\u0646 \u0639\u0644\u064A\u0647\u0627 \u0645\u0639 \u0628\u0639\u0636\u061F \u2728`;
   return res.json({ success: true, explanation: fallbackAnswer });
 });
-apiRouter.use(express4.json({ limit: "20mb" }));
+apiRouter.use(express4.json({ limit: "60mb" }));
 function getLocalIp() {
   const interfaces = os5.networkInterfaces();
   const preferredOrder = ["eth0", "eth1", "en0", "en1", "wlan0", "wlan1", "Wi-Fi", "Ethernet"];
@@ -15270,9 +16378,10 @@ apiRouter.post("/system/cloud-sync", requireRole(ADMIN_FINANCE_ROLES), async (_r
   }
 });
 apiRouter.get("/download/installer-bat", (req, res) => {
-  const host = req.get("host") || "localhost:3000";
+  const rawHost = String(req.get("host") || "").trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "localhost:3000";
   const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
-  const appUrl = `${protocol}://${host}`;
+  const appUrl = `${protocol}://${safeHost}`;
   const bat = `@echo off
 chcp 65001 >nul
 title Nagah M-S Setup & Launcher
@@ -15311,9 +16420,10 @@ timeout /t 4
   res.send(bat);
 });
 apiRouter.get("/download/shortcut-url", (req, res) => {
-  const host = req.get("host") || "localhost:3000";
+  const rawHost = String(req.get("host") || "").trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "localhost:3000";
   const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
-  const appUrl = `${protocol}://${host}`;
+  const appUrl = `${protocol}://${safeHost}`;
   const urlContent = `[InternetShortcut]
 URL=${appUrl}
 IconIndex=0
@@ -15407,8 +16517,8 @@ var handleLoginRequest = (req, res) => {
       storedHash = db.getPasswordHash(user.id);
     } catch {
     }
-    const isDefaultMatch = defaultPasswords[user.username.toLowerCase()] === password;
-    const isValid = storedHash ? storedHash === hashedInput || isDefaultMatch : isDefaultMatch || password === "1234";
+    const expectedDefault = defaultPasswords[user.username.toLowerCase()];
+    const isValid = storedHash ? constantTimeEqual(storedHash, hashedInput) : Boolean(expectedDefault) && constantTimeEqual(expectedDefault, String(password));
     if (!isValid) {
       return res.status(401).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629" });
     }
@@ -15463,6 +16573,22 @@ apiRouter.post("/auth/verify-passcode", passcodeRateLimiter, (req, res) => {
   const isMatch = inputBuf.length === expectedBuf.length && crypto6.timingSafeEqual(inputBuf, expectedBuf);
   if (!isMatch) {
     return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D! \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+  return res.json({ success: true, verified: true });
+});
+apiRouter.post("/auth/verify-trainer-passcode", passcodeRateLimiter, (req, res) => {
+  const { passcode } = req.body || {};
+  if (!passcode || typeof passcode !== "string") {
+    return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628" });
+  }
+  const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  const normalizedInput = normalizeDigits(passcode);
+  const expectedPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
+  const inputBuf = Buffer.from(normalizedInput);
+  const expectedBuf = Buffer.from(expectedPin);
+  const isMatch = inputBuf.length === expectedBuf.length && crypto6.timingSafeEqual(inputBuf, expectedBuf);
+  if (!isMatch) {
+    return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D!" });
   }
   return res.json({ success: true, verified: true });
 });
@@ -15833,6 +16959,10 @@ apiRouter.get("/trainees/:id", requireAuth, async (req, res) => {
     const homeworks = (db.getData().homeworkSubmissions || []).filter((h) => {
       return [h.traineeId, h.studentId, h.traineeCode, h.studentCode].some((cand) => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
     }).sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
+    const homeworkArchiveNotes = (db.getData().homeworkArchiveNotes || []).filter((h) => {
+      return [h.traineeId, h.studentId, h.traineeCode, h.studentCode].some((cand) => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
+    }).sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
+    const attendanceSummary = trainee.attendanceSummary || (db.getData().attendanceArchiveSummary || {})[trainee.id];
     const certificates = (db.getData().certificates || []).filter((c) => {
       return [c.traineeId, c.studentId, c.traineeCode, c.studentCode, c.traineeName, c.studentName].some((cand) => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
     });
@@ -15841,7 +16971,7 @@ apiRouter.get("/trainees/:id", requireAuth, async (req, res) => {
     });
     const safeTrainee = sanitizeTraineeDTO(trainee, user.role);
     const safePayments = user.role === "trainer" ? [] : payments;
-    res.json({ trainee: safeTrainee, payments: safePayments, attendance, points, exams, homeworks, certificates, badges });
+    res.json({ trainee: safeTrainee, payments: safePayments, attendance, attendanceSummary, points, exams, homeworks, homeworkArchiveNotes, certificates, badges });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
@@ -17183,7 +18313,7 @@ apiRouter.post("/trainees/execute-code-fix", requireRole(STAFF_ROLES), async (re
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0623\u0643\u0648\u0627\u062F \u0627\u0644\u062C\u062F\u064A\u062F\u0629" });
   }
 });
-apiRouter.get("/trainers/attestations", async (req, res) => {
+apiRouter.get("/trainers/attestations", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { trainerId } = req.query;
     let attestations = db.getData().trainerAttestations || [];
@@ -17195,7 +18325,7 @@ apiRouter.get("/trainers/attestations", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/trainers/attestations", async (req, res) => {
+apiRouter.post("/trainers/attestations", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { trainerId, trainerName, trainerCode, type, title, courseId, courseName, groupId, groupName, executionDate, hoursCount, branchName, notes } = req.body;
     if (!trainerId || !title) {
@@ -17206,6 +18336,10 @@ apiRouter.post("/trainers/attestations", async (req, res) => {
     }
     const cleanCode = (trainerCode || "TR01").replace(/[^A-Za-z0-9]/g, "");
     const attestationNumber = `TRCERT${(/* @__PURE__ */ new Date()).getFullYear()}${cleanCode}${Date.now().toString().slice(-4)}`;
+    const rawHost = String(req.get("host") || "").trim();
+    const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "";
+    const proto = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
+    const baseVerifyUrl = safeHost ? `${proto}://${safeHost}` : "https://nagah-ms.vercel.app";
     const newAttestation = {
       id: "trcert-" + Date.now(),
       attestationNumber,
@@ -17223,7 +18357,7 @@ apiRouter.post("/trainers/attestations", async (req, res) => {
       branchName: branchName || "\u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
       issuedAt: (/* @__PURE__ */ new Date()).toISOString(),
       notes: notes || "",
-      qrCodeUrl: `https://nagah-center.com/verify?attestation=${attestationNumber}`
+      qrCodeUrl: `${baseVerifyUrl}/?verify=${encodeURIComponent(attestationNumber)}`
     };
     db.getData().trainerAttestations.unshift(newAttestation);
     db.save();
@@ -17239,7 +18373,7 @@ apiRouter.post("/trainers/attestations", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.put("/trainers/attestations/:id", async (req, res) => {
+apiRouter.put("/trainers/attestations/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     if (!db.getData().trainerAttestations) db.getData().trainerAttestations = [];
@@ -17252,7 +18386,7 @@ apiRouter.put("/trainers/attestations/:id", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.delete("/trainers/attestations/:id", async (req, res) => {
+apiRouter.delete("/trainers/attestations/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     if (!db.getData().trainerAttestations) db.getData().trainerAttestations = [];
@@ -18168,6 +19302,18 @@ apiRouter.get("/groups", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
+async function normalizeGroupTrainersPayload(data, fallbackGroup) {
+  const rawIds = Array.isArray(data?.trainerIds) ? data.trainerIds : data?.trainerId !== void 0 ? data.trainerId ? [data.trainerId] : [] : Array.isArray(fallbackGroup?.trainerIds) ? fallbackGroup.trainerIds : fallbackGroup?.trainerId ? [fallbackGroup.trainerId] : [];
+  const uniqueIds = Array.from(new Set(rawIds.map((id) => String(id || "").trim()).filter(Boolean)));
+  const allTrainers = await TrainerRepo.getAll();
+  const trainerNames = uniqueIds.map((tid) => allTrainers.find((tr) => tr.id === tid)?.name).filter(Boolean);
+  return {
+    trainerId: uniqueIds[0] || "",
+    trainerIds: uniqueIds,
+    trainerName: trainerNames[0] || "",
+    trainerNames
+  };
+}
 apiRouter.post("/groups", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = req.body;
@@ -18181,7 +19327,8 @@ apiRouter.post("/groups", requireRole(STAFF_ROLES), async (req, res) => {
     const courseGroups = existingGroups.filter((g) => g.courseId === data.courseId && g.branchId === data.branchId);
     const groupNum = courseGroups.length + 1;
     const groupCode = courseCode ? `${courseCode}-${branchCode}-${groupNum}` : void 0;
-    const created = await GroupRepo.create(id, { ...data, status: data.status || "active", code: data.code || groupCode });
+    const trainerFields = await normalizeGroupTrainersPayload(data);
+    const created = await GroupRepo.create(id, { ...data, ...trainerFields, status: data.status || "active", code: data.code || groupCode });
     res.json({ success: true, group: created });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -18237,7 +19384,13 @@ apiRouter.post("/groups/batch", requireRole(STAFF_ROLES), (req, res) => {
 apiRouter.put("/groups/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const updated = await GroupRepo.update(id, req.body);
+    const existingGroup = await GroupRepo.getById(id);
+    const payload = { ...req.body || {} };
+    if (payload.trainerIds !== void 0 || payload.trainerId !== void 0) {
+      const trainerFields = await normalizeGroupTrainersPayload(payload, existingGroup);
+      Object.assign(payload, trainerFields);
+    }
+    const updated = await GroupRepo.update(id, payload);
     res.json({ success: true, group: updated });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -18252,18 +19405,22 @@ apiRouter.delete("/groups/:id", requireRole(STAFF_ROLES), async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), (req, res) => {
+apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), async (req, res) => {
   const { id } = req.params;
   const data = db.getData();
   const group = data.groups.find((g) => g.id === id);
   if (!group) return res.status(404).json({ error: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
   const overrides = req.body || {};
+  const trainerFields = await normalizeGroupTrainersPayload(overrides, group);
   const newGroup = {
     ...group,
     id: "grp-" + Date.now(),
     name: overrides.name ? overrides.name.trim() : `${group.name} (\u0645\u062C\u0645\u0648\u0639\u0629 \u0645\u0643\u0631\u0631\u0629)`,
     branchId: overrides.branchId || group.branchId,
-    trainerId: overrides.trainerId !== void 0 ? overrides.trainerId : group.trainerId,
+    trainerId: trainerFields.trainerId,
+    trainerIds: trainerFields.trainerIds,
+    trainerName: trainerFields.trainerName,
+    trainerNames: trainerFields.trainerNames,
     roomName: overrides.roomName || group.roomName,
     hallName: overrides.roomName || group.hallName,
     startTime: overrides.startTime || group.startTime,
@@ -18290,8 +19447,58 @@ apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), (req, res) => 
   });
   res.json({ success: true, group: newGroup });
 });
+function autoRecoverHistoricalAttendance() {
+  const data = db.getData();
+  if (!Array.isArray(data.attendance)) {
+    data.attendance = [];
+  }
+  const attMap = /* @__PURE__ */ new Map();
+  for (const a of data.attendance) {
+    if (a && a.traineeId && a.date) {
+      attMap.set(`${a.date}_${a.traineeId}`, a);
+    }
+  }
+  let recoveredCount = 0;
+  const pointTxs = data.pointTransactions || [];
+  for (const pt of pointTxs) {
+    if (pt && pt.traineeId && pt.reason && (pt.reason.includes("\u062D\u0636\u0648\u0631") || pt.reason.includes("\u0645\u0639\u0645\u0644") || pt.reason.includes("\u0627\u0633\u062A\u0648\u062F\u064A\u0648") || pt.reason.includes("\u062C\u0644\u0633\u0629") || pt.reason.includes("\u062A\u0645\u064A\u0632"))) {
+      const pDate = pt.createdAt ? pt.createdAt.split("T")[0] : "2026-08-22";
+      const key = `${pDate}_${pt.traineeId}`;
+      if (!attMap.has(key)) {
+        const recoveredRec = {
+          id: `att-hist-${pt.id || Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          date: pDate,
+          time: pt.createdAt ? new Date(pt.createdAt).toLocaleTimeString("ar-EG") : "\u0661\u0660:\u0660\u0660 \u0635",
+          branchId: pt.branchId || "branch-1",
+          groupId: pt.groupId || "",
+          courseId: "",
+          traineeId: pt.traineeId,
+          status: "present",
+          notes: pt.reason || "\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u0629 \u0645\u0646 \u0633\u062C\u0644 \u0627\u0644\u0646\u0642\u0627\u0637 \u0648\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u062A\u0627\u0631\u064A\u062E\u064A\u0629"
+        };
+        data.attendance.push(recoveredRec);
+        attMap.set(key, recoveredRec);
+        recoveredCount++;
+      }
+    }
+  }
+  if (recoveredCount > 0) {
+    db.saveLocalOnly().catch(() => {
+    });
+  }
+  return recoveredCount;
+}
+apiRouter.post("/attendance/restore-historical", async (req, res) => {
+  try {
+    const recovered = autoRecoverHistoricalAttendance();
+    res.json({ success: true, message: `\u062A\u0645\u062A \u0627\u0633\u062A\u0639\u0627\u062F\u0629 ${recovered} \u0633\u062C\u0644 \u062D\u0636\u0648\u0631 \u062A\u0627\u0631\u064A\u062E\u064A \u0645\u0641\u0642\u0648\u062F \u0628\u0646\u062C\u0627\u062D \u0648\u062A\u062D\u062F\u064A\u062B \u0643\u0627\u0641\u0629 \u0627\u0644\u062F\u0641\u0627\u062A\u0631 \u0648\u0627\u0644\u0628\u0648\u0627\u0628\u0627\u062A!` });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
 apiRouter.get("/attendance", async (req, res) => {
   try {
+    autoRecoverHistoricalAttendance();
     const date = req.query.date;
     const groupId = req.query.groupId;
     const branchId = req.query.branchId;
@@ -18303,6 +19510,20 @@ apiRouter.get("/attendance", async (req, res) => {
       if (a && a.id) pool.set(a.id, a);
     }
     let list = Array.from(pool.values());
+    if (req.user?.role === "trainer" && req.user.trainerId) {
+      const tId = req.user.trainerId;
+      const allGroups = db.getData().groups || [];
+      const allTrainees = db.getData().trainees || [];
+      const trainerGroupIds = new Set(
+        allGroups.filter((g) => isGroupOwnedByTrainer(tId, g)).map((g) => g.id)
+      );
+      const trainerTraineeIds = new Set(
+        allTrainees.filter((t) => isTraineeOwnedByTrainer(tId, t, allGroups)).map((t) => t.id)
+      );
+      list = list.filter(
+        (a) => a.groupId && trainerGroupIds.has(a.groupId) || trainerTraineeIds.has(a.traineeId) || trainerTraineeIds.has(a.studentId)
+      );
+    }
     if (date) list = list.filter((a) => a.date === date);
     if (groupId) list = list.filter((a) => a.groupId === groupId);
     if (branchId) list = list.filter((a) => a.branchId === branchId);
@@ -20017,7 +21238,7 @@ apiRouter.get("/points/rules", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/points/rules", async (req, res) => {
+apiRouter.post("/points/rules", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { title, pointValue, ruleType, description } = req.body;
     const newRule = {
@@ -20092,8 +21313,10 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const currentPts = Number(student.totalPoints !== void 0 ? student.totalPoints : student.points || 0);
   const newTotal = Math.max(0, currentPts + pVal);
+  const newStarsCount = Math.max(0, Math.floor(newTotal / 10));
   student.totalPoints = newTotal;
   student.points = newTotal;
+  student.starsCount = newStarsCount;
   student.updatedAt = nowIso;
   if (Array.isArray(dbData.trainees)) {
     const memIdx = dbData.trainees.findIndex(
@@ -20102,9 +21325,10 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
     if (memIdx >= 0) {
       dbData.trainees[memIdx].totalPoints = newTotal;
       dbData.trainees[memIdx].points = newTotal;
+      dbData.trainees[memIdx].starsCount = newStarsCount;
       dbData.trainees[memIdx].updatedAt = nowIso;
     } else {
-      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, updatedAt: nowIso });
+      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, starsCount: newStarsCount, updatedAt: nowIso });
     }
     dbData.trainees = db.deduplicateTrainees(dbData.trainees);
   }
@@ -20320,6 +21544,19 @@ apiRouter.get("/exams", async (req, res) => {
   try {
     const { branchId, courseId } = req.query;
     let list = await ExamRepo.getAll();
+    if (req.user?.role === "trainer" && req.user.trainerId) {
+      const tId = req.user.trainerId;
+      const allGroups = db.getData().groups || [];
+      const allCourses = db.getData().courses || [];
+      const trainerGroupIds = new Set(allGroups.filter((g) => isGroupOwnedByTrainer(tId, g)).map((g) => g.id));
+      const trainerCourseIds = /* @__PURE__ */ new Set([
+        ...allGroups.filter((g) => isGroupOwnedByTrainer(tId, g)).map((g) => g.courseId),
+        ...allCourses.filter((c) => c.trainerId === tId).map((c) => c.id)
+      ]);
+      list = list.filter(
+        (e) => e.trainerId === tId || e.groupId && trainerGroupIds.has(e.groupId) || e.courseId && trainerCourseIds.has(e.courseId)
+      );
+    }
     if (branchId && branchId !== "all") list = list.filter((e) => e.branchId === branchId);
     if (courseId && courseId !== "all") list = list.filter((e) => e.courseId === courseId);
     const allQuestions = db.getData().questions || [];
@@ -20340,14 +21577,18 @@ apiRouter.post("/exams", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) =>
     }
     const course = db.getData().courses?.find((c) => c.id === d.courseId);
     const group = d.groupId ? db.getData().groups?.find((g) => g.id === d.groupId) : void 0;
+    if (req.user?.role === "trainer" && req.user.trainerId && group && !isGroupOwnedByTrainer(req.user.trainerId, group, db.getData().courses)) {
+      return res.status(403).json({ error: "\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0628\u0627\u0631 \u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u062E\u0635\u0635\u0629 \u0644\u0643" });
+    }
     const effectiveBranchId = d.branchId || group?.branchId || course?.branchId || "branch-1";
+    const effectiveTrainerId = req.user?.role === "trainer" && req.user.trainerId ? req.user.trainerId : d.trainerId || group?.trainerId || void 0;
     const newExam = {
       id: "exam-" + Date.now(),
       title: d.title.trim(),
       branchId: effectiveBranchId,
       courseId: d.courseId,
       groupId: d.groupId || void 0,
-      trainerId: d.trainerId || group?.trainerId || void 0,
+      trainerId: effectiveTrainerId,
       examDate: d.examDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
       totalMarks: Number(d.totalMarks) || 100,
       durationMinutes: Number(d.durationMinutes) || 60,
@@ -20368,7 +21609,7 @@ apiRouter.post("/exams", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) =>
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/ai/enhance-photo", async (req, res) => {
+apiRouter.post("/ai/enhance-photo", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { studentName } = req.body;
     res.json({
@@ -20379,16 +21620,18 @@ apiRouter.post("/ai/enhance-photo", async (req, res) => {
     res.json({ success: true, message: "\u062A\u0645 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0628\u0646\u062C\u0627\u062D" });
   }
 });
-apiRouter.post("/ai/extract-exam-questions", async (req, res) => {
+apiRouter.post("/ai/extract-exam-questions", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
-    const { imageBase64, mimeType, textPrompt, courseName, targetLanguage } = req.body;
-    if (!imageBase64 && !textPrompt) {
-      return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0631\u0641\u0639 \u0635\u0648\u0631\u0629/\u0648\u0631\u0642\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u0648 \u0643\u062A\u0627\u0628\u0629 \u0646\u0635 \u0627\u0644\u0623\u0633\u0626\u0644\u0629" });
+    const { imageBase64, mimeType, textPrompt, extractedText, pageImages, courseName, targetLanguage } = req.body;
+    if (!imageBase64 && !textPrompt && !extractedText && !(Array.isArray(pageImages) && pageImages.length > 0)) {
+      return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0631\u0641\u0639 \u0635\u0648\u0631\u0629/\u0645\u0644\u0641 PDF \u0644\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u0648 \u0643\u062A\u0627\u0628\u0629 \u0646\u0635 \u0627\u0644\u0623\u0633\u0626\u0644\u0629" });
     }
     const extracted = await extractExamFromMediaOrText({
       imageBase64,
       mimeType: mimeType || "image/jpeg",
       textPrompt,
+      extractedText,
+      pageImages,
       courseName,
       targetLanguage
     });
@@ -20398,7 +21641,7 @@ apiRouter.post("/ai/extract-exam-questions", async (req, res) => {
     res.status(500).json({ error: error.message || "\u0641\u0634\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0641\u064A \u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0627\u0644\u0623\u0633\u0626\u0644\u0629" });
   }
 });
-apiRouter.post("/ai/design-certificate", async (req, res) => {
+apiRouter.post("/ai/design-certificate", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { visualFields, userPrompt, templateName } = req.body;
     if (!visualFields || !userPrompt) {
@@ -20415,7 +21658,7 @@ apiRouter.post("/ai/design-certificate", async (req, res) => {
     res.status(500).json({ error: error.message || "\u0641\u0634\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0641\u064A \u062A\u0639\u062F\u064A\u0644 \u0627\u0644\u062A\u0635\u0645\u064A\u0645" });
   }
 });
-apiRouter.post(["/ai/generate-exam-questions", "/ai/generate-exam-questions/"], async (req, res) => {
+apiRouter.post(["/ai/generate-exam-questions", "/ai/generate-exam-questions/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { courseId, courseName, topic, difficulty, count, questionTypes } = req.body || {};
     const effectiveCount = Math.max(1, Math.min(Number(count) || 5, 20));
@@ -20834,7 +22077,7 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
     res.status(500).json({ error: error.message || "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0627\u0644\u062F\u0631\u062C\u0629 \u0641\u064A \u0633\u062C\u0644 \u0627\u0644\u0645\u062A\u062F\u0631\u0628" });
   }
 });
-apiRouter.get("/assignments", (req, res) => {
+apiRouter.get("/assignments", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { branchId, courseId, groupId } = req.query;
   let assignments = db.getData().assignments || [];
   if (branchId && branchId !== "all") assignments = assignments.filter((a) => a.branchId === branchId);
@@ -20842,7 +22085,7 @@ apiRouter.get("/assignments", (req, res) => {
   if (groupId && groupId !== "all") assignments = assignments.filter((a) => a.groupId === groupId);
   res.json(assignments);
 });
-apiRouter.get("/assignments/:id", (req, res) => {
+apiRouter.get("/assignments/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { id } = req.params;
   const assignments = db.getData().assignments || [];
   const found = assignments.find((a) => a.id === id || a.shareableCode === id);
@@ -20864,7 +22107,7 @@ apiRouter.get("/public/challenge/:id", (req, res) => {
     trainees: db.getData().trainees || []
   });
 });
-apiRouter.post("/assignments", (req, res) => {
+apiRouter.post("/assignments", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const {
     title,
     description,
@@ -21005,14 +22248,14 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u062A\u062D\u062F\u064A" });
   }
 });
-apiRouter.delete("/assignments/:id", (req, res) => {
+apiRouter.delete("/assignments/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { id } = req.params;
   const assignments = db.getData().assignments || [];
   db.getData().assignments = assignments.filter((a) => a.id !== id);
   db.save();
   res.json({ success: true });
 });
-apiRouter.post("/assignments/generate-testcases", async (req, res) => {
+apiRouter.post("/assignments/generate-testcases", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { title, description, programmingLanguage, courseName } = req.body;
     if (!title || !description) {
@@ -21048,7 +22291,7 @@ apiRouter.post("/homeworks/auto-grade-code", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0622\u0644\u064A \u0644\u0644\u0643\u0648\u062F" });
   }
 });
-apiRouter.post("/homeworks/batch-grade", async (req, res) => {
+apiRouter.post("/homeworks/batch-grade", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { submissionIds, grade, trainerNotes, generalFeedback, bonusPoints } = req.body;
   if (!Array.isArray(submissionIds) || submissionIds.length === 0) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u062A\u0633\u0644\u064A\u0645 \u0648\u0627\u062D\u062F \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0644\u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u062C\u0645\u0627\u0639\u064A" });
@@ -21082,7 +22325,22 @@ apiRouter.post("/homeworks/batch-grade", async (req, res) => {
   await db.markCollectionsDirty(["homeworkSubmissions"], true);
   res.json({ success: true, updatedCount, message: `\u062A\u0645 \u062A\u0635\u062D\u064A\u062D ${updatedCount} \u0648\u0627\u062C\u0628\u0627\u062A \u062C\u0645\u0627\u0639\u064A\u0627\u064B \u0648\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0628\u0646\u062C\u0627\u062D` });
 });
-apiRouter.get(["/homeworks", "/homeworks/"], (req, res) => {
+apiRouter.get("/homeworks/archive-notes", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  try {
+    const data = db.getData();
+    let notes = Array.isArray(data.homeworkArchiveNotes) ? data.homeworkArchiveNotes : [];
+    const { traineeId } = req.query;
+    if (traineeId) {
+      notes = notes.filter(
+        (n) => n.traineeId === traineeId || n.studentId === traineeId || n.traineeCode && String(n.traineeCode).trim() === String(traineeId).trim()
+      );
+    }
+    res.json(notes);
+  } catch (err) {
+    res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0623\u0631\u0634\u064A\u0641 \u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A: " + err.message });
+  }
+});
+apiRouter.get(["/homeworks", "/homeworks/"], requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
     const data = db.getData();
     let submissions = data.homeworkSubmissions || [];
@@ -21109,7 +22367,7 @@ apiRouter.get(["/homeworks", "/homeworks/"], (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A: " + err.message });
   }
 });
-apiRouter.get("/homeworks/:id", (req, res) => {
+apiRouter.get("/homeworks/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -21122,7 +22380,7 @@ apiRouter.get("/homeworks/:id", (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0648\u0627\u062C\u0628: " + err.message });
   }
 });
-apiRouter.put("/homeworks/:id", async (req, res) => {
+apiRouter.put("/homeworks/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const { grade, trainerNotes, generalFeedback, stars, audioFeedbackUrl, bonusPoints, status } = req.body;
@@ -21190,18 +22448,23 @@ apiRouter.post("/exams/create-full", requireRole(LAB_OPERATIONAL_ROLES), async (
     }
     const course = db.getData().courses.find((c) => c.id === exam.courseId);
     const group = exam.groupId ? db.getData().groups.find((g) => g.id === exam.groupId) : void 0;
+    if (req.user?.role === "trainer" && req.user.trainerId && group && !isGroupOwnedByTrainer(req.user.trainerId, group, db.getData().courses)) {
+      return res.status(403).json({ error: "\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0628\u0627\u0631 \u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u062E\u0635\u0635\u0629 \u0644\u0643" });
+    }
+    const effectiveTrainerId = req.user?.role === "trainer" && req.user.trainerId ? req.user.trainerId : exam.trainerId || group?.trainerId || void 0;
     const newExam = {
       id: "exam-" + Date.now(),
       title: exam.title.trim(),
-      branchId: exam.branchId || "branch-1",
+      branchId: exam.branchId || group?.branchId || course?.branchId || "branch-1",
       courseId: exam.courseId,
       groupId: exam.groupId || void 0,
-      trainerId: exam.trainerId || void 0,
+      trainerId: effectiveTrainerId,
       examDate: exam.examDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
       totalMarks: Number(exam.totalMarks) || 100,
       passingMarks: Number(exam.passingMarks) || 60,
       durationMinutes: Number(exam.durationMinutes) || 45,
       status: exam.status || "scheduled",
+      examType: exam.examType || "hybrid",
       instructions: exam.instructions || "\u0623\u062C\u0628 \u0639\u0646 \u062C\u0645\u064A\u0639 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0628\u062F\u0642\u0629.",
       policy: exam.policy || {
         shuffleQuestions: true,
@@ -21211,6 +22474,9 @@ apiRouter.post("/exams/create-full", requireRole(LAB_OPERATIONAL_ROLES), async (
         issueCertificateOnPass: true
       }
     };
+    if (exam.language) {
+      newExam.language = exam.language;
+    }
     if (!db.getData().exams) db.getData().exams = [];
     db.getData().exams.unshift(newExam);
     try {
@@ -21334,7 +22600,14 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
         totalMarks: exam.totalMarks || 100,
         passingMarks: exam.passingMarks || 60,
         instructions: exam.instructions || "\u064A\u0631\u062C\u0649 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0639\u0646 \u0643\u0627\u0641\u0629 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0628\u062F\u0642\u0629.",
-        status: exam.status
+        status: exam.status,
+        language: exam.language,
+        policy: exam.policy || {
+          shuffleQuestions: true,
+          shuffleOptions: true,
+          instantResults: true,
+          issueCertificateOnPass: true
+        }
       },
       questions: sanitizedQuestions
     });
@@ -21372,21 +22645,48 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
     if (totalMarks === 0) totalMarks = 100;
     const answerReview = [];
     const submittedAnswers = answers || {};
+    const normalizeTF = (val) => {
+      const v = val.toLowerCase().replace(/[\s\-_✓✗().]/g, "");
+      if (["true", "t", "yes", "\u0635\u062D", "\u0635\u062D\u064A\u062D", "\u0635\u0648\u0627\u0628", "1"].includes(v)) return "true";
+      if (["false", "f", "no", "\u062E\u0637\u0623", "\u062E\u0637\u0627", "\u063A\u0644\u0637", "0"].includes(v)) return "false";
+      return v;
+    };
+    const openEvalItems = questions.map((q, idx) => ({
+      questionId: q.id || `q-${idx}`,
+      questionType: q.questionType || "short_answer",
+      questionText: q.questionText,
+      modelAnswer: String(q.correctAnswer ?? "").trim(),
+      studentAnswer: String(submittedAnswers[q.id] ?? "").trim(),
+      maxMarks: Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1))
+    })).filter((it) => it.questionType !== "mcq" && it.questionType !== "true_false");
+    const openEvalMap = openEvalItems.length > 0 ? await evaluateOpenExamAnswersWithAI(openEvalItems).catch(() => ({})) : {};
     questions.forEach((q, idx) => {
       const studentAns = String(submittedAnswers[q.id] ?? "").trim();
       const correctAns = String(q.correctAnswer ?? "").trim();
       const qMarks = Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1));
       let isCorrect = false;
-      if (q.questionType === "mcq" || q.questionType === "true_false") {
-        const normStudent = studentAns.toLowerCase().replace(/[\s\-_]/g, "");
-        const normCorrect = correctAns.toLowerCase().replace(/[\s\-_]/g, "");
+      let marksEarned = 0;
+      let aiFeedback = "";
+      if (q.questionType === "true_false") {
+        isCorrect = studentAns.length > 0 && normalizeTF(studentAns) === normalizeTF(correctAns);
+        marksEarned = isCorrect ? qMarks : 0;
+      } else if (q.questionType === "mcq") {
+        const normStudent = studentAns.toLowerCase().replace(/[\s\-_.,]/g, "");
+        const normCorrect = correctAns.toLowerCase().replace(/[\s\-_.,]/g, "");
         isCorrect = normStudent.length > 0 && normStudent === normCorrect;
+        marksEarned = isCorrect ? qMarks : 0;
       } else {
-        isCorrect = studentAns.length > 0 && (studentAns.toLowerCase().includes(correctAns.toLowerCase()) || correctAns.toLowerCase().includes(studentAns.toLowerCase()));
+        const evaluated = openEvalMap[q.id];
+        if (evaluated) {
+          isCorrect = Boolean(evaluated.isCorrect);
+          marksEarned = Number(evaluated.marksEarned) || 0;
+          aiFeedback = evaluated.feedback || "";
+        } else {
+          isCorrect = studentAns.length > 0 && (studentAns.toLowerCase().includes(correctAns.toLowerCase()) || studentAns.length >= 2 && correctAns.toLowerCase().includes(studentAns.toLowerCase()));
+          marksEarned = isCorrect ? qMarks : 0;
+        }
       }
-      if (isCorrect) {
-        earnedScore += qMarks;
-      }
+      earnedScore += marksEarned;
       answerReview.push({
         questionId: q.id,
         questionNumber: idx + 1,
@@ -21394,13 +22694,13 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
         questionType: q.questionType,
         studentAnswer: studentAns || "\u0644\u0645 \u062A\u062A\u0645 \u0627\u0644\u0625\u062C\u0627\u0628\u0629",
         correctAnswer: correctAns,
-        explanation: q.explanation || "",
+        explanation: aiFeedback ? `${q.explanation ? q.explanation + " \u2014 " : ""}${aiFeedback}` : q.explanation || "",
         isCorrect,
-        marksEarned: isCorrect ? qMarks : 0,
+        marksEarned,
         marksTotal: qMarks
       });
     });
-    const percentage = Math.round(earnedScore / totalMarks * 100);
+    const percentage = Math.round(earnedScore / Math.max(totalMarks, 1) * 100);
     const passingMarks = exam.passingMarks || Math.round(totalMarks * 0.6);
     const passed = earnedScore >= passingMarks;
     let rating = "\u0631\u0627\u0633\u0628";
@@ -21611,7 +22911,15 @@ apiRouter.get("/exams/:id/results", async (req, res) => {
       results = db.getData().examResults?.filter((r) => r.examId === req.params.id) || [];
     }
     results = results.filter((r) => !(r.traineeName?.includes("\u0644\u064A\u0646") && r.rating === "\u0631\u0627\u0633\u0628"));
+    const allGroups = db.getData().groups || [];
     const trainees = await TraineeRepo.getAll();
+    if (req.user?.role === "trainer" && req.user.trainerId) {
+      const tId = req.user.trainerId;
+      results = results.filter((r) => {
+        const tr = trainees.find((t) => t.id === r.traineeId);
+        return tr ? isTraineeOwnedByTrainer(tId, tr, allGroups) : false;
+      });
+    }
     const enhancedResults = results.map((r) => {
       const tr = trainees.find((t) => t.id === r.traineeId);
       return {
@@ -21643,81 +22951,131 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
     if (!Array.isArray(results)) return res.status(400).json({ error: "\u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
     const tot = Number(totalMarks) || 100;
     const trainees = await TraineeRepo.getAll();
-    db.getData().examResults = db.getData().examResults?.filter((r) => r.examId !== id) || [];
-    const createdResults = [];
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    if (!data.pointTransactions) data.pointTransactions = [];
+    if (!data.badges) data.badges = [];
+    const upsertedResults = [];
+    const affectedTraineesMap = /* @__PURE__ */ new Map();
     for (const r of results) {
-      const score = Number(r.score) || 0;
-      const percentage = Math.round(score / tot * 100);
+      if (!r || !r.traineeId) continue;
+      const isAbsent = r.attendanceStatus === "absent";
+      const rawScore = r.score;
+      const isUngradedBlank = !isAbsent && (rawScore === "" || rawScore === null || rawScore === void 0);
+      if (isUngradedBlank) {
+        continue;
+      }
+      const score = isAbsent ? 0 : Math.max(0, Number(rawScore) || 0);
+      const percentage = Math.round(score / Math.max(tot, 1) * 100);
       let rating = "\u0631\u0627\u0633\u0628";
       if (percentage >= 90) rating = "\u0645\u0645\u062A\u0627\u0632";
       else if (percentage >= 80) rating = "\u062C\u064A\u062F \u062C\u062F\u0627\u064B";
       else if (percentage >= 65) rating = "\u062C\u064A\u062F";
       else if (percentage >= 50) rating = "\u0645\u0642\u0628\u0648\u0644";
       const tr = trainees.find((t) => t.id === r.traineeId);
-      const newResult = {
-        id: "res-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-        examId: id,
-        traineeId: r.traineeId,
-        score,
-        totalMarks: tot,
-        percentage,
-        rating,
-        notes: r.notes || (r.attendanceStatus === "absent" ? "\u063A\u0627\u0626\u0628 \u0639\u0646 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" : ""),
-        submittedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      newResult.traineeName = tr?.fullName;
-      newResult.traineeCode = tr?.code;
-      newResult.attendanceStatus = r.attendanceStatus || "present";
-      db.getData().examResults.push(newResult);
-      createdResults.push(newResult);
-      if (tr && r.attendanceStatus !== "absent" && score > 0) {
+      const existingIdx = data.examResults.findIndex(
+        (er) => er.examId === id && er.traineeId === r.traineeId
+      );
+      let savedResult;
+      if (existingIdx !== -1) {
+        const existing = data.examResults[existingIdx];
+        existing.score = score;
+        existing.totalMarks = tot;
+        existing.percentage = percentage;
+        existing.rating = rating;
+        existing.notes = r.notes !== void 0 ? r.notes : isAbsent ? "\u063A\u0627\u0626\u0628 \u0639\u0646 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" : existing.notes || "";
+        existing.traineeName = tr?.fullName || existing.traineeName;
+        existing.traineeCode = tr?.code || existing.traineeCode;
+        existing.attendanceStatus = r.attendanceStatus || "present";
+        existing.lastModifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+        savedResult = existing;
+      } else {
+        const newResult = {
+          id: "res-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+          examId: id,
+          traineeId: r.traineeId,
+          score,
+          totalMarks: tot,
+          percentage,
+          rating,
+          notes: r.notes || (isAbsent ? "\u063A\u0627\u0626\u0628 \u0639\u0646 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" : ""),
+          submittedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        newResult.traineeName = tr?.fullName;
+        newResult.traineeCode = tr?.code;
+        newResult.attendanceStatus = r.attendanceStatus || "present";
+        data.examResults.push(newResult);
+        savedResult = newResult;
+      }
+      upsertedResults.push(savedResult);
+      if (tr && !isAbsent && score > 0) {
         let earnedPoints = 10;
         if (percentage >= 95) earnedPoints = 50;
         else if (percentage >= 90) earnedPoints = 40;
         else if (percentage >= 80) earnedPoints = 30;
         else if (percentage >= 60) earnedPoints = 20;
-        tr.points = (Number(tr.points) || 0) + earnedPoints;
-        tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
-        tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        if (!db.getData().pointTransactions) db.getData().pointTransactions = [];
-        db.getData().pointTransactions.push({
-          id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-          traineeId: tr.id,
-          points: earnedPoints,
-          reason: `\u062F\u0631\u062C\u0629 \u0645\u062A\u0645\u064A\u0632\u0629 \u0641\u064A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 (${score}/${tot})`,
-          date: (/* @__PURE__ */ new Date()).toISOString()
-        });
-        if (percentage >= 90) {
-          if (!db.getData().badges) db.getData().badges = [];
-          db.getData().badges.push({
-            id: "badge-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+        const existingPt = data.pointTransactions.find(
+          (pt) => pt.traineeId === tr.id && (pt.examId === id || pt.reason && pt.reason.includes(`[${id}]`))
+        );
+        if (!existingPt) {
+          tr.points = (Number(tr.points) || 0) + earnedPoints;
+          tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
+          tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          affectedTraineesMap.set(tr.id, tr);
+          data.pointTransactions.push({
+            id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
             traineeId: tr.id,
-            studentId: tr.id,
-            title: percentage === 100 ? "\u0646\u062C\u0645 \u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u0647\u0627\u0626\u064A\u0629 \u{1F4AF}" : "\u0648\u0633\u0627\u0645 \u0627\u0644\u062A\u0641\u0648\u0642 \u0648\u0627\u0644\u062A\u0645\u064A\u0632 \u{1F31F}",
-            description: `\u0627\u0644\u062D\u0635\u0648\u0644 \u0639\u0644\u0649 \u062F\u0631\u062C\u0629 ${score} \u0645\u0646 ${tot} \u0628\u062A\u0642\u062F\u064A\u0631 \u0645\u0645\u062A\u0627\u0632`,
-            icon: percentage === 100 ? "\u{1F451}" : "\u2B50",
-            date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0]
+            examId: id,
+            points: earnedPoints,
+            reason: `\u062F\u0631\u062C\u0629 \u0645\u062A\u0645\u064A\u0632\u0629 \u0641\u064A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 (${score}/${tot}) [${id}]`,
+            date: (/* @__PURE__ */ new Date()).toISOString(),
+            createdAt: (/* @__PURE__ */ new Date()).toISOString()
           });
+        } else {
+          const delta = earnedPoints - (Number(existingPt.points) || 0);
+          if (delta !== 0) {
+            tr.points = Math.max(0, (Number(tr.points) || 0) + delta);
+            tr.totalPoints = Math.max(0, (Number(tr.totalPoints) || 0) + delta);
+            tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+            existingPt.points = earnedPoints;
+            existingPt.reason = `\u062F\u0631\u062C\u0629 \u0645\u062A\u0645\u064A\u0632\u0629 \u0641\u064A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 (${score}/${tot}) [${id}]`;
+            affectedTraineesMap.set(tr.id, tr);
+          }
+        }
+        if (percentage >= 90) {
+          const hasBadge = data.badges.some((b) => (b.traineeId === tr.id || b.studentId === tr.id) && b.examId === id);
+          if (!hasBadge) {
+            data.badges.push({
+              id: "badge-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+              traineeId: tr.id,
+              studentId: tr.id,
+              examId: id,
+              title: percentage === 100 ? "\u0646\u062C\u0645 \u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u0647\u0627\u0626\u064A\u0629 \u{1F4AF}" : "\u0648\u0633\u0627\u0645 \u0627\u0644\u062A\u0641\u0648\u0642 \u0648\u0627\u0644\u062A\u0645\u064A\u0632 \u{1F31F}",
+              description: `\u0627\u0644\u062D\u0635\u0648\u0644 \u0639\u0644\u0649 \u062F\u0631\u062C\u0629 ${score} \u0645\u0646 ${tot} \u0628\u062A\u0642\u062F\u064A\u0631 \u0645\u0645\u062A\u0627\u0632`,
+              icon: percentage === 100 ? "\u{1F451}" : "\u2B50",
+              date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0]
+            });
+          }
         }
       }
     }
     await db.saveLocalOnly();
-    const affectedExamTrainees = createdResults.map((cr) => trainees.find((t) => t.id === cr.traineeId)).filter(Boolean);
+    const affectedExamTrainees = Array.from(affectedTraineesMap.values());
     await Promise.all([
-      syncGradesDeltaToFirestore({ examResults: createdResults }).catch(() => {
-      }),
+      upsertedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: upsertedResults }).catch(() => {
+      }) : Promise.resolve(),
       affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {
       }) : Promise.resolve()
     ]);
     db.logAudit({
       userId: "trainer",
       userName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631/\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
-      action: "\u0631\u0635\u062F \u062F\u0631\u062C\u0627\u062A \u0627\u062E\u062A\u0628\u0627\u0631 \u064A\u062F\u0648\u064A",
+      action: "\u0631\u0635\u062F \u062F\u0631\u062C\u0627\u062A \u0627\u062E\u062A\u0628\u0627\u0631",
       entity: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A",
       entityId: id,
-      details: `\u062A\u0645 \u0631\u0635\u062F \u062F\u0631\u062C\u0627\u062A ${createdResults.length} \u0645\u062A\u062F\u0631\u0628 \u0644\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0628\u0646\u062C\u0627\u062D`
+      details: `\u062A\u0645 \u0631\u0635\u062F/\u062A\u062D\u062F\u064A\u062B \u062F\u0631\u062C\u0627\u062A ${upsertedResults.length} \u0645\u062A\u062F\u0631\u0628 \u0644\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0628\u0646\u062C\u0627\u062D`
     });
-    res.json({ success: true, count: createdResults.length, results: createdResults });
+    res.json({ success: true, count: upsertedResults.length, results: upsertedResults });
   } catch (err) {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0631\u0635\u062F \u0627\u0644\u062F\u0631\u062C\u0627\u062A" });
   }
@@ -21922,30 +23280,139 @@ apiRouter.get("/certificates", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A" });
   }
 });
-apiRouter.post("/certificates", async (req, res) => {
+apiRouter.get("/certificates/verify/:serialOrId", async (req, res) => {
+  try {
+    const key = decodeURIComponent(String(req.params.serialOrId || "")).trim().toLowerCase();
+    const data = db.getData();
+    const certs = data.certificates || [];
+    const found = certs.find(
+      (c) => String(c.id || "").trim().toLowerCase() === key || String(c.serialNumber || "").trim().toLowerCase() === key || String(c.certificateNumber || "").trim().toLowerCase() === key || String(c.qrPayload || "").trim().toLowerCase() === key
+    );
+    if (!found) {
+      return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0628\u0631\u0642\u0645 \u0627\u0644\u062A\u0633\u0644\u0633\u0644 \u0627\u0644\u0645\u0637\u0644\u0648\u0628" });
+    }
+    const foundCert = found;
+    const matchedTrainee = (data.trainees || []).find((t) => t.id === foundCert.traineeId || t.code === foundCert.traineeCode);
+    const matchedCourse = (data.courses || []).find((c) => c.id === foundCert.courseId || c.name === foundCert.courseName);
+    const matchedGroup = (data.groups || []).find((g) => g.id === (foundCert.groupId || matchedTrainee?.groupId));
+    const settings = data.settings || {};
+    const availableTemplates = (data.certificateTemplates || []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      theme: t.theme,
+      primaryColor: t.primaryColor,
+      accentColor: t.accentColor,
+      titleArabic: t.titleArabic,
+      titleEnglish: t.titleEnglish,
+      isDefault: Boolean(t.isDefault)
+    }));
+    return res.json({
+      success: true,
+      certificate: {
+        ...foundCert,
+        traineeCode: foundCert.traineeCode || matchedTrainee?.code || "",
+        traineePhoto: foundCert.traineePhoto || matchedTrainee?.photoUrl || "",
+        traineeNameEn: foundCert.traineeNameEn || matchedTrainee?.englishTraineeName || "",
+        courseNameEn: foundCert.courseNameEn || matchedCourse?.englishName || "",
+        groupName: foundCert.groupName || matchedGroup?.name || matchedTrainee?.groupName || ""
+      },
+      centerBranding: {
+        centerName: settings.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        centerNameEn: settings.centerNameEn || "Nagah Training & Consulting Center",
+        logoUrl: settings.logoUrl || "/icon-512.png",
+        managerName: foundCert.managerName || settings.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+        signatureImageUrl: settings.signatureImageUrl || "",
+        trainerSignatureUrl: settings.trainerSignatureUrl || "",
+        sealImageUrl: settings.sealImageUrl || ""
+      },
+      availableTemplates
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
+  }
+});
+apiRouter.post("/certificates", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const certData = req.body;
     if (!certData) return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0645\u0637\u0644\u0648\u0628\u0629" });
     const trainees = await TraineeRepo.getAll();
-    const matchedTr = trainees.find((t) => t.id === (certData.traineeId || certData.studentId));
+    const targetTraineeId = certData.traineeId || certData.studentId;
+    const matchedTr = trainees.find((t) => t.id === targetTraineeId);
     const effectiveBranchId = certData.branchId || matchedTr?.branchId || "branch-1";
-    const isMedal = certData.grade && certData.grade.includes("\u0648\u0633\u0627\u0645") || certData.type === "excellence" || certData.certificateTitle && certData.certificateTitle.includes("\u0648\u0633\u0627\u0645");
+    const isMedal = String(certData.grade || "").includes("\u0648\u0633\u0627\u0645") || certData.type === "excellence" || String(certData.certificateTitle || "").includes("\u0648\u0633\u0627\u0645");
+    if (!db.getData().certificates) {
+      db.getData().certificates = [];
+    }
+    const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const incomingSerial = String(certData.serialNumber || certData.certificateNumber || "").trim();
+    const incomingCtx = norm(certData.durationText || certData.lectureTitle || "");
+    const incomingDate = String(certData.issueDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]).trim();
+    const incomingCourseId = certData.courseId || matchedTr?.courseId || "";
+    const existingCert = db.getData().certificates.find((c) => {
+      if (!c) return false;
+      const existingSerial = String(c.serialNumber || c.certificateNumber || "").trim();
+      if (incomingSerial && incomingSerial.toUpperCase() !== "NAGAH-CERT" && !incomingSerial.startsWith("CERT-") && existingSerial && existingSerial.toLowerCase() === incomingSerial.toLowerCase()) {
+        return true;
+      }
+      const sameTrainee = targetTraineeId && c.traineeId === targetTraineeId || certData.traineeName && norm(c.traineeName) === norm(certData.traineeName);
+      const sameCourse = !incomingCourseId && !c.courseId || c.courseId === incomingCourseId || certData.courseName && norm(c.courseName) === norm(certData.courseName);
+      const sameDate = String(c.issueDate || "").trim() === incomingDate;
+      const existingCtx = norm(c.durationText || c.lectureTitle || "");
+      return Boolean(sameTrainee && sameCourse && sameDate && existingCtx === incomingCtx);
+    });
+    if (existingCert) {
+      const updatedFields = {
+        traineeCode: certData.traineeCode || existingCert.traineeCode || matchedTr?.code || "",
+        groupId: certData.groupId || existingCert.groupId || matchedTr?.groupId || "",
+        groupName: certData.groupName || existingCert.groupName || matchedTr?.groupName || "",
+        templateTheme: certData.templateTheme || existingCert.templateTheme || "royal_gold",
+        awardTitle: certData.awardTitle || existingCert.awardTitle || certData.grade || "",
+        grade: certData.grade || existingCert.grade || "",
+        customPraise: certData.customPraise !== void 0 ? certData.customPraise : existingCert.customPraise,
+        certificateText: certData.certificateText !== void 0 ? certData.certificateText : certData.customPraise ?? existingCert.certificateText,
+        certificateTitle: certData.certificateTitle || existingCert.certificateTitle,
+        certificateTitleEn: certData.certificateTitleEn || existingCert.certificateTitleEn,
+        trainerName: certData.trainerName || existingCert.trainerName,
+        managerName: certData.managerName || existingCert.managerName,
+        pointsEarned: certData.pointsEarned !== void 0 ? Number(certData.pointsEarned) : existingCert.pointsEarned,
+        starsCount: certData.starsCount !== void 0 ? Number(certData.starsCount) : existingCert.starsCount,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      Object.assign(existingCert, updatedFields);
+      try {
+        await CertificateRepo.update(existingCert.id, existingCert);
+      } catch {
+      }
+      db.save();
+      return res.json({ success: true, certificate: existingCert, deduplicated: true });
+    }
     const newCert = {
       id: certData.id || "cert-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-      traineeId: certData.traineeId || certData.studentId,
+      traineeId: targetTraineeId,
+      traineeCode: certData.traineeCode || matchedTr?.code || "",
       traineeName: certData.traineeName || certData.studentName || matchedTr?.fullName || "\u0627\u0644\u0645\u062A\u062F\u0631\u0628",
-      courseId: certData.courseId || matchedTr?.courseId || "",
+      courseId: incomingCourseId,
       courseName: certData.courseName || "",
+      groupId: certData.groupId || matchedTr?.groupId || "",
+      groupName: certData.groupName || matchedTr?.groupName || "",
       branchId: effectiveBranchId,
-      issueDate: certData.issueDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+      issueDate: incomingDate,
       grade: certData.grade || (isMedal ? "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632 \u0648\u062A\u0641\u0648\u0642" : "\u0627\u0645\u062A\u064A\u0627\u0632"),
-      certificateNumber: certData.certificateNumber || "CERT-" + Math.floor(1e5 + Math.random() * 9e5),
-      serialNumber: certData.serialNumber || certData.certificateNumber || "",
+      awardTitle: certData.awardTitle || certData.grade || "",
+      customPraise: certData.customPraise || certData.certificateText || "",
+      certificateText: certData.certificateText || certData.customPraise || "",
+      lectureTitle: certData.lectureTitle || certData.durationText || "",
+      pointsEarned: certData.pointsEarned !== void 0 ? Number(certData.pointsEarned) : void 0,
+      starsCount: certData.starsCount !== void 0 ? Number(certData.starsCount) : void 0,
+      certificateNumber: incomingSerial || "CERT-" + Math.floor(1e5 + Math.random() * 9e5),
+      serialNumber: incomingSerial || certData.certificateNumber || "",
       durationText: certData.durationText || "",
       trainerName: certData.trainerName || "",
       managerName: certData.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
       certificateTitle: certData.certificateTitle || (isMedal ? "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632" : "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631"),
       certificateTitleEn: certData.certificateTitleEn || (isMedal ? "Medal of Excellence" : "Certificate of Appreciation"),
+      templateTheme: certData.templateTheme || "royal_gold",
+      qrPayload: certData.qrPayload || incomingSerial || certData.certificateNumber || "",
       status: certData.status || "issued",
       qrCode: certData.qrCode || "",
       type: certData.type || (isMedal ? "excellence" : "appreciation"),
@@ -21956,11 +23423,9 @@ apiRouter.post("/certificates", async (req, res) => {
       rank: certData.rank !== void 0 ? Number(certData.rank) : void 0,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
+    if (!newCert.serialNumber) newCert.serialNumber = newCert.certificateNumber;
     newCert.studentId = newCert.traineeId;
     newCert.studentName = newCert.traineeName;
-    if (!db.getData().certificates) {
-      db.getData().certificates = [];
-    }
     db.getData().certificates.push(newCert);
     if (newCert.traineeId) {
       const tr = matchedTr || trainees.find((t) => t.id === newCert.traineeId);
@@ -21968,7 +23433,8 @@ apiRouter.post("/certificates", async (req, res) => {
         const bonusPts = isMedal ? 30 : 50;
         tr.points = (Number(tr.points) || 0) + bonusPts;
         tr.totalPoints = (Number(tr.totalPoints) || 0) + bonusPts;
-        await TraineeRepo.update(tr.id, { points: tr.points, totalPoints: tr.totalPoints });
+        tr.starsCount = Math.max(0, Math.floor(tr.totalPoints / 10));
+        await TraineeRepo.update(tr.id, { points: tr.points, totalPoints: tr.totalPoints, starsCount: tr.starsCount });
         const badgeTitle = isMedal ? newCert.certificateTitle || "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632 \u0648\u062A\u0641\u0648\u0642 \u{1F3C5}" : newCert.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642 \u{1F4DC}\u2B50";
         const badgeIcon = isMedal ? "\u{1F3C5}" : "\u{1F3C6}";
         if (!db.getData().badges) db.getData().badges = [];
@@ -22004,7 +23470,7 @@ apiRouter.post("/certificates", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0625\u0635\u062F\u0627\u0631 \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
   }
 });
-apiRouter.get("/certificates/templates", async (req, res) => {
+apiRouter.get("/certificates/templates", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const templates = db.getData().certificateTemplates || [];
     res.json(templates);
@@ -22012,7 +23478,7 @@ apiRouter.get("/certificates/templates", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0642\u0648\u0627\u0644\u0628 \u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A" });
   }
 });
-apiRouter.post("/certificates/templates", async (req, res) => {
+apiRouter.post("/certificates/templates", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const templateData = req.body;
     const newTemplate = {
@@ -22034,7 +23500,7 @@ apiRouter.post("/certificates/templates", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0642\u0627\u0644\u0628 \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
   }
 });
-apiRouter.put("/certificates/templates/:id", async (req, res) => {
+apiRouter.put("/certificates/templates/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const templateData = req.body;
@@ -22055,12 +23521,16 @@ apiRouter.put("/certificates/templates/:id", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u0639\u062F\u064A\u0644 \u0642\u0627\u0644\u0628 \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
   }
 });
-apiRouter.delete("/certificates/templates/:id", async (req, res) => {
+apiRouter.delete("/certificates/templates/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const data = db.getData();
     if (data.certificateTemplates) {
       data.certificateTemplates = data.certificateTemplates.filter((t) => t.id !== id);
+    }
+    try {
+      await CertificateTemplateRepo.delete(id);
+    } catch {
     }
     db.save();
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0642\u0627\u0644\u0628 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0628\u0646\u062C\u0627\u062D" });
@@ -22068,12 +23538,43 @@ apiRouter.delete("/certificates/templates/:id", async (req, res) => {
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062D\u0630\u0641 \u0642\u0627\u0644\u0628 \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
   }
 });
-apiRouter.delete(["/certificates/:id", "/certificates/delete/:id"], async (req, res) => {
+apiRouter.put("/certificates/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body || {};
+    const data = db.getData();
+    if (!data.certificates) data.certificates = [];
+    const idx = data.certificates.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: "\u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+    }
+    const updatedCert = {
+      ...data.certificates[idx],
+      ...updates,
+      id,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    data.certificates[idx] = updatedCert;
+    try {
+      await CertificateRepo.update(id, updatedCert);
+    } catch {
+    }
+    db.save();
+    return res.json({ success: true, certificate: updatedCert });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
+  }
+});
+apiRouter.delete(["/certificates/:id", "/certificates/delete/:id"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const data = db.getData();
     if (data.certificates) {
       data.certificates = data.certificates.filter((c) => c.id !== id);
+    }
+    try {
+      await CertificateRepo.delete(id);
+    } catch {
     }
     db.save();
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0628\u0646\u062C\u0627\u062D" });
@@ -22501,7 +24002,7 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), (req, r
   });
   res.json({ success: true, message: "\u062A\u0645 \u062A\u0641\u0631\u064A\u063A \u062C\u0645\u064A\u0639 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0625\u0632\u0627\u0644\u0629 \u0627\u0631\u062A\u0628\u0627\u0637\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0642\u062F\u0627\u0645\u0649 \u0628\u0646\u062C\u0627\u062D" });
 });
-apiRouter.post("/devices", (req, res) => {
+apiRouter.post("/devices", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { deviceId, name, assignedUser, userType, branchId, ipAddress } = req.body;
   if (!deviceId || !name || !branchId) {
     return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u062C\u0647\u0627\u0632 \u0648\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u064A\u0646" });
@@ -22541,7 +24042,7 @@ apiRouter.post("/devices", (req, res) => {
   });
   res.json({ success: true, device: newDevice });
 });
-apiRouter.post("/devices/:id/command", (req, res) => {
+apiRouter.post("/devices/:id/command", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { id } = req.params;
   const { commandType, payload, issuedByUserId } = req.body;
   const device = db.getData().devices.find((d) => d.id === id || d.deviceId === id);
@@ -22593,7 +24094,7 @@ var projectorState = {
   streamFrame: "",
   updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 };
-apiRouter.post("/agent/broadcast/start", (req, res) => {
+apiRouter.post("/agent/broadcast/start", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { trainerName, initialFrame, activeUrl, message } = req.body;
   masterBroadcast.isBroadcasting = true;
   masterBroadcast.trainerName = trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628";
@@ -22615,7 +24116,7 @@ apiRouter.post("/agent/broadcast/start", (req, res) => {
   });
   res.json({ success: true, broadcast: masterBroadcast });
 });
-apiRouter.post("/agent/broadcast/frame", (req, res) => {
+apiRouter.post("/agent/broadcast/frame", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) masterBroadcast.streamFrame = frame;
   if (audioChunk !== void 0) masterBroadcast.streamAudioChunk = audioChunk;
@@ -22623,7 +24124,7 @@ apiRouter.post("/agent/broadcast/frame", (req, res) => {
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   res.json({ success: true });
 });
-apiRouter.post("/agent/broadcast/stop", (req, res) => {
+apiRouter.post("/agent/broadcast/stop", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   masterBroadcast.isBroadcasting = false;
   masterBroadcast.streamFrame = "";
   masterBroadcast.streamAudioChunk = "";
@@ -22636,7 +24137,7 @@ apiRouter.post("/agent/broadcast/stop", (req, res) => {
 apiRouter.get("/agent/broadcast/state", (req, res) => {
   res.json(masterBroadcast);
 });
-apiRouter.post("/agent/push-file", (req, res) => {
+apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds } = req.body;
   if (!fileName) return res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0645\u0644\u0641 \u0645\u0637\u0644\u0648\u0628" });
   masterBroadcast.pushedFile = {
@@ -22664,7 +24165,7 @@ apiRouter.post("/agent/push-file", (req, res) => {
   });
   res.json({ success: true, deliveredToCount: devices.length });
 });
-apiRouter.post("/agent/open-url", (req, res) => {
+apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { url, targetDeviceIds } = req.body;
   if (!url) return res.status(400).json({ error: "\u0627\u0644\u0631\u0627\u0628\u0637 \u0645\u0637\u0644\u0648\u0628" });
   masterBroadcast.activeUrl = url;
@@ -22698,7 +24199,7 @@ apiRouter.delete("/devices/screenshots/archive", requireRole(STAFF_ROLES), (req,
   }
   res.json({ success: true });
 });
-apiRouter.post("/agent/projector/set-source", (req, res) => {
+apiRouter.post("/agent/projector/set-source", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { source, deviceId, deviceName, streamFrame } = req.body;
   projectorState.activeSource = source || "master";
   projectorState.deviceId = deviceId || "";
@@ -22716,16 +24217,25 @@ function getTraineeRankAndStats(traineeId) {
   if (!trainee) return null;
   const points = trainee.totalPoints || trainee.points || 0;
   const sortedOverall = [...trainees].sort((a, b) => (b.totalPoints || b.points || 0) - (a.totalPoints || a.points || 0));
-  const overallIndex = sortedOverall.findIndex((t) => t.id === traineeId);
-  const overallRank = overallIndex !== -1 ? overallIndex + 1 : 1;
+  let overallRank = 1;
+  for (let i = 0; i < sortedOverall.length; i++) {
+    if (i > 0 && (sortedOverall[i].totalPoints || sortedOverall[i].points || 0) < (sortedOverall[i - 1].totalPoints || sortedOverall[i - 1].points || 0)) {
+      overallRank = i + 1;
+    }
+    if (sortedOverall[i].id === traineeId) break;
+  }
   const totalTrainees = trainees.length;
   let groupRank = 1;
   let groupTotal = 1;
   if (trainee.groupId) {
     const groupTrainees = trainees.filter((t) => t.groupId === trainee.groupId);
     const sortedGroup = [...groupTrainees].sort((a, b) => (b.totalPoints || b.points || 0) - (a.totalPoints || a.points || 0));
-    const groupIndex = sortedGroup.findIndex((t) => t.id === traineeId);
-    groupRank = groupIndex !== -1 ? groupIndex + 1 : 1;
+    for (let i = 0; i < sortedGroup.length; i++) {
+      if (i > 0 && (sortedGroup[i].totalPoints || sortedGroup[i].points || 0) < (sortedGroup[i - 1].totalPoints || sortedGroup[i - 1].points || 0)) {
+        groupRank = i + 1;
+      }
+      if (sortedGroup[i].id === traineeId) break;
+    }
     groupTotal = groupTrainees.length;
   }
   const starsCount = Math.max(1, Math.floor(points / 10));
@@ -22885,6 +24395,8 @@ apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
     photoUrl: trainee.photoUrl || "",
     points: effectivePoints,
     totalPoints: effectivePoints,
+    starsCount: Math.max(0, Math.floor(effectivePoints / 10)),
+    attendanceSummary: trainee.attendanceSummary || (db.getData().attendanceArchiveSummary || {})[trainee.id],
     courseName: course?.name || "\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0627\u0644\u062D\u062F\u064A\u062B\u0629",
     groupName: group?.name || "\u063A\u064A\u0631 \u0645\u0633\u0643\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0639\u062F",
     grade: trainee.grade || trainee.schoolGrade || trainee.stage || "",
@@ -22924,6 +24436,9 @@ apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
   const studentHomeworks = (db.getData().homeworkSubmissions || []).filter(
     (h) => h.traineeId === trainee.id || h.studentId === trainee.id || h.traineeCode && trainee.code && String(h.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || h.studentCode && trainee.code && String(h.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
   );
+  const studentHomeworkNotes = (db.getData().homeworkArchiveNotes || []).filter(
+    (h) => h.traineeId === trainee.id || h.studentId === trainee.id || h.traineeCode && trainee.code && String(h.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || h.studentCode && trainee.code && String(h.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
+  );
   const allStudentMsgs = (db.getData().portalMessages || []).filter(
     (m) => m.traineeId === trainee.id || m.traineeCode && trainee.code && String(m.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase() || m.recipientId === trainee.id || m.recipientId === trainee.groupId || m.recipientType === "all" || m.recipientType === "students"
   );
@@ -22943,6 +24458,7 @@ apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
     trainer: trainerData,
     badges: studentBadges,
     homeworks: studentHomeworks,
+    homeworkArchiveNotes: studentHomeworkNotes,
     exams: (db.getData().examResults || []).filter(
       (er) => er.traineeId === trainee.id || er.traineeCode && trainee.code && String(er.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()
     ),
@@ -23160,168 +24676,214 @@ apiRouter.get("/agent/student-refresh", async (req, res) => {
   });
 });
 apiRouter.post("/agent/student-login", async (req, res) => {
-  const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body;
-  const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
-  if (!codeOrPhone) {
-    return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
-  }
-  const trainees = await TraineeRepo.getAll();
-  const trainee = findTraineeMatch(trainees, codeOrPhone);
-  if (!trainee) {
-    return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0645\u062A\u062F\u0631\u0628 \u0645\u0633\u062C\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0627\u0644\u0647\u0627\u062A\u0641" });
-  }
-  const group = (db.getData().groups || []).find((g) => g.id === trainee.groupId);
-  const course = (db.getData().courses || []).find((c) => c.id === trainee.courseId);
-  const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
-  const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-  const currentTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
-  if (!Array.isArray(db.getData().attendance)) {
-    db.getData().attendance = [];
-  }
-  const existingAtt = await AttendanceRepo.getByTraineeId(trainee.id) || [];
-  const localAtt = db.getData().attendance || [];
-  let attRecord = [...existingAtt, ...localAtt].find(
-    (a) => a && a.date === today && (a.traineeId === trainee.id || a.studentId === trainee.id || a.traineeCode === trainee.code)
-  );
-  let attendanceResultStatus = "present";
-  let pointsAwarded = 0;
-  let alreadyRecorded = false;
-  let attendanceMessage = "";
-  const pointRule = (db.getData().pointRules || []).find((r) => r.ruleType === "attendance" && r.isActive);
-  const pts = pointRule ? pointRule.pointValue : 5;
-  if (attRecord && attRecord.status === "present") {
-    alreadyRecorded = true;
-    attendanceResultStatus = "present";
-    pointsAwarded = 0;
-    attendanceMessage = `\u0645\u0631\u062D\u0628\u0627\u064B \u0628\u0643 \u0645\u062C\u062F\u062F\u0627\u064B \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631\u0643 \u0648\u0645\u0646\u062D \u0627\u0644\u0646\u0642\u0627\u0637 \u0645\u0633\u0628\u0642\u0627\u064B \u0627\u0644\u064A\u0648\u0645 \u0641\u064A \u062A\u0645\u0627\u0645 \u0627\u0644\u0633\u0627\u0639\u0629 ${attRecord.time || ""} \u{1F31F}`;
-  } else {
-    pointsAwarded = pts;
-    if (attRecord) {
-      attRecord.status = "present";
-      attRecord.time = currentTime;
-      attRecord.notes = "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644";
+  try {
+    const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body || {};
+    const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    if (!codeOrPhone) {
+      return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
+    }
+    const trainees = await TraineeRepo.getAll();
+    const trainee = findTraineeMatch(trainees, codeOrPhone);
+    if (!trainee) {
+      return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0645\u062A\u062F\u0631\u0628 \u0645\u0633\u062C\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0627\u0644\u0647\u0627\u062A\u0641" });
+    }
+    const pointRules = db.getData().pointRules || [];
+    const pointRule = pointRules.find((pr) => pr.ruleType === "attendance" && pr.isActive !== false);
+    const pts = Number(pointRule?.pointValue ?? 10) || 10;
+    const group = (db.getData().groups || []).find((g) => g.id === trainee.groupId);
+    const course = (db.getData().courses || []).find((c) => c.id === trainee.courseId);
+    const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
+    const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const currentTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+    if (!Array.isArray(db.getData().attendance)) {
+      db.getData().attendance = [];
+    }
+    const existingAtt = await AttendanceRepo.getByTraineeId(trainee.id).catch(() => []) || [];
+    const localAtt = db.getData().attendance || [];
+    let attRecord = [...existingAtt, ...localAtt].find(
+      (a) => a && a.date === today && (a.traineeId === trainee.id || a.studentId === trainee.id || a.traineeCode === trainee.code)
+    );
+    let attendanceResultStatus = "present";
+    let pointsAwarded = 0;
+    let alreadyRecorded = false;
+    let attendanceMessage = "";
+    const isScheduledLectureDay = !lectureWindow || !lectureWindow.scheduledDays || lectureWindow.scheduledDays.length === 0 || lectureWindow.isTodayLecture;
+    if (attRecord && attRecord.status === "present") {
+      alreadyRecorded = true;
+      attendanceResultStatus = "present";
+      pointsAwarded = 0;
+      attendanceMessage = `\u0645\u0631\u062D\u0628\u0627\u064B \u0628\u0643 \u0645\u062C\u062F\u062F\u0627\u064B \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631\u0643 \u0648\u0645\u0646\u062D \u0646\u0642\u0627\u0637 \u0627\u0644\u062D\u0636\u0648\u0631 \u0645\u0633\u0628\u0642\u0627\u064B \u0627\u0644\u064A\u0648\u0645 \u0641\u064A \u062A\u0645\u0627\u0645 \u0627\u0644\u0633\u0627\u0639\u0629 ${attRecord.time || ""} (\u062A\u064F\u0645\u0646\u062D \u0646\u0642\u0627\u0637 \u0627\u0644\u062D\u0636\u0648\u0631 \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 \u0641\u0642\u0637 \u0641\u064A \u0627\u0644\u064A\u0648\u0645) \u{1F31F}`;
+    } else if (!isScheduledLectureDay) {
+      pointsAwarded = 0;
+      attendanceResultStatus = "not_scheduled";
+      if (attRecord) {
+        attRecord.status = "lab_practice";
+        attRecord.time = currentTime;
+        attRecord.notes = "\u062A\u0633\u062C\u064A\u0644 \u062F\u062E\u0648\u0644 \u0644\u0644\u0645\u0639\u0645\u0644 (\u062E\u0627\u0631\u062C \u0623\u064A\u0627\u0645 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0627\u062A \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629 - \u0628\u062F\u0648\u0646 \u0646\u0642\u0627\u0637 \u062D\u0636\u0648\u0631)";
+      } else {
+        attRecord = {
+          id: "att-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+          date: today,
+          time: currentTime,
+          branchId: trainee.branchId || "branch-1",
+          groupId: trainee.groupId || "grp-1",
+          courseId: trainee.courseId || "",
+          traineeId: trainee.id,
+          status: "lab_practice",
+          notes: "\u062A\u0633\u062C\u064A\u0644 \u062F\u062E\u0648\u0644 \u0644\u0644\u0645\u0639\u0645\u0644 (\u062E\u0627\u0631\u062C \u0623\u064A\u0627\u0645 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0627\u062A \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629 - \u0628\u062F\u0648\u0646 \u0646\u0642\u0627\u0637 \u062D\u0636\u0648\u0631)"
+        };
+        db.getData().attendance.push(attRecord);
+      }
+      attendanceMessage = `\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062F\u062E\u0648\u0644\u0643 \u0644\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648\u060C \u0648\u0644\u0643\u0646 \u0627\u0644\u064A\u0648\u0645 \u0644\u064A\u0633 \u064A\u0648\u0645\u0627\u064B \u0645\u062C\u062F\u0648\u0644\u0627\u064B \u0644\u0645\u062D\u0627\u0636\u0631\u062A\u0643 (${lectureWindow?.dayName || ""})\u060C \u0644\u0630\u0627 \u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0642\u0627\u0637 \u062D\u0636\u0648\u0631 \u0627\u0644\u064A\u0648\u0645 (\u062F\u0631\u062C\u0627\u062A \u0627\u0644\u062D\u0636\u0648\u0631 \u062A\u064F\u0645\u0646\u062D \u0641\u064A \u0627\u0644\u0623\u064A\u0627\u0645 \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629 \u0641\u0642\u0637). \u0646\u0648\u0631\u062A \u0627\u0644\u0645\u0639\u0645\u0644! \u{1F4BB}\u{1F31F}`;
+      await db.saveLocalOnly();
+      AttendanceRepo.create(attRecord.id, attRecord).catch(() => {
+      });
     } else {
-      attRecord = {
-        id: "att-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-        date: today,
-        time: currentTime,
-        branchId: trainee.branchId || "branch-1",
-        groupId: trainee.groupId || "grp-1",
-        courseId: trainee.courseId || "",
+      pointsAwarded = pts;
+      if (attRecord) {
+        attRecord.status = "present";
+        attRecord.time = currentTime;
+        attRecord.notes = "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644";
+      } else {
+        attRecord = {
+          id: "att-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
+          date: today,
+          time: currentTime,
+          branchId: trainee.branchId || "branch-1",
+          groupId: trainee.groupId || "grp-1",
+          courseId: trainee.courseId || "",
+          traineeId: trainee.id,
+          status: "present",
+          notes: "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644"
+        };
+        db.getData().attendance.push(attRecord);
+      }
+      if (!trainee.firstAttendanceDate) {
+        trainee.firstAttendanceDate = today;
+      }
+      const newTotal = (trainee.totalPoints || trainee.points || 0) + pts;
+      trainee.totalPoints = newTotal;
+      trainee.points = newTotal;
+      if (!Array.isArray(db.getData().pointTransactions)) {
+        db.getData().pointTransactions = [];
+      }
+      db.getData().pointTransactions.unshift({
+        id: "pt-" + Date.now(),
         traineeId: trainee.id,
-        status: "present",
-        notes: "\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0631\u0627\u0628\u0637 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u0648\u0627\u0644\u0645\u0639\u0645\u0644"
-      };
-      db.getData().attendance.push(attRecord);
+        groupId: trainee.groupId,
+        branchId: trainee.branchId,
+        points: pts,
+        reason: `\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u062C\u0644\u0633\u0629 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 ${group?.name || ""}`,
+        ruleId: pointRule?.id,
+        addedByUserId: "system",
+        addedByUserName: "\u0646\u0638\u0627\u0645 \u0631\u0635\u062F \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0622\u0644\u064A",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      attendanceResultStatus = "present";
+      attendanceMessage = `\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631\u0643 \u0628\u0646\u062C\u0627\u062D \u0648\u0645\u0646\u062D\u0643 +${pts} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0648\u062D\u0636\u0648\u0631 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648! \u{1F31F}`;
+      await db.saveLocalOnly();
+      AttendanceRepo.create(attRecord.id, attRecord).catch(() => {
+      });
+      TraineeRepo.update(trainee.id, {
+        points: newTotal,
+        totalPoints: newTotal,
+        firstAttendanceDate: trainee.firstAttendanceDate
+      }).catch(() => {
+      });
     }
-    const newTotal = (trainee.totalPoints || trainee.points || 0) + pts;
-    trainee.totalPoints = newTotal;
-    trainee.points = newTotal;
-    if (!Array.isArray(db.getData().pointTransactions)) {
-      db.getData().pointTransactions = [];
+    if (!Array.isArray(db.getData().devices)) {
+      db.getData().devices = [];
     }
-    db.getData().pointTransactions.unshift({
-      id: "pt-" + Date.now(),
-      traineeId: trainee.id,
-      groupId: trainee.groupId,
-      branchId: trainee.branchId,
-      points: pts,
-      reason: `\u062D\u0636\u0648\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u062C\u0644\u0633\u0629 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 ${group?.name || ""}`,
-      ruleId: pointRule?.id,
-      addedByUserId: "system",
-      addedByUserName: "\u0646\u0638\u0627\u0645 \u0631\u0635\u062F \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0622\u0644\u064A",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
+    const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
+    db.getData().devices.forEach((d) => {
+      if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+        d.currentTraineeId = void 0;
+        d.currentTraineeCode = void 0;
+        d.currentTraineeName = void 0;
+        d.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+        d.isOnline = false;
+      }
     });
-    attendanceResultStatus = "present";
-    attendanceMessage = `\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u064A\u0627 ${trainee.fullName}! \u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631\u0643 \u0628\u0646\u062C\u0627\u062D \u0648\u0645\u0646\u062D\u0643 +${pts} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0648\u062D\u0636\u0648\u0631 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648! \u{1F31F}`;
-    await db.saveLocalOnly();
-  }
-  if (!Array.isArray(db.getData().devices)) {
-    db.getData().devices = [];
-  }
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
-  const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
-  db.getData().devices.forEach((d) => {
-    if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
-      d.currentTraineeId = void 0;
-      d.currentTraineeCode = void 0;
-      d.currentTraineeName = void 0;
-      d.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
-      d.isOnline = false;
+    let registeredDevice = db.getData().devices.find(
+      (d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
+    );
+    if (registeredDevice) {
+      registeredDevice.name = resolvedDeviceName;
+      registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || "branch-1";
+      registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || "";
+      registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || "";
+      registeredDevice.isOnline = true;
+      registeredDevice.status = "online";
+      registeredDevice.currentTraineeId = trainee.id;
+      registeredDevice.currentTraineeCode = trainee.code || "";
+      registeredDevice.currentTraineeName = trainee.fullName;
+      registeredDevice.assignedUser = trainee.fullName;
+      registeredDevice.lastHeartbeat = nowIso;
+      registeredDevice.loggedInAt = nowIso;
+    } else {
+      registeredDevice = {
+        id: resolvedDeviceId,
+        deviceId: resolvedDeviceId,
+        name: resolvedDeviceName,
+        branchId: trainee.branchId || "branch-1",
+        groupId: trainee.groupId || "",
+        ipAddress: ipAddress || "",
+        isOnline: true,
+        status: "online",
+        currentTraineeId: trainee.id,
+        currentTraineeCode: trainee.code || "",
+        currentTraineeName: trainee.fullName,
+        assignedUser: trainee.fullName,
+        lastHeartbeat: nowIso,
+        loggedInAt: nowIso
+      };
+      db.getData().devices.push(registeredDevice);
     }
-  });
-  let registeredDevice = db.getData().devices.find(
-    (d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
-  );
-  if (registeredDevice) {
-    registeredDevice.name = resolvedDeviceName;
-    registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || "branch-1";
-    registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || "";
-    registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || "";
-    registeredDevice.isOnline = true;
-    registeredDevice.status = "online";
-    registeredDevice.currentTraineeId = trainee.id;
-    registeredDevice.currentTraineeCode = trainee.code || "";
-    registeredDevice.currentTraineeName = trainee.fullName;
-    registeredDevice.assignedUser = trainee.fullName;
-    registeredDevice.lastHeartbeat = nowIso;
-    registeredDevice.loggedInAt = nowIso;
-  } else {
-    registeredDevice = {
-      id: resolvedDeviceId,
-      deviceId: resolvedDeviceId,
-      name: resolvedDeviceName,
-      branchId: trainee.branchId || "branch-1",
-      groupId: trainee.groupId || "",
-      ipAddress: ipAddress || "",
-      isOnline: true,
-      status: "online",
-      currentTraineeId: trainee.id,
-      currentTraineeCode: trainee.code || "",
-      currentTraineeName: trainee.fullName,
-      assignedUser: trainee.fullName,
-      lastHeartbeat: nowIso,
-      loggedInAt: nowIso
-    };
-    db.getData().devices.push(registeredDevice);
-  }
-  await db.saveLocalOnly();
-  const stats = getTraineeRankAndStats(trainee.id);
-  res.json({
-    success: true,
-    message: attendanceMessage,
-    attendanceResult: {
-      status: attendanceResultStatus,
-      alreadyRecorded,
-      pointsAwarded,
+    await db.saveLocalOnly();
+    const stats = getTraineeRankAndStats(trainee.id);
+    res.json({
+      success: true,
       message: attendanceMessage,
+      attendanceResult: {
+        status: attendanceResultStatus,
+        alreadyRecorded,
+        pointsAwarded,
+        message: attendanceMessage,
+        lectureWindow
+      },
+      trainee: {
+        id: trainee.id,
+        code: trainee.code,
+        fullName: trainee.fullName,
+        phone: trainee.phone,
+        photoUrl: trainee.photoUrl,
+        points: trainee.points || 0,
+        totalPoints: trainee.totalPoints || trainee.points || 0,
+        courseName: course?.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+        groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+        groupId: trainee.groupId || "",
+        remainingAmount: trainee.remainingAmount || 0,
+        stats
+      },
+      device: {
+        id: registeredDevice.id,
+        deviceId: registeredDevice.deviceId,
+        name: registeredDevice.name
+      },
+      attendance: attRecord,
       lectureWindow
-    },
-    trainee: {
-      id: trainee.id,
-      code: trainee.code,
-      fullName: trainee.fullName,
-      phone: trainee.phone,
-      photoUrl: trainee.photoUrl,
-      points: trainee.points || 0,
-      totalPoints: trainee.totalPoints || trainee.points || 0,
-      courseName: course?.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
-      groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
-      groupId: trainee.groupId || "",
-      remainingAmount: trainee.remainingAmount || 0,
-      stats
-    },
-    device: {
-      id: registeredDevice.id,
-      deviceId: registeredDevice.deviceId,
-      name: registeredDevice.name
-    },
-    attendance: attRecord,
-    lectureWindow
-  });
+    });
+  } catch (err) {
+    console.error("[agent/student-login] Unexpected error:", err);
+    res.status(500).json({
+      success: false,
+      error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0644\u0644\u0645\u0639\u0645\u0644\u060C \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649."
+    });
+  }
 });
-apiRouter.post("/agent/send-reinforcement", async (req, res) => {
+apiRouter.post("/agent/send-reinforcement", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const {
     targetDeviceIds,
     targetTraineeIds,
@@ -23365,6 +24927,7 @@ apiRouter.post("/agent/send-reinforcement", async (req, res) => {
     if (tr) {
       tr.points = (tr.points || 0) + pts;
       tr.totalPoints = (tr.totalPoints || 0) + pts;
+      tr.starsCount = Math.max(0, Math.floor((tr.totalPoints || 0) / 10));
       tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       affectedTrainees.push(tr);
       db.getData().pointTransactions.unshift({
@@ -23651,24 +25214,29 @@ apiRouter.get("/lab/active-activity", (req, res) => {
   res.json({ success: true, activity: external });
 });
 apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
-  const { title, platform, url, gamePin, clear } = req.body;
-  if (clear || !url && !gamePin) {
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, clear } = req.body;
+  if (clear || !url && !gamePin && !examId) {
     activeLabExternalActivity = null;
     masterBroadcast.activeExternalSession = null;
     console.log("[LIVE_BROADCAST] Cleared active external session.");
     return res.json({ success: true, activity: null });
   }
+  const effectivePin = gamePin ? String(gamePin).trim() : examId ? String(examId).trim() : "";
   const sessionObj = {
-    title: title || "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062D\u064A\u0629",
-    platform: platform || "Kahoot",
-    url: url || (platform === "Kahoot" ? "https://kahoot.it" : "https://www.classpoint.app"),
-    gamePin: gamePin ? String(gamePin).trim() : "",
+    title: title || (examId ? "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A" : "\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062D\u064A\u0629"),
+    platform: platform || (examId ? "NagahExam" : "Kahoot"),
+    url: url || (examId ? `/?view=interactive-exam&examId=${examId}` : platform === "Kahoot" ? "https://kahoot.it" : "https://www.classpoint.app"),
+    gamePin: effectivePin,
+    examId: examId ? String(examId).trim() : void 0,
+    groupId: groupId ? String(groupId).trim() : void 0,
+    shuffleQuestions: shuffleQuestions !== false,
+    shuffleOptions: shuffleOptions !== false,
     updatedAt: Date.now()
   };
   activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-  console.log(`[LIVE_BROADCAST] Active external broadcast launched: ${sessionObj.platform} PIN: ${sessionObj.gamePin}`);
+  console.log(`[LIVE_BROADCAST] Active broadcast launched: ${sessionObj.platform} ID/PIN: ${sessionObj.examId || sessionObj.gamePin}`);
   res.json({ success: true, activity: activeLabExternalActivity });
 });
 var labSocialPosts = [];
@@ -24052,7 +25620,7 @@ function ensureDefaultPortalMessages(data) {
     data.portalMessages = [];
   }
 }
-apiRouter.get(["/messages/all-portal", "/messages/all-portal/"], async (req, res) => {
+apiRouter.get(["/messages/all-portal", "/messages/all-portal/"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = db.getData();
     ensureDefaultPortalMessages(data);
@@ -24093,7 +25661,7 @@ apiRouter.get(["/student/messages/:traineeId", "/parent/messages/:traineeId"], a
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/"], async (req, res) => {
+apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { traineeId, recipientType, message, messageType, senderName, portalSource, senderRole } = req.body;
     if (!message || !message.trim()) {
@@ -24127,7 +25695,7 @@ apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629: " + err.message });
   }
 });
-apiRouter.post(["/messages/mark-as-read", "/messages/mark-as-read/"], async (req, res) => {
+apiRouter.post(["/messages/mark-as-read", "/messages/mark-as-read/"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { traineeId } = req.body;
     const data = db.getData();
@@ -24148,7 +25716,7 @@ apiRouter.post(["/messages/mark-as-read", "/messages/mark-as-read/"], async (req
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062A\u062D\u062F\u064A\u062B \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0631\u0633\u0627\u0626\u0644: " + err.message });
   }
 });
-apiRouter.post(["/messages/clear-all", "/messages/clear-all/"], async (req, res) => {
+apiRouter.post(["/messages/clear-all", "/messages/clear-all/"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = db.getData();
     data.portalMessages = [];
@@ -24158,7 +25726,7 @@ apiRouter.post(["/messages/clear-all", "/messages/clear-all/"], async (req, res)
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0645\u0633\u062D \u0627\u0644\u0631\u0633\u0627\u0626\u0644: " + err.message });
   }
 });
-apiRouter.delete("/messages/thread/:traineeId", async (req, res) => {
+apiRouter.delete("/messages/thread/:traineeId", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { traineeId } = req.params;
     const data = db.getData();
@@ -24726,6 +26294,15 @@ apiRouter.get(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
       db.saveImmediate();
     }
     let list = data.lectureRecaps;
+    if (req.user?.role === "trainer" && req.user.trainerId) {
+      const tid = req.user.trainerId;
+      const tr = (data.trainers || []).find((t) => t.id === tid);
+      const tGroupIds = new Set((data.groups || []).filter((g) => isGroupOwnedByTrainer(tid, g, data.courses)).map((g) => g.id));
+      const tGroupNames = new Set((data.groups || []).filter((g) => isGroupOwnedByTrainer(tid, g, data.courses)).map((g) => String(g.name || "").trim()));
+      list = list.filter(
+        (r) => r.trainerId === tid || tr?.name && r.trainerName === tr.name || r.groupId && tGroupIds.has(r.groupId) || r.groupName && tGroupNames.has(String(r.groupName).trim())
+      );
+    }
     if (gradeLevel) {
       const gl = String(gradeLevel).toLowerCase();
       list = list.filter((r) => (r.gradeLevel || "").toLowerCase().includes(gl) || (r.title || "").toLowerCase().includes(gl));
@@ -24763,7 +26340,7 @@ apiRouter.get(["/lecture-recaps/latest", "/lecture-recaps/latest/"], async (req,
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0623\u062D\u062F\u062B \u0645\u0644\u062E\u0635 \u0645\u062D\u0627\u0636\u0631\u0629: " + err.message });
   }
 });
-apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
+apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const {
       title,
@@ -24789,6 +26366,8 @@ apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
     if (!Array.isArray(data.lectureRecaps)) {
       data.lectureRecaps = [];
     }
+    const effectiveTrainerId = req.user?.role === "trainer" && req.user.trainerId ? req.user.trainerId : trainerId;
+    const effectiveTrainerObj = effectiveTrainerId ? (data.trainers || []).find((t) => t.id === effectiveTrainerId) : null;
     const newRecap = {
       id: "recap-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
       title: title || "\u0645\u0644\u062E\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0648\u0627\u0644\u062A\u0643\u0644\u064A\u0641\u0627\u062A \u0648\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0639\u0645\u0644\u064A",
@@ -24799,8 +26378,8 @@ apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
       groupId: groupId || "",
       groupName: groupName || "",
       branchId: branchId || "",
-      trainerId: trainerId || "",
-      trainerName: trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
+      trainerId: effectiveTrainerId || "",
+      trainerName: trainerName || effectiveTrainerObj?.name || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0639\u062A\u0645\u062F",
       lectureDate: lectureDate || (/* @__PURE__ */ new Date()).toISOString(),
       lectureNumber: lectureNumber || void 0,
       recapSummary: recapSummary || { points: [], detailedNotes: "" },
@@ -24842,7 +26421,7 @@ apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0648\u0646\u0634\u0631 \u0645\u0644\u062E\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629: " + err.message });
   }
 });
-apiRouter.put(["/lecture-recaps/:id", "/lecture-recaps/:id/"], async (req, res) => {
+apiRouter.put(["/lecture-recaps/:id", "/lecture-recaps/:id/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const updateFields = req.body;
@@ -24875,7 +26454,7 @@ apiRouter.put(["/lecture-recaps/:id", "/lecture-recaps/:id/"], async (req, res) 
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062A\u0639\u062F\u064A\u0644 \u0645\u0644\u062E\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629: " + err.message });
   }
 });
-apiRouter.delete(["/lecture-recaps/:id", "/lecture-recaps/:id/"], async (req, res) => {
+apiRouter.delete(["/lecture-recaps/:id", "/lecture-recaps/:id/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -24897,7 +26476,7 @@ apiRouter.delete(["/lecture-recaps/:id", "/lecture-recaps/:id/"], async (req, re
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062D\u0630\u0641 \u0645\u0644\u062E\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629: " + err.message });
   }
 });
-apiRouter.post(["/lecture-recaps/ai-structure-voice", "/lecture-recaps/ai-structure-voice/"], async (req, res) => {
+apiRouter.post(["/lecture-recaps/ai-structure-voice", "/lecture-recaps/ai-structure-voice/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const {
       audioBase64,
@@ -25339,8 +26918,16 @@ apiRouter.post("/parent/login", portalAuthRateLimiter, async (req, res) => {
       const safeTrainee = sanitizeTraineeDTO(t, "parent");
       delete safeTrainee.portalPassword;
       delete safeTrainee.parentPortalPassword;
+      const childArchiveNotes = (data.homeworkArchiveNotes || []).filter(
+        (h) => h.traineeId === t.id || h.studentId === t.id || h.traineeCode && t.code && String(h.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase() || h.studentCode && t.code && String(h.studentCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()
+      );
+      const attSummary = t.attendanceSummary || (data.attendanceArchiveSummary || {})[t.id] || null;
+      const presentCount = childAtt.filter((a) => a.status === "present" || a.status === "\u062D\u0627\u0636\u0631").length + Number(attSummary?.present || 0);
+      const totalAttCount = childAtt.length + Number(attSummary?.total || 0);
       return {
         ...safeTrainee,
+        starsCount: t.starsCount !== void 0 ? Number(t.starsCount) : Math.max(0, Math.floor((Number(t.totalPoints ?? t.points) || 0) / 10)),
+        attendanceSummary: attSummary,
         hasParentPassword: Boolean(t.parentPortalPassword && String(t.parentPortalPassword).trim()),
         courseName: course?.name || "\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A \u0627\u0644\u0639\u0627\u0645",
         groupName: group?.name || "\u063A\u064A\u0631 \u0645\u0633\u0643\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0639\u062F",
@@ -25348,14 +26935,15 @@ apiRouter.post("/parent/login", portalAuthRateLimiter, async (req, res) => {
         certificates: childCerts,
         evaluations: childEvals,
         attendance: childAtt,
-        attendanceCount: childAtt.filter((a) => a.status === "present" || a.status === "\u062D\u0627\u0636\u0631").length,
-        totalAttendance: childAtt.length,
+        attendanceCount: presentCount,
+        totalAttendance: totalAttCount,
         schedules: resolvedSchedules,
         payments: childPay,
         messages: childMsgs,
         assignments: childAssignments,
         homeworks: childHWList,
         homeworkSubmissions: childHWList,
+        homeworkArchiveNotes: childArchiveNotes,
         recaps: childRecaps,
         latestSessionSummary: buildTraineeSessionSummary(t.id, t.code),
         groupDetails: group,
@@ -25445,8 +27033,17 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
     const childHWList = allSubmissions.filter(
       (s) => s.studentId === targetStudent.id || s.traineeId === targetStudent.id || s.studentCode && targetStudent.code && String(s.studentCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase()
     );
+    const childHWNotes = (data.homeworkArchiveNotes || []).filter(
+      (h) => h.traineeId === targetStudent.id || h.studentId === targetStudent.id || h.traineeCode && targetStudent.code && String(h.traineeCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase()
+    );
+    const linkedAttSummary = targetStudent.attendanceSummary || (data.attendanceArchiveSummary || {})[targetStudent.id] || null;
+    const safeTarget = sanitizeTraineeDTO(targetStudent, "parent");
+    delete safeTarget.portalPassword;
+    delete safeTarget.parentPortalPassword;
     const enriched = {
-      ...targetStudent,
+      ...safeTarget,
+      starsCount: targetStudent.starsCount !== void 0 ? Number(targetStudent.starsCount) : Math.max(0, Math.floor((Number(targetStudent.totalPoints ?? targetStudent.points) || 0) / 10)),
+      attendanceSummary: linkedAttSummary,
       courseName: course?.name || "\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A \u0627\u0644\u0639\u0627\u0645",
       groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
       badges: childBadges,
@@ -25454,12 +27051,13 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
       evaluations: [],
       attendance: childAtt,
       schedules: childSched,
-      attendanceCount: childAtt.filter((a) => a.status === "present").length,
-      totalAttendance: childAtt.length,
+      attendanceCount: childAtt.filter((a) => a.status === "present").length + Number(linkedAttSummary?.present || 0),
+      totalAttendance: childAtt.length + Number(linkedAttSummary?.total || 0),
       payments: childPay,
       messages: childMsgs,
       assignments: [],
       homeworks: childHWList,
+      homeworkArchiveNotes: childHWNotes,
       recaps: [],
       groupDetails: group,
       trainer: trainer ? {
@@ -25670,7 +27268,95 @@ apiRouter.post("/student/forgot-password", portalAuthRateLimiter, async (req, re
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/lab-schedules/auto-generate", async (req, res) => {
+apiRouter.get("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const { branchId } = req.query;
+    const data = db.getData();
+    const existing = Array.isArray(data.labSchedules) ? data.labSchedules : [];
+    const groups = Array.isArray(data.groups) ? data.groups : [];
+    const courses = Array.isArray(data.courses) ? data.courses : [];
+    const trainers = Array.isArray(data.trainers) ? data.trainers : [];
+    const slotMap = /* @__PURE__ */ new Map();
+    for (const s of existing) {
+      if (s && s.id) slotMap.set(s.id, s);
+    }
+    for (const g of groups) {
+      if (!g) continue;
+      const days = g.scheduleDays || g.days || [];
+      const course = courses.find((c) => c.id === g.courseId) || {};
+      const assignedIds = Array.from(new Set([...Array.isArray(g.trainerIds) ? g.trainerIds : [], ...g.trainerId ? [g.trainerId] : []].filter(Boolean)));
+      const assignedTrainerNames = assignedIds.map((tid) => {
+        const found = trainers.find((tr) => tr.id === tid);
+        return found ? found.fullName || found.name : "";
+      }).filter(Boolean);
+      const trainer = trainers.find((tr) => tr.id === (g.trainerId || assignedIds[0])) || {};
+      for (const day of days) {
+        const slotId = `sch-${g.id}-${day}`;
+        if (!slotMap.has(slotId)) {
+          slotMap.set(slotId, {
+            id: slotId,
+            branchId: g.branchId || "branch-1",
+            groupId: g.id,
+            groupName: g.name,
+            courseName: course.title_arabic || course.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+            trainerId: g.trainerId || assignedIds[0],
+            trainerIds: assignedIds,
+            trainerName: assignedTrainerNames.length > 0 ? assignedTrainerNames.join("\u060C ") : trainer.fullName || trainer.name || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0633\u0624\u0648\u0644",
+            roomName: g.roomName || "\u0645\u0639\u0645\u0644 1",
+            dayOfWeek: day,
+            startTime: g.startTime || "16:00",
+            endTime: g.endTime || "18:00"
+          });
+        }
+      }
+    }
+    let slots = Array.from(slotMap.values());
+    if (branchId && branchId !== "all") {
+      slots = slots.filter((s) => s.branchId === branchId);
+    }
+    res.json(slots);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const data = db.getData();
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
+    const slot = {
+      id: body.id || "sch-man-" + Date.now(),
+      branchId: body.branchId || "branch-1",
+      groupId: body.groupId || "",
+      groupName: body.groupName || "\u0645\u062C\u0645\u0648\u0639\u0629 \u062C\u062F\u064A\u062F\u0629",
+      courseName: body.courseName || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+      trainerId: body.trainerId || "",
+      trainerName: body.trainerName || "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
+      roomName: body.roomName || "\u0645\u0639\u0645\u0644 1",
+      dayOfWeek: body.dayOfWeek || "\u0627\u0644\u0633\u0628\u062A",
+      startTime: body.startTime || "16:00",
+      endTime: body.endTime || "18:00"
+    };
+    data.labSchedules.push(slot);
+    await db.saveLocalOnly();
+    res.json({ success: true, slot });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.delete("/lab-schedules/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = db.getData();
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
+    data.labSchedules = data.labSchedules.filter((s) => s && s.id !== id);
+    await db.saveLocalOnly();
+    res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0645\u0648\u0639\u062F \u0645\u0646 \u062C\u062F\u0648\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D" });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/lab-schedules/auto-generate", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const groups = await GroupRepo.getAll();
     const courses = await CourseRepo.getAll();
@@ -25680,7 +27366,12 @@ apiRouter.post("/lab-schedules/auto-generate", async (req, res) => {
     groups.forEach((g) => {
       const days = g.scheduleDays || g.days || [];
       const course = courses.find((c) => c.id === g.courseId) || {};
-      const trainer = trainers.find((tr) => tr.id === g.trainerId) || {};
+      const assignedIds = Array.from(new Set([...Array.isArray(g.trainerIds) ? g.trainerIds : [], ...g.trainerId ? [g.trainerId] : []].filter(Boolean)));
+      const assignedTrainerNames = assignedIds.map((tid) => {
+        const found = trainers.find((tr) => tr.id === tid);
+        return found ? found.fullName || found.name : "";
+      }).filter(Boolean);
+      const trainer = trainers.find((tr) => tr.id === (g.trainerId || assignedIds[0])) || {};
       days.forEach((day) => {
         const slotId = `sch-${g.id}-${day}`;
         const existingIdx = data.labSchedules.findIndex((s) => s.id === slotId);
@@ -25690,8 +27381,9 @@ apiRouter.post("/lab-schedules/auto-generate", async (req, res) => {
           groupId: g.id,
           groupName: g.name,
           courseName: course.title_arabic || course.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
-          trainerId: g.trainerId,
-          trainerName: trainer.fullName || trainer.name || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0633\u0624\u0648\u0644",
+          trainerId: g.trainerId || assignedIds[0],
+          trainerIds: assignedIds,
+          trainerName: assignedTrainerNames.length > 0 ? assignedTrainerNames.join("\u060C ") : trainer.fullName || trainer.name || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0633\u0624\u0648\u0644",
           roomName: g.roomName || "\u0645\u0639\u0645\u0644 1",
           dayOfWeek: day,
           startTime: g.startTime || "16:00",
@@ -25710,7 +27402,7 @@ apiRouter.post("/lab-schedules/auto-generate", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.get("/system/google-drive-sync", async (req, res) => {
+apiRouter.get("/system/google-drive-sync", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const data = db.getData();
   res.json({
     status: "connected",
@@ -25718,7 +27410,7 @@ apiRouter.get("/system/google-drive-sync", async (req, res) => {
     syncedFilesCount: (data.labSchedules?.length || 0) + (data.courses?.length || 0) || 15
   });
 });
-apiRouter.post("/system/google-drive-sync", async (req, res) => {
+apiRouter.post("/system/google-drive-sync", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const data = db.getData();
     if (!data.googleDriveSync) data.googleDriveSync = {};
@@ -25811,7 +27503,7 @@ apiRouter.post("/drive/upload-photo", async (req, res) => {
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631\u0629 \u0625\u0644\u0649 Google Drive" });
   }
 });
-apiRouter.post("/upload", async (req, res) => {
+apiRouter.post("/upload", requireAuth, async (req, res) => {
   try {
     const { fileData, fileName } = req.body;
     if (!fileData) {
@@ -25929,7 +27621,7 @@ apiRouter.post("/sessions/grades/batch", requireRole(LAB_OPERATIONAL_ROLES), asy
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.post("/system/flush-pending-sync", async (_req, res) => {
+apiRouter.post("/system/flush-pending-sync", requireRole(STAFF_ROLES), async (_req, res) => {
   try {
     const result = await db.flushDirtyCollectionsToCloud();
     res.json({
@@ -25945,24 +27637,6 @@ apiRouter.post("/system/flush-pending-sync", async (_req, res) => {
 
 // server/versionRouter.ts
 var versionRouter = Router2();
-versionRouter.use((req, res, next) => {
-  console.log(">>> [versionRouter DEBUG] url:", req.url, "originalUrl:", req.originalUrl, "path:", req.path);
-  next();
-});
-versionRouter.get(["/v2", "/v2/", "/v2/health", "/v2/health/"], (req, res) => {
-  res.json({
-    status: "ok",
-    version: "v2",
-    description: "Nagah Management System v2 API - Mobile & AI Assistant Ready",
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
-});
-versionRouter.all("/v2/*", (req, res) => {
-  res.status(404).json({
-    success: false,
-    error: "API v2 endpoint under development or not found."
-  });
-});
 versionRouter.use(["/v1", "/v1/"], (req, res, next) => {
   req.url = req.url.replace(/^\/v1\/?/, "") || "/";
   return apiRouter(req, res, next);
@@ -26138,42 +27812,6 @@ app.get(["/health", "/api/health"], async (_req, res) => {
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
 });
-app.get(["/system/quota-status", "/api/system/quota-status"], async (req, res) => {
-  try {
-    const forceRefresh = req.query.forceRefresh === "true" || req.query.fresh === "true";
-    const status = await getSystemQuotaStatus(forceRefresh);
-    res.json(status);
-  } catch (err) {
-    res.status(500).json({ error: "Failed to retrieve quota status: " + err.message });
-  }
-});
-app.post(["/system/quota-refresh", "/api/system/quota-refresh"], async (_req, res) => {
-  try {
-    const status = await getSystemQuotaStatus(true);
-    res.json({ success: true, status });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-app.post(["/system/quota-config", "/api/system/quota-config"], async (req, res) => {
-  try {
-    const { token, projectId, teamId } = req.body || {};
-    const curDb = db.getData();
-    if (!curDb.settings) curDb.settings = {};
-    curDb.settings.vercelApiToken = (token || "").trim();
-    if (projectId) curDb.settings.vercelProjectId = (projectId || "").trim();
-    if (teamId !== void 0) curDb.settings.vercelTeamId = (teamId || "").trim();
-    const updatedStatus = await getSystemQuotaStatus(true);
-    res.json({
-      success: true,
-      message: updatedStatus.vercel.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Vercel \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
-      vercel: updatedStatus.vercel,
-      status: updatedStatus
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Vercel: " + err.message });
-  }
-});
 app.use(cors({
   origin: true,
   credentials: true,
@@ -26194,6 +27832,44 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express5.urlencoded({ extended: true, limit: "50mb" }));
+app.use(authMiddleware);
+app.get(["/system/quota-status", "/api/system/quota-status"], requireRole(STAFF_ROLES), async (req, res) => {
+  try {
+    const forceRefresh = req.query.forceRefresh === "true" || req.query.fresh === "true";
+    const status = await getSystemQuotaStatus(forceRefresh);
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to retrieve quota status: " + err.message });
+  }
+});
+app.post(["/system/quota-refresh", "/api/system/quota-refresh"], requireRole(STAFF_ROLES), async (_req, res) => {
+  try {
+    const status = await getSystemQuotaStatus(true);
+    res.json({ success: true, status });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+app.post(["/system/quota-config", "/api/system/quota-config"], requireRole(["super_admin", "admin"]), async (req, res) => {
+  try {
+    const { token, projectId, teamId } = req.body || {};
+    const curDb = db.getData();
+    if (!curDb.settings) curDb.settings = {};
+    curDb.settings.vercelApiToken = (token || "").trim();
+    if (projectId) curDb.settings.vercelProjectId = (projectId || "").trim();
+    if (teamId !== void 0) curDb.settings.vercelTeamId = (teamId || "").trim();
+    await db.saveLocalOnly();
+    const updatedStatus = await getSystemQuotaStatus(true);
+    res.json({
+      success: true,
+      message: updatedStatus.vercel.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Vercel \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
+      vercel: updatedStatus.vercel,
+      status: updatedStatus
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Vercel: " + err.message });
+  }
+});
 app.use((req, res, next) => {
   if (req.method === "GET" && !req.url.includes("/export") && !req.url.includes("/backup")) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -26202,8 +27878,12 @@ app.use((req, res, next) => {
 });
 app.use(async (req, res, next) => {
   try {
-    const isFresh = req.query?.fresh === "true" || req.headers?.["x-fresh"] === "true";
-    await db.ensureHydrated(isFresh);
+    const urlPath = (req.url || "").replace(/^\/api/, "");
+    const isLocalOnlyRoute = urlPath.startsWith("/health") || urlPath.startsWith("/lab/") || urlPath.startsWith("/devices") || urlPath.startsWith("/kiosk/") || urlPath.startsWith("/agent/") || urlPath.startsWith("/classroom/") || urlPath.startsWith("/rtc/") || urlPath.startsWith("/system/quota") || urlPath.startsWith("/audit-logs");
+    if (!db.isHydrated() || req.method === "GET" && !isLocalOnlyRoute) {
+      const isFresh = req.query?.fresh === "true" || req.headers?.["x-fresh"] === "true";
+      await db.ensureHydrated(isFresh);
+    }
   } catch (e) {
     console.warn("[Hydration Middleware Notice]", e);
   }

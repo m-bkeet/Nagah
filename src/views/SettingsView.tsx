@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
+import { readExcelFileSheets } from '../utils/excelHelper';
 import { useCenter } from '../context/CenterContext';
 import { ElectronicPaymentWidget } from '../components/ElectronicPaymentWidget';
 import { getPublicParentPortalUrl, getPublicStudentPortalUrl } from '../utils/urlHelper';
@@ -611,53 +611,47 @@ export const SettingsView: React.FC = () => {
     reader.readAsText(file);
   };
 
-  const handleRestoreExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRestoreExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const data = new Uint8Array(event.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: 'array' });
+    try {
+      const { sheetNames, sheets } = await readExcelFileSheets(file, '');
 
-        let restoredCount = 0;
-        const backupObj: any = {};
+      let restoredCount = 0;
+      const backupObj: any = {};
 
-        workbook.SheetNames.forEach(sheetName => {
-          const worksheet = workbook.Sheets[sheetName];
-          const rows = XLSX.utils.sheet_to_json(worksheet);
-          const cleanKey = sheetName.trim().toLowerCase();
-          if (cleanKey.includes('طالب') || cleanKey.includes('trainee') || cleanKey.includes('student')) {
-            backupObj.trainees = rows;
-            restoredCount += rows.length;
-          } else if (cleanKey.includes('مدرب') || cleanKey.includes('trainer')) {
-            backupObj.trainers = rows;
-          } else if (cleanKey.includes('دورة') || cleanKey.includes('مادة') || cleanKey.includes('course')) {
-            backupObj.courses = rows;
-          } else if (cleanKey.includes('مجموعة') || cleanKey.includes('group')) {
-            backupObj.groups = rows;
-          } else if (cleanKey.includes('فرع') || cleanKey.includes('branch')) {
-            backupObj.branches = rows;
-          } else if (cleanKey.includes('مالي') || cleanKey.includes('payment') || cleanKey.includes('إيصال')) {
-            backupObj.payments = rows;
-          }
-        });
-
-        if (Object.keys(backupObj).length > 0) {
-          await api.restoreBackupData(backupObj);
-          showToast(`تمت استعادة البيانات بنجاح من ملف الإكسيل (${restoredCount} طالب وسجل)! 📊`, 'success');
-          setTimeout(() => {
-            window.location.reload();
-          }, 1000);
-        } else {
-          showToast('لم يتم العثور على أوراق بيانات مطابقة في ملف الإكسيل', 'warning');
+      sheetNames.forEach(sheetName => {
+        const rows = sheets[sheetName] || [];
+        const cleanKey = sheetName.trim().toLowerCase();
+        if (cleanKey.includes('طالب') || cleanKey.includes('trainee') || cleanKey.includes('student')) {
+          backupObj.trainees = rows;
+          restoredCount += rows.length;
+        } else if (cleanKey.includes('مدرب') || cleanKey.includes('trainer')) {
+          backupObj.trainers = rows;
+        } else if (cleanKey.includes('دورة') || cleanKey.includes('مادة') || cleanKey.includes('course')) {
+          backupObj.courses = rows;
+        } else if (cleanKey.includes('مجموعة') || cleanKey.includes('group')) {
+          backupObj.groups = rows;
+        } else if (cleanKey.includes('فرع') || cleanKey.includes('branch')) {
+          backupObj.branches = rows;
+        } else if (cleanKey.includes('مالي') || cleanKey.includes('payment') || cleanKey.includes('إيصال')) {
+          backupObj.payments = rows;
         }
-      } catch (err: any) {
-        showToast(err.message || 'فشل قراءة ملف الإكسيل', 'error');
+      });
+
+      if (Object.keys(backupObj).length > 0) {
+        await api.restoreBackupData(backupObj);
+        showToast(`تمت استعادة البيانات بنجاح من ملف الإكسيل (${restoredCount} طالب وسجل)! 📊`, 'success');
+        setTimeout(() => {
+          window.location.reload();
+        }, 1000);
+      } else {
+        showToast('لم يتم العثور على أوراق بيانات مطابقة في ملف الإكسيل', 'warning');
       }
-    };
-    reader.readAsArrayBuffer(file);
+    } catch (err: any) {
+      showToast(err.message || 'فشل قراءة ملف الإكسيل', 'error');
+    }
   };
 
   return (
@@ -1285,7 +1279,7 @@ export const SettingsView: React.FC = () => {
                      <div>
                       <label className="block text-amber-600 dark:text-amber-400 font-bold mb-1 flex items-center gap-1">
                         <Lock className="w-3.5 h-3.5" />
-                        <span>الرقم السري لدخول الإدارة والمدربين 🔐</span>
+                        <span>الرقم السري لدخول لوحة تحكم الإدارة والمنصة 🔐</span>
                       </label>
                       <input
                         type="text"
@@ -1297,6 +1291,23 @@ export const SettingsView: React.FC = () => {
                           localStorage.setItem('nagah_admin_passcode', val);
                         }}
                         className="w-full bg-slate-50 dark:bg-slate-800 border border-amber-300 dark:border-amber-500/40 rounded-xl px-3 py-2 text-amber-800 dark:text-amber-300 font-mono font-bold focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+
+                     <div>
+                      <label className="block text-indigo-600 dark:text-indigo-400 font-bold mb-1 flex items-center gap-1">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>الرقم السري لدخول بوابة المدرب (مستقل) 👨‍🏫🔐</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="1234"
+                        value={settings.trainerPasscode || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSettings({ ...settings, trainerPasscode: val });
+                        }}
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-indigo-300 dark:border-indigo-500/40 rounded-xl px-3 py-2 text-indigo-800 dark:text-indigo-300 font-mono font-bold focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
 

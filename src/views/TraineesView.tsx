@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import * as XLSX from 'xlsx';
+import { downloadSingleSheetExcel, readExcelFileSheets } from '../utils/excelHelper';
 import { useCenter, deduplicateTraineeList } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -1451,64 +1451,62 @@ export const TraineesView: React.FC = () => {
   };
 
   // Download Excel Template (Full or Simplified)
-  const handleDownloadTemplate = (type: 'full' | 'simple' = 'full') => {
-    if (type === 'simple') {
-      const simpleData = [
-        { 'الاسم': 'أحمد محمد علي', 'السن': 16 },
-        { 'الاسم': 'سارة محمود حسن', 'السن': 15 },
-        { 'الاسم': 'عمر خالد إبراهيم', 'السن': 17 },
-        { 'الاسم': 'مريم أحمد عبد الله', 'السن': 14 }
-      ];
-      const ws = XLSX.utils.json_to_sheet(simpleData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'نموذج_مبسط');
-      XLSX.writeFile(wb, 'نموذج_مبسط_الاسم_والسن_مركز_النجاح.xlsx');
-      showToast('تم تحميل نموذج الأسماء والسن المبسط بنجاح', 'success');
-      return;
-    }
-
-    const templateData = [
-      {
-        'اسم المتدرب': 'محمد أحمد علي',
-        'السن': 18,
-        'النوع': 'ذكر',
-        'رقم الهاتف': '01012345678',
-        'هاتف ولي الأمر': '01098765432',
-        'اسم ولي الأمر': 'أحمد علي',
-        'الرقم القومي': '29901011234567',
-        'الفرع': 'فرع النجاح',
-        'رسوم الدورة': 2500,
-        'الخصم': 200,
-        'المدفوع': 1000,
-        'العنوان': 'القاهرة',
-        'ملاحظات': 'متدرب متميز'
-      },
-      {
-        'اسم المتدرب': 'سارة محمود حسن',
-        'السن': 16,
-        'النوع': 'أنثى',
-        'رقم الهاتف': '01123456789',
-        'هاتف ولي الأمر': '01198765432',
-        'اسم ولي الأمر': 'محمود حسن',
-        'الرقم القومي': '',
-        'الفرع': 'فرع بدر',
-        'رسوم الدورة': 3000,
-        'الخصم': 0,
-        'المدفوع': 1500,
-        'العنوان': 'مدينة بدر',
-        'ملاحظات': ''
+  const handleDownloadTemplate = async (type: 'full' | 'simple' = 'full') => {
+    try {
+      if (type === 'simple') {
+        const simpleData = [
+          { 'الاسم': 'أحمد محمد علي', 'السن': 16 },
+          { 'الاسم': 'سارة محمود حسن', 'السن': 15 },
+          { 'الاسم': 'عمر خالد إبراهيم', 'السن': 17 },
+          { 'الاسم': 'مريم أحمد عبد الله', 'السن': 14 }
+        ];
+        await downloadSingleSheetExcel(simpleData, 'نموذج_مبسط_الاسم_والسن_مركز_النجاح.xlsx');
+        showToast('تم تحميل نموذج الأسماء والسن المبسط بنجاح', 'success');
+        return;
       }
-    ];
 
-    const ws = XLSX.utils.json_to_sheet(templateData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'نموذج_المتدربين');
-    XLSX.writeFile(wb, 'نموذج_استيراد_متدربين_مركز_النجاح.xlsx');
-    showToast('تم تحميل نموذج Excel الشامل بنجاح', 'success');
+      const templateData = [
+        {
+          'اسم المتدرب': 'محمد أحمد علي',
+          'السن': 18,
+          'النوع': 'ذكر',
+          'رقم الهاتف': '01012345678',
+          'هاتف ولي الأمر': '01098765432',
+          'اسم ولي الأمر': 'أحمد علي',
+          'الرقم القومي': '29901011234567',
+          'الفرع': 'فرع النجاح',
+          'رسوم الدورة': 2500,
+          'الخصم': 200,
+          'المدفوع': 1000,
+          'العنوان': 'القاهرة',
+          'ملاحظات': 'متدرب متميز'
+        },
+        {
+          'اسم المتدرب': 'سارة محمود حسن',
+          'السن': 16,
+          'النوع': 'أنثى',
+          'رقم الهاتف': '01123456789',
+          'هاتف ولي الأمر': '01198765432',
+          'اسم ولي الأمر': 'محمود حسن',
+          'الرقم القومي': '',
+          'الفرع': 'فرع بدر',
+          'رسوم الدورة': 3000,
+          'الخصم': 0,
+          'المدفوع': 1500,
+          'العنوان': 'مدينة بدر',
+          'ملاحظات': ''
+        }
+      ];
+
+      await downloadSingleSheetExcel(templateData, 'نموذج_استيراد_متدربين_مركز_النجاح.xlsx');
+      showToast('تم تحميل نموذج Excel الشامل بنجاح', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'فشل تحميل نموذج Excel', 'error');
+    }
   };
 
   // Export Trainees to Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (trainees.length === 0) {
       showToast('لا توجد بيانات متدربين لتصديرها', 'warning');
       return;
@@ -1536,15 +1534,16 @@ export const TraineesView: React.FC = () => {
       'تاريخ التسجيل': t.registrationDate
     }));
 
-    const ws = XLSX.utils.json_to_sheet(exportRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'سجل_المتدربين');
-    XLSX.writeFile(wb, `كشف_متدربي_مركز_النجاح_${Date.now()}.xlsx`);
-    showToast(`تم تصدير ${trainees.length} متدرب إلى ملف Excel بنجاح`, 'success');
+    try {
+      await downloadSingleSheetExcel(exportRows, `كشف_متدربي_مركز_النجاح_${Date.now()}.xlsx`);
+      showToast(`تم تصدير ${trainees.length} متدرب إلى ملف Excel بنجاح`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'فشل تصدير كشف المتدربين إلى Excel', 'error');
+    }
   };
 
   // Process Excel Import File
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -1552,46 +1551,40 @@ export const TraineesView: React.FC = () => {
     setImportResults(null);
     setImportPreviewStudents(null);
 
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
-        const wsName = wb.SheetNames?.[0];
-        if (!wsName) {
-          showToast('ملف الإكسل لا يحتوي على صفحات بيانات صالحة', 'error');
-          setIsImportPreviewLoading(false);
-          return;
-        }
-        const ws = wb.Sheets[wsName];
-        const data = XLSX.utils.sheet_to_json(ws);
-
-        if (!data || data.length === 0) {
-          showToast('الملف فارغ أو لا يحتوي على صفوف بيانات صالحة', 'error');
-          setIsImportPreviewLoading(false);
-          return;
-        }
-
-        const res = await api.importPreviewTrainees({
-          rows: data,
-          defaultBranchId: selectedBranch !== 'all' ? selectedBranch : branches?.[0]?.id
-        });
-
-        if (res.success) {
-          setImportPreviewStudents(res.students);
-          setImportAvailableGroups(res.groups);
-          showToast('تم تحليل وتوزيع المتدربين ذكياً بالذكاء الاصطناعي مسبقاً! يرجى مراجعة التقرير والتسكين.', 'success');
-        } else {
-          showToast('فشل في استيراد المعاينة', 'error');
-        }
-      } catch (err: any) {
-        showToast(err.message || 'خطأ أثناء قراءة ملف Excel وتحليله', 'error');
-      } finally {
+    try {
+      const { sheetNames, sheets } = await readExcelFileSheets(file, '');
+      const wsName = sheetNames?.[0];
+      if (!wsName) {
+        showToast('ملف الإكسل لا يحتوي على صفحات بيانات صالحة', 'error');
         setIsImportPreviewLoading(false);
+        return;
       }
-    };
-    reader.readAsBinaryString(file);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+      const data = sheets[wsName] || [];
+
+      if (!data || data.length === 0) {
+        showToast('الملف فارغ أو لا يحتوي على صفوف بيانات صالحة', 'error');
+        setIsImportPreviewLoading(false);
+        return;
+      }
+
+      const res = await api.importPreviewTrainees({
+        rows: data,
+        defaultBranchId: selectedBranch !== 'all' ? selectedBranch : branches?.[0]?.id
+      });
+
+      if (res.success) {
+        setImportPreviewStudents(res.students);
+        setImportAvailableGroups(res.groups);
+        showToast('تم تحليل وتوزيع المتدربين ذكياً بالذكاء الاصطناعي مسبقاً! يرجى مراجعة التقرير والتسكين.', 'success');
+      } else {
+        showToast('فشل في استيراد المعاينة', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'خطأ أثناء قراءة ملف Excel وتحليله', 'error');
+    } finally {
+      setIsImportPreviewLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const handleConfirmImport = async () => {
@@ -5204,36 +5197,47 @@ export const TraineesView: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setIsVaultUnlocked(!isVaultUnlocked)}
+                      onClick={() => { if (isVaultUnlocked) setIsVaultUnlocked(false); }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                         isVaultUnlocked
                           ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40'
-                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs'
+                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30'
                       }`}
                     >
-                      {isVaultUnlocked ? '🔐 إغلاق الخزنة' : '🔑 فتح الخزنة (PIN: 1234)'}
+                      {isVaultUnlocked ? '🔐 إغلاق الخزنة' : '🔒 الخزنة مقفلة'}
                     </button>
                   </div>
 
                   {!isVaultUnlocked ? (
                     <div className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs space-y-3">
-                      <p className="font-bold text-slate-700 dark:text-slate-300">هذه المنطقة محمية برمز الأمان الخاص بالخزنة السرية.</p>
+                      <p className="font-bold text-slate-700 dark:text-slate-300">هذه المنطقة محمية برمز الأمان الإداري الخاص بالخزنة السرية.</p>
                       <div className="flex items-center justify-center gap-2 max-w-xs mx-auto">
                         <input
                           type="password"
-                          placeholder="أدخل رمز الخزنة (1234)"
+                          placeholder="أدخل رمز الأمان الإداري"
                           value={vaultPinInput}
                           onChange={(e) => setVaultPinInput(e.target.value)}
                           className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3 py-1.5 rounded-xl text-center text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-400"
                         />
                         <button
                           type="button"
-                          onClick={() => {
-                            if (vaultPinInput === '1234' || vaultPinInput.trim() === '') {
-                              setIsVaultUnlocked(true);
-                              showToast('تم فتح الخزنة السرية بنجاح 🔑', 'success');
-                            } else {
-                              showToast('رمز الخزنة غير صحيح!', 'error');
+                          onClick={async () => {
+                            const pin = vaultPinInput.trim();
+                            if (!pin) {
+                              showToast('يرجى إدخال رمز الأمان الإداري', 'warning');
+                              return;
+                            }
+                            try {
+                              const check = await api.verifyPasscode(pin);
+                              if (check?.verified || check?.success) {
+                                setIsVaultUnlocked(true);
+                                setVaultPinInput('');
+                                showToast('تم فتح الخزنة السرية بنجاح', 'success');
+                              } else {
+                                showToast('رمز الأمان غير صحيح', 'error');
+                              }
+                            } catch {
+                              showToast('رمز الأمان غير صحيح', 'error');
                             }
                           }}
                           className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl cursor-pointer"
@@ -5356,7 +5360,7 @@ export const TraineesView: React.FC = () => {
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {traineeProfileData.certificates.map((cert: any) => {
-                          const isMedal = cert.type === 'excellence' || cert.certificateTitle?.includes('وسام') || cert.grade?.includes('وسام');
+                          const isMedal = cert.type === 'excellence' || String(cert.certificateTitle || '').includes('وسام') || String(cert.grade || '').includes('وسام');
                           return (
                             <div key={cert.id} className="p-3.5 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-2 hover:border-amber-400 transition-all">
                               <div className="flex items-start justify-between gap-2">

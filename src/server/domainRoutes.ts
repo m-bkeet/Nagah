@@ -11,10 +11,12 @@ import { generateNextStudentCode } from '../domain/studentCodeEngine';
 import { buildTransactionCode, getNextSequenceNumber } from '../domain/transactionEngine';
 import { validateExchangePackage, NagahDataExchangePackage } from '../domain/dataExchangePackage';
 
+import { requireAuth, requireRole, LAB_OPERATIONAL_ROLES } from '../../server/securityMiddleware';
+
 export const domainRouter = Router();
 
 // Registries Endpoint
-domainRouter.get('/registries', (req, res) => {
+domainRouter.get('/registries', requireAuth, (req, res) => {
   res.json({
     success: true,
     data: {
@@ -28,7 +30,7 @@ domainRouter.get('/registries', (req, res) => {
 });
 
 // Context Filter Cascade Endpoint
-domainRouter.post('/context-filter', (req, res) => {
+domainRouter.post('/context-filter', requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { selection = {}, allCourses = [], allGroups = [], allTrainers = [], allStudents = [] } = req.body;
   const compatibleTracks = ContextFilterEngine.getCompatibleTracks(selection, INITIAL_TRACKS);
   const compatibleFields = ContextFilterEngine.getCompatibleFields(selection, INITIAL_FIELDS);
@@ -53,7 +55,7 @@ domainRouter.post('/context-filter', (req, res) => {
 });
 
 // Transaction Code Endpoint
-domainRouter.post('/transactions/build-code', (req, res) => {
+domainRouter.post('/transactions/build-code', requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { context, customSequence } = req.body;
   if (!context || !context.studentCode || !context.serviceType) {
     return res.status(400).json({ success: false, error: 'Context requires studentCode and serviceType' });
@@ -73,7 +75,7 @@ domainRouter.post('/transactions/build-code', (req, res) => {
 });
 
 // Student Code Engine Endpoint
-domainRouter.get('/students/next-code', (req, res) => {
+domainRouter.get('/students/next-code', requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { cohortLetter = 'A', existingCodes = '' } = req.query;
   const codesArray = typeof existingCodes === 'string' ? existingCodes.split(',').filter(Boolean) : [];
   const nextCode = generateNextStudentCode(String(cohortLetter), codesArray);
@@ -88,7 +90,7 @@ domainRouter.get('/students/next-code', (req, res) => {
 });
 
 // Data Exchange Package Validation Endpoint
-domainRouter.post('/data-exchange/validate', (req, res) => {
+domainRouter.post('/data-exchange/validate', requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { package: pkg, existingStudentCodes = [] } = req.body;
   if (!pkg) {
     return res.status(400).json({ success: false, error: 'Package payload missing' });

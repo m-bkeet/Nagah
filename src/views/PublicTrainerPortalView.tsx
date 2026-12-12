@@ -1,12 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '../services/api';
 import { captureElementToCanvas } from '../utils/captureUtils';
 import {
   GraduationCap,
   Users,
   CheckCircle,
-  XCircle,
-  Clock,
   Award,
   BookOpen,
   Calendar,
@@ -16,53 +14,40 @@ import {
   Smartphone,
   Check,
   X,
-  FileText,
   MessageSquare,
-  Search,
   RefreshCw,
   LogOut,
   Sparkles,
   ArrowRight,
   Phone,
-  Mail,
   AlertCircle,
-  ExternalLink,
-  ChevronDown,
   UserCheck,
-  Star,
   Send,
-  Bot,
   Copy,
   FileQuestion,
-  Lightbulb,
   Save,
   Presentation,
   Radio,
-  Video,
-  Mic,
   Lock,
   Unlock,
-  ChevronLeft,
-  ChevronRight
+  Zap
 } from 'lucide-react';
-import { Trainer, Group, Course, Trainee, AttendanceRecord, HomeworkSubmission, Exam } from '../types';
-import { NextLectureWidget } from '../components/NextLectureWidget';
+import { Trainer, Group, Course, Trainee, AttendanceRecord, HomeworkSubmission, Payment } from '../types';
 import { NextLectureCard } from '../components/trainer/NextLectureCard';
 import { AIPresentationGenerator } from '../components/trainer/AIPresentationGenerator';
 import { LiveLectureStudio } from '../components/trainer/LiveLectureStudio';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { AdvancedExamMaker } from '../components/trainer/AdvancedExamMaker';
 import { TrainerGroupsManager } from '../components/trainer/TrainerGroupsManager';
-import { TrainerContentPlanner } from '../components/trainer/TrainerContentPlanner';
 import { TrainerStudentProfileModal, formatEgyptWhatsAppNumber } from '../components/trainer/TrainerStudentProfileModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
-import { SmartWhiteboardModal } from '../components/SmartWhiteboardModal';
-import { SmartFortuneWheelModal } from '../components/SmartFortuneWheelModal';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
-import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
-import { AIExamUploadModal } from '../components/AIExamUploadModal';
-import { GroupManualGradeModal } from '../components/GroupManualGradeModal';
+import { InteractiveSessionsView } from './InteractiveSessionsView';
+import { TrainerAddStudentModal } from '../components/trainer/TrainerAddStudentModal';
+import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
+import { OfficialReceiptModal } from '../components/OfficialReceiptModal';
+import { TrainerCollectionCenter, TrainerCollectSubscriptionModal } from '../components/trainer/TrainerCollectionCenter';
 
 interface PublicTrainerPortalViewProps {
   onBack?: () => void;
@@ -84,32 +69,43 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [trainees, setTrainees] = useState<Trainee[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [homeworkSubmissions, setHomeworkSubmissions] = useState<HomeworkSubmission[]>([]);
-  const [exams, setExams] = useState<Exam[]>([]);
+  const [collectedPayments, setCollectedPayments] = useState<Payment[]>([]);
+  const [portalSettings, setPortalSettings] = useState<any>({});
   const [settlements, setSettlements] = useState<any[]>([]);
-  const [settings, setSettings] = useState<any>({});
   const [portalMessages, setPortalMessages] = useState<any[]>([]);
   const [activeTrainerChatTraineeId, setActiveTrainerChatTraineeId] = useState<string | null>(null);
   const [trainerReplyInput, setTrainerReplyInput] = useState<string>('');
   const [isSendingTrainerReply, setIsSendingTrainerReply] = useState<boolean>(false);
+  const [financesSubTab, setFinancesSubTab] = useState<'collections' | 'dues'>('collections');
+  const [collectModalOpen, setCollectModalOpen] = useState<boolean>(false);
+  const [collectModalTrainee, setCollectModalTrainee] = useState<Trainee | null>(null);
+  const [activeReceiptPayment, setActiveReceiptPayment] = useState<Payment | null>(null);
 
   // Active Tab & Navigation Ref
-  const [activeTab, setActiveTab] = useState<'attendance' | 'homework' | 'grades' | 'finances' | 'schedule' | 'ai_presentation' | 'live_lecture' | 'ai_exam_maker' | 'ai_assistant' | 'ai_messaging' | 'credentials' | 'language_lab' | 'groups' | 'content_planner' | 'interactive_sessions'>('interactive_sessions');
-  const [sessionSubTab, setSessionSubTab] = useState<'roster' | 'activities' | 'exams' | 'recap'>('roster');
-  const [showWhiteboard, setShowWhiteboard] = useState(false);
-  const [showWheel, setShowWheel] = useState(false);
-  const [showCeremony, setShowCeremony] = useState(false);
-  const [showAiExamUpload, setShowAiExamUpload] = useState(false);
-  const [showManualGradeModal, setShowManualGradeModal] = useState(false);
-  const [homeworkSubTab, setHomeworkSubTab] = useState<'recaps' | 'submissions'>('recaps');
-  const [tabCategory, setTabCategory] = useState<'all' | 'teaching' | 'interactive' | 'eval' | 'ai' | 'account'>('all');
-  const tabContainerRef = React.useRef<HTMLDivElement>(null);
-
-  const scrollTabs = (direction: 'left' | 'right') => {
-    if (tabContainerRef.current) {
-      const scrollAmount = direction === 'left' ? -250 : 250;
-      tabContainerRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+  const [activeTab, setActiveTab] = useState<
+    | 'interactive_sessions'
+    | 'groups'
+    | 'attendance'
+    | 'homework'
+    | 'ai_exam_maker'
+    | 'ai_presentation'
+    | 'live_lecture'
+    | 'schedule'
+    | 'ai_messaging'
+    | 'finances'
+    | 'credentials'
+  >('interactive_sessions');
+  const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true';
+    } catch {
+      return false;
     }
-  };
+  });
+  const [isPasscodeModalOpen, setIsPasscodeModalOpen] = useState<boolean>(false);
+  const [isAddStudentModalOpen, setIsAddStudentModalOpen] = useState<boolean>(false);
+  const [addStudentDefaultGroupId, setAddStudentDefaultGroupId] = useState<string | undefined>(undefined);
+  const [homeworkSubTab, setHomeworkSubTab] = useState<'recaps' | 'submissions'>('recaps');
 
   // Credentials & Mandatory Password Setup State
   const [newPhone, setNewPhone] = useState('');
@@ -310,23 +306,6 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     showToast(`تم تجهيز تقرير ${st.fullName} للواتساب 📲`, 'success');
   };
 
-  // AI Assistant State
-  const [aiTopic, setAiTopic] = useState('');
-  const [aiLevel, setAiLevel] = useState('متوسط');
-  const [aiTaskType, setAiTaskType] = useState<'lesson_plan' | 'coding_task' | 'explain_concept' | 'quiz_ideas'>('lesson_plan');
-  const [aiResult, setAiResult] = useState<string>('');
-  const [isGeneratingAI, setIsGeneratingAI] = useState(false);
-
-  // AI Exam Generator State
-  const [examCourseName, setExamCourseName] = useState('');
-  const [examTopic, setExamTopic] = useState('');
-  const [examNumQuestions, setExamNumQuestions] = useState(5);
-  const [examDifficulty, setExamDifficulty] = useState('متوسط');
-  const [examQuestionType, setExamQuestionType] = useState('multiple_choice');
-  const [generatedExam, setGeneratedExam] = useState<any | null>(null);
-  const [isGeneratingExam, setIsGeneratingExam] = useState(false);
-  const [isSavingExamToSystem, setIsSavingExamToSystem] = useState(false);
-
   // AI Smart Auto-Reply State
   const [replyStudentId, setReplyStudentId] = useState('');
   const [replyTopicType, setReplyTopicType] = useState('homework_reminder');
@@ -339,7 +318,6 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [attendanceDate, setAttendanceDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [attendanceMap, setAttendanceMap] = useState<Record<string, { status: 'present' | 'absent' | 'late' | 'excused'; notes: string }>>({});
   const [isSavingAttendance, setIsSavingAttendance] = useState(false);
-  const [attendanceSaveMsg, setAttendanceSaveMsg] = useState<string | null>(null);
 
   // Homework Review Modal State
   const [reviewModalSubmission, setReviewModalSubmission] = useState<HomeworkSubmission | null>(null);
@@ -352,25 +330,12 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   // Toast / Notification
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
 
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
+  const showToast = useCallback((msg: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
-  };
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const trainerIdFromUrl = params.get('trainerId');
-    if (trainerIdFromUrl) {
-      loadTrainerData(trainerIdFromUrl);
-    } else {
-      const savedTrainerId = localStorage.getItem('nagah_active_trainer_id');
-      if (savedTrainerId) {
-        loadTrainerData(savedTrainerId);
-      }
-    }
   }, []);
 
-  const loadTrainerData = async (trainerId: string, overrideToken?: string) => {
+  const loadTrainerData = useCallback(async (trainerId: string, overrideToken?: string) => {
     setIsLoadingData(true);
     try {
       const headers = overrideToken
@@ -385,15 +350,15 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         setTrainees(data.trainees || []);
         setAttendance(data.attendance || []);
         setHomeworkSubmissions(data.homeworkSubmissions || []);
-        setExams(data.exams || []);
+        setCollectedPayments(data.collectedPayments || []);
+        if (data.settings) setPortalSettings(data.settings);
         setSettlements(data.settlements || []);
-        setSettings(data.settings || {});
         setPortalMessages(data.portalMessages || []);
 
         localStorage.setItem('nagah_active_trainer_id', data.trainer.id);
 
-        if (data.groups && data.groups.length > 0 && !selectedGroupId) {
-          setSelectedGroupId(data.groups[0].id);
+        if (data.groups && data.groups.length > 0) {
+          setSelectedGroupId((prev) => prev || data.groups[0].id);
         }
       } else {
         localStorage.removeItem('nagah_active_trainer_id');
@@ -408,7 +373,49 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     } finally {
       setIsLoadingData(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const trainerIdFromUrl = params.get('trainerId');
+    if (trainerIdFromUrl) {
+      loadTrainerData(trainerIdFromUrl);
+    } else {
+      const savedTrainerId = localStorage.getItem('nagah_active_trainer_id');
+      if (savedTrainerId) {
+        loadTrainerData(savedTrainerId);
+      }
+    }
+  }, [loadTrainerData]);
+
+  const handleRefreshCurrentTrainer = useCallback(() => {
+    if (trainer?.id) {
+      loadTrainerData(trainer.id);
+    }
+  }, [trainer?.id, loadTrainerData]);
+
+  const handleOpenAddStudentModal = useCallback(
+    (defaultGrpId?: string) => {
+      setAddStudentDefaultGroupId(defaultGrpId || groups[0]?.id);
+      setIsAddStudentModalOpen(true);
+    },
+    [groups]
+  );
+
+  const memoizedTrainerScope = useMemo(
+    () =>
+      trainer
+        ? {
+            trainer,
+            groups,
+            courses,
+            trainees,
+            onRefreshData: handleRefreshCurrentTrainer,
+            onOpenAddStudent: handleOpenAddStudentModal
+          }
+        : undefined,
+    [trainer, groups, courses, trainees, handleRefreshCurrentTrainer, handleOpenAddStudentModal]
+  );
 
   // Live message fetching on mount & active window focus (Zero background polling)
   useEffect(() => {
@@ -548,7 +555,6 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const handleSaveAttendance = async () => {
     if (!trainer || !selectedGroupId) return;
     setIsSavingAttendance(true);
-    setAttendanceSaveMsg(null);
 
     try {
       const records = Object.entries(attendanceMap).map(([traineeId, data]) => ({
@@ -619,108 +625,6 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       showToast('خطأ أثناء الاتصال بالخادم', 'error');
     } finally {
       setIsSavingReview(false);
-    }
-  };
-
-  // AI Assistant Call
-  const handleGenerateAIAssistant = async () => {
-    if (!aiTopic.trim()) {
-      showToast('يرجى كتابة موضوع الدرس أو السؤال أولاً', 'error');
-      return;
-    }
-    setIsGeneratingAI(true);
-    setAiResult('');
-    try {
-      const res = await fetch('/api/ai/trainer-assistant', {
-        method: 'POST',
-        headers: getTrainerAuthHeaders(true),
-        body: JSON.stringify({
-          topic: aiTopic,
-          level: aiLevel,
-          type: aiTaskType,
-          trainerSpecialty: trainer?.specialty || ''
-        })
-      });
-      const data = await res.json();
-      if (data.success && data.result) {
-        setAiResult(data.result);
-        showToast('تم إعداد المحتوى بالذكاء الاصطناعي بنجاح ✨', 'success');
-      } else {
-        showToast(data.error || 'تعذر توليد المحتوى، يرجى المحاولة ثانية', 'error');
-      }
-    } catch (err) {
-      showToast('خطأ في الاتصال بخدمة الذكاء الاصطناعي', 'error');
-    } finally {
-      setIsGeneratingAI(false);
-    }
-  };
-
-  // AI Exam Generator Call
-  const handleGenerateAIExam = async () => {
-    if (!examTopic.trim()) {
-      showToast('يرجى تحديد موضوع الاختبار والمهارات المطلوبة', 'error');
-      return;
-    }
-    setIsGeneratingExam(true);
-    setGeneratedExam(null);
-    try {
-      const res = await fetch('/api/ai/trainer-generate-exam', {
-        method: 'POST',
-        headers: getTrainerAuthHeaders(true),
-        body: JSON.stringify({
-          courseName: examCourseName || 'الدورة التدريبية',
-          topic: examTopic,
-          numQuestions: examNumQuestions,
-          difficulty: examDifficulty,
-          questionType: examQuestionType
-        })
-      });
-      const data = await res.json();
-      if (data.success && data.exam) {
-        setGeneratedExam(data.exam);
-        showToast('تم إنشاء الاختبار بنجاح بواسطة الذكاء الاصطناعي 📝', 'success');
-      } else {
-        showToast(data.error || 'فشل توليد الاختبار', 'error');
-      }
-    } catch (err) {
-      showToast('خطأ في الاتصال بخادم توليد الاختبارات', 'error');
-    } finally {
-      setIsGeneratingExam(false);
-    }
-  };
-
-  // Save generated exam into system
-  const handleSaveExamToSystem = async () => {
-    if (!generatedExam) return;
-    setIsSavingExamToSystem(true);
-    try {
-      const newExam = {
-        id: `exam-${Date.now()}`,
-        title: generatedExam.title || examTopic,
-        courseName: examCourseName || 'الدورة التدريبية',
-        trainerId: trainer?.id || '',
-        durationMinutes: generatedExam.durationMinutes || 30,
-        totalPoints: generatedExam.totalPoints || 100,
-        questions: generatedExam.questions || [],
-        createdAt: new Date().toISOString()
-      };
-      
-      const res = await fetch('/api/exams', {
-        method: 'POST',
-        headers: getTrainerAuthHeaders(true),
-        body: JSON.stringify(newExam)
-      });
-      const data = await res.json();
-      if (data.success || res.ok) {
-        showToast('تم حفظ الاختبار في النظام وبنك الأسئلة بنجاح! 💾', 'success');
-        if (trainer) loadTrainerData(trainer.id);
-      } else {
-        showToast('تم حفظ نموذج الاختبار للمدرب بنجاح', 'success');
-      }
-    } catch (err) {
-      showToast('تم نسخ وحفظ بيانات الاختبار محلياً', 'info');
-    } finally {
-      setIsSavingExamToSystem(false);
     }
   };
 
@@ -861,207 +765,212 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       </header>
 
       {/* MAIN CONTENT AREA - Independent Scroll Container */}
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl w-full mx-auto p-4 md:p-6 pb-20 md:pb-8 space-y-6 custom-scrollbar">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl w-full mx-auto p-2.5 sm:p-4 md:p-6 pb-16 md:pb-8 space-y-3.5 sm:space-y-5 custom-scrollbar">
 
-        {/* NOT LOGGED IN: LOGIN VIEW */}
+        {/* NOT LOGGED IN: PASSCODE LOCK GATE -> TRAINER LOGIN VIEW */}
         {!trainer ? (
-          <div className="max-w-md mx-auto my-12 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl dark:shadow-2xl space-y-6 animate-fade-in">
-            <div className="text-center space-y-2">
-              <div className="w-20 h-20 mx-auto rounded-3xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center shadow-md">
-                <GraduationCap className="w-10 h-10 text-indigo-600 dark:text-indigo-400" />
+          !isPasscodeUnlocked ? (
+            <div className="max-w-md mx-auto my-12 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-xl dark:shadow-2xl space-y-6 text-center animate-fade-in">
+              <div className="w-20 h-20 mx-auto rounded-3xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shadow-lg shadow-amber-500/10">
+                <Lock className="w-10 h-10 text-amber-600 dark:text-amber-400 animate-pulse" />
               </div>
-              <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">تسجيل دخول المدرب</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                أدخل رقم الهاتف المسجل بالمركز أو كود المدرب للوصول إلى مجموعاتك
-              </p>
+              <div className="space-y-2">
+                <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">
+                  بوابة المدرب محمية برمز دخول 👨‍🏫🔐
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
+                  يرجى إدخال الرقم السري المخصص لبوابة المدربين أولاً لفتح نافذة تسجيل الدخول بكود المحاضر.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPasscodeModalOpen(true)}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm shadow-xl shadow-amber-500/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Unlock className="w-4 h-4" />
+                <span>إدخال الرقم السري لبوابة المدرب 🔓</span>
+              </button>
+              {!standalone && onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                >
+                  الرجوع للصفحة الرئيسية
+                </button>
+              )}
             </div>
-
-            {loginError && (
-              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-                <span>{loginError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  رقم الهاتف أو كود المحاضر *
-                </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    required
-                    value={phoneOrCodeInput}
-                    onChange={(e) => setPhoneOrCodeInput(e.target.value)}
-                    placeholder="أدخل كود المحاضر أو رقم الهاتف..."
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs"
-                  />
+          ) : (
+            <div className="max-w-md mx-auto my-12 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl dark:shadow-2xl space-y-6 animate-fade-in">
+              <div className="text-center space-y-2">
+                <div className="w-20 h-20 mx-auto rounded-3xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center shadow-md">
+                  <GraduationCap className="w-10 h-10 text-indigo-600 dark:text-indigo-400" />
                 </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    الرقم السري / كلمة المرور
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsForgotPasswordOpen(true)}
-                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 transition-colors"
-                  >
-                    نسيت كلمة السر؟
-                  </button>
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
-                  <input
-                    type="password"
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="كلمة المرور (أو رقم الهاتف عند أول دخول)..."
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs"
-                  />
-                </div>
-                <p className="text-[11px] text-indigo-600 dark:text-indigo-300 mt-1.5 font-semibold">
-                  للدخول أول مرة: أدخل رقم هاتفك المسجل في الخانتين، وسيُطلب منك تعيين كلمة سر جديدة فوراً.
+                <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">تسجيل دخول المدرب</h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  أدخل رقم الهاتف المسجل بالمركز أو كود المدرب للوصول إلى مجموعاتك
                 </p>
               </div>
 
-              <button
-                type="submit"
-                disabled={isLoggingIn}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-sm shadow-xl shadow-indigo-600/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isLoggingIn ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                    <span>جاري التحقق والدخول...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>دخول بوابة المدرب</span>
-                    <ArrowRight className="w-4 h-4 rotate-180" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 text-center">
-              <span className="text-[11px] text-slate-500">
-                مركز النجاح للتدريب والاستشارات - منصة المدربين الذكية
-              </span>
-            </div>
-          </div>
-        ) : (
-          /* LOGGED IN TRAINER VIEW */
-          <div className="space-y-6 animate-fade-in">
-
-            {/* TRAINER LAB PRESENCE & SECURITY CONTROL BAR */}
-            <div className={`p-4 md:p-5 rounded-3xl border-2 transition-all shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
-              isLabActive
-                ? 'bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-950 border-emerald-500/50 shadow-emerald-950/30'
-                : 'bg-gradient-to-r from-rose-950/80 via-slate-900 to-slate-950 border-rose-500/50 shadow-rose-950/30'
-            }`}>
-              <div className="flex items-center gap-3.5">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-xl shrink-0 shadow-lg ${
-                  isLabActive
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 animate-pulse'
-                    : 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-                }`}>
-                  {isLabActive ? '🟢' : '🔒'}
+              {loginError && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                  <span>{loginError}</span>
                 </div>
+              )}
+
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm md:text-base font-black text-slate-100">
-                      محيط أمان المعمل وحالة تواجد المدرب بالفرع
-                    </h3>
-                    <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
-                      isLabActive
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                    }`}>
-                      {isLabActive ? 'المعمل مفتوح والحضور مفعل 🟢' : 'المعمل مغلق وقفل الحضور موجه 🔴'}
-                    </span>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    رقم الهاتف أو كود المحاضر *
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
+                    <input
+                      type="text"
+                      required
+                      value={phoneOrCodeInput}
+                      onChange={(e) => setPhoneOrCodeInput(e.target.value)}
+                      placeholder="أدخل كود المحاضر أو رقم الهاتف..."
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs"
+                    />
                   </div>
-                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                    {isLabActive
-                      ? 'جهاز المدرب مفتوح متصل بالقاعة بالفرع. يستطيع الطلاب الآن تسجيل الحضور ودخول أجهزة المعمل والكشك بنجاح.'
-                      : 'حماية وأمان: يمنع دخول أي متدرب أو فتح المعمل أو تسجيل الحضور تلقائياً حتى يقوم المدرب بفتح المعمل من جهازه بالفرع.'}
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      الرقم السري / كلمة المرور
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsForgotPasswordOpen(true)}
+                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 transition-colors"
+                    >
+                      نسيت كلمة السر؟
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
+                    <input
+                      type="password"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="كلمة المرور (أو رقم الهاتف عند أول دخول)..."
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs"
+                    />
+                  </div>
+                  <p className="text-[11px] text-indigo-600 dark:text-indigo-300 mt-1.5 font-semibold">
+                    للدخول أول مرة: أدخل رقم هاتفك المسجل في الخانتين، وسيُطلب منك تعيين كلمة سر جديدة فوراً.
                   </p>
                 </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={handleToggleLabSession}
-                className={`px-5 py-3 rounded-2xl font-black text-xs md:text-sm flex items-center gap-2 transition-all shrink-0 shadow-lg ${
-                  isLabActive
-                    ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30 active:scale-95'
-                    : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 shadow-emerald-500/30 active:scale-95'
-                }`}
-              >
-                {isLabActive ? (
-                  <>
-                    <Lock className="w-4 h-4" />
-                    <span>إغلاق المعمل وحظر الدخول 🔒</span>
-                  </>
-                ) : (
-                  <>
-                    <Unlock className="w-4 h-4" />
-                    <span>فتح المعمل وتفعيل الحضور القاعي 🔓</span>
-                  </>
-                )}
-              </button>
+                <button
+                  type="submit"
+                  disabled={isLoggingIn}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-sm shadow-xl shadow-indigo-600/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isLoggingIn ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                      <span>جاري التحقق والدخول...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>دخول بوابة المدرب</span>
+                      <ArrowRight className="w-4 h-4 rotate-180" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 text-center">
+                <span className="text-[11px] text-slate-500">
+                  مركز النجاح للتدريب والاستشارات - منصة المدربين الذكية
+                </span>
+              </div>
             </div>
-            
-            {/* Trainer Profile Ribbon */}
-            <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-md dark:shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
+          )
+        ) : (
+          /* LOGGED IN TRAINER VIEW */
+          <div className="space-y-3.5 sm:space-y-5 animate-fade-in">
+            {/* Compact Trainer Profile, Quick Stats & Lab Toggle */}
+            <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4">
+              <div className="flex items-center gap-3">
                 {trainer.photoUrl ? (
                   <img
                     src={trainer.photoUrl}
                     alt={trainer.name}
-                    className="w-16 h-16 rounded-2xl object-cover border-2 border-indigo-500/50 shadow-md"
+                    className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-indigo-500/40 shadow-sm shrink-0"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center font-black text-2xl shadow-md">
+                  <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center font-black text-lg sm:text-xl shadow-sm shrink-0">
                     {trainer.name.charAt(0)}
                   </div>
                 )}
-                <div>
-                  <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    {trainer.name}
-                    <span className="text-[11px] bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-500/30">
-                      مدرب معتمد
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h2 className="text-sm sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
+                      {trainer.name}
+                    </h2>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 ${
+                      isLabActive
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                    }`}>
+                      {isLabActive ? '🟢 المعمل مفتوح' : '🔒 المعمل مغلق'}
                     </span>
-                  </h2>
-                  <p className="text-xs text-indigo-600 dark:text-indigo-400 font-bold">{trainer.specialty || 'تكنولوجيا المعلومات والبرمجة'}</p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">{trainer.phone}</p>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-indigo-600 dark:text-indigo-400 font-bold mt-0.5 truncate">
+                    {trainer.specialty || 'مدرب معتمد'} {trainer.phone ? `• ${trainer.phone}` : ''}
+                  </p>
                 </div>
               </div>
 
-              {/* Financial & Groups Quick Stat Counters */}
-              <div className="flex items-center gap-3 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
-                <div className="bg-slate-50 dark:bg-slate-950/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-center min-w-[90px] shadow-xs">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">المجموعات</span>
-                  <span className="text-base font-black font-mono text-indigo-600 dark:text-indigo-300">{groups.length}</span>
+              {/* Compact Stats + Lab Open/Close Action */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto justify-between lg:justify-end">
+                <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
+                  <div className="bg-slate-50 dark:bg-slate-950/80 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 text-center sm:min-w-[78px]">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">المجموعات</span>
+                    <span className="text-xs sm:text-sm font-black font-mono text-indigo-600 dark:text-indigo-300">{groups.length}</span>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-950/80 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 text-center sm:min-w-[78px]">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الطلاب</span>
+                    <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-300">{trainees.length}</span>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-950/80 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 text-center sm:min-w-[96px]">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الرصيد</span>
+                    <span className="text-xs sm:text-sm font-black font-mono text-amber-600 dark:text-amber-300">
+                      {trainer.balanceDue !== undefined ? trainer.balanceDue : (trainer.remainingDues || 0)} ج.م
+                    </span>
+                  </div>
                 </div>
-                <div className="bg-slate-50 dark:bg-slate-950/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-center min-w-[90px] shadow-xs">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">إجمالي الطلاب</span>
-                  <span className="text-base font-black font-mono text-emerald-600 dark:text-emerald-300">{trainees.length}</span>
-                </div>
-                <div className="bg-slate-50 dark:bg-slate-950/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-center min-w-[110px] shadow-xs">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">رصيدك المالي</span>
-                  <span className="text-base font-black font-mono text-amber-600 dark:text-amber-300">
-                    {trainer.balanceDue !== undefined ? trainer.balanceDue : (trainer.remainingDues || 0)} ج.م
-                  </span>
-                </div>
+
+                <button
+                  type="button"
+                  onClick={handleToggleLabSession}
+                  className={`w-full sm:w-auto justify-center px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl font-black text-xs flex items-center gap-1.5 transition-all shrink-0 cursor-pointer shadow-sm ${
+                    isLabActive
+                      ? 'bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/40'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20'
+                  }`}
+                >
+                  {isLabActive ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>إغلاق المعمل</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>فتح المعمل للحضور</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
-            {/* UPCOMING LECTURE CARD (موعد ومكان المحاضرة القادمة) */}
+            {/* UPCOMING LECTURE CARD */}
             <NextLectureCard
               trainer={trainer}
               groups={groups}
@@ -1074,484 +983,53 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               }}
             />
 
-            {/* TAB SELECTOR BAR - WITH SCROLL CONTROLS & CATEGORY FILTERS */}
-            <div className="space-y-3 pb-2 border-b border-slate-200 dark:border-slate-800">
-              {/* Category Filter Pills for Quick Navigation */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
-                <span className="text-[10px] text-slate-500 font-bold shrink-0 ml-1">تصفية التبويبات:</span>
-                {[
-                  { id: 'all', label: 'الكل (جميع الخدمات) 🌐' },
-                  { id: 'teaching', label: 'المجموعات والتحضير 👥' },
-                  { id: 'interactive', label: 'البث وكاهوت والتفاعل 📽️' },
-                  { id: 'eval', label: 'الواجبات والدرجات 📝' },
-                  { id: 'ai', label: 'أدوات الذكاء الاصطناعي 🤖' },
-                  { id: 'account', label: 'الحساب والإعدادات 🔐' }
-                ].map((cat) => (
+            {/* STREAMLINED ALL-VISIBLE NAVIGATION TABS */}
+            <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 shadow-sm grid grid-cols-3 sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center gap-1.5 sm:gap-2">
+              {[
+                { id: 'interactive_sessions', label: 'القاعة والتفاعل والاختبارات', shortLabel: 'القاعة والتفاعل', icon: Zap },
+                { id: 'groups', label: 'المجموعات والطلاب', shortLabel: 'المجموعات والطلاب', icon: Users },
+                { id: 'attendance', label: 'كشف التحضير', shortLabel: 'كشف التحضير', icon: UserCheck },
+                {
+                  id: 'homework',
+                  label: `الواجبات والملخصات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
+                  shortLabel: `الواجبات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
+                  icon: BookOpen
+                },
+                { id: 'ai_exam_maker', label: 'صانع الاختبارات', shortLabel: 'صانع الاختبارات', icon: FileQuestion },
+                { id: 'ai_presentation', label: 'العروض وكاهوت', shortLabel: 'العروض وكاهوت', icon: Presentation },
+                { id: 'live_lecture', label: 'البث المباشر وزوم', shortLabel: 'البث المباشر', icon: Radio },
+                { id: 'schedule', label: 'جدول المحاضرات', shortLabel: 'جدول المحاضرات', icon: Calendar },
+                { id: 'ai_messaging', label: 'التواصل والرسائل', shortLabel: 'الرسائل', icon: MessageSquare },
+                { id: 'finances', label: 'التحصيل والتقارير المالية', shortLabel: 'التحصيل والمالية', icon: DollarSign },
+                { id: 'credentials', label: 'حسابي وكلمة السر', shortLabel: 'حسابي', icon: Smartphone }
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
                   <button
-                    key={cat.id}
-                    onClick={() => setTabCategory(cat.id as any)}
-                    className={`px-3 py-1 rounded-xl text-[11px] font-bold transition-all shrink-0 cursor-pointer ${
-                      tabCategory === cat.id
-                        ? 'bg-indigo-600 text-white shadow-md'
-                        : 'bg-white dark:bg-slate-900/90 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 shadow-xs'
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id as any)}
+                    className={`flex flex-col lg:flex-row items-center justify-center gap-1 lg:gap-1.5 px-1.5 py-2 lg:px-3.5 lg:py-2 rounded-xl lg:rounded-2xl text-[10px] sm:text-[11px] lg:text-xs font-black transition-all border cursor-pointer text-center leading-tight ${
+                      isActive
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-600/20'
+                        : 'bg-slate-50/70 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-800'
                     }`}
                   >
-                    {cat.label}
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
+                    <span className="lg:hidden line-clamp-1">{tab.shortLabel}</span>
+                    <span className="hidden lg:inline">{tab.label}</span>
                   </button>
-                ))}
-              </div>
-
-              {/* Scrollable Tabs Bar with Left/Right Arrow Buttons */}
-              <div className="relative flex items-center group">
-                {/* Scroll Right Button */}
-                <button
-                  onClick={() => scrollTabs('right')}
-                  className="absolute right-0 z-10 p-1.5 rounded-full bg-white/95 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 shadow-xl opacity-90 hover:opacity-100 transition-opacity cursor-pointer"
-                  title="تمرير لليمين"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-
-                {/* Tabs Container */}
-                <div
-                  ref={tabContainerRef}
-                  className="flex items-center gap-2 overflow-x-auto px-8 py-1.5 scrollbar-thin scrollbar-thumb-indigo-600/40 w-full scroll-smooth"
-                >
-                  {(tabCategory === 'all' || tabCategory === 'teaching' || tabCategory === 'interactive') && (
-                    <button
-                      onClick={() => setActiveTab('interactive_sessions')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'interactive_sessions'
-                          ? 'bg-gradient-to-r from-amber-600 to-amber-700 text-white shadow-lg shadow-amber-600/30 ring-2 ring-amber-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-white hover:bg-amber-50 dark:hover:bg-amber-900/30 border-slate-200 dark:border-amber-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Zap className="w-4 h-4 text-amber-500 animate-bounce" />
-                      <span>⚡ الجلسات والاختبارات التفاعلية</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'teaching') && (
-                    <button
-                      onClick={() => setActiveTab('groups')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'groups'
-                          ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/30 ring-2 ring-indigo-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-white hover:bg-indigo-50 dark:hover:bg-indigo-900/30 border-slate-200 dark:border-indigo-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Users className="w-4 h-4" />
-                      <span>المجموعات والطلاب 👥</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'teaching') && (
-                    <button
-                      onClick={() => setActiveTab('attendance')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 cursor-pointer ${
-                        activeTab === 'attendance'
-                          ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 ring-2 ring-indigo-400'
-                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 shadow-xs'
-                      }`}
-                    >
-                      <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span>تسجيل الحضور والغياب</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'interactive') && (
-                    <button
-                      onClick={() => setActiveTab('ai_presentation')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'ai_presentation'
-                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black shadow-lg shadow-amber-500/30 ring-2 ring-amber-300 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-white hover:bg-amber-50 dark:hover:bg-amber-900/30 border-slate-200 dark:border-amber-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Presentation className="w-4 h-4" />
-                      <span>العروض التقديمية وكاهوت 📽️</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'interactive') && (
-                    <button
-                      onClick={() => setActiveTab('live_lecture')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'live_lecture'
-                          ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-lg shadow-red-600/30 ring-2 ring-red-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-rose-700 dark:text-red-300 hover:text-rose-900 dark:hover:text-white hover:bg-rose-50 dark:hover:bg-red-900/30 border-slate-200 dark:border-red-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Radio className="w-4 h-4 animate-pulse" />
-                      <span>البث المباشر وزوم 🔴</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'interactive') && (
-                    <button
-                      onClick={() => setActiveTab('language_lab')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'language_lab'
-                          ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-lg shadow-teal-600/30 ring-2 ring-teal-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-teal-700 dark:text-teal-300 hover:text-teal-900 dark:hover:text-white hover:bg-teal-50 dark:hover:bg-teal-900/30 border-slate-200 dark:border-teal-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Mic className="w-4 h-4 text-teal-600 dark:text-teal-300" />
-                      <span>معمل اللغات الذكي 🗣️</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'eval') && (
-                    <button
-                      onClick={() => setActiveTab('homework')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'homework'
-                          ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 ring-2 ring-indigo-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-xs'
-                      }`}
-                    >
-                      <BookOpen className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                      <span>تصحيح الواجبات ({homeworkSubmissions.filter(h => h.status === 'pending').length})</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'eval') && (
-                    <button
-                      onClick={() => setActiveTab('grades')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'grades'
-                          ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 ring-2 ring-indigo-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-xs'
-                      }`}
-                    >
-                      <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                      <span>رصد درجات الاختبارات</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'eval' || tabCategory === 'ai') && (
-                    <button
-                      onClick={() => setActiveTab('ai_exam_maker')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'ai_exam_maker'
-                          ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg shadow-blue-600/30 ring-2 ring-blue-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-white hover:bg-blue-50 dark:hover:bg-blue-900/30 border-slate-200 dark:border-blue-500/30 shadow-xs'
-                      }`}
-                    >
-                      <FileQuestion className="w-4 h-4 text-cyan-600 dark:text-cyan-300" />
-                      <span>صانع الاختبارات الذكي</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'ai') && (
-                    <button
-                      onClick={() => setActiveTab('content_planner')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'content_planner'
-                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black shadow-lg shadow-amber-500/30 ring-2 ring-amber-300 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-white hover:bg-amber-50 dark:hover:bg-amber-900/30 border-slate-200 dark:border-amber-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Sparkles className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                      <span>مساعد المحتوى وخطة السير 📚🤖</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'ai') && (
-                    <button
-                      onClick={() => setActiveTab('ai_assistant')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'ai_assistant'
-                          ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/30 ring-2 ring-purple-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-purple-700 dark:text-purple-300 hover:text-purple-900 dark:hover:text-white hover:bg-purple-50 dark:hover:bg-purple-900/30 border-slate-200 dark:border-purple-500/30 shadow-xs'
-                      }`}
-                    >
-                      <Bot className="w-4 h-4 text-purple-600 dark:text-purple-300" />
-                      <span>مساعد المدرب الذكي (AI)</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'ai') && (
-                    <button
-                      onClick={() => setActiveTab('ai_messaging')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'ai_messaging'
-                          ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-white hover:bg-emerald-50 dark:hover:bg-emerald-900/30 border-slate-200 dark:border-emerald-500/30 shadow-xs'
-                      }`}
-                    >
-                      <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />
-                      <span>الرد الآلي والتواصل الذكي</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'teaching') && (
-                    <button
-                      onClick={() => setActiveTab('schedule')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'schedule'
-                          ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 ring-2 ring-indigo-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-xs'
-                      }`}
-                    >
-                      <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                      <span>جدول المحاضرات والطلاب</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'account') && (
-                    <button
-                      onClick={() => setActiveTab('finances')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'finances'
-                          ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 ring-2 ring-indigo-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-xs'
-                      }`}
-                    >
-                      <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span>كشف الحساب والمستحقات</span>
-                    </button>
-                  )}
-
-                  {(tabCategory === 'all' || tabCategory === 'account') && (
-                    <button
-                      onClick={() => setActiveTab('credentials')}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 border cursor-pointer ${
-                        activeTab === 'credentials'
-                          ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400 border-transparent'
-                          : 'bg-white dark:bg-slate-900/90 text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-white hover:bg-emerald-50 dark:hover:bg-emerald-900/30 border-slate-200 dark:border-emerald-500/40 shadow-xs'
-                      }`}
-                    >
-                      <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />
-                      <span>إعدادات الدخول وكلمة السر 🔐</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Scroll Left Button */}
-                <button
-                  onClick={() => scrollTabs('left')}
-                  className="absolute left-0 z-10 p-1.5 rounded-full bg-white/95 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 shadow-xl opacity-90 hover:opacity-100 transition-opacity cursor-pointer"
-                  title="تمرير لليسار"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-              </div>
+                );
+              })}
             </div>
 
-            {activeTab === 'interactive_sessions' && trainer && (
-              <div className="space-y-6 animate-fadeIn">
-                {/* Sub-tabs header */}
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
-                      <Zap className="w-6 h-6 animate-pulse" />
-                    </div>
-                    <div>
-                      <h2 className="text-base font-black text-slate-900 dark:text-slate-100">
-                        منظومة الجلسات والاختبارات التفاعلية للمدرب
-                      </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        إدارة جلسات مجموعاتك، رصد الدرجات، وضع الاختبارات، ورفع ملفات PDF الذكية
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
-                    <button
-                      onClick={() => setSessionSubTab('roster')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        sessionSubTab === 'roster'
-                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      👥 حضور المجموعات
-                    </button>
-                    <button
-                      onClick={() => setSessionSubTab('exams')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        sessionSubTab === 'exams'
-                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      📝 الاختبارات والرصد
-                    </button>
-                    <button
-                      onClick={() => setSessionSubTab('activities')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        sessionSubTab === 'activities'
-                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      🎯 الأنشطة والأدوات
-                    </button>
-                    <button
-                      onClick={() => setSessionSubTab('recap')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        sessionSubTab === 'recap'
-                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      📚 ملخصات الحصة
-                    </button>
-                  </div>
-                </div>
-
-                {/* SubTab Content */}
-                {sessionSubTab === 'roster' && (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                        <Users className="w-4 h-4 text-amber-500" />
-                        <span>سجل الحضور والغياب لمجموعاتك ({groups.length} مجموعات)</span>
-                      </h3>
-                      <button
-                        onClick={() => setActiveTab('attendance')}
-                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
-                      >
-                        <span>فتح صفحة تسجيل الحضور التفصيلية</span>
-                        <ArrowRight className="w-3.5 h-3.5 rotate-180" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {groups.map(g => {
-                        const groupTrainees = trainees.filter(t => t.groupId === g.id || t.groupName === g.name);
-                        return (
-                          <div key={g.id} className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-                                {g.name}
-                              </span>
-                              <span className="text-xs font-bold text-slate-500">
-                                {groupTrainees.length} طالب
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                              {g.scheduleDays || 'المواعيد المجدولة'} • {g.timeSlot || 'الوقت'}
-                            </p>
-                            <button
-                              onClick={() => {
-                                setSelectedGroupId(g.id);
-                                setActiveTab('attendance');
-                              }}
-                              className="w-full py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-800 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                            >
-                              <span>تسجيل حضور هذه المجموعة</span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {sessionSubTab === 'exams' && (
-                  <div className="space-y-6">
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div>
-                        <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                          <FileQuestion className="w-4 h-4 text-cyan-500" />
-                          <span>صانع الاختبارات ورفع ملفات PDF الذكية</span>
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          ارفع نموذج الاختبار PDF أو اختر الأسئلة ليتم تحويلها لاختبار تفاعلي فوري لطلابك
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setShowAiExamUpload(true)}
-                          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs shadow-md flex items-center gap-2 cursor-pointer"
-                        >
-                          <Upload className="w-4 h-4" />
-                          <span>رفع امتحان PDF وتحويله تفاعلياً 📤</span>
-                        </button>
-                        <button
-                          onClick={() => setShowManualGradeModal(true)}
-                          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md flex items-center gap-2 cursor-pointer"
-                        >
-                          <Award className="w-4 h-4" />
-                          <span>رصد وإضافة درجات يدوية 🏆</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Trainer Exams List */}
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
-                      <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">
-                        اختباراتك المسجلة ({exams.length})
-                      </h4>
-                      {exams.length === 0 ? (
-                        <p className="text-xs text-slate-400 py-6 text-center">لا توجد اختبارات مرفوعة حالياً. ابدأ برفع امتحان PDF أو إنشاء اختبار جديد.</p>
-                      ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {exams.map(ex => (
-                            <div key={ex.id} className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <h5 className="text-xs font-black text-slate-900 dark:text-slate-100">{ex.title}</h5>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-500/10 text-blue-600">{ex.subject || 'اختبار'}</span>
-                              </div>
-                              <p className="text-[11px] text-slate-500">الدرجة الكلية: {ex.totalMarks} • المدة: {ex.suggestedDurationMinutes || 20} دقيقة</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {sessionSubTab === 'activities' && (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
-                    <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-500" />
-                      <span>أدوات وشاشات الحصة التفاعلية المباشرة</span>
-                    </h3>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                      <button
-                        onClick={() => setShowWhiteboard(true)}
-                        className="p-5 rounded-2xl bg-gradient-to-br from-indigo-500/10 to-indigo-600/20 border border-indigo-500/30 hover:border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
-                      >
-                        <Tv className="w-8 h-8 text-indigo-500" />
-                        <span>السبورة الذكية التفاعلية 🖌️</span>
-                      </button>
-
-                      <button
-                        onClick={() => setShowWheel(true)}
-                        className="p-5 rounded-2xl bg-gradient-to-br from-amber-500/15 to-amber-600/20 border border-amber-500/30 hover:border-amber-500 text-amber-700 dark:text-amber-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
-                      >
-                        <Gamepad2 className="w-8 h-8 text-amber-500 animate-spin-slow" />
-                        <span>عجلة الحظ لاختيار الطلاب 🎡</span>
-                      </button>
-
-                      <button
-                        onClick={() => setShowCeremony(true)}
-                        className="p-5 rounded-2xl bg-gradient-to-br from-rose-500/10 to-rose-600/20 border border-rose-500/30 hover:border-rose-500 text-rose-700 dark:text-rose-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
-                      >
-                        <Trophy className="w-8 h-8 text-rose-500" />
-                        <span>احتفال التتويج والبالونات 🏆</span>
-                      </button>
-
-                      <button
-                        onClick={() => setActiveTab('ai_presentation')}
-                        className="p-5 rounded-2xl bg-gradient-to-br from-teal-500/10 to-emerald-600/20 border border-teal-500/30 hover:border-teal-500 text-teal-700 dark:text-teal-300 font-bold text-xs flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
-                      >
-                        <Presentation className="w-8 h-8 text-teal-500" />
-                        <span>مسابقات كاهوت التفاعلية ⚡</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {sessionSubTab === 'recap' && (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm">
-                    <LectureRecapManager />
-                  </div>
-                )}
+            {activeTab === 'interactive_sessions' && trainer && memoizedTrainerScope && (
+              <div className="animate-fadeIn">
+                <InteractiveSessionsView
+                  initialTab="roster"
+                  trainerScope={memoizedTrainerScope}
+                />
               </div>
             )}
 
@@ -1562,18 +1040,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 courses={courses}
                 trainees={trainees}
                 onShowToast={showToast}
-                onRefreshData={() => loadTrainerData(trainer.id)}
+                onRefreshData={handleRefreshCurrentTrainer}
                 onOpenStudentProfile={(st) => setProfileModalTrainee(st)}
-              />
-            )}
-
-            {activeTab === 'content_planner' && trainer && (
-              <TrainerContentPlanner
-                trainer={trainer}
-                groups={groups}
-                courses={courses}
-                onShowToast={showToast}
-                onRefreshCourses={() => loadTrainerData(trainer.id)}
+                onOpenAddStudent={handleOpenAddStudentModal}
+                onCollectSubscription={(st) => {
+                  setCollectModalTrainee(st);
+                  setCollectModalOpen(true);
+                }}
               />
             )}
 
@@ -1696,6 +1169,17 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                                 title="ملف الطالب الكامل"
                               >
                                 ملف الطالب 👤
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCollectModalTrainee(st);
+                                  setCollectModalOpen(true);
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-emerald-600 text-amber-800 dark:text-amber-300 hover:text-white border border-amber-200 dark:border-amber-500/30 text-[11px] font-bold transition-all cursor-pointer"
+                                title="تحصيل اشتراك الطالب وإصدار إيصال"
+                              >
+                                تحصيل 💰
                               </button>
                               <button
                                 type="button"
@@ -1826,6 +1310,10 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   <LectureRecapManager
                     mode="trainer_admin"
                     currentGradeLevel={groups.find(g => g.id === selectedGroupId)?.name || 'الصف السادس الابتدائي (Grade 6 Languages) - دورة ICT 6'}
+                    scopedGroups={groups}
+                    scopedCourses={courses}
+                    defaultTrainerId={trainer.id}
+                    defaultTrainerName={trainer.name}
                   />
                 )}
 
@@ -1932,71 +1420,77 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             </div>
           )}
 
-            {/* TAB 3: EXAM GRADES */}
-            {activeTab === 'grades' && (
-              <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-sm backdrop-blur-md space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <Award className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                    <span>سجل الاختبارات والدرجات</span>
-                  </h3>
+            {/* TAB 3: EXAM GRADES REMOVED -> HANDLED IN INTERACTIVE SESSIONS EXAM HUB */}
+
+            {/* TAB 4: FINANCES, SUBSCRIPTION COLLECTION & REPORTS */}
+            {activeTab === 'finances' && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setFinancesSubTab('collections')}
+                    className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      financesSubTab === 'collections'
+                        ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <DollarSign className="w-4 h-4" />
+                    <span>تحصيل الاشتراكات وتقارير المدرب ({collectedPayments.length}) 💰</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFinancesSubTab('dues')}
+                    className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      financesSubTab === 'dues'
+                        ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <Award className="w-4 h-4" />
+                    <span>المستحقات والتسويات المالية 💳</span>
+                  </button>
                 </div>
 
-                <div className="space-y-3">
-                  {trainees.map(st => (
-                    <div key={st.id} className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-                      <div>
-                        <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">{st.fullName}</h4>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{st.code} {st.groupName ? `• ${st.groupName}` : ''}</p>
+                {financesSubTab === 'collections' && (
+                  <TrainerCollectionCenter
+                    trainer={trainer}
+                    groups={groups}
+                    courses={courses}
+                    trainees={trainees}
+                    collectedPayments={collectedPayments}
+                    onShowToast={showToast}
+                    onRefreshData={handleRefreshCurrentTrainer}
+                    onOpenReceipt={(p) => setActiveReceiptPayment(p)}
+                    onOpenCollectModal={(st) => {
+                      setCollectModalTrainee(st || null);
+                      setCollectModalOpen(true);
+                    }}
+                  />
+                )}
+
+                {financesSubTab === 'dues' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-center shadow-xs">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 block font-bold">إجمالي المستحقات</span>
+                        <span className="text-xl font-black font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">{trainer.totalEarnings || 0} ج.م</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-amber-600 dark:text-amber-400 font-mono px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20">
-                          النقاط: {st.totalPoints || 0} ⭐
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setProfileModalTrainee(st)}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
-                        >
-                          ملف الطالب الكامل
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickStudentWhatsAppReport(st)}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                        >
-                          تقرير واتساب 📲
-                        </button>
+                      <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-center shadow-xs">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 block font-bold">المنصرف لك</span>
+                        <span className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">{trainer.paidAmount || 0} ج.م</span>
+                      </div>
+                      <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-center shadow-xs">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 block font-bold">المتبقي للصرف</span>
+                        <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1 block">{trainer.remainingDues || 0} ج.م</span>
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
-            {/* TAB 4: FINANCES & DUES */}
-            {activeTab === 'finances' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-center shadow-xs">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 block font-bold">إجمالي المستحقات</span>
-                    <span className="text-xl font-black font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">{trainer.totalEarnings || 0} ج.م</span>
-                  </div>
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-center shadow-xs">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 block font-bold">المنصرف لك</span>
-                    <span className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">{trainer.paidAmount || 0} ج.م</span>
-                  </div>
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 text-center shadow-xs">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 block font-bold">المتبقي للصرف</span>
-                    <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1 block">{trainer.remainingDues || 0} ج.م</span>
-                  </div>
-                </div>
-
-                <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-sm backdrop-blur-md space-y-3">
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <DollarSign className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    <span>سجل التسويات والمدفوعات السابقة</span>
-                  </h3>
+                    <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-sm backdrop-blur-md space-y-3">
+                      <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <DollarSign className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                        <span>سجل التسويات والمدفوعات السابقة</span>
+                      </h3>
 
                   {settlements.length === 0 ? (
                     <div className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs">
@@ -2083,7 +1577,9 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                       ))}
                     </div>
                   )}
-                </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2127,162 +1623,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </div>
             )}
 
-            {/* TAB 6: AI TRAINER ASSISTANT */}
-            {activeTab === 'ai_assistant' && (
-              <div className="space-y-4 animate-fade-in">
-                <div className="bg-white/90 dark:bg-slate-900/80 border border-purple-300 dark:border-purple-500/30 rounded-3xl p-5 sm:p-6 shadow-sm backdrop-blur-md space-y-5">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-600/20 text-purple-700 dark:text-purple-400 border border-purple-300 dark:border-purple-500/30 flex items-center justify-center">
-                        <Bot className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h3 className="font-black text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                          <span>مساعد المدرب الذكي (AI Mentor)</span>
-                          <span className="text-[10px] bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300 px-2 py-0.5 rounded-full font-bold border border-purple-300 dark:border-purple-500/30">
-                            مدعوم بنماذج Gemini المتقدمة
-                          </span>
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400">
-                          تحضير خطط الدروس، كتابة أكواد وتحديات برمجية، وتبسيط المفاهيم الصعبة للطلاب
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Tool Selection Grid */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">نوع المساعدة المطلوبة:</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAiTaskType('lesson_plan')}
-                        className={`p-3 rounded-2xl border text-xs font-bold transition-all flex flex-col items-center gap-1.5 ${
-                          aiTaskType === 'lesson_plan'
-                            ? 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/30'
-                            : 'bg-slate-50 dark:bg-slate-950/80 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <BookOpen className="w-4 h-4" />
-                        <span>تحضير درس متكامل</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setAiTaskType('coding_task')}
-                        className={`p-3 rounded-2xl border text-xs font-bold transition-all flex flex-col items-center gap-1.5 ${
-                          aiTaskType === 'coding_task'
-                            ? 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/30'
-                            : 'bg-slate-50 dark:bg-slate-950/80 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <FileText className="w-4 h-4" />
-                        <span>تمارين وتحديات برمجية</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setAiTaskType('explain_concept')}
-                        className={`p-3 rounded-2xl border text-xs font-bold transition-all flex flex-col items-center gap-1.5 ${
-                          aiTaskType === 'explain_concept'
-                            ? 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/30'
-                            : 'bg-slate-50 dark:bg-slate-950/80 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <Lightbulb className="w-4 h-4" />
-                        <span>شرح وتبسيط مفهوم</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setAiTaskType('quiz_ideas')}
-                        className={`p-3 rounded-2xl border text-xs font-bold transition-all flex flex-col items-center gap-1.5 ${
-                          aiTaskType === 'quiz_ideas'
-                            ? 'bg-purple-600 text-white border-purple-400 shadow-lg shadow-purple-600/30'
-                            : 'bg-slate-50 dark:bg-slate-950/80 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <FileQuestion className="w-4 h-4" />
-                        <span>أفكار أسئلة تفاعلية</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Form Inputs */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">موضوع الدرس أو المفهوم المراد إعداده:</label>
-                      <input
-                        type="text"
-                        value={aiTopic}
-                        onChange={(e) => setAiTopic(e.target.value)}
-                        placeholder="مثال: الدوال والمصفوفات في جافاسكريبت، أو التصميم المتجاوب..."
-                        className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-purple-500 shadow-xs"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">مستوى الطلاب:</label>
-                      <select
-                        value={aiLevel}
-                        onChange={(e) => setAiLevel(e.target.value)}
-                        className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-3 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-purple-500 font-bold shadow-xs"
-                      >
-                        <option value="مبتدئ">مبتدئ (شرح بسيط ومباشر)</option>
-                        <option value="متوسط">متوسط (تطبيقات عملية وأمثلة)</option>
-                        <option value="متقدم">متقدم (تحديات وحالات واقعية)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Action Button */}
-                  <button
-                    onClick={handleGenerateAIAssistant}
-                    disabled={isGeneratingAI || !aiTopic.trim()}
-                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs shadow-xl shadow-purple-600/30 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                  >
-                    {isGeneratingAI ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                        <span>جاري التحضير الذكي عبر الذكاء الاصطناعي...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4 text-amber-300" />
-                        <span>توليد المحتوى وتحضير الدرس الآن 🚀</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Result Section */}
-                  {aiResult && (
-                    <div className="bg-slate-50 dark:bg-slate-950 border border-purple-300 dark:border-purple-500/40 rounded-2xl p-5 space-y-3 animate-fade-in shadow-xs">
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
-                        <span className="text-xs font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>النتيجة المقترحة للدرس:</span>
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => {
-                              navigator.clipboard.writeText(aiResult);
-                              showToast('تم نسخ المحتوى بنجاح 📋', 'success');
-                            }}
-                            className="px-3 py-1 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center gap-1 transition-colors"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>نسخ النص</span>
-                          </button>
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap font-sans bg-white dark:bg-slate-900/50 p-4 rounded-xl border border-slate-200 dark:border-slate-800/60 max-h-96 overflow-y-auto">
-                        {aiResult}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            {/* AI ASSISTANT TAB REMOVED FOR STREAMLINED WORKSPACE */}
 
             {/* TAB 2: AI PRESENTATION & KAHOOT & PRACTICAL ACTIVITIES GENERATOR */}
             {activeTab === 'ai_presentation' && (
@@ -2905,40 +2246,70 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         />
       )}
 
-      {showWhiteboard && (
-        <SmartWhiteboardModal isOpen={showWhiteboard} onClose={() => setShowWhiteboard(false)} />
-      )}
-      {showWheel && (
-        <SmartFortuneWheelModal isOpen={showWheel} onClose={() => setShowWheel(false)} trainees={trainees} />
-      )}
-      {showCeremony && (
-        <SessionCeremonyModal isOpen={showCeremony} onClose={() => setShowCeremony(false)} groups={groups} trainees={trainees} />
-      )}
-      {showAiExamUpload && trainer && (
-        <AIExamUploadModal
-          isOpen={showAiExamUpload}
-          onClose={() => setShowAiExamUpload(false)}
-          onSuccess={() => {
-            setShowAiExamUpload(false);
-            showToast('تم رفع وتحويل اختبار PDF بنجاح لطلابك! 📝', 'success');
-            loadTrainerData(trainer.id);
-          }}
-        />
-      )}
-      {showManualGradeModal && trainer && (
-        <GroupManualGradeModal
-          isOpen={showManualGradeModal}
-          onClose={() => setShowManualGradeModal(false)}
+      {trainer && (
+        <TrainerAddStudentModal
+          isOpen={isAddStudentModalOpen}
+          onClose={() => setIsAddStudentModalOpen(false)}
+          trainer={trainer}
           groups={groups}
-          trainees={trainees}
-          onSuccess={() => {
-            setShowManualGradeModal(false);
-            showToast('تم رصد درجات الطلاب بنجاح 🏆', 'success');
+          defaultGroupId={addStudentDefaultGroupId}
+          onStudentAdded={(newTrainee) => {
+            setTrainees(prev => [newTrainee, ...prev.filter(t => t.id !== newTrainee.id)]);
             loadTrainerData(trainer.id);
+          }}
+          onShowToast={showToast}
+        />
+      )}
+
+      <TrainerPasscodeModal
+        isOpen={isPasscodeModalOpen}
+        onClose={() => setIsPasscodeModalOpen(false)}
+        onSuccess={() => {
+          setIsPasscodeUnlocked(true);
+          setIsPasscodeModalOpen(false);
+        }}
+      />
+
+      {trainer && (
+        <TrainerCollectSubscriptionModal
+          isOpen={collectModalOpen}
+          onClose={() => {
+            setCollectModalOpen(false);
+            setCollectModalTrainee(null);
+          }}
+          trainer={trainer}
+          groups={groups}
+          courses={courses}
+          trainees={trainees}
+          preselectedTrainee={collectModalTrainee}
+          onShowToast={showToast}
+          onCollected={(payment, updatedTrainee, openReceipt) => {
+            setCollectedPayments(prev => [payment, ...prev.filter(p => p.id !== payment.id)]);
+            if (updatedTrainee) {
+              setTrainees(prev =>
+                prev.map(t => (t.id === updatedTrainee.id ? { ...t, ...updatedTrainee } : t))
+              );
+            }
+            if (openReceipt) {
+              setActiveReceiptPayment(payment);
+            }
           }}
         />
       )}
-      <CelebrationBalloonsOverlay />
+
+      {activeReceiptPayment && (
+        <OfficialReceiptModal
+          isOpen={Boolean(activeReceiptPayment)}
+          onClose={() => setActiveReceiptPayment(null)}
+          payment={activeReceiptPayment}
+          trainerName={trainer?.name}
+          trainerCode={trainer?.code}
+          centerSettings={portalSettings}
+          allowDelete={false}
+        />
+      )}
+
+      <CelebrationBalloonsOverlay isActive={false} />
 
     </div>
   );

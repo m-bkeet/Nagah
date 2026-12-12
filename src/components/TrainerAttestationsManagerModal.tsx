@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Award, Plus, Printer, Share2, Calendar, Clock, FileText, CheckCircle2, Search, Trash2 } from 'lucide-react';
 import { Trainer, TrainerAttestation, Branch } from '../types';
 import { TrainerAttestationModal } from './TrainerAttestationModal';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 
 interface TrainerAttestationsManagerModalProps {
   isOpen: boolean;
@@ -58,11 +59,14 @@ export const TrainerAttestationsManagerModal: React.FC<TrainerAttestationsManage
   const fetchAttestations = async (trId: string) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/trainers/attestations?trainerId=${encodeURIComponent(trId)}`);
+      const res = await fetch(`/api/trainers/attestations?trainerId=${encodeURIComponent(trId)}`, {
+        headers: getStaffAuthHeaders(false)
+      });
       const data = await res.json();
-      if (data.success) {
-        setAttestations(data.attestations || []);
-      }
+      const list = Array.isArray(data)
+        ? data
+        : (data?.success && Array.isArray(data.attestations) ? data.attestations : []);
+      setAttestations(list);
     } catch (err) {
       console.error('Failed to fetch trainer attestations:', err);
     } finally {
@@ -94,7 +98,7 @@ export const TrainerAttestationsManagerModal: React.FC<TrainerAttestationsManage
     try {
       const res = await fetch('/api/trainers/attestations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           trainerId: currentTrainer.id,
           trainerName: currentTrainer.name,
@@ -133,7 +137,10 @@ export const TrainerAttestationsManagerModal: React.FC<TrainerAttestationsManage
   const handleDeleteAttestation = async (id: string) => {
     if (!window.confirm('هل أنت تأكد من إلغاء وحذف هذه الإفادة الرسمية؟')) return;
     try {
-      const res = await fetch(`/api/trainers/attestations/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/trainers/attestations/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getStaffAuthHeaders(false)
+      });
       const data = await res.json();
       if (data.success) {
         onShowToast('تم حذف الإفادة بنجاح', 'info');

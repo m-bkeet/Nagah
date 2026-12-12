@@ -26,122 +26,21 @@ import {
 import { Certificate, CertificateTemplate, Trainee, Course, Trainer } from '../types';
 import { CertificateTemplateBuilderModal } from '../components/CertificateTemplateBuilderModal';
 import { LectureExcellenceCertificateModal } from '../components/LectureExcellenceCertificateModal';
-
-const transliterateArabicToEnglish = (arabicName: string): string => {
-  if (!arabicName) return '';
-  
-  const nameMap: { [key: string]: string } = {
-    'محمد': 'Mohamed',
-    'احمد': 'Ahmed',
-    'أحمد': 'Ahmed',
-    'محمود': 'Mahmoud',
-    'علي': 'Ali',
-    'حسن': 'Hassan',
-    'حسين': 'Hussein',
-    'ابراهيم': 'Ibrahim',
-    'إبراهيم': 'Ibrahim',
-    'عبد': 'Abdel',
-    'الرحمن': 'Rahman',
-    'الرحيم': 'Rahim',
-    'الله': 'Allah',
-    'خالد': 'Khaled',
-    'عمر': 'Omar',
-    'عمرو': 'Amr',
-    'يوسف': 'Youssef',
-    'مصطفى': 'Mostafa',
-    'سعيد': 'Said',
-    'سعد': 'Saad',
-    'طه': 'Taha',
-    'ياسر': 'Yasser',
-    'هاني': 'Hany',
-    'هشام': 'Hisham',
-    'طارق': 'Tarek',
-    'شريف': 'Sherif',
-    'رائد': 'Raed',
-    'عماد': 'Emad',
-    'رفيف': 'Rafif',
-    'محمد رمضان بخيت': 'Mohamed Ramadan Bkeet',
-    'رمضان': 'Ramadan',
-    'بخيت': 'Bkeet',
-    'وليد': 'Waleed',
-    'جمال': 'Gamal',
-    'سامح': 'Sameh',
-    'سيد': 'Sayed',
-    'أيمن': 'Ayman',
-    'ايمن': 'Ayman',
-    'كريم': 'Karim',
-    'مجدي': 'Magdy',
-    'مريم': 'Maryam',
-    'نور': 'Nour',
-    'سارة': 'Sarah',
-    'فاطمة': 'Fatma',
-    'زينب': 'Zainab',
-    'منى': 'Mona',
-    'رنا': 'Rana',
-    'ندى': 'Nada',
-    'أميرة': 'Amira',
-    'اميرة': 'Amira',
-    'هدى': 'Hoda',
-    'آية': 'Aya',
-    'ايه': 'Aya',
-    'دعاء': 'Doaa',
-    'شيماء': 'Shaimaa',
-    'إيمان': 'Eman',
-    'ايمان': 'Eman',
-    'منار': 'Manar',
-    'منة': 'Menna',
-    'منة الله': 'Menna Allah',
-    'شروق': 'Shorouk',
-    'أسماء': 'Asmaa',
-    'نهى': 'Noha',
-    'ريهام': 'Reham',
-    'سلوى': 'Salwa'
-  };
-
-  const words = arabicName.trim().split(/\s+/);
-  const englishWords = words.map(word => {
-    if (nameMap[word]) return nameMap[word];
-    const cleanedWord = word.replace(/[أإآ]/g, 'ا').replace(/ة$/g, 'ه');
-    if (nameMap[cleanedWord]) return nameMap[cleanedWord];
-    
-    let eng = word;
-    eng = eng.replace(/ش/g, 'sh');
-    eng = eng.replace(/خ/g, 'kh');
-    eng = eng.replace(/غ/g, 'gh');
-    eng = eng.replace(/ع/g, 'a');
-    eng = eng.replace(/ح/g, 'h');
-    eng = eng.replace(/ج/g, 'g');
-    eng = eng.replace(/ق/g, 'q');
-    eng = eng.replace(/ص/g, 's');
-    eng = eng.replace(/ض/g, 'd');
-    eng = eng.replace(/ط/g, 't');
-    eng = eng.replace(/ظ/g, 'z');
-    eng = eng.replace(/ث/g, 'th');
-    eng = eng.replace(/ذ/g, 'th');
-    eng = eng.replace(/ف/g, 'f');
-    eng = eng.replace(/ب/g, 'b');
-    eng = eng.replace(/ت/g, 't');
-    eng = eng.replace(/د/g, 'd');
-    eng = eng.replace(/ر/g, 'r');
-    eng = eng.replace(/ز/g, 'z');
-    eng = eng.replace(/س/g, 's');
-    eng = eng.replace(/ك/g, 'k');
-    eng = eng.replace(/ل/g, 'l');
-    eng = eng.replace(/م/g, 'm');
-    eng = eng.replace(/ن/g, 'n');
-    eng = eng.replace(/ه/g, 'h');
-    eng = eng.replace(/و/g, 'w');
-    eng = eng.replace(/ي/g, 'y');
-    eng = eng.replace(/[أإآا]/g, 'a');
-    eng = eng.replace(/[ُ]/g, 'u');
-    eng = eng.replace(/[ِ]/g, 'i');
-    eng = eng.replace(/[َ]/g, 'a');
-    
-    return eng.charAt(0).toUpperCase() + eng.slice(1);
-  });
-
-  return englishWords.join(' ');
-};
+import {
+  resolveLightCertificateTheme,
+  CERTIFICATE_LIGHT_THEMES,
+  CertificateThemeId,
+  buildA4CertificateStandaloneHtml,
+  printBatchCertificatesAsA4Pdf
+} from '../utils/certificatePrintHelper';
+import { getResolvedTraineePhoto, getEffectiveCenterLogo } from '../utils/centerLogo';
+import {
+  transliterateArabicToEnglish,
+  translateCourseToEnglish,
+  translateTrainerToEnglish,
+  translateHoursToEnglish,
+  translateGradeToEnglish
+} from '../utils/certificateHelpers';
 
 export const CertificatesView: React.FC = () => {
   const { 
@@ -150,6 +49,8 @@ export const CertificatesView: React.FC = () => {
     showToast, 
     setPrintData, 
     refreshKey,
+    settings,
+    groups: ctxGroups = [],
     trainees: ctxTrainees,
     courses: ctxCourses,
     trainers: ctxTrainers
@@ -183,6 +84,7 @@ export const CertificatesView: React.FC = () => {
   const [isVisualBuilderOpen, setIsVisualBuilderOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<CertificateTemplate | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
+  const [traineeModalSearch, setTraineeModalSearch] = useState('');
 
   // Certificate Issuance Form State
   const [formData, setFormData] = useState<any>({
@@ -289,8 +191,21 @@ export const CertificatesView: React.FC = () => {
         api.getCertificates().catch(() => []),
         api.getCertificateTemplates().catch(() => [])
       ]);
-      const certList = Array.isArray(certRes) ? certRes : [];
-      setCertificates(certList);
+      const rawList = Array.isArray(certRes) ? certRes : [];
+      const seenKeys = new Set<string>();
+      const dedupedList: Certificate[] = [];
+      for (const c of rawList) {
+        if (!c || (!c.traineeName && !c.serialNumber && !c.certificateNumber)) continue;
+        const serial = String(c.serialNumber || c.certificateNumber || '').trim().toUpperCase();
+        const ctxKey = `${String(c.traineeId || c.traineeName || '').trim().toLowerCase()}__${String(c.courseId || c.courseName || '').trim().toLowerCase()}__${String(c.issueDate || '').trim()}__${String((c as any).durationText || (c as any).lectureTitle || '').trim().toLowerCase()}`;
+        if ((serial && serial !== 'NAGAH-CERT' && seenKeys.has(`S:${serial}`)) || seenKeys.has(`C:${ctxKey}`)) {
+          continue;
+        }
+        if (serial && serial !== 'NAGAH-CERT') seenKeys.add(`S:${serial}`);
+        seenKeys.add(`C:${ctxKey}`);
+        dedupedList.push(c);
+      }
+      setCertificates(dedupedList);
       setTemplates(Array.isArray(tmplRes) ? tmplRes : []);
 
       if (tmplRes && tmplRes.length > 0 && !formData.templateId) {
@@ -334,98 +249,238 @@ export const CertificatesView: React.FC = () => {
 
   const handleOpenAdd = () => {
     const defaultTmpl = (templates && templates.length > 0) ? (templates.find(t => t.isDefault) || templates?.[0]) : null;
-    const initialCourseId = courses?.[0]?.id || '';
-    const course = courses.find(c => c.id === initialCourseId);
+    const initialCourse = courses?.[0];
+    const initialCourseId = initialCourse?.id || '';
+    const initialCourseName = initialCourse?.name || 'دورة IC3 الدولية لإتقان الحاسب والإنترنت';
     
-    let trainerName = 'المدرب المعتمد';
-    if (course && course.trainerId) {
-      const trainer = trainers.find(t => t.id === course.trainerId);
+    let defaultTrainer = 'م. محمد نجيب';
+    let defaultTrainerEn = 'Eng. Mohamed Nagib';
+    if (initialCourse && initialCourse.trainerId) {
+      const trainer = trainers.find(t => t.id === initialCourse.trainerId);
       if (trainer) {
         const prefix = trainer.prefix || trainer.title;
         const prefixStr = prefix === 'DR' ? 'د. ' : prefix === 'ENG' ? 'م. ' : prefix === 'TR' ? 'المدرب ' : '';
-        trainerName = `${prefixStr}${trainer.name}`;
+        defaultTrainer = `${prefixStr}${trainer.name}`;
+        defaultTrainerEn = translateTrainerToEnglish(defaultTrainer);
       }
     }
 
-    const eligibleTrainees = trainees.filter(t => t.courseId === initialCourseId || t.courseIds?.includes(initialCourseId));
-    const firstTrainee = eligibleTrainees[0];
+    const firstTrainee = trainees[0];
     const traineeId = firstTrainee ? firstTrainee.id : '';
-    const traineeNameEn = firstTrainee ? transliterateArabicToEnglish(firstTrainee.fullName) : '';
+    const traineeNameEn = firstTrainee ? (firstTrainee.englishTraineeName || transliterateArabicToEnglish(firstTrainee.fullName)) : '';
 
+    setTraineeModalSearch('');
     setFormData({
+      isCustomTrainee: false,
       traineeId,
+      customTraineeName: '',
+      customTraineeNameEn: '',
+      customTraineeCode: '',
+      customTraineePhone: '',
+      isCustomCourse: false,
       courseId: initialCourseId,
+      customCourseName: initialCourseName,
+      customCourseNameEn: translateCourseToEnglish(initialCourseName),
       branchId: activeBranchId !== 'all' ? activeBranchId : branches?.[0]?.id || 'branch-1',
       templateId: defaultTmpl?.id || '',
+      templateTheme: 'royal_gold',
       grade: 'امتياز مع مرتبة الشرف (A+)',
       issueDate: new Date().toISOString().split('T')[0],
       durationText: '30 ساعة تدريبية معتمدة',
-      trainerName,
+      durationTextEn: '30 Accredited Training Hours',
+      trainerName: defaultTrainer,
+      trainerNameEn: defaultTrainerEn,
       managerName: 'د. محمد رمضان بخيت',
+      managerNameEn: 'Dr. M. Ramadan Bkeet',
       language: 'ar',
-      certificateTitle: 'شهادة تقدير',
-      certificateTitleEn: 'Certificate of Appreciation',
-      traineeNameEn
+      certificateTitle: 'شهادة إتمام دورة',
+      certificateTitleEn: 'Certificate of Course Completion',
+      traineeNameEn,
+      customPraise: 'تقديراً لاجتيازه متطلبات الدورة بنجاح وتفوق، وإتقانه للتطبيقات العملية والتقييمات المقررة.',
+      customPraiseEn: 'In recognition of successfully completing the program requirements with distinction and exemplary performance.'
     });
     setIsAddModalOpen(true);
   };
 
   const handleCourseChange = (courseId: string) => {
+    if (courseId === 'custom_course') {
+      setFormData((prev: any) => ({
+        ...prev,
+        isCustomCourse: true,
+        courseId: '',
+        customCourseName: prev.customCourseName || 'دورة IC3 الدولية لإتقان الحاسب والإنترنت',
+        customCourseNameEn: prev.customCourseNameEn || translateCourseToEnglish(prev.customCourseName || 'دورة IC3 الدولية لإتقان الحاسب والإنترنت')
+      }));
+      return;
+    }
+
     const course = courses.find(c => c.id === courseId);
-    let trainerName = 'المدرب المعتمد';
+    let trainerName = formData.trainerName || 'م. محمد نجيب';
+    let trainerNameEn = formData.trainerNameEn || 'Eng. Mohamed Nagib';
     if (course && course.trainerId) {
       const trainer = trainers.find(t => t.id === course.trainerId);
       if (trainer) {
         const prefix = trainer.prefix || trainer.title;
         const prefixStr = prefix === 'DR' ? 'د. ' : prefix === 'ENG' ? 'م. ' : prefix === 'TR' ? 'المدرب ' : '';
         trainerName = `${prefixStr}${trainer.name}`;
+        trainerNameEn = translateTrainerToEnglish(trainerName);
       }
     }
 
-    const eligibleTrainees = trainees.filter(t => t.courseId === courseId || t.courseIds?.includes(courseId));
-    const firstTrainee = eligibleTrainees[0];
-    const traineeId = firstTrainee ? firstTrainee.id : '';
-    const traineeNameEn = firstTrainee ? transliterateArabicToEnglish(firstTrainee.fullName) : '';
+    const cName = course?.name || 'دورة تدريبية';
+    const cHours = course?.durationHours || course?.hoursCount || 30;
 
     setFormData((prev: any) => ({
       ...prev,
+      isCustomCourse: false,
       courseId,
+      customCourseName: cName,
+      customCourseNameEn: translateCourseToEnglish(cName),
       trainerName,
-      traineeId,
-      traineeNameEn
+      trainerNameEn,
+      durationText: `${cHours} ساعة تدريبية معتمدة`,
+      durationTextEn: `${cHours} Accredited Training Hours`
+    }));
+  };
+
+  const handleSwitchLanguage = (lang: 'ar' | 'en') => {
+    const isEn = lang === 'en';
+    const activeTrainee = trainees.find(t => t.id === formData.traineeId);
+    const activeCourse = courses.find(c => c.id === formData.courseId);
+
+    const arTrainee = formData.isCustomTrainee ? formData.customTraineeName : (activeTrainee?.fullName || '');
+    const enTrainee = formData.isCustomTrainee
+      ? (formData.customTraineeNameEn || transliterateArabicToEnglish(arTrainee))
+      : (activeTrainee?.englishTraineeName || formData.traineeNameEn || transliterateArabicToEnglish(arTrainee));
+
+    const arCourse = formData.isCustomCourse ? formData.customCourseName : (activeCourse?.name || formData.customCourseName || '');
+    const enCourse = formData.customCourseNameEn || translateCourseToEnglish(arCourse);
+
+    const arTrainer = formData.trainerName || 'م. محمد نجيب';
+    const enTrainer = formData.trainerNameEn || translateTrainerToEnglish(arTrainer);
+
+    const arDuration = formData.durationText || '30 ساعة تدريبية معتمدة';
+    const enDuration = formData.durationTextEn || translateHoursToEnglish(arDuration);
+
+    setFormData((prev: any) => ({
+      ...prev,
+      language: lang,
+      traineeNameEn: enTrainee,
+      customTraineeNameEn: enTrainee,
+      customCourseName: arCourse,
+      customCourseNameEn: enCourse,
+      trainerName: arTrainer,
+      trainerNameEn: enTrainer,
+      durationText: arDuration,
+      durationTextEn: enDuration,
+      certificateTitle: prev.certificateTitle || 'شهادة إتمام دورة',
+      certificateTitleEn: prev.certificateTitleEn || 'Certificate of Course Completion'
     }));
   };
 
   const handleSaveCertificate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.traineeId || !formData.courseId) return;
+
+    let finalTraineeId = formData.traineeId;
+    let finalTraineeName = '';
+    let finalTraineeNameEn = '';
+    let finalTraineeCode = '';
+
+    if (formData.isCustomTrainee) {
+      if (!formData.customTraineeName || !formData.customTraineeName.trim()) {
+        showToast('يرجى إدخال اسم المتدرب', 'error');
+        return;
+      }
+      finalTraineeName = formData.customTraineeName.trim();
+      finalTraineeNameEn = formData.customTraineeNameEn?.trim() || transliterateArabicToEnglish(finalTraineeName);
+      finalTraineeCode = formData.customTraineeCode?.trim() || 'TR' + Math.floor(100 + Math.random() * 900);
+      finalTraineeId = 'custom-' + Date.now();
+    } else {
+      const tr = trainees.find(t => t.id === formData.traineeId);
+      if (!tr) {
+        showToast('يرجى اختيار المتدرب', 'error');
+        return;
+      }
+      finalTraineeId = tr.id;
+      finalTraineeName = tr.fullName;
+      finalTraineeNameEn = formData.traineeNameEn || tr.englishTraineeName || transliterateArabicToEnglish(tr.fullName);
+      finalTraineeCode = tr.code || 'C001';
+    }
+
+    let finalCourseId = formData.courseId || 'custom-course';
+    let finalCourseName = '';
+    let finalCourseNameEn = '';
+
+    if (formData.isCustomCourse || !formData.courseId) {
+      if (!formData.customCourseName || !formData.customCourseName.trim()) {
+        showToast('يرجى إدخال اسم الدورة أو البرنامج', 'error');
+        return;
+      }
+      finalCourseName = formData.customCourseName.trim();
+      finalCourseNameEn = formData.customCourseNameEn?.trim() || translateCourseToEnglish(finalCourseName);
+    } else {
+      const cr = courses.find(c => c.id === formData.courseId);
+      finalCourseName = formData.customCourseName || cr?.name || 'دورة تدريبية';
+      finalCourseNameEn = formData.customCourseNameEn || translateCourseToEnglish(finalCourseName);
+    }
+
+    const courseCode = finalCourseName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'CRS';
+    const countExisting = certificates.filter(
+      (c) => (c.traineeId === finalTraineeId || c.traineeName === finalTraineeName) && (c.courseId === finalCourseId || c.courseName === finalCourseName)
+    ).length;
+    const serial = `${courseCode}-${finalTraineeCode}-C${countExisting + 1}`;
+
+    const effectiveBranch = formData.branchId || (activeBranchId !== 'all' ? activeBranchId : 'branch-1');
+
+    const finalTrainer = formData.trainerName || 'م. محمد نجيب';
+    const finalTrainerEn = formData.trainerNameEn || translateTrainerToEnglish(finalTrainer);
+    const finalDuration = formData.durationText || '30 ساعة تدريبية معتمدة';
+    const finalDurationEn = formData.durationTextEn || translateHoursToEnglish(finalDuration);
+
+    const selectedRegisteredTrainee = !formData.isCustomTrainee
+      ? trainees.find(t => t.id === finalTraineeId)
+      : undefined;
+    const isDifferentCourse = Boolean(
+      formData.isCustomCourse ||
+        !selectedRegisteredTrainee ||
+        (selectedRegisteredTrainee.courseId && finalCourseId !== selectedRegisteredTrainee.courseId)
+    );
+
+    const payload = {
+      ...formData,
+      traineeId: finalTraineeId,
+      traineeName: finalTraineeName,
+      traineeNameEn: finalTraineeNameEn,
+      traineeCode: finalTraineeCode,
+      courseId: finalCourseId,
+      courseName: finalCourseName,
+      courseNameEn: finalCourseNameEn,
+      isCustomCourse: Boolean(formData.isCustomCourse),
+      isDifferentCourse,
+      groupName: isDifferentCourse ? '' : (selectedRegisteredTrainee?.groupName || ''),
+      trainerName: finalTrainer,
+      trainerNameEn: finalTrainerEn,
+      managerName: formData.managerName || 'د. محمد رمضان بخيت',
+      managerNameEn: formData.managerNameEn || 'Dr. M. Ramadan Bkeet',
+      gradeEn: translateGradeToEnglish(formData.grade || 'امتياز مع مرتبة الشرف (A+)'),
+      durationText: finalDuration,
+      durationTextEn: finalDurationEn,
+      branchId: effectiveBranch,
+      serialNumber: serial,
+      certificateNumber: serial,
+      type: 'achievement',
+      templateTheme: formData.templateTheme || 'royal_gold',
+      language: formData.language || 'ar',
+      qrPayload: serial
+    };
 
     try {
-      const trainee = trainees.find(t => t.id === formData.traineeId);
-      const course = courses.find(c => c.id === formData.courseId);
-      const courseCode = course?.code || (course?.name ? course.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() : 'ICT4');
-      const traineeCode = trainee?.code || 'C001';
-
-      // Calculate serial number based on existing certificates
-      const countExistingInCourse = certificates.filter(
-        (c) => c.traineeId === formData.traineeId && c.courseId === formData.courseId
-      ).length;
-      const nextNumber = countExistingInCourse + 1;
-      const serial = `${courseCode}-${traineeCode}-C${nextNumber}`;
-
-      const payload = {
-        ...formData,
-        traineeName: trainee?.fullName || '',
-        courseName: course?.name || '',
-        serialNumber: serial,
-        certificateNumber: serial
-      };
-
       const res = await api.createCertificate(payload);
       if (res.success) {
-        showToast('تم إصدار الشهادة وتوثيقها بالباركود والـ QR بنجاح! 🎓', 'success');
+        showToast('تم إصدار وتوثيق شهادة الدورة بنجاح! 🎓✨', 'success');
         setIsAddModalOpen(false);
         loadData();
+        handlePrintCert(res.certificate || payload);
       }
     } catch (err: any) {
       showToast(err.message || 'فشل إصدار الشهادة', 'error');
@@ -450,21 +505,69 @@ export const CertificatesView: React.FC = () => {
 
   const handlePrintCert = (c: Certificate) => {
     const certTemplate = templates.find(t => t.id === c.templateId) || templates.find(t => t.isDefault) || templates?.[0];
-    const trainee = trainees.find(t => t.id === c.traineeId);
-    const course = courses.find(cr => cr.id === c.courseId);
+    const trainee = trainees.find(
+      t =>
+        t.id === c.traineeId ||
+        (c.traineeCode && t.code && String(t.code).toLowerCase() === String(c.traineeCode).toLowerCase()) ||
+        (c.traineeName && t.fullName && t.fullName.trim() === String(c.traineeName).trim())
+    );
+    const course = courses.find(cr => cr.id === (c.courseId || trainee?.courseId));
+    const studentGroup = ctxGroups.find((g: any) => g.id === trainee?.groupId);
+
+    const isEn = c.language === 'en';
+    const displayTrainee = isEn
+      ? (c.traineeNameEn || transliterateArabicToEnglish(String(c.traineeName || trainee?.fullName || '')))
+      : String(c.traineeName || trainee?.fullName || 'اسم المتدرب');
+    const displayCourse = isEn
+      ? (c.courseNameEn || translateCourseToEnglish(String(c.courseName || course?.name || '')))
+      : String(c.courseName || course?.name || 'اسم الدورة التدريبية');
+    const displayTrainer = isEn
+      ? (c.trainerNameEn || translateTrainerToEnglish(String(c.trainerName || 'المدرب المعتمد')))
+      : String(c.trainerName || 'المدرب المعتمد');
+    const displayDuration = isEn
+      ? (translateHoursToEnglish(String(c.durationText || '30 ساعة تدريبية')))
+      : String(c.durationText || '30 ساعة تدريبية معتمدة');
+    const displayGrade = isEn ? translateGradeToEnglish(String(c.grade || 'امتياز')) : String(c.grade || 'ممتاز');
+    const isCompletionTitle =
+      String(c.certificateTitle || '').includes('إتمام') ||
+      String((c as any).awardTitle || '').includes('إتمام') ||
+      (c as any).type === 'achievement';
+    const isDifferentCourse = Boolean(
+      (c as any).isDifferentCourse ||
+        (c as any).isCustomCourse ||
+        c.courseId === 'custom-course' ||
+        (trainee?.courseId && c.courseId && c.courseId !== trainee.courseId)
+    );
+    const displayGroupName = (isDifferentCourse || isCompletionTitle)
+      ? ''
+      : (studentGroup?.name || (c as any).groupName || trainee?.groupName || '');
+    const resolvedPhoto = getResolvedTraineePhoto(trainee) || trainee?.photoUrl || (c as any).traineePhoto || '';
 
     setPrintData({
-      title: `${c.certificateTitle || 'شهادة'} - ${c.traineeName || trainee?.fullName}`,
+      title: `${(isEn ? (c as any).certificateTitleEn : c.certificateTitle) || 'شهادة'} - ${displayTrainee}`,
       type: 'certificate',
       data: {
         certificate: c,
-        cert: c,
+        cert: {
+          ...c,
+          language: c.language || 'ar',
+          traineeNameEn: displayTrainee,
+          courseNameEn: displayCourse,
+          trainerNameEn: displayTrainer,
+          managerNameEn: (c as any).managerNameEn || 'Dr. M. Ramadan Bkeet',
+          durationText: displayDuration,
+          grade: displayGrade,
+          groupName: displayGroupName,
+          traineePhoto: resolvedPhoto,
+          isDifferentCourse
+        },
         template: certTemplate,
-        trainee: trainee || { fullName: c.traineeName },
-        course: course || { name: c.courseName },
-        traineeName: c.traineeName || trainee?.fullName,
-        courseName: c.courseName || course?.name,
-        grade: c.grade,
+        trainee: trainee ? { ...trainee, photoUrl: resolvedPhoto } : { fullName: displayTrainee, code: c.traineeCode, photoUrl: resolvedPhoto },
+        course: course || { name: displayCourse },
+        traineeName: displayTrainee,
+        courseName: displayCourse,
+        groupName: displayGroupName,
+        grade: displayGrade,
         serialNumber: c.serialNumber || c.certificateNumber,
         issueDate: c.issueDate,
         branchName: branches.find(b => b.id === c.branchId)?.name || 'مركز النجاح للتدريب والاستشارات'
@@ -472,55 +575,150 @@ export const CertificatesView: React.FC = () => {
     });
   };
 
-  const handlePreviewBeforeIssue = () => {
-    if (!formData.traineeId || !formData.courseId) {
-      showToast('يرجى تحديد المتدرب والدورة التدريبية للمعاينة', 'error');
+  const handleChangeCertTheme = async (cert: Certificate, newTheme: CertificateThemeId) => {
+    setCertificates(prev => prev.map(item => (item.id === cert.id ? { ...item, templateTheme: newTheme } : item)));
+    try {
+      await api.updateCertificate(cert.id, { templateTheme: newTheme });
+      const themeSpec = resolveLightCertificateTheme(newTheme);
+      showToast(`تم تحديث تصميم شهادة "${cert.traineeName}" إلى ${themeSpec.shortLabel} بنجاح ✨`, 'success');
+    } catch {
+      showToast('تم تطبيق التصميم محلياً، تعذر الحفظ على الخادم', 'warning');
+    }
+  };
+
+  const handleBatchPrintFiltered = () => {
+    if (filtered.length === 0) {
+      showToast('لا توجد شهادات مطابقة للطباعة حالياً', 'warning');
       return;
     }
+    const centerLogo = getEffectiveCenterLogo(settings?.logoUrl);
+    const htmlList = filtered.map((c) => {
+      const trainee = trainees.find(
+        t =>
+          t.id === c.traineeId ||
+          (c.traineeCode && t.code && String(t.code).toLowerCase() === String(c.traineeCode).toLowerCase()) ||
+          (c.traineeName && t.fullName && t.fullName.trim() === String(c.traineeName).trim())
+      );
+      const studentGroup = ctxGroups.find((g: any) => g.id === trainee?.groupId);
+      const isCompletionTitle = String(c.certificateTitle || '').includes('إتمام') || (c as any).type === 'achievement';
+      const isDiffCourse = Boolean((c as any).isDifferentCourse || (c as any).isCustomCourse || c.courseId === 'custom-course');
+      const groupName = (isCompletionTitle || isDiffCourse) ? '' : (studentGroup?.name || (c as any).groupName || '');
+      return buildA4CertificateStandaloneHtml({
+        id: c.id,
+        certificateTitle: c.certificateTitle,
+        type: (c as any).type,
+        traineeName: String(c.traineeName || trainee?.fullName || 'متدرب متميز'),
+        traineeCode: c.traineeCode || trainee?.code || '',
+        traineePhoto: getResolvedTraineePhoto(trainee) || trainee?.photoUrl || (c as any).traineePhoto || '',
+        courseName: String(c.courseName || 'الدورة التدريبية'),
+        groupName,
+        grade: String(c.grade || ''),
+        awardTitle: (c as any).awardTitle || String(c.grade || ''),
+        customPraise: (c as any).customPraise || (c as any).certificateText || '',
+        durationText: c.durationText,
+        lectureTitle: (c as any).lectureTitle,
+        issueDate: c.issueDate,
+        serialNumber: c.serialNumber || c.certificateNumber,
+        trainerName: c.trainerName,
+        managerName: c.managerName || settings?.managerName || 'د. محمد رمضان بخيت',
+        logoUrl: centerLogo,
+        signatureImageUrl: settings?.signatureImageUrl,
+        trainerSignatureUrl: settings?.trainerSignatureUrl,
+        templateTheme: (c as any).templateTheme || 'royal_gold',
+        pointsEarned: (c as any).pointsEarned,
+        starsCount: (c as any).starsCount
+      });
+    });
+    const ok = printBatchCertificatesAsA4Pdf(htmlList, `الشهادات_المعتمدة_${filtered.length}`);
+    if (ok) {
+      showToast(`تم تجهيز ملف PDF موحد لطباعة ${filtered.length} شهادة دفعة واحدة! 🖨️📄`, 'success');
+    }
+  };
 
-    const trainee = trainees.find(t => t.id === formData.traineeId);
-    const course = courses.find(cr => cr.id === formData.courseId);
-    const certTemplate = templates.find(t => t.id === formData.templateId) || templates.find(t => t.isDefault) || templates?.[0];
+  const handlePreviewBeforeIssue = () => {
+    let finalTraineeName = formData.isCustomTrainee ? formData.customTraineeName : '';
+    let finalTraineeNameEn = formData.isCustomTrainee ? formData.customTraineeNameEn : '';
+    let finalTraineeCode = formData.isCustomTrainee ? formData.customTraineeCode : '';
+    const registeredTrainee = !formData.isCustomTrainee
+      ? trainees.find(t => t.id === formData.traineeId)
+      : undefined;
 
-    const mockCert: Certificate = {
+    if (!formData.isCustomTrainee) {
+      finalTraineeName = registeredTrainee?.fullName || 'اسم المتدرب التجريبي';
+      finalTraineeNameEn = formData.traineeNameEn || registeredTrainee?.englishTraineeName || transliterateArabicToEnglish(finalTraineeName);
+      finalTraineeCode = registeredTrainee?.code || 'C001';
+    } else {
+      if (!finalTraineeName) finalTraineeName = 'أميرة أحمد';
+      if (!finalTraineeNameEn) finalTraineeNameEn = transliterateArabicToEnglish(finalTraineeName);
+      if (!finalTraineeCode) finalTraineeCode = 'TR101';
+    }
+
+    const finalCourseName = formData.customCourseName || courses.find(c => c.id === formData.courseId)?.name || 'دورة IC3 الدولية لإتقان الحاسب والإنترنت';
+    const finalCourseNameEn = formData.customCourseNameEn || translateCourseToEnglish(finalCourseName);
+    const finalTrainer = formData.trainerName || 'م. محمد نجيب';
+    const finalTrainerEn = formData.trainerNameEn || translateTrainerToEnglish(finalTrainer);
+    const finalDuration = formData.durationText || '30 ساعة تدريبية معتمدة';
+    const finalDurationEn = formData.durationTextEn || translateHoursToEnglish(finalDuration);
+
+    const isEn = formData.language === 'en';
+    const englishGrade = translateGradeToEnglish(formData.grade || 'امتياز مع مرتبة الشرف (A+)');
+    const isDifferentCourse = Boolean(
+      formData.isCustomCourse ||
+        !registeredTrainee ||
+        (registeredTrainee.courseId && formData.courseId && formData.courseId !== registeredTrainee.courseId)
+    );
+    const isCompletionTitle = (formData.certificateTitle || '').includes('إتمام');
+    const previewGroupName = (isDifferentCourse || formData.isCustomCourse || isCompletionTitle) ? '' : (registeredTrainee?.groupName || '');
+    const serial = 'CERT-PREVIEW-00000';
+
+    const mockCert: any = {
       id: 'preview-temp',
-      certificateNumber: 'CERT-PREVIEW-00000',
-      serialNumber: 'CERT-PREVIEW-00000',
-      traineeId: formData.traineeId,
-      traineeName: trainee?.fullName || 'اسم المتدرب التجريبي',
-      courseId: formData.courseId,
-      courseName: course?.name || 'اسم الدورة التدريبية التجريبية',
-      branchId: formData.branchId || trainee?.branchId || 'branch-1',
+      certificateNumber: serial,
+      serialNumber: serial,
+      traineeId: formData.traineeId || 'custom',
+      traineeName: isEn ? finalTraineeNameEn : finalTraineeName,
+      traineeNameEn: finalTraineeNameEn,
+      traineeCode: finalTraineeCode,
+      courseId: formData.isCustomCourse ? 'custom-course' : (formData.courseId || 'custom-course'),
+      courseName: isEn ? finalCourseNameEn : finalCourseName,
+      courseNameEn: finalCourseNameEn,
+      isCustomCourse: Boolean(formData.isCustomCourse),
+      isDifferentCourse,
+      groupName: previewGroupName,
+      branchId: formData.branchId || 'branch-1',
       issueDate: formData.issueDate || new Date().toISOString().split('T')[0],
-      grade: formData.grade || 'امتياز مع مرتبة الشرف (A+)',
-      durationText: formData.durationText || '30 ساعة تدريبية معتمدة',
-      qrPayload: JSON.stringify({
-        certificateNumber: 'CERT-PREVIEW-00000',
-        traineeName: trainee?.fullName || 'اسم المتدرب التجريبي',
-        courseName: course?.name || 'اسم الدورة التدريبية التجريبية',
-        issueDate: formData.issueDate || new Date().toISOString().split('T')[0],
-        center: 'مركز النجاح للتدريب والاستشارات'
-      }),
-      trainerName: formData.trainerName || 'المدرب المعتمد',
-      managerName: formData.managerName || 'د. محمد رمضان بخيت',
+      grade: isEn ? englishGrade : (formData.grade || 'امتياز مع مرتبة الشرف (A+)'),
+      awardTitle: isEn ? englishGrade : (formData.grade || 'امتياز مع مرتبة الشرف (A+)'),
+      awardTitleEn: englishGrade,
+      durationText: isEn ? finalDurationEn : finalDuration,
+      trainerName: isEn ? finalTrainerEn : finalTrainer,
+      trainerNameEn: finalTrainerEn,
+      managerName: isEn ? (formData.managerNameEn || 'Dr. M. Ramadan Bkeet') : (formData.managerName || 'د. محمد رمضان بخيت'),
+      managerNameEn: formData.managerNameEn || 'Dr. M. Ramadan Bkeet',
       templateId: formData.templateId || undefined,
-      certificateTitle: formData.certificateTitle || 'شهادة تقدير',
-      certificateTitleEn: formData.certificateTitleEn || 'Certificate of Appreciation',
-      traineeNameEn: formData.traineeNameEn || '',
-      language: formData.language || 'ar'
+      templateTheme: formData.templateTheme || 'royal_gold',
+      certificateTitle: formData.certificateTitle || 'شهادة إتمام دورة',
+      certificateTitleEn: formData.certificateTitleEn || 'Certificate of Course Completion',
+      language: formData.language || 'ar',
+      customPraise: isEn ? (formData.customPraiseEn || 'In recognition of successfully completing the program requirements with distinction.') : (formData.customPraise || 'تقديراً لاجتيازه متطلبات الدورة بنجاح وتفوق.'),
+      customPraiseEn: formData.customPraiseEn || 'In recognition of successfully completing the program requirements with distinction.',
+      certificateText: isEn ? (formData.customPraiseEn || 'In recognition of successfully completing the program requirements with distinction.') : (formData.customPraise || 'تقديراً لاجتيازه متطلبات الدورة بنجاح وتفوق.')
     };
 
+    const certTemplate = templates.find(t => t.id === formData.templateId) || templates.find(t => t.isDefault) || templates?.[0];
+
     setPrintData({
-      title: `معاينة شهادة - ${mockCert.traineeName}`,
+      title: `${isEn ? 'Certificate Preview' : 'معاينة شهادة'} - ${mockCert.traineeName}`,
       type: 'certificate',
       data: {
         certificate: mockCert,
         cert: mockCert,
         template: certTemplate,
-        trainee: trainee || { fullName: mockCert.traineeName },
-        course: course || { name: mockCert.courseName },
+        trainee: { fullName: mockCert.traineeName, code: mockCert.traineeCode, courseId: registeredTrainee?.courseId, photoUrl: registeredTrainee?.photoUrl, photo: (registeredTrainee as any)?.photo },
+        course: { name: mockCert.courseName },
         traineeName: mockCert.traineeName,
         courseName: mockCert.courseName,
+        groupName: previewGroupName,
         grade: mockCert.grade,
         serialNumber: mockCert.serialNumber,
         issueDate: mockCert.issueDate,
@@ -529,15 +727,26 @@ export const CertificatesView: React.FC = () => {
     });
   };
 
+  const resolveCertBranchId = (c: Certificate): string => {
+    if (c.branchId && c.branchId !== 'all') return c.branchId;
+    const tr = trainees.find(t => t.id === c.traineeId || (t.code && t.code === c.traineeCode));
+    if (tr?.branchId && tr.branchId !== 'all') return tr.branchId;
+    return 'branch-1';
+  };
+
   const filtered = certificates.filter(
     (c) => {
-      const matchBranch = certBranchFilter === 'all' || !c.branchId || c.branchId === certBranchFilter;
+      if (!c) return false;
+      const branchId = resolveCertBranchId(c);
+      const matchBranch = certBranchFilter === 'all' || branchId === certBranchFilter;
       const q = searchQuery.toLowerCase().trim();
       const matchQuery = !q ||
-        (c.traineeName || '').toLowerCase().includes(q) ||
-        (c.courseName || '').toLowerCase().includes(q) ||
-        (c.certificateTitle || '').toLowerCase().includes(q) ||
-        (c.serialNumber || c.certificateNumber || '').toLowerCase().includes(q);
+        String(c.traineeName || '').toLowerCase().includes(q) ||
+        String(c.traineeNameEn || '').toLowerCase().includes(q) ||
+        String(c.courseName || '').toLowerCase().includes(q) ||
+        String(c.courseNameEn || '').toLowerCase().includes(q) ||
+        String(c.certificateTitle || '').toLowerCase().includes(q) ||
+        String(c.serialNumber || c.certificateNumber || '').toLowerCase().includes(q);
       return matchBranch && matchQuery;
     }
   );
@@ -637,7 +846,7 @@ export const CertificatesView: React.FC = () => {
             >
               🏢 جميع الفروع ({certificates.length})
             </button>
-            {branches.map(b => (
+            {(branches || []).map(b => (
               <button
                 key={b.id}
                 onClick={() => setCertBranchFilter(b.id)}
@@ -647,12 +856,12 @@ export const CertificatesView: React.FC = () => {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                 }`}
               >
-                📍 {b.name} ({certificates.filter(c => c.branchId === b.id).length})
+                📍 {b.name} ({certificates.filter(c => resolveCertBranchId(c) === b.id).length})
               </button>
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="relative flex-1 sm:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
               <input
@@ -663,6 +872,17 @@ export const CertificatesView: React.FC = () => {
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
               />
             </div>
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={handleBatchPrintFiltered}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-200 text-white dark:text-slate-950 font-black text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                title="طباعة أو حفظ جميع الشهادات المعروضة في ملف PDF واحد"
+              >
+                <Printer className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />
+                <span>طباعة الكل (PDF) ({filtered.length})</span>
+              </button>
+            )}
             <span className="text-xs text-slate-500 dark:text-slate-400 font-mono font-bold whitespace-nowrap">
               {filtered.length} شهادة صادرة
             </span>
@@ -708,8 +928,18 @@ export const CertificatesView: React.FC = () => {
           ) : (
             filtered.map((cert) => {
               const tmpl = templates.find((t) => t.id === cert.templateId);
-              const isMedal = cert.type === 'excellence' || cert.certificateTitle?.includes('وسام') || cert.grade?.includes('وسام');
-              const isLectureCert = isMedal || cert.serialNumber?.includes('STAR') || cert.certificateNumber?.includes('STAR') || cert.grade?.includes('نجم') || cert.grade?.includes('نقطة');
+              const certTitleStr = String(cert.certificateTitle || '');
+              const certGradeStr = String(cert.grade || '');
+              const certSerialStr = String(cert.serialNumber || cert.certificateNumber || '');
+              const isMedal = cert.type === 'excellence' || certTitleStr.includes('وسام') || certGradeStr.includes('وسام');
+              const isLectureCert = isMedal || certSerialStr.includes('STAR') || certGradeStr.includes('نجم') || certGradeStr.includes('نقطة');
+              const certBranch = branches.find(b => b.id === resolveCertBranchId(cert))?.name || 'فرع النجاح';
+              const isEn = cert.language === 'en';
+              const displayTraineeName = isEn ? (cert.traineeNameEn || cert.traineeName) : cert.traineeName;
+              const displayCourseName = isEn ? (cert.courseNameEn || cert.courseName) : cert.courseName;
+              const currentThemeKey = ((cert as any).templateTheme && (cert as any).templateTheme in CERTIFICATE_LIGHT_THEMES)
+                ? (cert as any).templateTheme as CertificateThemeId
+                : 'royal_gold';
 
               return (
                 <div
@@ -717,10 +947,18 @@ export const CertificatesView: React.FC = () => {
                   className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs hover:shadow-md hover:border-amber-400 dark:hover:border-amber-500/50 transition-all flex flex-col justify-between group"
                 >
                   <div>
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-1 text-[11px] font-mono text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-0.5 rounded-lg border border-amber-300 dark:border-amber-500/20">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>{cert.serialNumber || cert.certificateNumber}</span>
+                    <div className="flex items-start justify-between gap-2 mb-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1 text-[11px] font-mono text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-0.5 rounded-lg border border-amber-300 dark:border-amber-500/20">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>{cert.serialNumber || cert.certificateNumber}</span>
+                        </div>
+                        <span className="text-[10px] px-2 py-0.5 rounded-lg font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          📍 {certBranch}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-lg font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                          {isEn ? '🇺🇸 English' : '🇸🇦 عربي'}
+                        </span>
                       </div>
                       <span className={`text-[10px] px-2 py-0.5 rounded-lg font-bold border ${
                         isMedal
@@ -733,8 +971,8 @@ export const CertificatesView: React.FC = () => {
                       </span>
                     </div>
 
-                    <h3 className="font-black text-base text-slate-900 dark:text-slate-100 mt-2">{cert.traineeName}</h3>
-                    <p className="text-xs text-amber-700 dark:text-amber-300 font-bold">{cert.courseName}</p>
+                    <h3 className="font-black text-base text-slate-900 dark:text-slate-100 mt-2">{displayTraineeName}</h3>
+                    <p className="text-xs text-amber-700 dark:text-amber-300 font-bold">{displayCourseName}</p>
 
                     <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-700/60 my-3">
                       <div className="flex items-center justify-between">
@@ -742,8 +980,23 @@ export const CertificatesView: React.FC = () => {
                         <span className="font-bold text-amber-700 dark:text-amber-300">{cert?.grade || 'امتياز'}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">النموذج المستخدم:</span>
-                        <span className="text-indigo-600 dark:text-indigo-300 font-semibold">{tmpl?.name || 'النموذج الملكي الذهبي'}</span>
+                        <span className="text-slate-500 dark:text-slate-400">الفرع المعتمد:</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300">{certBranch}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400 shrink-0">النموذج المستخدم:</span>
+                        <select
+                          value={currentThemeKey}
+                          onChange={(e) => handleChangeCertTheme(cert, e.target.value as CertificateThemeId)}
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 focus:outline-none focus:ring-1 focus:ring-amber-400 cursor-pointer"
+                          title="تحديث تصميم ونموذج هذه الشهادة فوراً"
+                        >
+                          {(Object.keys(CERTIFICATE_LIGHT_THEMES) as CertificateThemeId[]).map(tid => (
+                            <option key={tid} value={tid}>
+                              {CERTIFICATE_LIGHT_THEMES[tid].shortLabel}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500 dark:text-slate-400">تاريخ الإصدار:</span>
@@ -782,284 +1035,1010 @@ export const CertificatesView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Certificate Templates */}
+      {/* TAB 2: Certificate Templates & Modern A4 Design Gallery */}
       {activeTab === 'templates' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {templates.map((tmpl) => (
-            <div
-              key={tmpl.id}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs flex flex-col justify-between hover:border-indigo-400 dark:hover:border-indigo-500/50 transition-all relative overflow-hidden"
-            >
-              {tmpl.isDefault && (
-                <div className="absolute top-0 left-0 bg-amber-500 text-slate-950 text-[10px] font-black px-3 py-0.5 rounded-br-xl shadow-xs">
-                  النموذج الافتراضي ⭐
-                </div>
-              )}
-
+        <div className="space-y-6">
+          {/* Built-in Updated 9 A4 Landscape Designs Gallery */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <div className="flex items-center gap-2 mb-3 mt-1">
-                  <div
-                    className="w-4 h-4 rounded-full border border-white/40 shadow-xs"
-                    style={{ backgroundColor: tmpl.primaryColor || '#d97706' }}
-                  />
-                  <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">{tmpl.name}</h3>
-                </div>
-
-                <div className="p-4 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-center space-y-2 mb-4">
-                  <span className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 font-bold font-mono">
-                    {tmpl.theme}
-                  </span>
-                  <h4 className="font-bold text-xs text-slate-900 dark:text-slate-100">{tmpl.titleArabic}</h4>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">{tmpl.subTitleArabic}</p>
-                  <div className="flex justify-between items-center text-[9px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-700">
-                    <span>{tmpl.trainerTitle}: المعتمد</span>
-                    <span className="font-mono text-amber-600 dark:text-amber-400">{tmpl.sealText}</span>
-                    <span>{tmpl.managerTitle}: {tmpl.managerName}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">إطار {tmpl.borderStyle}</span>
-                <div className="flex gap-1.5 items-center">
-                  <button
-                    onClick={() => handleDeleteTemplate(tmpl.id)}
-                    className="text-[10px] bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white border border-rose-200 dark:border-rose-500/20 px-2 py-1 rounded-lg shadow-2xs transition-all duration-150 flex items-center gap-1 active:scale-95 cursor-pointer"
-                    title="حذف نموذج الشهادة"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>حذف</span>
-                  </button>
-                  {tmpl.isCustomVisual && (
-                    <button
-                      onClick={() => {
-                        setEditingTemplate(tmpl);
-                        setIsVisualBuilderOpen(true);
-                      }}
-                      className="text-[10px] bg-slate-200 dark:bg-slate-700 hover:bg-emerald-600 text-slate-800 dark:text-white px-2 py-1 rounded-lg shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <Palette className="w-3 h-3" />
-                      تعديل
-                    </button>
-                  )}
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
-                    {tmpl.showQrCode ? '✓ يدعم الـ QR' : ''}
-                  </span>
-                </div>
+                <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2">
+                  <Palette className="w-4 h-4 text-pink-500" />
+                  <span>النماذج والتصاميم الحديثة المعتمدة (A4 Landscape) — {Object.keys(CERTIFICATE_LIGHT_THEMES).length} نماذج</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  معاينة جميع تصاميم الشهادات المحدثة وإصدار أو تجربة أي نموذج فوراً بضغطة زر
+                </p>
               </div>
             </div>
-          ))}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(Object.values(CERTIFICATE_LIGHT_THEMES)).map((th) => (
+                <div
+                  key={th.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex flex-col justify-between gap-3 hover:border-amber-400 dark:hover:border-amber-500/60 transition-all shadow-2xs"
+                >
+                  {/* Miniature Certificate Visual Preview */}
+                  <div
+                    className="w-full aspect-[297/210] rounded-xl p-3 flex flex-col justify-between relative overflow-hidden shadow-xs"
+                    style={{
+                      background: th.paperGradient,
+                      border: `3px double ${th.outerBorder}`
+                    }}
+                  >
+                    <div
+                      className="w-full py-1.5 px-3 rounded-lg text-center flex items-center justify-between"
+                      style={{
+                        background: ['sapphire_banner', 'amethyst_creative', 'tech_grid', 'vip_navy_frame', 'crimson_medallion'].includes(th.layoutVariant)
+                          ? th.bannerBg
+                          : th.layoutVariant === 'rose_blossom'
+                          ? 'linear-gradient(90deg, #fff1f5, #fce7f3, #fff1f5)'
+                          : 'transparent',
+                        borderBottom: `1.5px solid ${th.innerBorder}`
+                      }}
+                    >
+                      <span className="text-xs font-black" style={{ color: th.rosetteColor }}>{th.cornerSymbol}</span>
+                      <span
+                        className="text-xs font-black truncate"
+                        style={{
+                          color: ['sapphire_banner', 'amethyst_creative', 'tech_grid', 'vip_navy_frame', 'crimson_medallion'].includes(th.layoutVariant)
+                            ? th.bannerText
+                            : th.titleText
+                        }}
+                      >
+                        شهادة شكر وتقدير
+                      </span>
+                      <span className="text-xs font-black" style={{ color: th.rosetteColor }}>{th.cornerSymbol}</span>
+                    </div>
+
+                    <div className="text-center space-y-1 my-auto">
+                      <div className="text-[10px] font-bold" style={{ color: th.introText }}>
+                        يمنحها مركز النجاح للمتدرب المتميز:
+                      </div>
+                      <div
+                        className="text-sm font-black inline-block px-4 pb-0.5"
+                        style={{ color: th.nameColor, borderBottom: `2px solid ${th.nameRule}` }}
+                      >
+                        الاسم الكامل للمتدرب
+                      </div>
+                      <div
+                        className="mx-auto w-fit px-3 py-0.5 text-[10px] font-black mt-1"
+                        style={{
+                          background: th.plaqueBg,
+                          border: `1px solid ${th.plaqueBorder}`,
+                          color: th.plaqueText,
+                          borderRadius: '999px'
+                        }}
+                      >
+                        {th.cornerSymbol} التميز والتفوق {th.cornerSymbol}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between pt-1.5 text-[9px] font-bold"
+                      style={{ borderTop: `1px solid ${th.footerBorder}`, color: th.footerLabel }}
+                    >
+                      <span>المدرب المشرف</span>
+                      <span>د. محمد رمضان بخيت</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-white">{th.name}</h4>
+                      <span
+                        className="w-4 h-4 rounded-full border border-white shadow-xs shrink-0"
+                        style={{ background: `linear-gradient(135deg, ${th.swatchPrimary}, ${th.swatchSecondary})` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{th.shortDesc}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sampleTrainee = trainees[0];
+                        const sampleCourse = courses[0];
+                        const mockPreviewCert: any = {
+                          id: 'preview-' + th.id,
+                          serialNumber: 'NAGAH-PREVIEW-01',
+                          certificateNumber: 'NAGAH-PREVIEW-01',
+                          traineeId: sampleTrainee?.id || 'sample',
+                          traineeName: sampleTrainee?.fullName || 'نموذج عرض الشهادة',
+                          traineeCode: sampleTrainee?.code || 'C001',
+                          courseId: sampleCourse?.id || 'course-1',
+                          courseName: sampleCourse?.name || 'تكنولوجيا المعلومات والحاسب الآلي',
+                          groupName: ctxGroups.find((g: any) => g.id === sampleTrainee?.groupId)?.name || '',
+                          issueDate: new Date().toISOString().split('T')[0],
+                          grade: 'المركز الأول والدرجة النهائية (100/100)',
+                          awardTitle: 'المركز الأول والدرجة النهائية 🏆',
+                          certificateTitle: 'شهادة شكر وتقدير',
+                          trainerName: 'المدرب المشرف',
+                          managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+                          templateTheme: th.id,
+                          type: 'appreciation',
+                          language: 'ar'
+                        };
+                        handlePrintCert(mockPreviewCert);
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-indigo-500" />
+                      <span>معاينة</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleOpenAdd();
+                        setFormData((prev: any) => ({ ...prev, templateTheme: th.id }));
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>إصدار شهادة</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Saved Custom & Legacy Templates List */}
+          {templates && templates.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="font-black text-sm text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                <LayoutTemplate className="w-4 h-4 text-indigo-500" />
+                <span>القوالب المحفوظة المخصصة ({templates.length})</span>
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {(templates || []).filter(Boolean).map((tmpl) => (
+                  <div
+                    key={tmpl.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs flex flex-col justify-between hover:border-indigo-400 dark:hover:border-indigo-500/50 transition-all relative overflow-hidden"
+                  >
+                    {tmpl.isDefault && (
+                      <div className="absolute top-0 left-0 bg-amber-500 text-slate-950 text-[10px] font-black px-3 py-0.5 rounded-br-xl shadow-xs">
+                        النموذج الافتراضي ⭐
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="flex items-center gap-2 mb-3 mt-1">
+                        <div
+                          className="w-4 h-4 rounded-full border border-white/40 shadow-xs"
+                          style={{ backgroundColor: tmpl.primaryColor || '#d97706' }}
+                        />
+                        <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">{tmpl.name}</h3>
+                      </div>
+
+                      <div className="p-4 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-center space-y-2 mb-4">
+                        <span className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 font-bold font-mono">
+                          {tmpl.theme}
+                        </span>
+                        <h4 className="font-bold text-xs text-slate-900 dark:text-slate-100">{tmpl.titleArabic}</h4>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">{tmpl.subTitleArabic}</p>
+                        <div className="flex justify-between items-center text-[9px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-700">
+                          <span>{tmpl.trainerTitle}: المعتمد</span>
+                          <span className="font-mono text-amber-600 dark:text-amber-400">{tmpl.sealText}</span>
+                          <span>{tmpl.managerTitle}: {tmpl.managerName}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">إطار {tmpl.borderStyle}</span>
+                      <div className="flex gap-1.5 items-center">
+                        <button
+                          onClick={() => handleDeleteTemplate(tmpl.id)}
+                          className="text-[10px] bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white border border-rose-200 dark:border-rose-500/20 px-2 py-1 rounded-lg shadow-2xs transition-all duration-150 flex items-center gap-1 active:scale-95 cursor-pointer"
+                          title="حذف نموذج الشهادة"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>حذف</span>
+                        </button>
+                        {tmpl.isCustomVisual && (
+                          <button
+                            onClick={() => {
+                              setEditingTemplate(tmpl);
+                              setIsVisualBuilderOpen(true);
+                            }}
+                            className="text-[10px] bg-slate-200 dark:bg-slate-700 hover:bg-emerald-600 text-slate-800 dark:text-white px-2 py-1 rounded-lg shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <Palette className="w-3 h-3" />
+                            تعديل
+                          </button>
+                        )}
+                        <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
+                          {tmpl.showQrCode ? '✓ يدعم الـ QR' : ''}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* MODAL: Issue Course Certificate */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-hidden">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100">
-            <div className="shrink-0 p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/90">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-amber-500" />
-                <h3 className="font-bold text-sm">إصدار وتوثيق شهادة دورة معتمدة</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-hidden" dir="rtl">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100">
+            {/* Header */}
+            <div className="shrink-0 p-4 sm:px-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-amber-500/10 via-slate-50 to-amber-500/10 dark:from-amber-500/5 dark:via-slate-900 dark:to-amber-500/5">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 font-black shadow-md shadow-amber-500/20">
+                  <Award className="w-5 h-5 text-slate-950" />
+                </div>
+                <div>
+                  <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                    إصدار وتوثيق شهادة دورة معتمدة 📜
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    إصدار شهادة لدورة حالية أو برنامج مخصص (مثل IC3، ICDL)، مع الترجمة التلقائية الفورية بالكامل
+                  </p>
+                </div>
               </div>
-              <button onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer">
+              <button
+                onClick={() => setIsAddModalOpen(false)}
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCertificate} className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-3 text-xs">
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الدورة التدريبية المجتازة *</label>
-                <select
-                  value={formData.courseId ?? ''}
-                  onChange={(e) => handleCourseChange(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                >
-                  {courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.hoursCount} ساعة)
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <form onSubmit={handleSaveCertificate} className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-5 text-xs">
+              {/* TOP BAR: Language Selector + Branch Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700/70">
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>لغة إصدار الشهادة (Language):</span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchLanguage('ar')}
+                      className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        formData.language !== 'en'
+                          ? 'bg-amber-500 text-slate-950 font-black shadow-sm ring-2 ring-amber-400/40'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <span>🇸🇦</span>
+                      <span>شهادة بالعربية</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchLanguage('en')}
+                      className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        formData.language === 'en'
+                          ? 'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-400/40'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <span>🇺🇸</span>
+                      <span>English Certificate</span>
+                    </button>
+                  </div>
+                </div>
 
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اختر المتدرب *</label>
-                <select
-                  value={formData.traineeId ?? ''}
-                  onChange={(e) => {
-                    const tid = e.target.value;
-                    const tr = trainees.find(t => t.id === tid);
-                    setFormData({
-                      ...formData,
-                      traineeId: tid,
-                      traineeNameEn: tr ? transliterateArabicToEnglish(tr.fullName) : ''
-                    });
-                  }}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                >
-                  {trainees
-                    .filter(t => !formData.courseId || t.courseId === formData.courseId || t.courseIds?.includes(formData.courseId))
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.fullName} ({t.code}) - {t.phone}
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
+                    الفرع المعتمد للإصدار والتوثيق *
+                  </label>
+                  <select
+                    value={formData.branchId || 'branch-1'}
+                    onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  >
+                    {(branches || []).map(b => (
+                      <option key={b.id} value={b.id}>
+                        📍 {b.name}
                       </option>
-                    ))
-                  }
-                  {trainees.filter(t => !formData.courseId || t.courseId === formData.courseId || t.courseIds?.includes(formData.courseId)).length === 0 && (
-                    <option value="">لا يوجد متدربين في هذه الدورة</option>
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">نموذج وتصميم الشهادة *</label>
-                <select
-                  value={formData.templateId ?? ''}
-                  onChange={(e) => setFormData({ ...formData, templateId: e.target.value })}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                >
-                  {templates.map((tmpl) => (
-                    <option key={tmpl.id} value={tmpl.id}>
-                      {tmpl.name} ({tmpl.theme})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">لغة الشهادة</label>
-                  <select
-                    value={formData.language ?? 'ar'}
-                    onChange={(e) => setFormData({ ...formData, language: e.target.value as any })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                  >
-                    <option value="ar">العربية (Arabic)</option>
-                    <option value="en">الإنجليزية (English)</option>
+                    ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">نوع ومسمى الشهادة</label>
-                  <select
-                    value={formData.certificateTitle ?? 'شهادة تقدير'}
-                    onChange={(e) => {
-                      const title = e.target.value;
-                      let titleEn = 'Certificate of Appreciation';
-                      if (title === 'وسام تميز') titleEn = 'Medal of Excellence';
-                      else if (title === 'شهادة إتمام دورة') titleEn = 'Certificate of Course Completion';
-                      else if (title === 'شهادة') titleEn = 'Certificate';
-                      setFormData({
-                        ...formData,
-                        certificateTitle: title,
-                        certificateTitleEn: titleEn
+              </div>
+
+              {/* SECTION 1: TRAINEE SELECTION / CUSTOM ENTRY */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <h4 className="font-black text-sm text-slate-900 dark:text-slate-100">بيانات المتدرب / الطالب</h4>
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev: any) => ({ ...prev, isCustomTrainee: false }))}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        !formData.isCustomTrainee
+                          ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      👥 اختيار طالب مسجل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev: any) => ({ ...prev, isCustomTrainee: true }))}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        formData.isCustomTrainee
+                          ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      ✍️ متدرب مخصص (غير مسجل)
+                    </button>
+                  </div>
+                </div>
+
+                {!formData.isCustomTrainee ? (
+                  <div className="space-y-3">
+                    {(() => {
+                      const q = traineeModalSearch.trim().toLowerCase();
+                      const filteredModalTrainees = (trainees || []).filter((t) => {
+                        if (!q) return true;
+                        return (
+                          (t.fullName || '').toLowerCase().includes(q) ||
+                          (t.code || '').toLowerCase().includes(q) ||
+                          (t.phone || '').toLowerCase().includes(q)
+                        );
                       });
-                    }}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                  >
-                    <option value="شهادة تقدير">شهادة تقدير (Appreciation)</option>
-                    <option value="وسام تميز">وسام تميز (Medal of Excellence)</option>
-                    <option value="شهادة إتمام دورة">شهادة إتمام دورة (Completion)</option>
-                    <option value="شهادة">شهادة (Certificate)</option>
-                  </select>
-                </div>
+                      const selectModalTrainee = (tid: string) => {
+                        const tr = trainees.find((t) => t.id === tid);
+                        const enName = tr?.englishTraineeName || (tr ? transliterateArabicToEnglish(tr.fullName) : '');
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          traineeId: tid,
+                          traineeNameEn: enName,
+                          customTraineeNameEn: enName
+                        }));
+                      };
+                      return (
+                        <div className="space-y-2">
+                          <label className="block text-slate-700 dark:text-slate-300 font-bold">
+                            ابحث بالاسم أو الكود أو اختر من قاعدة البيانات ({filteredModalTrainees.length} / {(trainees || []).length} متدرب) *
+                          </label>
+                          <div className="relative">
+                            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+                            <input
+                              type="text"
+                              value={traineeModalSearch}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setTraineeModalSearch(val);
+                                const lower = val.trim().toLowerCase();
+                                if (lower) {
+                                  const exactCodeMatch = (trainees || []).find(
+                                    (t) => (t.code || '').toLowerCase() === lower
+                                  );
+                                  if (exactCodeMatch) {
+                                    selectModalTrainee(exactCodeMatch.id);
+                                  } else {
+                                    const matches = (trainees || []).filter(
+                                      (t) =>
+                                        (t.fullName || '').toLowerCase().includes(lower) ||
+                                        (t.code || '').toLowerCase().includes(lower) ||
+                                        (t.phone || '').toLowerCase().includes(lower)
+                                    );
+                                    if (matches.length === 1) {
+                                      selectModalTrainee(matches[0].id);
+                                    }
+                                  }
+                                }
+                              }}
+                              placeholder="اكتب اسم الطالب أو كوده (مثال: أميرة أو C005) للبحث الفوري..."
+                              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-8 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                            />
+                            {traineeModalSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setTraineeModalSearch('')}
+                                className="absolute left-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                                title="مسح البحث"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          {traineeModalSearch.trim() && filteredModalTrainees.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1.5 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+                              {filteredModalTrainees.slice(0, 8).map((t) => {
+                                const isSel = formData.traineeId === t.id;
+                                return (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => selectModalTrainee(t.id)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                      isSel
+                                        ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
+                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                                    }`}
+                                  >
+                                    <span>{t.fullName}</span>
+                                    <span className="font-mono text-[10px] opacity-75">({t.code || '-'})</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <select
+                            value={formData.traineeId || ''}
+                            onChange={(e) => selectModalTrainee(e.target.value)}
+                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/20 font-medium"
+                          >
+                            <option value="">-- اختر المتدرب ({filteredModalTrainees.length}) --</option>
+                            {filteredModalTrainees.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.fullName} ({t.code || 'بدون كود'}) - {courses.find(c => c.id === t.courseId)?.name || 'دورة'}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">
+                          اسم المتدرب بالعربية:
+                        </label>
+                        <input
+                          type="text"
+                          readOnly
+                          value={trainees.find(t => t.id === formData.traineeId)?.fullName || 'يرجى اختيار متدرب'}
+                          className="w-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-slate-600 dark:text-slate-400 font-bold">
+                            اسم المتدرب بالإنجليزية:
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const tr = trainees.find(t => t.id === formData.traineeId);
+                              if (tr) {
+                                const en = transliterateArabicToEnglish(tr.fullName);
+                                setFormData((prev: any) => ({ ...prev, traineeNameEn: en, customTraineeNameEn: en }));
+                              }
+                            }}
+                            className="text-[10px] text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>تحديث الترجمة</span>
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={formData.traineeNameEn || ''}
+                          onChange={(e) => setFormData((prev: any) => ({ ...prev, traineeNameEn: e.target.value, customTraineeNameEn: e.target.value }))}
+                          placeholder="English Trainee Name"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300">
+                      💡 يمكنك هنا كتابة اسم أي متدرب (مثل طالبة قديمة كانت مسجلة منذ سنوات كـ <strong>أميرة أحمد</strong>) دون الحاجة لتسجيلها المسبق.
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                          اسم المتدرب بالعربية *
+                        </label>
+                        <input
+                          type="text"
+                          required={formData.isCustomTrainee}
+                          placeholder="مثال: أميرة أحمد محمود"
+                          value={formData.customTraineeName || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              customTraineeName: val,
+                              customTraineeNameEn: transliterateArabicToEnglish(val),
+                              traineeNameEn: transliterateArabicToEnglish(val)
+                            }));
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-slate-700 dark:text-slate-300 font-bold">
+                            الاسم بالإنجليزية (مترجم تلقائياً) *
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (formData.customTraineeName) {
+                                const en = transliterateArabicToEnglish(formData.customTraineeName);
+                                setFormData((prev: any) => ({ ...prev, customTraineeNameEn: en, traineeNameEn: en }));
+                              }
+                            }}
+                            className="text-[10px] text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>✨ ترجمة الاسم</span>
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          required={formData.isCustomTrainee}
+                          placeholder="e.g. Amira Ahmed Mahmoud"
+                          value={formData.customTraineeNameEn || ''}
+                          onChange={(e) => setFormData((prev: any) => ({ ...prev, customTraineeNameEn: e.target.value, traineeNameEn: e.target.value }))}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">
+                          كود المتدرب (اختياري)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="مثال: TR-2023"
+                          value={formData.customTraineeCode || ''}
+                          onChange={(e) => setFormData((prev: any) => ({ ...prev, customTraineeCode: e.target.value }))}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">
+                          رقم الهاتف (اختياري)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="01xxxxxxxxx"
+                          value={formData.customTraineePhone || ''}
+                          onChange={(e) => setFormData((prev: any) => ({ ...prev, customTraineePhone: e.target.value }))}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {formData.language === 'en' && (
-                <div className="grid grid-cols-2 gap-3 p-3 bg-indigo-50/50 dark:bg-indigo-950/20 rounded-2xl border border-indigo-100 dark:border-indigo-900/40">
+              {/* SECTION 2: COURSE SELECTION / CUSTOM COURSE */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                    <h4 className="font-black text-sm text-slate-900 dark:text-slate-100">الدورة التدريبية أو البرنامج</h4>
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev: any) => ({ ...prev, isCustomCourse: false }))}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        !formData.isCustomCourse
+                          ? 'bg-indigo-600 text-white font-black shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      📚 اختيار دورة حالية
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev: any) => ({ ...prev, isCustomCourse: true }))}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        formData.isCustomCourse
+                          ? 'bg-indigo-600 text-white font-black shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      ⚡ دورة / برنامج مخصص
+                    </button>
+                  </div>
+                </div>
+
+                {!formData.isCustomCourse ? (
                   <div>
-                    <label className="block text-indigo-900 dark:text-indigo-300 font-bold mb-1">اسم المتدرب بالإنجليزية *</label>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      اختر الدورة من الدورات النشطة *
+                    </label>
+                    <select
+                      value={formData.courseId ?? ''}
+                      onChange={(e) => handleCourseChange(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    >
+                      {(courses || []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.hoursCount || c.durationHours || 30} ساعة تدريبية)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-[11px] text-indigo-900 dark:text-indigo-300">
+                      💡 يمكنك كتابة أي برنامج تدريبي (مثل <strong>دورة IC3 الدولية لإتقان الحاسب والإنترنت</strong> أو <strong>ICDL</strong>) وسيقوم النظام بترجمته تلقائياً للإنجليزية!
+                    </div>
+
+                    {/* Quick Course Presets */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">برامج سريعة:</span>
+                      {[
+                        { ar: 'دورة IC3 الدولية لإتقان الحاسب والإنترنت', en: 'IC3 Internet and Computing Core Certification' },
+                        { ar: 'برنامج الرخصة الدولية لقيادة الحاسب ICDL', en: 'International Computer Driving Licence (ICDL)' },
+                        { ar: 'دورة تطوير تطبيقات الويب والبرمجة', en: 'Full-Stack Web Development Program' },
+                        { ar: 'دورة الذكاء الاصطناعي وتحليل البيانات', en: 'Artificial Intelligence & Data Analytics Course' },
+                        { ar: 'دورة التصميم الجرافيكي والمونتاج', en: 'Graphic Design & Digital Media Course' },
+                        { ar: 'مهارات الحاسب الآلي وتكنولوجيا المعلومات ICT', en: 'Information & Communications Technology (ICT)' }
+                      ].map((preset, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              customCourseName: preset.ar,
+                              customCourseNameEn: preset.en
+                            }));
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-slate-700 dark:text-slate-300 hover:text-amber-800 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        >
+                          + {preset.ar.split(' ')[1] || preset.ar.slice(0, 15)}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                          اسم الدورة / البرنامج بالعربية *
+                        </label>
+                        <input
+                          type="text"
+                          required={formData.isCustomCourse}
+                          placeholder="مثال: دورة IC3 الدولية لإتقان الحاسب والإنترنت"
+                          value={formData.customCourseName || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              customCourseName: val,
+                              customCourseNameEn: translateCourseToEnglish(val)
+                            }));
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-slate-700 dark:text-slate-300 font-bold">
+                            اسم الدورة بالإنجليزية (مترجم تلقائياً) *
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (formData.customCourseName) {
+                                setFormData((prev: any) => ({
+                                  ...prev,
+                                  customCourseNameEn: translateCourseToEnglish(prev.customCourseName)
+                                }));
+                              }
+                            }}
+                            className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>✨ ترجمة الدورة</span>
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          required={formData.isCustomCourse}
+                          placeholder="e.g. IC3 Internet and Computing Core Certification"
+                          value={formData.customCourseNameEn || ''}
+                          onChange={(e) => setFormData((prev: any) => ({ ...prev, customCourseNameEn: e.target.value }))}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 3: TRAINING HOURS & INSTRUCTOR / MANAGER DETAILS */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <h4 className="font-black text-sm text-slate-900 dark:text-slate-100">ساعات التدريب والاعتماد والمدرب المشرف</h4>
+                </div>
+
+                {/* Training Hours with Quick Chips */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-700 dark:text-slate-300">
+                      عدد ساعات التدريب المعتمدة:
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {[15, 20, 30, 45, 60, 120].map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          onClick={() => {
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              durationText: `${h} ساعة تدريبية معتمدة`,
+                              durationTextEn: `${h} Accredited Training Hours`
+                            }));
+                          }}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                            formData.durationText?.startsWith(String(h))
+                              ? 'bg-emerald-600 text-white font-black'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                          }`}
+                        >
+                          {h} س
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="مثال: 30 ساعة تدريبية معتمدة"
+                        value={formData.durationText || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev: any) => ({
+                            ...prev,
+                            durationText: val,
+                            durationTextEn: translateHoursToEnglish(val)
+                          }));
+                        }}
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="e.g. 30 Accredited Training Hours"
+                        value={formData.durationTextEn || ''}
+                        onChange={(e) => setFormData((prev: any) => ({ ...prev, durationTextEn: e.target.value }))}
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Trainer & Manager Names */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-slate-700 dark:text-slate-300 font-bold">
+                        اسم المدرب المشرف (عربي):
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (formData.trainerName) {
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              trainerNameEn: translateTrainerToEnglish(prev.trainerName)
+                            }));
+                          }
+                        }}
+                        className="text-[10px] text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        <span>ترجمة المدرب</span>
+                      </button>
+                    </div>
                     <input
                       type="text"
-                      required={formData.language === 'en'}
-                      value={formData.traineeNameEn ?? ''}
-                      onChange={(e) => setFormData({ ...formData, traineeNameEn: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                      placeholder="English Trainee Name"
+                      placeholder="مثال: م. محمد نجيب"
+                      value={formData.trainerName || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          trainerName: val,
+                          trainerNameEn: translateTrainerToEnglish(val)
+                        }));
+                      }}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      اسم المدرب بالإنجليزية:
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Eng. Mohamed Nagib"
+                      value={formData.trainerNameEn || ''}
+                      onChange={(e) => setFormData((prev: any) => ({ ...prev, trainerNameEn: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      مدير عام المركز (الاعتماد الرسمي):
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.managerName || 'د. محمد رمضان بخيت'}
+                      onChange={(e) => setFormData((prev: any) => ({ ...prev, managerName: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-indigo-900 dark:text-indigo-300 font-bold mb-1">مسمى الشهادة بالإنجليزية *</label>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      المدير بالإنجليزية:
+                    </label>
                     <input
                       type="text"
-                      required={formData.language === 'en'}
-                      value={formData.certificateTitleEn ?? ''}
+                      value={formData.managerNameEn || 'Dr. M. Ramadan Bkeet'}
+                      onChange={(e) => setFormData((prev: any) => ({ ...prev, managerNameEn: e.target.value }))}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 4: GRADE, DATE & CERTIFICATE TITLE */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  <h4 className="font-black text-sm text-slate-900 dark:text-slate-100">التقدير العام وتاريخ الإصدار ومسمى الشهادة</h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      التقدير العام *
+                    </label>
+                    <select
+                      value={formData.grade ?? ''}
+                      onChange={(e) => setFormData({ ...formData, grade: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                    >
+                      <option value="امتياز مع مرتبة الشرف (A+)">امتياز مع مرتبة الشرف (A+)</option>
+                      <option value="ممتاز (Excellent - A)">ممتاز (Excellent - A)</option>
+                      <option value="جيد جداً مرتفع (Very Good - B+)">جيد جداً مرتفع (Very Good - B+)</option>
+                      <option value="جيد جداً (Very Good - B)">جيد جداً (Very Good - B)</option>
+                      <option value="جيد (Good - C)">جيد (Good - C)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      مسمى الشهادة بالعربية:
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.certificateTitle || 'شهادة إتمام دورة'}
+                      onChange={(e) => setFormData({ ...formData, certificateTitle: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                      تاريخ التوثيق والإصدار:
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.issueDate ?? ''}
+                      onChange={(e) => setFormData({ ...formData, issueDate: e.target.value })}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none font-bold"
+                    />
+                  </div>
+                </div>
+
+                {formData.language === 'en' && (
+                  <div>
+                    <label className="block text-indigo-900 dark:text-indigo-300 font-bold mb-1">
+                      مسمى الشهادة بالإنجليزية (Title in English):
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.certificateTitleEn || 'Certificate of Course Completion'}
                       onChange={(e) => setFormData({ ...formData, certificateTitleEn: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                      placeholder="Certificate Title English"
+                      className="w-full bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold focus:outline-none"
                     />
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">التقدير العام</label>
-                  <select
-                    value={formData.grade ?? ''}
-                    onChange={(e) => setFormData({ ...formData, grade: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                  >
-                    <option value="امتياز مع مرتبة الشرف (A+)">امتياز مع مرتبة الشرف (A+)</option>
-                    <option value="ممتاز (Excellent - A)">ممتاز (Excellent - A)</option>
-                    <option value="جيد جداً مرتفع (Very Good - B+)">جيد جداً مرتفع (Very Good - B+)</option>
-                    <option value="جيد جداً (Very Good - B)">جيد جداً (Very Good - B)</option>
-                    <option value="جيد (Good - C)">جيد (Good - C)</option>
-                  </select>
+              {/* SECTION 5: DISTINCT THEME SELECTION */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <Palette className="w-4 h-4 text-amber-500" />
+                    <h4 className="font-black text-sm text-slate-900 dark:text-slate-100">
+                      قالب وتصميم الشهادة الرسمي
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-slate-500">اختر الطابع اللوني والزخرفي</span>
                 </div>
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">تاريخ التوثيق والإصدار</label>
-                  <input
-                    type="date"
-                    value={formData.issueDate ?? ''}
-                    onChange={(e) => setFormData({ ...formData, issueDate: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none"
-                  />
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+                  {Object.values(CERTIFICATE_LIGHT_THEMES).map((th) => {
+                    const isSelected = (formData.templateTheme || 'royal_gold') === th.id;
+                    return (
+                      <button
+                        key={th.id}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, templateTheme: th.id })}
+                        className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer flex flex-col items-center justify-between gap-1.5 ${
+                          isSelected
+                            ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/10 ring-2 ring-amber-400 shadow-sm'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100'
+                        }`}
+                      >
+                        <div
+                          className="w-7 h-7 rounded-full shadow-xs flex items-center justify-center border-2 border-white"
+                          style={{ backgroundColor: th.rosetteColor }}
+                        >
+                          {isSelected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                        </div>
+                        <span className="font-bold text-[11px] text-slate-900 dark:text-slate-100 leading-tight">
+                          {th.shortLabel}
+                        </span>
+                        <span className="text-[9px] text-slate-500 dark:text-slate-400 font-mono">
+                          {th.id.split('_')[0]}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اسم مدرب الدورة</label>
-                  <input
-                    type="text"
-                    value={formData.trainerName ?? ''}
-                    onChange={(e) => setFormData({ ...formData, trainerName: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اسم مدير عام المركز</label>
-                  <input
-                    type="text"
-                    value={formData.managerName ?? ''}
-                    onChange={(e) => setFormData({ ...formData, managerName: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+              {/* ACTION BUTTONS */}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs cursor-pointer"
+                  className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs cursor-pointer"
                 >
                   إلغاء
                 </button>
-                <button
-                  type="button"
-                  onClick={handlePreviewBeforeIssue}
-                  className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold rounded-xl text-xs flex items-center gap-1 transition-all cursor-pointer"
-                >
-                  <Eye className="w-4 h-4" />
-                  <span>معاينة ومراجعة</span>
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-md text-xs cursor-pointer"
-                >
-                  تأكيد وإصدار الشهادة
-                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePreviewBeforeIssue}
+                    className="px-4 py-2.5 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>معاينة ومراجعة فورية</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-105 text-slate-950 font-black rounded-xl shadow-md text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Award className="w-4 h-4 text-slate-950" />
+                    <span>تأكيد وتوثيق وإصدار الشهادة 🎓</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1115,6 +2094,7 @@ export const CertificatesView: React.FC = () => {
                     <option value="modern_tech">التقني الحديث (Modern Tech)</option>
                     <option value="royal_emerald">الأكاديمي الزمردي (Royal Emerald)</option>
                     <option value="diamond_blue">الماسي الأزرق (Diamond Blue)</option>
+                    <option value="rose_blossom">الوردي اللؤلؤي المزهر (Rose Pearl)</option>
                     <option value="custom_uploaded">قالب مخصص بخلفية (Custom)</option>
                   </select>
                 </div>

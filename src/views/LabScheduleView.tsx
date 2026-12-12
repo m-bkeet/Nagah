@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { LabScheduleSlot, Branch, Group, Trainer } from '../types';
 import { formatTimeAMPM, timeToMinutes } from '../utils/timeFormat';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 
 export const LabScheduleView: React.FC = () => {
   const [schedules, setSchedules] = useState<LabScheduleSlot[]>([]);
@@ -36,13 +37,14 @@ export const LabScheduleView: React.FC = () => {
   const fetchSchedules = async () => {
     setIsLoading(true);
     try {
+      const authHeaders = getStaffAuthHeaders(false);
       const [brRes, grpRes, trRes, crsRes, syncRes, trnRes] = await Promise.all([
-        fetch('/api/branches').catch(() => ({ json: () => [] })),
-        fetch('/api/groups').catch(() => ({ json: () => [] })),
-        fetch('/api/trainers').catch(() => ({ json: () => [] })),
-        fetch('/api/courses').catch(() => ({ json: () => [] })),
-        fetch('/api/system/google-drive-sync').catch(() => ({ json: () => ({}) })),
-        fetch('/api/trainees').catch(() => ({ json: () => [] }))
+        fetch('/api/branches', { headers: authHeaders }).catch(() => ({ json: () => [] })),
+        fetch('/api/groups', { headers: authHeaders }).catch(() => ({ json: () => [] })),
+        fetch('/api/trainers', { headers: authHeaders }).catch(() => ({ json: () => [] })),
+        fetch('/api/courses', { headers: authHeaders }).catch(() => ({ json: () => [] })),
+        fetch('/api/system/google-drive-sync', { headers: authHeaders }).catch(() => ({ json: () => ({}) })),
+        fetch('/api/trainees', { headers: authHeaders }).catch(() => ({ json: () => [] }))
       ]);
 
       const brData = await brRes.json();
@@ -111,7 +113,10 @@ export const LabScheduleView: React.FC = () => {
 
   const handleAutoGenerate = async () => {
     try {
-      const res = await fetch('/api/lab-schedules/auto-generate', { method: 'POST' });
+      const res = await fetch('/api/lab-schedules/auto-generate', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(false)
+      });
       const data = await res.json();
       if (data.success) {
         alert(data.message);
@@ -127,7 +132,7 @@ export const LabScheduleView: React.FC = () => {
     try {
       const res = await fetch('/api/lab-schedules', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           branchId: selectedBranchId !== 'all' ? selectedBranchId : (branches[0]?.id || 'branch-1'),
           groupName: newGroupname || 'مجموعة جديدة',
@@ -162,7 +167,10 @@ export const LabScheduleView: React.FC = () => {
   const handleDeleteSlot = async (id: string) => {
     if (!confirm('هل أنت متأكد من حذف هذا الموعد نهائياً من الجدول الزمني؟')) return;
     try {
-      const res = await fetch(`/api/lab-schedules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/lab-schedules/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getStaffAuthHeaders(false)
+      });
       const data = await res.json();
       if (data.success) {
         fetchSchedules();
@@ -177,7 +185,10 @@ export const LabScheduleView: React.FC = () => {
 
   const handleCloudSync = async () => {
     try {
-      const res = await fetch('/api/system/google-drive-sync', { method: 'POST' });
+      const res = await fetch('/api/system/google-drive-sync', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(false)
+      });
       const data = await res.json();
       if (data.success) {
         alert(data.message);
@@ -1004,9 +1015,9 @@ export const LabScheduleView: React.FC = () => {
                   scheduleDays: days.length ? days : editingGroup.scheduleDays
                 };
                 
-                const res = await fetch(`/api/groups/${editingGroup.id}`, {
+                const res = await fetch(`/api/groups/${encodeURIComponent(editingGroup.id)}`, {
                   method: 'PUT',
-                  headers: { 'Content-Type': 'application/json' },
+                  headers: getStaffAuthHeaders(true),
                   body: JSON.stringify(updated)
                 });
                 

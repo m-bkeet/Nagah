@@ -114,11 +114,11 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Lightweight zero-quota in-memory pulse: every 4s while locked so unlock is instant, 30s otherwise
+    // Lightweight zero-quota in-memory pulse: every 6s while locked so unlock is responsive, 35s otherwise
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchKioskPulse();
-    }, isLabLocked ? 4000 : 30000);
+    }, isLabLocked ? 6000 : 35000);
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {

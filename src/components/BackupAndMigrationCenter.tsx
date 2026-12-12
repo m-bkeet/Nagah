@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
+import { readExcelFileSheets } from '../utils/excelHelper';
 import {
   Database,
   Download,
@@ -291,22 +291,19 @@ export const BackupAndMigrationCenter: React.FC = () => {
     setIsParsingImport(true);
 
     const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls') || file.type.includes('sheet') || file.type.includes('excel');
-    const reader = new FileReader();
 
-    reader.onload = async (event) => {
+    const processParsedFile = async () => {
       try {
         let json: any = {};
         if (isExcel) {
-          const data = new Uint8Array(event.target?.result as ArrayBuffer);
-          const workbook = XLSX.read(data, { type: 'array' });
+          const { sheetNames, sheets } = await readExcelFileSheets(file, '');
           const backupObj: Record<string, any> = {
             version: 'V7.0-EXCEL-IMPORT',
             exportedAt: new Date().toISOString()
           };
 
-          workbook.SheetNames.forEach(sheetName => {
-            const worksheet = workbook.Sheets[sheetName];
-            const jsonRows = XLSX.utils.sheet_to_json(worksheet);
+          sheetNames.forEach(sheetName => {
+            const jsonRows = sheets[sheetName] || [];
             const lowerName = sheetName.toLowerCase();
 
             if (lowerName.includes('الطلاب') || lowerName.includes('student') || lowerName.includes('trainee')) {
@@ -345,7 +342,7 @@ export const BackupAndMigrationCenter: React.FC = () => {
           });
           json = backupObj;
         } else {
-          const text = event.target?.result as string;
+          const text = await file.text();
           if (!text || text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) {
             throw new Error('الملف المختار غير صالح (يبدو أنه ملف صفحة ويب HTML وليس ملف JSON للنسخ الاحتياطي).');
           }
@@ -371,11 +368,7 @@ export const BackupAndMigrationCenter: React.FC = () => {
       }
     };
 
-    if (isExcel) {
-      reader.readAsArrayBuffer(file);
-    } else {
-      reader.readAsText(file);
-    }
+    void processParsedFile();
   };
 
   // 5. Execute Import

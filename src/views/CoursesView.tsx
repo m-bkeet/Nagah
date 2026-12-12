@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 import { cloudDb } from '../services/cloudDatabase';
 import {
   BookOpen,
@@ -247,7 +248,7 @@ export const CoursesView: React.FC = () => {
     try {
       const response = await fetch('/api/gemini/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           prompt: `أنت خبير إعداد المناهج والخطط الدراسية في مركز النجاح للتدريب. صمم منهجاً تفصيلياً احترافياً مقسماً على ${course.lecturesCount || 10} محاضرات لمادة/دورة: "${course.name}" (التصنيف: ${course.category}، الصف: ${course.grade || 'عام'}).
 

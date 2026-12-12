@@ -7,9 +7,10 @@ import {
   TrainerRepo,
   AttendanceRepo,
   ExamRepo,
+  PaymentRepo,
   SettingRepo
 } from '../data/index.ts';
-import { syncAttendanceDeltaToFirestore } from '../firestoreStorage';
+import { syncAttendanceDeltaToFirestore, allocateNextTraineeCode } from '../firestoreStorage';
 import {
   signSessionToken,
   isTraineeOwnedByTrainer,
@@ -17,6 +18,7 @@ import {
   requirePortalOrStaff,
   sanitizeTraineeDTO
 } from '../securityMiddleware';
+import { resolvePaymentNextDueDate } from '../utils/monthDueDate';
 
 export interface TrainerPortalRouterDeps {
   portalAuthRateLimiter: express.RequestHandler;
@@ -42,6 +44,40 @@ function normalizeTrainerDigits(v: string): string {
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[\s\-+]/g, '')
     .trim();
+}
+
+function buildTrainerFeeSnapshot(trainee: any, allCourses: any[]) {
+  const course = (allCourses || []).find(
+    (c: any) => c.id === trainee.courseId || (trainee.courseName && c.name === trainee.courseName)
+  );
+  const feeAmount = Number(trainee.feeAmount || course?.price || course?.feeAmount || 200);
+  const discountAmount = Number(trainee.discountAmount || 0);
+  const isExempt = Boolean(trainee.isExempt);
+  const netAmount = isExempt ? 0 : Math.max(0, Number(trainee.netAmount ?? (feeAmount - discountAmount)));
+  const paidAmount = Number(trainee.paidAmount || 0);
+  const remainingAmount = isExempt ? 0 : Math.max(0, Number(trainee.remainingAmount ?? (netAmount - paidAmount)));
+  return {
+    feeAmount,
+    discountAmount,
+    netAmount,
+    paidAmount,
+    remainingAmount,
+    isExempt,
+    paidMonths: Array.isArray(trainee.paidMonths) ? trainee.paidMonths : [],
+    lastPaymentDate: trainee.lastPaymentDate || '',
+    lastReceiptNumber: trainee.lastReceiptNumber || '',
+    nextPaymentDueDate: trainee.nextPaymentDueDate || ''
+  };
+}
+
+function isPaymentCollectedByTrainer(p: any, trainerId: string): boolean {
+  if (!p || !trainerId) return false;
+  if (p.status === 'rejected') return false;
+  return (
+    p.collectedByTrainerId === trainerId ||
+    p.receivedByUserId === trainerId ||
+    (p.collectedVia === 'trainer_portal' && p.trainerId === trainerId)
+  );
 }
 
 export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): express.Router {
@@ -218,12 +254,13 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         return res.status(404).json({ success: false, error: 'المدرب غير موجود بالنظام' });
       }
 
-      const [allGroups, allCourses, allTrainees, allAttendance, allExams, settingsObj] = await Promise.all([
+      const [allGroups, allCourses, allTrainees, allAttendance, allExams, allPayments, settingsObj] = await Promise.all([
         GroupRepo.getAll().catch(() => []),
         CourseRepo.getAll().catch(() => []),
         TraineeRepo.getAll().catch(() => []),
         AttendanceRepo.getAll().catch(() => []),
         ExamRepo.getAll().catch(() => []),
+        PaymentRepo.getAll().catch(() => []),
         SettingRepo.get().catch(() => ({}))
       ]);
 
@@ -279,20 +316,36 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         m.recipientId === trainer.id
       );
 
+      const safeSettings: any = { ...(settingsObj || {}) };
+      delete safeSettings.adminPasscode;
+      delete safeSettings.trainerPasscode;
+      delete safeSettings.vercelApiToken;
+      delete safeSettings.serviceAccountJson;
+
       const safeTrainer = stripTrainerSecrets(trainer);
+      const trainerCollectedPayments = (allPayments || [])
+        .filter((p: any) => isPaymentCollectedByTrainer(p, trainer.id))
+        .sort((a: any, b: any) =>
+          String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))
+        );
+
       res.json({
         success: true,
         trainer: { ...safeTrainer, mustChangePassword: !safeTrainer.hasPassword },
         groups: trainerGroups,
         courses: trainerCourses,
-        trainees: trainerTrainees.map(t => sanitizeTraineeDTO(t, 'trainer')),
+        trainees: trainerTrainees.map(t => ({
+          ...sanitizeTraineeDTO(t, 'trainer'),
+          ...buildTrainerFeeSnapshot(t, allCourses)
+        })),
         attendance: trainerAttendance,
         homeworkSubmissions: trainerHomeworks,
         exams: trainerExams,
         examResults: trainerExamResults,
         portalMessages: trainerMessages,
+        collectedPayments: trainerCollectedPayments,
         settlements: [],
-        settings: settingsObj || {}
+        settings: safeSettings
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -614,6 +667,463 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  // Add Student Assigned to Trainer & Existing Group (Auto-generates official student code)
+  router.post('/trainer-portal/add-student', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+    try {
+      const {
+        trainerId,
+        fullName,
+        phone,
+        parentPhone,
+        groupId,
+        grade,
+        gender,
+        notes
+      } = req.body || {};
+
+      if (!trainerId || !fullName || !String(fullName).trim() || !groupId) {
+        return res.status(400).json({
+          success: false,
+          error: 'يرجى إدخال اسم الطالب بالكامل واختيار المجموعة المخصصة'
+        });
+      }
+
+      const data = db.getData();
+      const trainer = (data.trainers || []).find((t: any) => t.id === trainerId);
+      if (!trainer) {
+        return res.status(404).json({ success: false, error: 'بيانات المدرب غير موجودة' });
+      }
+
+      const targetGroup = (data.groups || []).find((g: any) => g.id === groupId);
+      if (!targetGroup || !isGroupOwnedByTrainer(trainer.id, targetGroup, data.courses)) {
+        return res.status(403).json({
+          success: false,
+          error: 'لا يمكنك إضافة طلاب إلا داخل المجموعات المخصصة لك فقط'
+        });
+      }
+
+      const targetCourse = (data.courses || []).find((c: any) => c.id === targetGroup.courseId);
+      const effectiveBranchId = targetGroup.branchId || targetCourse?.branchId || trainer.branchId || 'b1';
+
+      const cleanPhone = phone ? normalizeTrainerDigits(String(phone)) : '';
+      const cleanParentPhone = parentPhone ? normalizeTrainerDigits(String(parentPhone)) : '';
+      const cleanName = String(fullName).trim();
+
+      const duplicate = (data.trainees || []).find((t: any) =>
+        t.groupId === targetGroup.id &&
+        String(t.fullName || '').trim() === cleanName &&
+        (!cleanPhone || normalizeTrainerDigits(String(t.phone || '')) === cleanPhone)
+      );
+      if (duplicate) {
+        return res.status(409).json({
+          success: false,
+          error: `الطالب "${cleanName}" مسجل بالفعل في هذه المجموعة بكود (${duplicate.code || '-'})`
+        });
+      }
+
+      let prefix = 'A';
+      try {
+        prefix = db.getPrefixForGradeOrCourse(
+          targetCourse?.grade || grade || targetCourse?.name || targetGroup.name || ''
+        );
+      } catch {}
+      prefix = (prefix || 'A').toUpperCase();
+
+      const freedList = (data as any).freedTraineeCodes || [];
+      const generatedCode = await allocateNextTraineeCode(
+        prefix,
+        data.trainees || [],
+        targetGroup.id,
+        freedList
+      );
+
+      if (Array.isArray((data as any).freedTraineeCodes)) {
+        (data as any).freedTraineeCodes = (data as any).freedTraineeCodes.filter(
+          (f: any) => f && f.code && String(f.code).toUpperCase() !== String(generatedCode).toUpperCase()
+        );
+      }
+
+      const newId = 'trn-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+      const nowIso = new Date().toISOString();
+      const newTrainee: any = {
+        id: newId,
+        code: generatedCode,
+        fullName: cleanName,
+        name: cleanName,
+        phone: cleanPhone || cleanParentPhone || '',
+        parentPhone: cleanParentPhone || cleanPhone || '',
+        branchId: effectiveBranchId,
+        courseId: targetGroup.courseId || '',
+        courseName: targetCourse?.name || '',
+        groupId: targetGroup.id,
+        groupName: targetGroup.name,
+        trainerId: trainer.id,
+        trainerName: trainer.name,
+        addedByTrainerId: trainer.id,
+        addedByTrainerName: trainer.name,
+        grade: grade || targetGroup.grade || '',
+        gender: gender || 'male',
+        notes: notes ? String(notes).trim() : '',
+        status: 'active',
+        totalPoints: 0,
+        points: 0,
+        joinDate: nowIso.split('T')[0],
+        registrationDate: nowIso.split('T')[0],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+
+      await TraineeRepo.create(newId, newTrainee);
+
+      const existingIds = Array.isArray((targetGroup as any).traineeIds) ? [...(targetGroup as any).traineeIds] : [];
+      if (!existingIds.includes(newId)) {
+        existingIds.push(newId);
+        await GroupRepo.update(targetGroup.id, { traineeIds: existingIds } as any);
+      }
+
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
+        id: 'notif-tr-add-st-' + Date.now(),
+        type: 'system',
+        title: `👤 أضاف المدرب ${trainer.name} طالباً جديداً`,
+        message: `تم تسجيل الطالب "${cleanName}" بكود (${generatedCode}) في مجموعة "${targetGroup.name}" وتثبيته ضمن طلاب المدرب.`,
+        linkView: 'trainees',
+        createdAt: nowIso,
+        read: false,
+        metadata: { traineeId: newId, traineeCode: generatedCode, groupId: targetGroup.id, trainerId: trainer.id }
+      });
+
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(['trainees', 'groups'], true);
+
+      res.json({
+        success: true,
+        trainee: sanitizeTraineeDTO(newTrainee, 'trainer'),
+        code: generatedCode,
+        message: `تم تسجيل الطالب "${cleanName}" وإصدار كوده (${generatedCode}) بنجاح!`
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Update Group Academic Calendar Overrides (Scoped strictly to Trainer's Assigned Groups)
+  router.post('/trainer-portal/update-group-schedule', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+    try {
+      const { trainerId, groupId, monthlyScheduleOverrides } = req.body || {};
+      if (!trainerId || !groupId || !monthlyScheduleOverrides) {
+        return res.status(400).json({ success: false, error: 'بيانات الجدول أو المجموعة غير مكتملة' });
+      }
+      const data = db.getData();
+      const targetGroup = (data.groups || []).find((g: any) => g.id === groupId);
+      if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
+        return res.status(403).json({ success: false, error: 'غير مصرح لك بتعديل جدول هذه المجموعة' });
+      }
+      const updated = await GroupRepo.update(groupId, { monthlyScheduleOverrides });
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(['groups'], true);
+      res.json({ success: true, group: updated });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Collect Subscription from Trainer's Own Student & Issue Official Receipt
+  router.post(
+    '/trainer-portal/collect-subscription',
+    requirePortalOrStaff('trainer', req => req.body?.trainerId),
+    async (req: Request, res: Response) => {
+      try {
+        const {
+          trainerId,
+          traineeId,
+          amount,
+          paymentMethod,
+          targetMonth,
+          notes,
+          nextDueDate
+        } = req.body || {};
+
+        const payAmount = Number(amount);
+        if (!trainerId || !traineeId || !Number.isFinite(payAmount) || payAmount <= 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'بيانات المدرب والطالب والمبلغ (أكبر من صفر) مطلوبة لتسجيل التحصيل'
+          });
+        }
+
+        const data = db.getData();
+        const trainer = await TrainerRepo.getById(trainerId);
+        if (!trainer) {
+          return res.status(404).json({ success: false, error: 'بيانات المدرب غير موجودة' });
+        }
+
+        const trainee = await TraineeRepo.getById(traineeId);
+        if (!trainee) {
+          return res.status(404).json({ success: false, error: 'بيانات الطالب غير موجودة' });
+        }
+
+        if (!isTraineeOwnedByTrainer(trainer.id, trainee, data.groups || [])) {
+          return res.status(403).json({
+            success: false,
+            error: 'غير مصرح للمدرب بتحصيل اشتراك من طالب غير مسجل ضمن مجموعاته'
+          });
+        }
+
+        const allowedMethods = ['cash', 'vodafone_cash', 'instapay', 'bank_transfer', 'visa'];
+        const cleanMethod = allowedMethods.includes(String(paymentMethod || 'cash'))
+          ? String(paymentMethod || 'cash')
+          : 'cash';
+
+        const group = trainee.groupId ? await GroupRepo.getById(trainee.groupId).catch(() => null) : null;
+        const allCourses = await CourseRepo.getAll().catch(() => data.courses || []);
+        const course = allCourses.find(
+          (c: any) => c.id === (trainee.courseId || group?.courseId) || (trainee.courseName && c.name === trainee.courseName)
+        );
+
+        let receiptNumber = `TR${Date.now().toString().slice(-7)}`;
+        try {
+          const studentPayments = await PaymentRepo.getByTraineeId(trainee.id);
+          const nextNum = studentPayments.length + 1;
+          if (group?.code && trainee.code) {
+            const cleanGroupCode = String(group.code).replace(/-/g, '');
+            const cleanTraineeCode = String(trainee.code).replace(/-/g, '');
+            receiptNumber = `REC${cleanGroupCode}${cleanTraineeCode}${nextNum}`;
+          } else if (trainee.code) {
+            const cleanTraineeCode = String(trainee.code).replace(/-/g, '');
+            receiptNumber = `RECTR${cleanTraineeCode}${nextNum}`;
+          }
+        } catch {}
+
+        const now = new Date();
+        const currentDateStr = now.toISOString().split('T')[0];
+        const currentTimeStr = now.toLocaleTimeString('ar-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true
+        });
+
+        const defaultArabicMonth = now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+        const currentTargetMonth = String(targetMonth || defaultArabicMonth).trim();
+        const calculatedNextDueDate = resolvePaymentNextDueDate(
+          currentTargetMonth,
+          [currentTargetMonth],
+          nextDueDate,
+          now
+        );
+
+        const isStudentExempt = Boolean(trainee.isExempt);
+        const currentFee = isStudentExempt ? 0 : Number(trainee.netAmount || trainee.feeAmount || course?.price || course?.feeAmount || payAmount);
+        const newPaid = Number(trainee.paidAmount || 0) + payAmount;
+        const newRemaining = isStudentExempt ? 0 : Math.max(0, currentFee - newPaid);
+
+        const payment: any = {
+          id: 'pay-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
+          receiptNumber,
+          date: currentDateStr,
+          time: currentTimeStr,
+          traineeId: trainee.id,
+          traineeName: trainee.fullName,
+          traineeCode: trainee.code,
+          trainerId: trainer.id,
+          trainerName: trainer.name,
+          trainerCode: trainer.code,
+          courseId: trainee.courseId || group?.courseId || '',
+          courseName: course?.name || trainee.courseName || 'دورة تدريبية',
+          branchId: trainee.branchId || group?.branchId || trainer.branchId || 'branch-1',
+          groupName: group?.name || trainee.groupName || '',
+          groupId: trainee.groupId || group?.id || '',
+          amount: payAmount,
+          paymentMethod: cleanMethod,
+          receivedByUserId: trainer.id,
+          receivedByUserName: `تحصيل المدرب: ${trainer.name}`,
+          collectedVia: 'trainer_portal',
+          collectedByTrainerId: trainer.id,
+          collectedByTrainerName: trainer.name,
+          targetMonth: currentTargetMonth,
+          parentPhone: trainee.parentPhone || trainee.phone || '',
+          traineePhone: trainee.phone || '',
+          previousDebt: newRemaining,
+          discountAmount: Number(trainee.discountAmount || 0),
+          isExempt: isStudentExempt,
+          nextDueDate: calculatedNextDueDate,
+          paidMonths: [currentTargetMonth],
+          notes: notes ? String(notes).trim() : `تحصيل اشتراك ${currentTargetMonth} عبر بوابة المدرب`,
+          createdAt: now.toISOString(),
+          status: 'approved',
+          gdriveSyncStatus: 'synced'
+        };
+
+        await PaymentRepo.create(payment.id, payment);
+
+        const existingMonths = Array.isArray(trainee.paidMonths) ? trainee.paidMonths : [];
+        const updatedPaidMonths = Array.from(new Set([...existingMonths, currentTargetMonth]));
+        const traineeUpdates: any = {
+          paidAmount: newPaid,
+          remainingAmount: newRemaining,
+          nextPaymentDueDate: calculatedNextDueDate,
+          lastPaymentDate: currentDateStr,
+          lastReceiptNumber: receiptNumber,
+          paidMonths: updatedPaidMonths
+        };
+        if (!trainee.feeAmount && course?.feeAmount) {
+          traineeUpdates.feeAmount = Number(course.feeAmount);
+        }
+
+        const updatedTrainee = await TraineeRepo.update(trainee.id, traineeUpdates);
+
+        if (!Array.isArray(data.notifications)) data.notifications = [];
+        data.notifications.unshift({
+          id: 'notif-tr-pay-' + Date.now(),
+          type: 'system',
+          title: `💰 تحصيل اشتراك جديد عبر بوابة المدرب (${trainer.name})`,
+          message: `قام المدرب ${trainer.name} بتحصيل مبلغ ${payAmount} ج.م من الطالب "${trainee.fullName}" (${trainee.code || '-'}) عن ${currentTargetMonth} - إيصال رقم (${receiptNumber}).`,
+          linkView: 'finance',
+          createdAt: now.toISOString(),
+          read: false,
+          metadata: {
+            paymentId: payment.id,
+            receiptNumber,
+            traineeId: trainee.id,
+            trainerId: trainer.id,
+            amount: payAmount
+          }
+        });
+
+        await db.saveLocalOnly();
+
+        db.logAudit({
+          userId: trainer.id,
+          userName: `المدرب: ${trainer.name}`,
+          action: 'تحصيل اشتراك طالب وإصدار إيصال (بوابة المدرب)',
+          entity: 'الخزينة',
+          entityId: payment.id,
+          branchId: payment.branchId,
+          details: `حصل المدرب ${trainer.name} مبلغ ${payAmount} ج.م من الطالب ${trainee.fullName} (${trainee.code}) عن ${currentTargetMonth} بسند ${receiptNumber}`
+        });
+
+        res.json({
+          success: true,
+          payment,
+          trainee: {
+            ...sanitizeTraineeDTO(updatedTrainee || { ...trainee, ...traineeUpdates }, 'trainer'),
+            ...buildTrainerFeeSnapshot(updatedTrainee || { ...trainee, ...traineeUpdates }, allCourses)
+          },
+          message: `تم تسجيل تحصيل ${payAmount} ج.م وإصدار الإيصال رقم (${receiptNumber}) بنجاح ✅`
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  // Trainer Collection Report Endpoint (Today / Yesterday / Week / Month / Custom Date Range)
+  router.get(
+    '/trainer-portal/collections-report/:trainerId',
+    requirePortalOrStaff('trainer', req => req.params.trainerId),
+    async (req: Request, res: Response) => {
+      try {
+        const { trainerId } = req.params;
+        const trainers = await TrainerRepo.getAll();
+        const trainer = trainers.find(
+          (t: any) => t.id === trainerId || (t.code && t.code.toLowerCase() === trainerId.toLowerCase())
+        );
+        if (!trainer) {
+          return res.status(404).json({ success: false, error: 'المدرب غير موجود' });
+        }
+
+        const period = String(req.query.period || 'today');
+        const groupId = String(req.query.groupId || 'all');
+        const paymentMethod = String(req.query.paymentMethod || 'all');
+        let fromDate = String(req.query.fromDate || '');
+        let toDate = String(req.query.toDate || '');
+
+        const today = new Date();
+        const todayStr = today.toISOString().split('T')[0];
+
+        if (period === 'today') {
+          fromDate = todayStr;
+          toDate = todayStr;
+        } else if (period === 'yesterday') {
+          const y = new Date(today);
+          y.setDate(y.getDate() - 1);
+          fromDate = y.toISOString().split('T')[0];
+          toDate = fromDate;
+        } else if (period === 'week') {
+          const w = new Date(today);
+          w.setDate(w.getDate() - 6);
+          fromDate = w.toISOString().split('T')[0];
+          toDate = todayStr;
+        } else if (period === 'month') {
+          fromDate = todayStr.slice(0, 7) + '-01';
+          toDate = todayStr;
+        } else if (period === 'all') {
+          fromDate = '';
+          toDate = '';
+        }
+
+        const allPayments = await PaymentRepo.getAll().catch(() => []);
+        let filtered = (allPayments || []).filter((p: any) => isPaymentCollectedByTrainer(p, trainer.id));
+
+        if (fromDate) filtered = filtered.filter((p: any) => String(p.date || '') >= fromDate);
+        if (toDate) filtered = filtered.filter((p: any) => String(p.date || '') <= toDate);
+        if (groupId && groupId !== 'all') filtered = filtered.filter((p: any) => p.groupId === groupId);
+        if (paymentMethod && paymentMethod !== 'all') {
+          filtered = filtered.filter((p: any) => p.paymentMethod === paymentMethod);
+        }
+
+        filtered.sort((a: any, b: any) =>
+          String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))
+        );
+
+        const byMethod: Record<string, number> = {
+          cash: 0,
+          vodafone_cash: 0,
+          instapay: 0,
+          bank_transfer: 0,
+          visa: 0
+        };
+        const byGroupMap: Record<string, { groupName: string; count: number; total: number }> = {};
+        let totalAmount = 0;
+
+        for (const p of filtered) {
+          const amt = Number(p.amount) || 0;
+          totalAmount += amt;
+          const m = p.paymentMethod || 'cash';
+          byMethod[m] = (byMethod[m] || 0) + amt;
+          const gKey = p.groupId || 'general';
+          if (!byGroupMap[gKey]) {
+            byGroupMap[gKey] = {
+              groupName: p.groupName || 'تحصيلات عامة',
+              count: 0,
+              total: 0
+            };
+          }
+          byGroupMap[gKey].count += 1;
+          byGroupMap[gKey].total += amt;
+        }
+
+        res.json({
+          success: true,
+          trainerId: trainer.id,
+          trainerName: trainer.name,
+          period,
+          dateRange: { fromDate, toDate },
+          summary: {
+            totalAmount,
+            count: filtered.length,
+            byMethod,
+            byGroup: Object.values(byGroupMap)
+          },
+          payments: filtered
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
 
   return router;
 }

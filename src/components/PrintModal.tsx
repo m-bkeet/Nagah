@@ -1,17 +1,32 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useCenter } from '../context/CenterContext';
-import { Printer, X, Download, FileText, CheckCircle, QrCode, Sparkles, Trophy } from 'lucide-react';
+import { Printer, X, Download, QrCode, Trophy, Palette, Copy, Share2, Check } from 'lucide-react';
 import QRCode from 'qrcode';
 import { CertificateTemplate } from '../types';
 import { OfficialSealBadge } from './OfficialSealBadge';
 import { AttendanceSheetReport } from './AttendanceSheetReport';
 import { SessionCelebrationOverlay } from './SessionCelebrationOverlay';
+import { CertificateA4Sheet } from './CertificateA4Sheet';
 import { audioService } from '../services/audioService';
 import confetti from 'canvas-confetti';
-import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
+import { getEffectiveCenterLogo, handleLogoError, getResolvedTraineePhoto } from '../utils/centerLogo';
 import { getPublicBaseUrl } from '../utils/urlHelper';
-import { formatArabicDateWithDay } from '../utils/paymentUtils';
+import { formatArabicDateWithDay, resolveDisplayNextDueDate } from '../utils/paymentUtils';
+import { captureA4CertificateToCanvas, A4_LANDSCAPE_PX } from '../utils/captureUtils';
+import {
+  printCertificateHtmlAsA4,
+  resolveLightCertificateTheme,
+  CERTIFICATE_LIGHT_THEMES,
+  CertificateThemeId
+} from '../utils/certificatePrintHelper';
+import {
+  translateCourseToEnglish,
+  translateTrainerToEnglish,
+  transliterateArabicToEnglish,
+  translateHoursToEnglish,
+  translateGradeToEnglish
+} from '../utils/certificateHelpers';
 
 const QRCodeImage: React.FC<{ value: string; size?: number; className?: string }> = ({ value, size = 64, className = '' }) => {
   const [dataUrl, setDataUrl] = useState<string>('');
@@ -27,12 +42,165 @@ const QRCodeImage: React.FC<{ value: string; size?: number; className?: string }
 };
 
 export const PrintModal: React.FC = () => {
-  const { printData, setPrintData, settings } = useCenter();
+  const { printData, setPrintData, settings, showToast, groups = [] } = useCenter();
   const printContainerRef = useRef<HTMLDivElement>(null);
+  const certStageRef = useRef<HTMLDivElement>(null);
+  const certSheetRef = useRef<HTMLDivElement>(null);
   const [isCelebrationOpen, setIsCelebrationOpen] = useState(false);
+  const [certFitScale, setCertFitScale] = useState<number>(0.72);
+  const [selectedCertTheme, setSelectedCertTheme] = useState<CertificateThemeId | ''>('');
+  const [isDownloadingPng, setIsDownloadingPng] = useState(false);
+  const [isCopyingImg, setIsCopyingImg] = useState(false);
+  const [copiedImgDone, setCopiedImgDone] = useState(false);
+  const [copiedShareTextDone, setCopiedShareTextDone] = useState(false);
   const centerLogo = getEffectiveCenterLogo(settings?.logoUrl);
 
+  useEffect(() => {
+    setSelectedCertTheme('');
+    setCopiedImgDone(false);
+    setCopiedShareTextDone(false);
+  }, [printData]);
+
+  useEffect(() => {
+    if (!printData || printData.type !== 'certificate') return;
+    const updateScale = () => {
+      const host = certStageRef.current;
+      const availW = Math.max(500, host?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth - 80 : 900));
+      const availH = Math.max(400, (typeof window !== 'undefined' ? window.innerHeight : 800) - 200);
+      const calculated = Math.min(1, availW / A4_LANDSCAPE_PX.width, availH / A4_LANDSCAPE_PX.height);
+      setCertFitScale(isNaN(calculated) || calculated <= 0.1 ? 0.65 : calculated);
+    };
+    const rafId = requestAnimationFrame(updateScale);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && certStageRef.current) {
+      ro = new ResizeObserver(updateScale);
+      ro.observe(certStageRef.current);
+    }
+    window.addEventListener('resize', updateScale);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateScale);
+      if (ro) ro.disconnect();
+    };
+  }, [printData]);
+
   if (!printData) return null;
+
+  const getCertSharePayload = () => {
+    const cert = printData.data?.cert || printData.data;
+    const trainee = printData.data?.trainee;
+    const course = printData.data?.course;
+    const isEn =
+      cert?.language === 'en' ||
+      printData.data?.template?.theme === 'english_corporate' ||
+      printData.data?.template?.name?.includes('English');
+    const traineeLabel = isEn
+      ? (cert?.traineeNameEn || transliterateArabicToEnglish(cert?.traineeName || trainee?.fullName || ''))
+      : (cert?.traineeName || trainee?.fullName || printData.data?.traineeName || 'المتدرب المتميز');
+    const courseLabel = isEn
+      ? (cert?.courseNameEn || translateCourseToEnglish(cert?.courseName || course?.name || ''))
+      : (cert?.courseName || course?.name || printData.data?.courseName || 'الدورة التدريبية');
+    const serial = cert?.serialNumber || cert?.certificateNumber || printData.data?.serialNumber || 'CERT';
+    const traineeCode = trainee?.code || cert?.traineeCode || '';
+    const verifyUrl = settings?.qrCodeVerificationUrl
+      ? `${settings.qrCodeVerificationUrl}?id=${encodeURIComponent(serial)}`
+      : `${getPublicBaseUrl()}/?verify=${encodeURIComponent(serial)}${traineeCode ? `&code=${encodeURIComponent(traineeCode)}` : ''}`;
+    const gradeLabel = isEn ? translateGradeToEnglish(cert?.grade || 'Excellent') : (cert?.grade || 'امتياز');
+
+    const message = isEn
+      ? [
+          `🎓✨ *Congratulations on Your Achievement!*`,
+          `🌟 *Nagah Training & Consulting Center* proudly certifies:`,
+          `👤 Trainee: *${traineeLabel}*${traineeCode ? ` (${traineeCode})` : ''}`,
+          `📚 Program: *${courseLabel}*`,
+          `🏆 Distinction: *${gradeLabel}*`,
+          `🔖 Certificate No: \`${serial}\``,
+          `🔗 Verify Certificate: ${verifyUrl}`
+        ].join('\n')
+      : [
+          `🎓✨ *تهنئة بالتميز والتفوق من مركز النجاح للتدريب والاستشارات!*`,
+          `🌟 نبارك للمتدرب/ة المتفوق/ة: *${traineeLabel}*${traineeCode ? ` (${traineeCode})` : ''}`,
+          `📚 لإتمام واجتياز: *${courseLabel}*`,
+          `🏆 التقدير / الاستحقاق: *${gradeLabel}*`,
+          `🔖 رقم التوثيق المعتمد: ${serial}`,
+          `🔗 للتحقق من الشهادة إلكترونياً: ${verifyUrl}`
+        ].join('\n');
+
+    return { traineeLabel, courseLabel, serial, verifyUrl, message };
+  };
+
+  const handleDownloadCertPng = async () => {
+    if (!certSheetRef.current || printData.type !== 'certificate') return;
+    setIsDownloadingPng(true);
+    try {
+      const canvas = await captureA4CertificateToCanvas(certSheetRef.current, 2);
+      if (!canvas) throw new Error('failed');
+      const cert = printData.data?.cert || printData.data;
+      const traineeLabel = (cert?.traineeName || printData.data?.traineeName || 'متدرب').replace(/\s+/g, '_');
+      const serialLabel = cert?.serialNumber || cert?.certificateNumber || 'A4';
+      const link = document.createElement('a');
+      link.download = `شهادة_${traineeLabel}_${serialLabel}.png`;
+      link.href = canvas.toDataURL('image/png', 1.0);
+      link.click();
+    } catch {}
+    finally {
+      setIsDownloadingPng(false);
+    }
+  };
+
+  const handleCopyCertImage = async () => {
+    if (!certSheetRef.current || printData.type !== 'certificate') return;
+    setIsCopyingImg(true);
+    try {
+      const canvas = await captureA4CertificateToCanvas(certSheetRef.current, 2);
+      if (!canvas) throw new Error('capture_failed');
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
+      if (!blob) throw new Error('blob_failed');
+      if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCopiedImgDone(true);
+        setTimeout(() => setCopiedImgDone(false), 2500);
+        showToast?.('تم نسخ صورة الشهادة (A4) بنجاح! يمكنك لصقها مباشرة في واتساب أو فيسبوك 📋🖼️', 'success');
+      } else {
+        throw new Error('clipboard_unsupported');
+      }
+    } catch {
+      showToast?.('المتصفح لا يدعم نسخ الصور مباشرة هنا، جاري تنزيل الصورة A4 بدلاً من ذلك...', 'info');
+      await handleDownloadCertPng();
+    } finally {
+      setIsCopyingImg(false);
+    }
+  };
+
+  const handleCopyShareMessage = async () => {
+    try {
+      const { message } = getCertSharePayload();
+      await navigator.clipboard.writeText(message);
+      setCopiedShareTextDone(true);
+      setTimeout(() => setCopiedShareTextDone(false), 2500);
+      showToast?.('تم نسخ نص التهنئة ورابط التوثيق 📋✨', 'success');
+    } catch {
+      showToast?.('تعذر نسخ النص للمحفظة', 'error');
+    }
+  };
+
+  const handleShareWhatsApp = () => {
+    const { message } = getCertSharePayload();
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareFacebook = async () => {
+    const { verifyUrl, message } = getCertSharePayload();
+    try {
+      await navigator.clipboard.writeText(message);
+      showToast?.('تم نسخ نص التهنئة لكي تلصقه بسهولة في منشور الجروب على فيسبوك 👍', 'info');
+    } catch {}
+    window.open(
+      `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(verifyUrl)}&quote=${encodeURIComponent(message)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
 
   // Ultra-reliable standalone printable HTML generator & printer
   const handleDirectPrint = () => {
@@ -41,9 +209,17 @@ export const PrintModal: React.FC = () => {
       return;
     }
 
-    const contentHtml = printContainerRef.current.innerHTML;
     const isCertificate = printData.type === 'certificate';
-    const orientation = isCertificate ? 'landscape' : 'portrait';
+    if (isCertificate) {
+      const c = printData.data?.cert;
+      const t = printData.data?.template;
+      const isEnCert = c?.language === 'en' || t?.theme === 'english_corporate' || t?.name?.includes('انجليزي') || t?.name?.includes('English');
+      const targetHtml = certSheetRef.current ? certSheetRef.current.outerHTML : printContainerRef.current.innerHTML;
+      printCertificateHtmlAsA4(targetHtml, printData.title || 'طباعة شهادة معتمدة', isEnCert ? 'ltr' : 'rtl');
+      return;
+    }
+    const contentHtml = printContainerRef.current.innerHTML;
+    const orientation = 'portrait';
 
     const printFrame = document.createElement('iframe');
     printFrame.style.position = 'fixed';
@@ -276,6 +452,7 @@ export const PrintModal: React.FC = () => {
 
       case 'receipt': {
         const { payment, trainee, branchName, courseName } = printData.data;
+        const resolvedDue = resolveDisplayNextDueDate(payment);
         return (
           <div className="max-w-2xl mx-auto bg-white text-slate-900 border-2 border-slate-800 rounded-2xl p-6 shadow-md print:shadow-none print:border-none">
             {/* Header */}
@@ -311,6 +488,12 @@ export const PrintModal: React.FC = () => {
                 <p className="font-bold text-sm text-slate-900">{courseName || 'دورة تدريبية'}</p>
                 <p className="text-slate-600 mt-0.5">الفرع: {branchName || 'الرئيسي'}</p>
                 <p className="text-slate-600">طريقة الدفع: {payment.paymentMethod}</p>
+                {payment.targetMonth && (
+                  <p className="text-slate-700 font-bold mt-0.5">عن شهر / الفترة: {payment.targetMonth}</p>
+                )}
+                {resolvedDue && (
+                  <p className="text-emerald-700 font-bold mt-0.5">مسدد حتى: {resolvedDue}</p>
+                )}
               </div>
             </div>
 
@@ -389,21 +572,60 @@ export const PrintModal: React.FC = () => {
 
         
         const isEnglish = cert?.language === 'en' || tmpl.theme === ('english_corporate' as any) || tmpl.name?.includes('انجليزي') || tmpl.name?.includes('English');
-        const isEmerald = tmpl.theme === 'royal_emerald';
-        const isDiamond = tmpl.theme === 'diamond_blue';
-
+        const savedTheme = cert?.templateTheme || '';
 
         const issueDate = cert?.issueDate || new Date().toISOString().split('T')[0];
-        const grade = cert?.grade || 'ممتاز';
-        const trainerName = course?.trainerId ? 'المدرب' : 'المدرب';
-        const branchName = 'الفرع';
-        const groupName = 'المجموعة';
+        const grade = isEnglish
+          ? translateGradeToEnglish(cert?.grade || 'Excellent')
+          : (cert?.grade || 'ممتاز');
+        const trainerName = isEnglish
+          ? (cert?.trainerNameEn || translateTrainerToEnglish(cert?.trainerName || 'المدرب المعتمد'))
+          : (cert?.trainerName || 'المدرب المعتمد');
+        const branchName = printData.data?.branchName || 'مركز النجاح للتدريب';
+        const isDifferentCourse = Boolean(
+          cert?.isDifferentCourse ||
+            cert?.isCustomCourse ||
+            cert?.courseId === 'custom-course' ||
+            (trainee?.courseId && cert?.courseId && cert.courseId !== trainee.courseId)
+        );
+        const isCompletionCert =
+          cert?.type === 'achievement' ||
+          cert?.type === 'completion' ||
+          String(cert?.certificateTitle || '').includes('إتمام') ||
+          String(cert?.awardTitle || '').includes('إتمام');
+
+        const studentActualGroup = groups.find((g: any) => g.id === trainee?.groupId);
+        const rawGroupName = (isDifferentCourse || isCompletionCert)
+          ? ''
+          : (studentActualGroup?.name ||
+              (printData.data?.groupName && printData.data.groupName !== 'المجموعة التدريبية'
+                ? printData.data.groupName
+                : (cert?.groupName || '')));
+        const groupName = rawGroupName;
         const courseHours = course?.durationHours ? String(course.durationHours) : '30';
 
+        const traineeName = isEnglish
+          ? (cert?.traineeNameEn || transliterateArabicToEnglish(cert?.traineeName || trainee?.fullName || ''))
+          : (cert?.traineeName || trainee?.fullName || 'اسم المتدرب');
 
-        if (tmpl.isCustomVisual && tmpl.bgImageUrl) {
+        const courseName = isEnglish
+          ? (cert?.courseNameEn || translateCourseToEnglish(cert?.courseName || course?.name || ''))
+          : (cert?.courseName || course?.name || 'اسم الدورة التدريبية');
+
+        const durationText = isEnglish
+          ? (translateHoursToEnglish(cert?.durationText || `${course?.durationHours || 30} ساعة`))
+          : (cert?.durationText || `${course?.durationHours || 30} ساعة`);
+        const periodText = cert?.periodText || (course?.startDate && course?.endDate ? `${course.startDate} - ${course.endDate}` : 'معتمدة');
+        const courseCode = course?.code || (courseName ? courseName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() : 'ICT4');
+        const traineeCode = trainee?.code || 'C001';
+        const serialNo = cert?.serialNumber || cert?.certificateNumber || `${courseCode}-${traineeCode}-C`;
+
+        if (tmpl.isCustomVisual && tmpl.bgImageUrl && !selectedCertTheme && !savedTheme) {
           return (
-            <div dir="rtl" className="w-full relative bg-white overflow-hidden flex flex-col" style={{ width: '1000px', height: '707px' }}>
+            <div
+              dir="rtl"
+              className="print-certificate-sheet visual-a4-sheet w-full max-w-[960px] aspect-[297/210] mx-auto relative bg-white overflow-hidden flex flex-col shadow-xl"
+            >
               {/* Background Image */}
               <div 
                 className="absolute inset-0 z-0" 
@@ -450,7 +672,10 @@ export const PrintModal: React.FC = () => {
                             height: `${field.width || field.fontSize}px`
                           }}
                         >
-                          <QrCode className="w-full h-full text-slate-900" />
+                          <QRCodeImage 
+                            value={settings?.qrCodeVerificationUrl ? `${settings.qrCodeVerificationUrl}?id=${encodeURIComponent(serialNo)}` : `${getPublicBaseUrl()}/?verify=${encodeURIComponent(serialNo)}`} 
+                            size={field.width || field.fontSize || 64} 
+                          />
                         </div>
                       );
                   }
@@ -480,199 +705,101 @@ export const PrintModal: React.FC = () => {
           );
         }
 
+        const mappedThemeId = selectedCertTheme
+          ? selectedCertTheme
+          : savedTheme
+          ? savedTheme
+          : tmpl.theme === 'rose_blossom'
+          ? 'rose_blossom'
+          : tmpl.theme === 'royal_emerald'
+          ? 'emerald_prestige'
+          : tmpl.theme === 'diamond_blue'
+          ? 'sapphire_luxury'
+          : tmpl.theme === 'imperial_ruby'
+          ? 'imperial_ruby'
+          : tmpl.theme === 'andalusian_teal'
+          ? 'andalusian_teal'
+          : 'royal_gold';
+        const th = resolveLightCertificateTheme(mappedThemeId);
 
-        const borderColor = isEmerald ? '#047857' : isDiamond ? '#2563eb' : '#d97706';
-        const accentColor = isEmerald ? '#065f46' : isDiamond ? '#1e40af' : '#b45309';
-        const badgeColor = isEmerald ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : isDiamond ? 'bg-blue-100 text-blue-800 border-blue-300' : 'bg-amber-100 text-amber-900 border-amber-300';
+        const isAppreciation =
+          cert?.type === 'appreciation' ||
+          cert?.type === 'excellence' ||
+          String(cert?.certificateTitle || '').includes('تقدير') ||
+          String(cert?.certificateTitle || '').includes('تميز') ||
+          String(cert?.certificateTitle || '').includes('وسام');
 
-        const traineeName = isEnglish
-          ? (cert?.traineeNameEn || cert?.traineeName || trainee?.fullName || 'Trainee Name')
-          : (cert?.traineeName || trainee?.fullName || 'اسم المتدرب');
+        const resolvedVerifyUrl = settings?.qrCodeVerificationUrl
+          ? `${settings.qrCodeVerificationUrl}?id=${encodeURIComponent(serialNo)}`
+          : `${getPublicBaseUrl()}/?verify=${encodeURIComponent(serialNo)}${traineeCode ? `&code=${encodeURIComponent(traineeCode)}` : ''}`;
 
-        const courseName = course?.name || cert?.courseName || 'اسم الدورة التدريبية';
-        const durationText = cert?.durationText || `${course?.durationHours || 30} ${isEnglish ? 'Hours' : 'ساعة'}`;
-        const periodText = cert?.periodText || (course?.startDate && course?.endDate ? `${course.startDate} - ${course.endDate}` : 'معتمدة');
-        const courseCode = course?.code || (courseName ? courseName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() : 'ICT4');
-        const traineeCode = trainee?.code || 'C001';
-        const serialNo = cert?.serialNumber || cert?.certificateNumber || `${courseCode}-${traineeCode}-C`;
+        const rawPraise = cert?.customPraise || cert?.certificateText || '';
+        const hasArabicPraise = /[\u0600-\u06FF]/.test(rawPraise);
+        const resolvedPraise = isEnglish
+          ? (cert?.customPraiseEn ||
+              (rawPraise && !hasArabicPraise ? rawPraise : '') ||
+              (isAppreciation
+                ? 'In recognition of outstanding performance, exceptional dedication, and successful evaluations.'
+                : 'In recognition of successfully completing the program requirements with distinction.'))
+          : (rawPraise ||
+              (isAppreciation
+                ? 'وذلك تقديراً لأدائه المتميز وتفوقه الاستثنائي واجتيازه التقييمات المقررة، متمنين له دوام التوفيق والنجاح.'
+                : 'وقد شارك بتميز وفاعلية مع التمنيات بدوام التوفيق والنجاح المستمر.'));
 
-        const nameLen = (traineeName || '').trim().length;
-        let nameFontSize = 26;
-        if (nameLen > 40) nameFontSize = 17;
-        else if (nameLen > 30) nameFontSize = 20;
-        else if (nameLen > 22) nameFontSize = 22;
-        else if (nameLen > 15) nameFontSize = 24;
-        else nameFontSize = 27;
+        const rawAward = cert?.awardTitle || '';
+        const resolvedAwardTitle = isEnglish
+          ? (cert?.awardTitleEn || (rawAward && !/[\u0600-\u06FF]/.test(rawAward) ? rawAward : '') || grade || courseName)
+          : (rawAward || (cert?.grade && !String(cert.grade).includes('وسام') ? String(cert.grade) : courseName));
 
-        const isAppreciation = cert?.certificateTitle?.includes('تقدير') || cert?.certificateTitle?.includes('تميز') || cert?.certificateTitle?.includes('وسام');
+        const rawLecture = cert?.lectureTitle || '';
+        const resolvedDetailsText = isEnglish
+          ? (cert?.lectureTitleEn || (rawLecture && !/[\u0600-\u06FF]/.test(rawLecture) ? rawLecture : '') || durationText || grade)
+          : (rawLecture || durationText || grade);
+
+        const rawManager = cert?.managerName || tmpl.managerName || settings?.managerName || 'د. محمد رمضان بخيت';
+        const resolvedManagerName = isEnglish
+          ? (cert?.managerNameEn || (!/[\u0600-\u06FF]/.test(rawManager) ? rawManager : 'Dr. M. Ramadan Bkeet'))
+          : rawManager;
+
+        const scaledW = Math.round(A4_LANDSCAPE_PX.width * certFitScale);
+        const scaledH = Math.round(A4_LANDSCAPE_PX.height * certFitScale);
 
         return (
-          <div
-            dir={isEnglish ? 'ltr' : 'rtl'}
-            className="print-certificate-sheet w-full max-w-4xl mx-auto bg-white text-slate-900 rounded-3xl p-5 sm:p-7 shadow-2xl relative border-[8px] border-double select-none"
-            style={{ borderColor: borderColor, minHeight: '580px', maxHeight: '680px', boxSizing: 'border-box' }}
-          >
-            {/* Elegant Ornamental Corners */}
-            <div className="absolute top-2.5 left-2.5 text-lg font-bold select-none" style={{ color: borderColor }}>❖</div>
-            <div className="absolute top-2.5 right-2.5 text-lg font-bold select-none" style={{ color: borderColor }}>❖</div>
-            <div className="absolute bottom-2.5 left-2.5 text-lg font-bold select-none" style={{ color: borderColor }}>❖</div>
-            <div className="absolute bottom-2.5 right-2.5 text-lg font-bold select-none" style={{ color: borderColor }}>❖</div>
-
-            {/* Inner Border Frame with Smart Vertical Auto-Containment */}
-            <div className="border border-slate-300/80 rounded-2xl p-4 sm:p-5 bg-gradient-to-b from-amber-50/30 via-white to-amber-50/15 relative flex flex-col justify-between h-full overflow-hidden">
-              {/* Background Watermark Logo */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center opacity-8 rounded-3xl z-0 overflow-hidden">
-                <img src={centerLogo} alt="Watermark" className="w-80 h-80 object-contain grayscale" />
-              </div>
-
-              {/* 1. CERTIFICATE HEADER (Absolute centered title, logo left, pyramid text far-right) */}
-              <div 
-                className="relative z-10 w-full h-16 sm:h-20 flex items-center justify-between border-b pb-2 mb-1.5" 
-                style={{ borderColor: borderColor }}
-              >
-                {/* Right Side: Symmetrical Stacked Title Pyramid, pushed to extreme right, smaller size */}
-                <div className="flex flex-col items-start leading-none text-right justify-center shrink-0 pr-1 select-none">
-                  <h1 className="text-[10px] sm:text-[11px] font-black text-slate-800 font-serif">
-                    Nagah
-                  </h1>
-                  <p className="text-[9px] sm:text-[10px] font-black text-slate-800 font-serif mt-0.5">
-                    Training & Consulting
-                  </p>
-                  <p className="text-[9px] sm:text-[10px] font-black text-slate-800 font-serif mt-0.5">
-                    Nagah-TC
-                  </p>
-                </div>
-
-                {/* Center Column: Big Raised Title, absolutely mathematically centered */}
-                <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center text-center w-auto select-none">
-                  <h2 
-                    className="text-xl sm:text-3xl font-black tracking-wide leading-tight text-amber-700 font-serif whitespace-nowrap"
-                  >
-                    {isEnglish ? (cert?.certificateTitleEn || tmpl.titleEnglish || 'Certificate of Appreciation') : (cert?.certificateTitle || tmpl.titleArabic || 'شهادة تقدير')}
-                  </h2>
-                </div>
-
-                {/* Left Column: Circular Seal Logo, pushed to extreme left */}
-                <div className="flex justify-end pl-1 select-none">
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden flex items-center justify-center shrink-0 bg-white shadow-md border-2" style={{ borderColor }}>
-                    <img src={centerLogo} alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain" onError={handleLogoError} />
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Certificate Recipient & Body */}
-              <div className="text-center space-y-2.5 my-1 px-3">
-                <p className="font-bold text-xs sm:text-sm text-slate-800">
-                  {isEnglish ? (
-                    isAppreciation 
-                      ? 'Nagah Training & Consulting proudly presents this Certificate of Appreciation to:' 
-                      : 'Nagah Training & Consulting hereby certifies that:'
-                  ) : (
-                    isAppreciation 
-                      ? 'يمنح مركز النجاح للتدريب والاستشارات شهادة التقدير والتفوق هذه بكل فخر واعتزاز إلى المتدرب:' 
-                      : 'تشهد النجاح للتدريب والاستشارات'
-                  )}
-                </p>
-                {!isAppreciation && (
-                  <p className="font-bold text-xs sm:text-sm text-slate-800">
-                    {isEnglish ? 'That the participant has successfully completed and passed:' : 'بأن المشارك قد اجتاز بنجاح الدورة التدريبية المقررة:'}
-                  </p>
-                )}
-
-                {/* Trainee Name Calligraphy Banner with Dynamic Smart Scaling */}
-                <div className="flex items-center justify-center gap-3 py-0.5 my-0.5">
-                  {trainee?.photoUrl && (
-                    <img
-                      src={trainee.photoUrl}
-                      alt={traineeName}
-                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border-2 shadow-sm shrink-0"
-                      style={{ borderColor }}
-                    />
-                  )}
-                  <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                    <span className="text-amber-600 font-serif select-none text-base sm:text-lg shrink-0">❖ ───</span>
-                    <h2 
-                      style={{ 
-                        fontSize: `${nameFontSize}px`,
-                        fontFamily: isEnglish ? "'Cairo', sans-serif" : "'Amiri', 'Traditional Arabic', serif",
-                        lineHeight: 1.25,
-                        borderColor: borderColor
-                      }}
-                      className="font-black text-slate-900 border-b-2 pb-0.5 px-3 max-w-xl text-center break-words font-serif" 
-                    >
-                      {traineeName}
-                    </h2>
-                    <span className="text-amber-600 font-serif select-none text-base sm:text-lg shrink-0">─── ❖</span>
-                  </div>
-                </div>
-
-                <h3 className="text-lg sm:text-xl font-black mt-1" style={{ color: accentColor }}>
-                  {courseName}
-                </h3>
-
-                {/* Placeholders: Hours in Compact Harmonious Bar (Hidden for Appreciation) */}
-                {!isAppreciation && (
-                  <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 pt-1 text-xs text-slate-700">
-                    <span className="bg-slate-100 border border-slate-200 px-3 py-1 rounded-xl shadow-2xs">
-                      {isEnglish ? 'Training Hours: ' : 'مدة البرنامج: '}
-                      <strong className="font-black text-slate-900 inline-block mr-1">({durationText}) ساعة تدريبية</strong>
-                    </span>
-                  </div>
-                )}
-
-                <p className="text-xs sm:text-sm font-semibold pt-1 text-slate-800">
-                  {isEnglish ? (
-                    isAppreciation 
-                      ? 'In recognition of their outstanding performance, exceptional dedication, and successful evaluations.'
-                      : 'With active participation and excellent dedication, wishing them continued success.'
-                  ) : (
-                    isAppreciation 
-                      ? 'وذلك تقديراً لأدائه المتميز وتفوقه الاستثنائي واجتيازه التقييمات المقررة، متمنين له دوام التوفيق والنجاح.'
-                      : 'وقد شارك بتميز وفاعلية مع التمنيات بدوام التوفيق والنجاح المستمر.'
-                  )}
-                </p>
-              </div>
-
-              {/* 4. Bottom Signatures & QR Code */}
-              <div className="grid grid-cols-3 items-end pt-2 sm:pt-3 border-t-2 border-slate-200/80 mt-1.5 text-xs text-center">
-                {/* Right Side: Trainer Signature ("المدرب") */}
-                <div className="space-y-1 text-center flex flex-col items-center justify-center">
-                  <span className="text-[10px] sm:text-xs font-bold block text-slate-700 text-center">{isEnglish ? 'Trainer' : 'المدرب'}</span>
-                  <p className="font-black text-xs sm:text-sm text-slate-900 pb-0.5 text-center">{cert?.trainerName || 'المدرب المعتمد'}</p>
-                  {settings?.trainerSignatureUrl ? (
-                    <img src={settings.trainerSignatureUrl} alt="توقيع المدرب" className="w-20 h-8 sm:w-24 sm:h-9 object-contain mx-auto" />
-                  ) : (
-                    <div className="w-24 sm:w-28 border-b-2 border-slate-400 pt-3 mx-auto" />
-                  )}
-                </div>
-
-                {/* Center: QR Code with Serial Code & Date Underneath */}
-                <div className="flex flex-col items-center justify-center space-y-1">
-                  <div className="p-1 bg-white border border-slate-300 rounded-xl shadow-xs">
-                    <QRCodeImage 
-                      value={settings?.qrCodeVerificationUrl ? `${settings.qrCodeVerificationUrl}?id=${cert?.id || serialNo}` : `https://nagah-center.com/verify?id=${serialNo}`} 
-                      size={48} 
-                    />
-                  </div>
-                  <div className="text-[9px] font-mono font-bold text-center space-y-0.5 text-slate-600">
-                    <div>كود: <span className="underline">{serialNo}</span></div>
-                    <div>تاريخ: {cert?.issueDate || new Date().toISOString().split('T')[0]}</div>
-                  </div>
-                </div>
-
-                {/* Left Side: Director Signature ("يعتمد") - Centered over Manager Name */}
-                <div className="space-y-1 text-center flex flex-col items-center justify-center relative">
-                  <span className="text-[10px] sm:text-xs font-bold block text-slate-700 text-center">{isEnglish ? 'Authorized by' : 'يعتمد'}</span>
-                  <p className="font-black text-xs sm:text-sm text-slate-900 pb-0.5 text-center">{cert?.managerName || tmpl.managerName || settings?.managerName || 'د. محمد رمضان بخيت'}</p>
-                  {settings?.signatureImageUrl ? (
-                    <img src={settings.signatureImageUrl} alt="توقيع الإدارة" className="w-20 h-8 sm:w-24 sm:h-9 object-contain mx-auto" style={{ mixBlendMode: 'multiply' }} />
-                  ) : (
-                    <div className="w-24 sm:w-28 border-b-2 border-slate-400 pt-3 mx-auto" />
-                  )}
-                  {/* Completely empty stamp circle border next to "يعتمد" on the left side */}
-                  <div className="absolute -left-12 top-2 w-12 h-12 rounded-full border border-slate-200" />
-                </div>
-              </div>
+          <div ref={certStageRef} className="w-full flex flex-col items-center justify-center py-1">
+            <div
+              className="relative shrink-0 shadow-2xl border border-slate-300/80 bg-white overflow-hidden"
+              style={{ width: `${scaledW}px`, height: `${scaledH}px` }}
+            >
+              <CertificateA4Sheet
+                sheetRef={certSheetRef}
+                scale={certFitScale}
+                themeId={th.id}
+                isEnglish={isEnglish}
+                certificateType={cert?.type || (isAppreciation ? 'appreciation' : 'achievement')}
+                certificateTitle={isEnglish ? undefined : (cert?.certificateTitle || tmpl.titleArabic)}
+                certificateTitleEn={isEnglish ? (cert?.certificateTitleEn || tmpl.titleEnglish) : undefined}
+                traineeName={traineeName}
+                traineeCode={trainee?.code || cert?.traineeCode || ''}
+                traineePhoto={getResolvedTraineePhoto(trainee) || cert?.traineePhoto || ''}
+                showTraineePhoto={Boolean(getResolvedTraineePhoto(trainee) || cert?.traineePhoto)}
+                groupName={groupName}
+                courseName={courseName}
+                detailsText={resolvedDetailsText}
+                awardTitle={resolvedAwardTitle}
+                praiseText={resolvedPraise}
+                trainerName={trainerName}
+                managerName={resolvedManagerName}
+                serialNumber={serialNo}
+                issueDate={issueDate}
+                pointsEarned={cert?.pointsEarned}
+                starsCount={cert?.starsCount || 5}
+                verifyUrl={resolvedVerifyUrl}
+                centerLogo={centerLogo}
+                centerName={settings?.centerName || 'مركز النجاح للتدريب والاستشارات'}
+                trainerSignatureUrl={settings?.trainerSignatureUrl}
+                managerSignatureUrl={settings?.signatureImageUrl}
+                sealImageUrl={settings?.sealImageUrl}
+              />
             </div>
           </div>
         );
@@ -875,14 +1002,81 @@ export const PrintModal: React.FC = () => {
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm overflow-y-auto print-modal-overlay">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-5xl w-full my-auto max-h-[88vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 modal-dialog-box animate-in fade-in zoom-in-95">
         {/* Modal Topbar (hidden during print) */}
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between no-print bg-slate-50 dark:bg-slate-900 modal-topbar">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 no-print bg-slate-50 dark:bg-slate-900 modal-topbar">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
               <Printer className="w-4 h-4" />
             </div>
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{printData.title}</h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {printData.type === 'certificate' && !printData.data?.template?.isCustomVisual && (
+              <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1">
+                <Palette className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <select
+                  value={selectedCertTheme || printData.data?.cert?.templateTheme || 'royal_gold'}
+                  onChange={(e) => setSelectedCertTheme(e.target.value as CertificateThemeId)}
+                  className="text-xs font-bold bg-transparent text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+                  title="تغيير تصميم وقالب الشهادة"
+                >
+                  {(Object.keys(CERTIFICATE_LIGHT_THEMES) as CertificateThemeId[]).map((tid) => (
+                    <option key={tid} value={tid} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                      {CERTIFICATE_LIGHT_THEMES[tid].shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {printData.type === 'certificate' && certSheetRef && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyCertImage}
+                  disabled={isCopyingImg}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+                  title="نسخ صورة الشهادة للحافظة مباشرة للصقها في أي محادثة أو منشور"
+                >
+                  {copiedImgDone ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{isCopyingImg ? 'جاري النسخ...' : copiedImgDone ? 'تم نسخ الصورة!' : 'نسخ الصورة'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyShareMessage}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                  title="نسخ نص التهنئة والبيانات ورابط التحقق"
+                >
+                  {copiedShareTextDone ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedShareTextDone ? 'تم نسخ النص!' : 'نسخ رسالة المشاركة'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareWhatsApp}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                  title="مشاركة التهنئة ورابط الشهادة على واتساب"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>واتساب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareFacebook}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                  title="مشاركة على فيسبوك أو الجروب مع نسخ نص التهنئة"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>فيسبوك</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCertPng}
+                  disabled={isDownloadingPng}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isDownloadingPng ? 'جاري التجهيز...' : 'صورة A4 (PNG)'}</span>
+                </button>
+              </>
+            )}
             {printData.type === 'attendance' && (
               <button
                 type="button"
@@ -910,14 +1104,14 @@ export const PrintModal: React.FC = () => {
             )}
             <button
               onClick={handleDirectPrint}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-slate-950 font-black text-xs shadow-md transition-all active:scale-95"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-slate-950 font-black text-xs shadow-md transition-all active:scale-95 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>طباعة فورية / PDF</span>
             </button>
             <button
               onClick={() => setPrintData(null)}
-              className="p-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+              className="p-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
               title="إغلاق"
             >
               <X className="w-4 h-4" />
@@ -926,7 +1120,7 @@ export const PrintModal: React.FC = () => {
         </div>
 
         {/* Printable View Container */}
-        <div ref={printContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100 dark:bg-slate-950/60 print:p-0 print:bg-white print-container">
+        <div ref={printContainerRef} className="flex-1 overflow-y-auto p-3 sm:p-5 bg-slate-100 dark:bg-slate-950/60 print:p-0 print:bg-white print-container">
           {renderContent()}
         </div>
       </div>

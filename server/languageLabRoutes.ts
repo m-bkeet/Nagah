@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import { db } from './db';
 import { loadCollectionFromFirestore, saveCollectionToFirestore } from './firestoreStorage';
-import { requireRole, LAB_OPERATIONAL_ROLES } from './securityMiddleware';
+import { requireAuth, requireRole, requirePortalOrStaff, LAB_OPERATIONAL_ROLES } from './securityMiddleware';
 import { generateWithModelCascade } from './gemini';
 import { 
   CefrLevel, 
@@ -55,7 +55,7 @@ async function ensureLanguageCollectionsHydrated(): Promise<void> {
 // =========================================================================
 // 1. AI CONVERSATION CHAT TURN (ROLEPLAY & FEEDBACK)
 // =========================================================================
-languageLabRouter.post('/chat-turn', async (req: Request, res: Response) => {
+languageLabRouter.post('/chat-turn', requireAuth, async (req: Request, res: Response) => {
   try {
     const { 
       scenarioId, 
@@ -147,7 +147,7 @@ Do NOT include markdown formatting or backticks outside the JSON.`;
 // =========================================================================
 // 2. ANALYZE SPEAKING (ACCURACY, FLUENCY, PRONUNCIATION, STRESS)
 // =========================================================================
-languageLabRouter.post('/analyze-speaking', async (req: Request, res: Response) => {
+languageLabRouter.post('/analyze-speaking', requireAuth, async (req: Request, res: Response) => {
   try {
     const { 
       targetPrompt, 
@@ -220,7 +220,7 @@ Return ONLY valid JSON with this format:
 // =========================================================================
 // 3. ANALYZE WRITING (EDUCATIONAL FEEDBACK & GRAMMAR/STRUCTURE)
 // =========================================================================
-languageLabRouter.post('/analyze-writing', async (req: Request, res: Response) => {
+languageLabRouter.post('/analyze-writing', requireAuth, async (req: Request, res: Response) => {
   try {
     const { 
       topic, 
@@ -295,7 +295,7 @@ Instructions:
 // =========================================================================
 // 4. AI LEARNING COACH (PERSONALIZED STUDENT ADVISOR)
 // =========================================================================
-languageLabRouter.post('/ai-coach', async (req: Request, res: Response) => {
+languageLabRouter.post('/ai-coach', requireAuth, async (req: Request, res: Response) => {
   try {
     const { profile } = req.body;
     if (!profile) {
@@ -367,7 +367,7 @@ Return ONLY valid JSON:
 // =========================================================================
 // 5. TRAINER: AI ACTIVITY GENERATOR
 // =========================================================================
-languageLabRouter.post('/generate-activity', async (req: Request, res: Response) => {
+languageLabRouter.post('/generate-activity', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { prompt: userPrompt, skill = 'speaking', level = 'B1', duration = 15, maxGrade = 20 } = req.body;
 
@@ -444,7 +444,7 @@ Return ONLY valid JSON matching this schema:
 // =========================================================================
 // 6. TRAINER: AI GROUP ANALYZER (SMART SEGMENTATION & ACTION PLANS)
 // =========================================================================
-languageLabRouter.post('/analyze-group', async (req: Request, res: Response) => {
+languageLabRouter.post('/analyze-group', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { groupName = 'Group', trainees = [] } = req.body;
 
@@ -548,7 +548,7 @@ Return ONLY valid JSON:
 // =========================================================================
 // 7. TRAINER: AI LESSON ASSISTANT (OBJECTIVES, STEPS, PITFALLS)
 // =========================================================================
-languageLabRouter.post('/lesson-assistant', async (req: Request, res: Response) => {
+languageLabRouter.post('/lesson-assistant', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { topic = 'Job Interview Preparation', level = 'B1', skill = 'speaking' } = req.body;
 
@@ -622,7 +622,7 @@ Return ONLY valid JSON:
 // =========================================================================
 
 // GET Student Language Profile
-languageLabRouter.get('/student/:studentId', async (req: Request, res: Response) => {
+languageLabRouter.get('/student/:studentId', requirePortalOrStaff('student', req => req.params.studentId), async (req: Request, res: Response) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
@@ -634,7 +634,7 @@ languageLabRouter.get('/student/:studentId', async (req: Request, res: Response)
 });
 
 // SAVE Student Language Profile
-languageLabRouter.post('/student/:studentId/save', async (req: Request, res: Response) => {
+languageLabRouter.post('/student/:studentId/save', requirePortalOrStaff('student', req => req.params.studentId), async (req: Request, res: Response) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
@@ -653,7 +653,7 @@ languageLabRouter.post('/student/:studentId/save', async (req: Request, res: Res
 });
 
 // GET Trainer Language Activities
-languageLabRouter.get('/trainer/:trainerId/activities', async (req: Request, res: Response) => {
+languageLabRouter.get('/trainer/:trainerId/activities', requirePortalOrStaff('trainer', req => req.params.trainerId), async (req: Request, res: Response) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { trainerId } = req.params;
@@ -696,7 +696,7 @@ languageLabRouter.post('/trainer/activity', requireRole(LAB_OPERATIONAL_ROLES), 
 });
 
 // SUBMIT Student Language Activity
-languageLabRouter.post('/student/submit-activity', async (req: Request, res: Response) => {
+languageLabRouter.post('/student/submit-activity', requirePortalOrStaff('student', req => req.body?.studentId || req.body?.traineeId), async (req: Request, res: Response) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const submission: LanguageActivitySubmission = { ...(req.body || {}) };
@@ -756,7 +756,7 @@ languageLabRouter.post('/trainer/grade-submission', requireRole(LAB_OPERATIONAL_
 });
 
 // PARENT INSIGHTS (Read-only safe progress summary)
-languageLabRouter.get('/parent/:studentId', async (req: Request, res: Response) => {
+languageLabRouter.get('/parent/:studentId', requirePortalOrStaff('parent', req => req.params.studentId), async (req: Request, res: Response) => {
   try {
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;

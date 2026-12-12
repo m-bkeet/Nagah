@@ -492,8 +492,19 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       const rootEl = document.getElementById('root') || document.body;
       if (rootEl) {
         const clone = rootEl.cloneNode(true) as HTMLElement;
-        const overlays = clone.querySelectorAll('.nagah-overlay-ignore, [class*="z-[99"]');
-        overlays.forEach(el => el.remove());
+        const unsafeNodes = clone.querySelectorAll('.nagah-overlay-ignore, [class*="z-[99"], script, iframe, object, embed, link[rel="import"], base');
+        unsafeNodes.forEach(el => el.remove());
+        clone.querySelectorAll('*').forEach(el => {
+          Array.from(el.attributes).forEach(attr => {
+            const attrName = attr.name.toLowerCase();
+            const attrVal = (attr.value || '').trim().toLowerCase();
+            if (attrName.startsWith('on')) {
+              el.removeAttribute(attr.name);
+            } else if ((attrName === 'href' || attrName === 'src' || attrName === 'xlink:href' || attrName === 'formaction') && (attrVal.startsWith('javascript:') || attrVal.startsWith('data:text/html'))) {
+              el.removeAttribute(attr.name);
+            }
+          });
+        });
         setLensDomHtml(clone.innerHTML);
       }
     }
@@ -958,7 +969,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
               left: `${lensRadius / 2 - lensPos.x * lensZoom}px`,
               top: `${lensRadius / 2 - lensPos.y * lensZoom}px`,
             }}
-            dangerouslySetInnerHTML={{ __html: lensDomHtml || (document.getElementById('root') as HTMLElement)?.innerHTML || '' }}
+            dangerouslySetInnerHTML={{ __html: lensDomHtml || '' }}
           />
 
           {/* Precision Target Center Reticle */}

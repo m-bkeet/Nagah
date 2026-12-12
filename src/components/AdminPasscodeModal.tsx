@@ -72,10 +72,10 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
             <Lock className="w-8 h-8 animate-pulse" />
           </div>
           <h3 className="text-xl font-black text-slate-900 dark:text-slate-100">
-            حماية بوابات الإدارة والمدربين 🔐
+            حماية لوحة تحكم المنصة والإدارة 🔐
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-            هذه المنطقة مخصصة لإدارة المركز والمدربين ومسؤولي النظام فقط. يتم التحقق من الرقم السري بأمان عبر الخادم.
+            هذه المنطقة مخصصة لإدارة المركز ومسؤولي المنصة فقط. يتم التحقق من الرقم السري بأمان عبر الخادم.
           </p>
         </div>
 

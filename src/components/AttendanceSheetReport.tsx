@@ -31,6 +31,7 @@ import { captureElementToCanvas } from '../utils/captureUtils';
 import QRCode from 'qrcode';
 import { useCenter } from '../context/CenterContext';
 import { OfficialSealBadge } from './OfficialSealBadge';
+import { getPublicBaseUrl } from '../utils/urlHelper';
 import confetti from 'canvas-confetti';
 import { audioService } from '../services/audioService';
 import { SessionCelebrationOverlay } from './SessionCelebrationOverlay';
@@ -692,7 +693,7 @@ export const AttendanceSheetReport: React.FC<AttendanceSheetReportProps> = ({ da
             </div>
 
             <div className="border-r border-slate-300 pr-3 flex items-center gap-2">
-              <QRCodeImg value={`https://ngah.vercel.app/portal?ref=ATT-${dateStr}`} size={56} />
+              <QRCodeImg value={`${getPublicBaseUrl()}/?view=student_portal&ref=ATT-${dateStr}`} size={56} />
               <OfficialSealBadge sealUrl={settings?.sealImageUrl} className="w-16 h-16" />
             </div>
           </div>

@@ -4,6 +4,7 @@ import {
   requireRole,
   signSessionToken,
   createRateLimiter,
+  constantTimeEqual,
   STAFF_ROLES,
   LAB_OPERATIONAL_ROLES,
   ADMIN_FINANCE_ROLES,
@@ -40,6 +41,7 @@ import {
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
+import { resolvePaymentNextDueDate } from './utils/monthDueDate';
 import express, { Request, Response } from 'express';
 import os from 'os';
 import fs from 'fs';
@@ -303,7 +305,7 @@ apiRouter.get('/health', (req: Request, res: Response) => {
 });
 
 // System Quota & Cloud Telemetry API (Vercel, Firestore & Gemini AI Usage Health)
-apiRouter.get(['/system/quota-status', '/system/quota'], async (req: Request, res: Response) => {
+apiRouter.get(['/system/quota-status', '/system/quota'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const forceRefresh = req.query.forceRefresh === 'true' || req.query.fresh === 'true';
     const status = await getSystemQuotaStatus(forceRefresh);
@@ -313,7 +315,7 @@ apiRouter.get(['/system/quota-status', '/system/quota'], async (req: Request, re
   }
 });
 
-apiRouter.post('/system/quota-refresh', async (req: Request, res: Response) => {
+apiRouter.post('/system/quota-refresh', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const status = await getSystemQuotaStatus(true);
     res.json({ success: true, status });
@@ -439,15 +441,45 @@ apiRouter.post('/system/optimize-media', requireRole(['super_admin', 'admin']), 
   }
 });
 
-// Archive old pointTransactions (> 60 days) to local archive file without altering trainee balances
+// Archive old pointTransactions (> 14 days, keeping 120 most recent active) without altering trainee balances or starsCount
 apiRouter.post('/system/archive-points', requireRole(['super_admin', 'admin']), async (req: Request, res: Response) => {
   try {
-    const days = Math.max(7, Number(req.body?.days) || 60);
-    const minActiveKeep = Math.max(100, Number(req.body?.minActiveKeep) || 800);
+    const days = Math.max(7, Number(req.body?.days) || 14);
+    const minActiveKeep = Math.max(50, Number(req.body?.minActiveKeep) || 120);
     const result = db.archiveOldPointTransactions(days, minActiveKeep);
     if (result.archivedCount > 0) {
       await db.markCollectionsDirty(['pointTransactions']).catch(() => {});
     }
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Prune homeworkSubmissions older than 7 days while preserving compact summary notes
+apiRouter.post('/system/prune-homeworks', requireRole(['super_admin', 'admin']), async (req: Request, res: Response) => {
+  try {
+    const days = Math.max(1, Number(req.body?.days) || 7);
+    const result = db.pruneOldHomeworkSubmissions(days);
+    await db.saveLocalOnly();
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Run full database compaction (starsCount numeric sync + homework pruning + point archiving + attendance archiving + audit log trim)
+apiRouter.post('/system/compact-database', requireRole(['super_admin', 'admin']), async (req: Request, res: Response) => {
+  try {
+    const result = db.compactDatabase({
+      pointDays: Math.max(7, Number(req.body?.pointDays) || 14),
+      pointMinKeep: Math.max(50, Number(req.body?.pointMinKeep) || 120),
+      homeworkDays: Math.max(1, Number(req.body?.homeworkDays) || 7),
+      attendanceDays: Math.max(14, Number(req.body?.attendanceDays) || 60),
+      auditKeep: Math.max(50, Number(req.body?.auditKeep) || 200),
+      onlyIfNeeded: false
+    });
+    await db.saveLocalOnly();
     res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -471,6 +503,7 @@ apiRouter.get('/settings', (req: AuthenticatedRequest, res: Response) => {
     const isAdminUser = req.user && ['super_admin', 'admin'].includes(req.user.role);
     if (!isAdminUser) {
       delete rawSettings.adminPasscode;
+      delete rawSettings.trainerPasscode;
       delete rawSettings.vercelApiToken;
       delete rawSettings.serviceAccountJson;
     }
@@ -982,9 +1015,10 @@ apiRouter.post('/system/cloud-sync', requireRole(ADMIN_FINANCE_ROLES), async (_r
 
 // Direct Download: Windows Batch Setup Installer
 apiRouter.get('/download/installer-bat', (req: Request, res: Response) => {
-  const host = req.get('host') || 'localhost:3000';
+  const rawHost = String(req.get('host') || '').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
   const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-  const appUrl = `${protocol}://${host}`;
+  const appUrl = `${protocol}://${safeHost}`;
 
   const bat = `@echo off
 chcp 65001 >nul
@@ -1027,9 +1061,10 @@ timeout /t 4
 
 // Direct Download: Desktop URL Shortcut
 apiRouter.get('/download/shortcut-url', (req: Request, res: Response) => {
-  const host = req.get('host') || 'localhost:3000';
+  const rawHost = String(req.get('host') || '').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
   const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-  const appUrl = `${protocol}://${host}`;
+  const appUrl = `${protocol}://${safeHost}`;
 
   const urlContent = `[InternetShortcut]\nURL=${appUrl}\nIconIndex=0\nIconFile=${appUrl}/favicon.ico\n`;
   res.setHeader('Content-Type', 'application/internet-shortcut; charset=utf-8');
@@ -1131,8 +1166,10 @@ const handleLoginRequest = (req: Request, res: Response) => {
       storedHash = db.getPasswordHash(user.id);
     } catch {}
 
-    const isDefaultMatch = defaultPasswords[user.username.toLowerCase()] === password;
-    const isValid = storedHash ? (storedHash === hashedInput || isDefaultMatch) : (isDefaultMatch || password === '1234');
+    const expectedDefault = defaultPasswords[user.username.toLowerCase()];
+    const isValid = storedHash
+      ? constantTimeEqual(storedHash, hashedInput)
+      : (Boolean(expectedDefault) && constantTimeEqual(expectedDefault, String(password)));
 
     if (!isValid) {
       return res.status(401).json({ error: 'كلمة المرور غير صحيحة' });
@@ -1214,7 +1251,7 @@ apiRouter.post('/auth/verify-trainer-passcode', passcodeRateLimiter, (req: Reque
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
   const normalizedInput = normalizeDigits(passcode);
-  const expectedPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || '3030'));
+  const expectedPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
   const inputBuf = Buffer.from(normalizedInput);
   const expectedBuf = Buffer.from(expectedPin);
   const isMatch = inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
@@ -1661,6 +1698,12 @@ apiRouter.get('/trainees/:id', requireAuth, async (req: AuthenticatedRequest, re
       return [h.traineeId, h.studentId, h.traineeCode, h.studentCode].some(cand => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
     }).sort((a: any, b: any) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
 
+    const homeworkArchiveNotes = (db.getData().homeworkArchiveNotes || []).filter((h: any) => {
+      return [h.traineeId, h.studentId, h.traineeCode, h.studentCode].some(cand => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
+    }).sort((a: any, b: any) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
+
+    const attendanceSummary = trainee.attendanceSummary || (db.getData().attendanceArchiveSummary || {})[trainee.id];
+
     // Combine Certificates and Badges for this trainee
     const certificates = (db.getData().certificates || []).filter((c: any) => {
       return [c.traineeId, c.studentId, c.traineeCode, c.studentCode, c.traineeName, c.studentName].some(cand => cand && traineeKeys.has(String(cand).trim().toLowerCase()));
@@ -1671,7 +1714,7 @@ apiRouter.get('/trainees/:id', requireAuth, async (req: AuthenticatedRequest, re
 
     const safeTrainee = sanitizeTraineeDTO(trainee, user.role);
     const safePayments = user.role === 'trainer' ? [] : payments;
-    res.json({ trainee: safeTrainee, payments: safePayments, attendance, points, exams, homeworks, certificates, badges });
+    res.json({ trainee: safeTrainee, payments: safePayments, attendance, attendanceSummary, points, exams, homeworks, homeworkArchiveNotes, certificates, badges });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -1789,6 +1832,8 @@ apiRouter.post('/trainees', requireRole(STAFF_ROLES), async (req: Request, res: 
         const now = new Date();
         const payId = 'pay-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5);
         const receiptNumber = `REC${String(code).replace(/[^a-zA-Z0-9]/g, '')}01`;
+        const initTargetMonth = subStartMonth || now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+        const initNextDueDate = resolvePaymentNextDueDate(initTargetMonth, [initTargetMonth], undefined, now);
         const paymentRecord: any = {
           id: payId,
           receiptNumber,
@@ -1804,7 +1849,9 @@ apiRouter.post('/trainees', requireRole(STAFF_ROLES), async (req: Request, res: 
           paymentMethod: data.paymentMethod || 'cash',
           receivedByUserId: (req as any).user?.id || data.createdByUserId || 'admin',
           receivedByUserName: (req as any).user?.fullName || data.createdByUserName || 'المدير المالي والخزينة',
-          targetMonth: subStartMonth || now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' }),
+          targetMonth: initTargetMonth,
+          nextDueDate: initNextDueDate,
+          paidMonths: [initTargetMonth],
           parentPhone: created.parentPhone || created.phone,
           traineePhone: created.phone,
           previousDebt: 0,
@@ -1818,7 +1865,8 @@ apiRouter.post('/trainees', requireRole(STAFF_ROLES), async (req: Request, res: 
         await PaymentRepo.create(payId, paymentRecord);
         await TraineeRepo.update(created.id, {
           lastPaymentDate: paymentRecord.date,
-          lastReceiptNumber: receiptNumber
+          lastReceiptNumber: receiptNumber,
+          nextPaymentDueDate: initNextDueDate
         });
       } catch (payErr) {
         console.warn('[Trainee Creation] Auto-payment record notice:', payErr);
@@ -3239,7 +3287,7 @@ apiRouter.post('/trainees/execute-code-fix', requireRole(STAFF_ROLES), async (re
 // ----------------------------------------------------
 // Trainer Attestations & Completion Certificates (إفادات المدربين)
 // ----------------------------------------------------
-apiRouter.get('/trainers/attestations', async (req: Request, res: Response) => {
+apiRouter.get('/trainers/attestations', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { trainerId } = req.query;
     let attestations = db.getData().trainerAttestations || [];
@@ -3252,7 +3300,7 @@ apiRouter.get('/trainers/attestations', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/trainers/attestations', async (req: Request, res: Response) => {
+apiRouter.post('/trainers/attestations', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { trainerId, trainerName, trainerCode, type, title, courseId, courseName, groupId, groupName, executionDate, hoursCount, branchName, notes } = req.body;
     if (!trainerId || !title) {
@@ -3265,6 +3313,10 @@ apiRouter.post('/trainers/attestations', async (req: Request, res: Response) => 
 
     const cleanCode = (trainerCode || 'TR01').replace(/[^A-Za-z0-9]/g, '');
     const attestationNumber = `TRCERT${new Date().getFullYear()}${cleanCode}${Date.now().toString().slice(-4)}`;
+    const rawHost = String(req.get('host') || '').trim();
+    const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : '';
+    const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+    const baseVerifyUrl = safeHost ? `${proto}://${safeHost}` : 'https://nagah-ms.vercel.app';
 
     const newAttestation: any = {
       id: 'trcert-' + Date.now(),
@@ -3283,7 +3335,7 @@ apiRouter.post('/trainers/attestations', async (req: Request, res: Response) => 
       branchName: branchName || 'الفرع الرئيسي',
       issuedAt: new Date().toISOString(),
       notes: notes || '',
-      qrCodeUrl: `https://nagah-center.com/verify?attestation=${attestationNumber}`
+      qrCodeUrl: `${baseVerifyUrl}/?verify=${encodeURIComponent(attestationNumber)}`
     };
 
     db.getData().trainerAttestations.unshift(newAttestation);
@@ -3303,7 +3355,7 @@ apiRouter.post('/trainers/attestations', async (req: Request, res: Response) => 
   }
 });
 
-apiRouter.put('/trainers/attestations/:id', async (req: Request, res: Response) => {
+apiRouter.put('/trainers/attestations/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     if (!db.getData().trainerAttestations) db.getData().trainerAttestations = [];
@@ -3319,7 +3371,7 @@ apiRouter.put('/trainers/attestations/:id', async (req: Request, res: Response) 
   }
 });
 
-apiRouter.delete('/trainers/attestations/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/trainers/attestations/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     if (!db.getData().trainerAttestations) db.getData().trainerAttestations = [];
@@ -4586,7 +4638,7 @@ apiRouter.post('/attendance/restore-historical', async (req: Request, res: Respo
   }
 });
 
-apiRouter.get('/attendance', async (req: Request, res: Response) => {
+apiRouter.get('/attendance', async (req: AuthenticatedRequest, res: Response) => {
   try {
     autoRecoverHistoricalAttendance();
     const date = req.query.date as string;
@@ -4601,6 +4653,24 @@ apiRouter.get('/attendance', async (req: Request, res: Response) => {
       if (a && a.id) pool.set(a.id, a);
     }
     let list = Array.from(pool.values());
+
+    if (req.user?.role === 'trainer' && req.user.trainerId) {
+      const tId = req.user.trainerId;
+      const allGroups = db.getData().groups || [];
+      const allTrainees = db.getData().trainees || [];
+      const trainerGroupIds = new Set(
+        allGroups.filter(g => isGroupOwnedByTrainer(tId, g)).map(g => g.id)
+      );
+      const trainerTraineeIds = new Set(
+        allTrainees.filter(t => isTraineeOwnedByTrainer(tId, t, allGroups)).map(t => t.id)
+      );
+      list = list.filter(
+        a =>
+          (a.groupId && trainerGroupIds.has(a.groupId)) ||
+          trainerTraineeIds.has(a.traineeId) ||
+          trainerTraineeIds.has((a as any).studentId)
+      );
+    }
 
     if (date) list = list.filter(a => a.date === date);
     if (groupId) list = list.filter(a => a.groupId === groupId);
@@ -4971,15 +5041,14 @@ apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: 
     const currentDateStr = now.toISOString().split('T')[0];
     const currentTimeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 
-    // Calculate default next month due date if not provided
-    let calculatedNextDueDate = nextDueDate;
-    if (!calculatedNextDueDate) {
-      const nextMonth = new Date(now);
-      nextMonth.setMonth(nextMonth.getMonth() + 1);
-      calculatedNextDueDate = nextMonth.toISOString().split('T')[0];
-    }
-
-    const currentTargetMonth = targetMonth || 'أكتوبر 2026';
+    const defaultArabicMonth = now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+    const currentTargetMonth = targetMonth || defaultArabicMonth;
+    const calculatedNextDueDate = resolvePaymentNextDueDate(
+      currentTargetMonth,
+      Array.isArray(paidMonths) ? paidMonths : [currentTargetMonth],
+      nextDueDate,
+      now
+    );
 
     const payment: any = {
       id: 'pay-' + Date.now(),
@@ -5065,6 +5134,49 @@ apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: 
 
     res.json({ success: true, payment, trainee: updatedTrainee });
   } catch(e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/public/verify-receipt/:receiptNumber (Public non-PII receipt authenticity verification for QR codes)
+apiRouter.get('/public/verify-receipt/:receiptNumber', async (req: Request, res: Response) => {
+  try {
+    const key = decodeURIComponent(String(req.params.receiptNumber || '')).trim();
+    if (!key) {
+      return res.status(400).json({ success: false, error: 'رقم الإيصال مطلوب' });
+    }
+    const allPayments = await PaymentRepo.getAll().catch(() => []);
+    const found = (allPayments || []).find(
+      (p: any) =>
+        (String(p.receiptNumber || '').trim() === key || String(p.id || '').trim() === key) &&
+        p.status !== 'rejected'
+    );
+    if (!found) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على إيصال مطابق' });
+    }
+    res.json({
+      success: true,
+      payment: {
+        id: found.id,
+        receiptNumber: found.receiptNumber,
+        date: found.date,
+        time: (found as any).time,
+        traineeName: found.traineeName,
+        traineeCode: found.traineeCode,
+        trainerName: found.trainerName,
+        courseName: found.courseName,
+        groupName: (found as any).groupName,
+        amount: found.amount,
+        paymentMethod: found.paymentMethod,
+        targetMonth: found.targetMonth,
+        nextDueDate: (found as any).nextDueDate,
+        receivedByUserName: found.receivedByUserName,
+        collectedVia: (found as any).collectedVia,
+        collectedByTrainerName: (found as any).collectedByTrainerName,
+        status: found.status || 'approved'
+      }
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 // DELETE /api/finance/payments/:id & DELETE /api/payments/:id (حذف وإلغاء سند السداد وإعادة ضبط حساب الطالب)
@@ -5209,11 +5321,13 @@ const handleQuickPayEndpoint = async (req: Request, res: Response) => {
     const currentDateStr = now.toISOString().split('T')[0];
     const currentTimeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 
-    // Next due date = Day 25 of next cycle
-    const nextMonth = new Date(now);
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
-    nextMonth.setDate(25);
-    const calculatedNextDueDate = nextMonth.toISOString().split('T')[0];
+    // End of selected target month
+    const calculatedNextDueDate = resolvePaymentNextDueDate(
+      currentTargetMonth,
+      [currentTargetMonth],
+      req.body.nextDueDate,
+      now
+    );
 
     // Smart receipt number
     let receiptNumber = `REC${Date.now().toString().slice(-7)}`;
@@ -5349,11 +5463,13 @@ const handleQuickBatchPayEndpoint = async (req: Request, res: Response) => {
     const currentDateStr = now.toISOString().split('T')[0];
     const currentTimeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 
-    const nextMonth = new Date(now);
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
-    nextMonth.setDate(25);
-    const calculatedNextDueDate = nextMonth.toISOString().split('T')[0];
     const currentTargetMonth = targetMonth || 'أكتوبر 2026';
+    const calculatedNextDueDate = resolvePaymentNextDueDate(
+      currentTargetMonth,
+      [currentTargetMonth],
+      req.body.nextDueDate,
+      now
+    );
 
     const dbData = db.getData();
     if (!Array.isArray(dbData.payments)) dbData.payments = [];
@@ -5533,19 +5649,32 @@ apiRouter.post('/finance/approve-proof', requireRole(ADMIN_FINANCE_ROLES), async
     const receiptNumber = `REC-${Date.now().toString().slice(-7)}`;
     const verifiedAt = new Date().toISOString();
     const verifiedByUserName = approvedByUserName || 'المشرف المالي';
+    const proofNextDueDate = resolvePaymentNextDueDate(payment.targetMonth, payment.paidMonths, payment.nextDueDate, new Date());
 
     const updatedPayment = await PaymentRepo.update(paymentId, {
       status: 'approved',
       receiptNumber,
       verifiedAt,
       verifiedByUserName,
+      nextDueDate: proofNextDueDate,
       notes: notes ? ((payment.notes ? payment.notes + ' | ' : '') + notes) : payment.notes
     });
 
     // Update Trainee Balances
     const newPaid = (trainee.paidAmount || 0) + payment.amount;
     const newRemaining = Math.max(0, (trainee.netAmount || trainee.feeAmount || 0) - newPaid);
-    const updatedTrainee = await TraineeRepo.update(trainee.id, { paidAmount: newPaid, remainingAmount: newRemaining });
+    const existingMonths = Array.isArray(trainee.paidMonths) ? trainee.paidMonths : [];
+    const nextPaidMonths = payment.targetMonth
+      ? Array.from(new Set([...existingMonths, payment.targetMonth]))
+      : existingMonths;
+    const updatedTrainee = await TraineeRepo.update(trainee.id, {
+      paidAmount: newPaid,
+      remainingAmount: newRemaining,
+      nextPaymentDueDate: proofNextDueDate,
+      lastPaymentDate: payment.date,
+      lastReceiptNumber: receiptNumber,
+      paidMonths: nextPaidMonths
+    });
 
     res.json({ success: true, payment: updatedPayment, trainee: updatedTrainee });
   } catch(e: any) { res.status(500).json({ error: e.message }); }
@@ -6610,7 +6739,7 @@ apiRouter.get('/points/rules', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/points/rules', async (req: Request, res: Response) => {
+apiRouter.post('/points/rules', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { title, pointValue, ruleType, description } = req.body;
     const newRule: PointRule = {
@@ -6707,8 +6836,10 @@ export async function awardTraineePoints(
   const nowIso = new Date().toISOString();
   const currentPts = Number(student.totalPoints !== undefined ? student.totalPoints : (student.points || 0));
   const newTotal = Math.max(0, currentPts + pVal);
+  const newStarsCount = Math.max(0, Math.floor(newTotal / 10));
   student.totalPoints = newTotal;
   student.points = newTotal;
+  student.starsCount = newStarsCount;
   student.updatedAt = nowIso;
 
   // 1. Memory DB sync with deduplication guarantee
@@ -6722,9 +6853,10 @@ export async function awardTraineePoints(
     if (memIdx >= 0) {
       dbData.trainees[memIdx].totalPoints = newTotal;
       dbData.trainees[memIdx].points = newTotal;
+      dbData.trainees[memIdx].starsCount = newStarsCount;
       dbData.trainees[memIdx].updatedAt = nowIso;
     } else {
-      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, updatedAt: nowIso });
+      dbData.trainees.push({ ...student, totalPoints: newTotal, points: newTotal, starsCount: newStarsCount, updatedAt: nowIso });
     }
     dbData.trainees = db.deduplicateTrainees(dbData.trainees);
   }
@@ -6982,10 +7114,26 @@ apiRouter.get('/points/leaderboard', async (req: Request, res: Response) => {
 // ----------------------------------------------------
 // Exams, Questions & Results
 // ----------------------------------------------------
-apiRouter.get('/exams', async (req: Request, res: Response) => {
+apiRouter.get('/exams', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { branchId, courseId } = req.query;
     let list = await ExamRepo.getAll();
+    if (req.user?.role === 'trainer' && req.user.trainerId) {
+      const tId = req.user.trainerId;
+      const allGroups = db.getData().groups || [];
+      const allCourses = db.getData().courses || [];
+      const trainerGroupIds = new Set(allGroups.filter(g => isGroupOwnedByTrainer(tId, g)).map(g => g.id));
+      const trainerCourseIds = new Set([
+        ...allGroups.filter(g => isGroupOwnedByTrainer(tId, g)).map(g => g.courseId),
+        ...allCourses.filter(c => c.trainerId === tId).map(c => c.id)
+      ]);
+      list = list.filter(
+        e =>
+          e.trainerId === tId ||
+          (e.groupId && trainerGroupIds.has(e.groupId)) ||
+          (e.courseId && trainerCourseIds.has(e.courseId))
+      );
+    }
     if (branchId && branchId !== 'all') list = list.filter(e => e.branchId === branchId);
     if (courseId && courseId !== 'all') list = list.filter(e => e.courseId === courseId);
 
@@ -7001,7 +7149,7 @@ apiRouter.get('/exams', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const d = req.body;
     if (!d.title || !d.courseId) {
@@ -7010,7 +7158,11 @@ apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request
 
     const course = db.getData().courses?.find(c => c.id === d.courseId);
     const group = d.groupId ? db.getData().groups?.find(g => g.id === d.groupId) : undefined;
+    if (req.user?.role === 'trainer' && req.user.trainerId && group && !isGroupOwnedByTrainer(req.user.trainerId, group, db.getData().courses)) {
+      return res.status(403).json({ error: 'لا يمكنك إنشاء اختبار لمجموعة غير مخصصة لك' });
+    }
     const effectiveBranchId = d.branchId || group?.branchId || course?.branchId || 'branch-1';
+    const effectiveTrainerId = req.user?.role === 'trainer' && req.user.trainerId ? req.user.trainerId : (d.trainerId || group?.trainerId || undefined);
 
     const newExam: Exam = {
       id: 'exam-' + Date.now(),
@@ -7018,7 +7170,7 @@ apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request
       branchId: effectiveBranchId,
       courseId: d.courseId,
       groupId: d.groupId || undefined,
-      trainerId: d.trainerId || group?.trainerId || undefined,
+      trainerId: effectiveTrainerId,
       examDate: d.examDate || new Date().toISOString().split('T')[0],
       totalMarks: Number(d.totalMarks) || 100,
       durationMinutes: Number(d.durationMinutes) || 60,
@@ -7044,7 +7196,7 @@ apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request
 });
 
 // AI Photo Enhancement Route
-apiRouter.post('/ai/enhance-photo', async (req: Request, res: Response) => {
+apiRouter.post('/ai/enhance-photo', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { studentName } = req.body;
     res.json({
@@ -7057,7 +7209,7 @@ apiRouter.post('/ai/enhance-photo', async (req: Request, res: Response) => {
 });
 
 // AI Exam Generator & Question Extractor from Document/Image
-apiRouter.post('/ai/extract-exam-questions', async (req: Request, res: Response) => {
+apiRouter.post('/ai/extract-exam-questions', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { imageBase64, mimeType, textPrompt, extractedText, pageImages, courseName, targetLanguage } = req.body;
     if (!imageBase64 && !textPrompt && !extractedText && !(Array.isArray(pageImages) && pageImages.length > 0)) {
@@ -7082,7 +7234,7 @@ apiRouter.post('/ai/extract-exam-questions', async (req: Request, res: Response)
 });
 
 // AI Certificate Design Helper
-apiRouter.post('/ai/design-certificate', async (req: Request, res: Response) => {
+apiRouter.post('/ai/design-certificate', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { visualFields, userPrompt, templateName } = req.body;
     if (!visualFields || !userPrompt) {
@@ -7103,7 +7255,7 @@ apiRouter.post('/ai/design-certificate', async (req: Request, res: Response) => 
 });
 
 // AI Question Bank Generator directly aligned with the official 2026/2027 Egyptian MOE ICT Curriculum
-apiRouter.post(['/ai/generate-exam-questions', '/ai/generate-exam-questions/'], async (req: Request, res: Response) => {
+apiRouter.post(['/ai/generate-exam-questions', '/ai/generate-exam-questions/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { courseId, courseName, topic, difficulty, count, questionTypes } = req.body || {};
     const effectiveCount = Math.max(1, Math.min(Number(count) || 5, 20));
@@ -7575,7 +7727,7 @@ apiRouter.post(['/ai/grade-scan/confirm', '/ai/grade-homework-scan/confirm'], as
 // ----------------------------------------------------
 // Assignment Tasks & Test Cases API Routes
 // ----------------------------------------------------
-apiRouter.get('/assignments', (req: Request, res: Response) => {
+apiRouter.get('/assignments', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { branchId, courseId, groupId } = req.query;
   let assignments = db.getData().assignments || [];
   if (branchId && branchId !== 'all') assignments = assignments.filter((a: any) => a.branchId === branchId);
@@ -7584,7 +7736,7 @@ apiRouter.get('/assignments', (req: Request, res: Response) => {
   res.json(assignments);
 });
 
-apiRouter.get('/assignments/:id', (req: Request, res: Response) => {
+apiRouter.get('/assignments/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const assignments = db.getData().assignments || [];
   const found = assignments.find((a: any) => a.id === id || a.shareableCode === id);
@@ -7609,7 +7761,7 @@ apiRouter.get('/public/challenge/:id', (req: Request, res: Response) => {
   });
 });
 
-apiRouter.post('/assignments', (req: Request, res: Response) => {
+apiRouter.post('/assignments', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { 
     title, description, courseId, courseName, groupId, groupName, branchId, 
     totalMarks, dueDate, preventLateSubmission, attachments, codeTemplate, 
@@ -7757,7 +7909,7 @@ apiRouter.post('/homeworks/submit-quiz', async (req: Request, res: Response) => 
   }
 });
 
-apiRouter.delete('/assignments/:id', (req: Request, res: Response) => {
+apiRouter.delete('/assignments/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const assignments = db.getData().assignments || [];
   db.getData().assignments = assignments.filter((a: any) => a.id !== id);
@@ -7766,7 +7918,7 @@ apiRouter.delete('/assignments/:id', (req: Request, res: Response) => {
 });
 
 // AI Generate Test Cases
-apiRouter.post('/assignments/generate-testcases', async (req: Request, res: Response) => {
+apiRouter.post('/assignments/generate-testcases', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { title, description, programmingLanguage, courseName } = req.body;
     if (!title || !description) {
@@ -7810,7 +7962,7 @@ apiRouter.post('/homeworks/auto-grade-code', async (req: Request, res: Response)
 });
 
 // Batch Grade Submissions & Award Bonus
-apiRouter.post('/homeworks/batch-grade', async (req: Request, res: Response) => {
+apiRouter.post('/homeworks/batch-grade', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { submissionIds, grade, trainerNotes, generalFeedback, bonusPoints } = req.body;
   if (!Array.isArray(submissionIds) || submissionIds.length === 0) {
     return res.status(400).json({ error: 'يرجى تحديد تسليم واحد على الأقل للتصحيح الجماعي' });
@@ -7851,8 +8003,27 @@ apiRouter.post('/homeworks/batch-grade', async (req: Request, res: Response) => 
   res.json({ success: true, updatedCount, message: `تم تصحيح ${updatedCount} واجبات جماعياً وإرسال الدرجات بنجاح` });
 });
 
+// GET Compact Homework Archive Notes (> 7 days summarized logs)
+apiRouter.get('/homeworks/archive-notes', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  try {
+    const data = db.getData();
+    let notes = Array.isArray(data.homeworkArchiveNotes) ? data.homeworkArchiveNotes : [];
+    const { traineeId } = req.query;
+    if (traineeId) {
+      notes = notes.filter((n: any) =>
+        n.traineeId === traineeId ||
+        n.studentId === traineeId ||
+        (n.traineeCode && String(n.traineeCode).trim() === String(traineeId).trim())
+      );
+    }
+    res.json(notes);
+  } catch (err: any) {
+    res.status(500).json({ error: 'فشل جلب أرشيف ملاحظات الواجبات: ' + err.message });
+  }
+});
+
 // GET All Homework Submissions
-apiRouter.get(['/homeworks', '/homeworks/'], (req: Request, res: Response) => {
+apiRouter.get(['/homeworks', '/homeworks/'], requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   try {
     const data = db.getData();
     let submissions = data.homeworkSubmissions || [];
@@ -7885,7 +8056,7 @@ apiRouter.get(['/homeworks', '/homeworks/'], (req: Request, res: Response) => {
 });
 
 // GET Single Homework Submission by ID
-apiRouter.get('/homeworks/:id', (req: Request, res: Response) => {
+apiRouter.get('/homeworks/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -7900,7 +8071,7 @@ apiRouter.get('/homeworks/:id', (req: Request, res: Response) => {
 });
 
 // PUT Update Homework Submission (Report, Grade, Feedback, Audio, Bonus Points)
-apiRouter.put('/homeworks/:id', async (req: Request, res: Response) => {
+apiRouter.put('/homeworks/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { grade, trainerNotes, generalFeedback, stars, audioFeedbackUrl, bonusPoints, status } = req.body;
@@ -7975,7 +8146,7 @@ apiRouter.put('/homeworks/:id', async (req: Request, res: Response) => {
 
 
 // Create Full Exam with Questions at once (Memory + Firestore sync)
-apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { exam, questions } = req.body;
     if (!exam || !exam.title || !exam.courseId) {
@@ -7984,6 +8155,10 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
 
     const course = db.getData().courses.find(c => c.id === exam.courseId);
     const group = exam.groupId ? db.getData().groups.find(g => g.id === exam.groupId) : undefined;
+    if (req.user?.role === 'trainer' && req.user.trainerId && group && !isGroupOwnedByTrainer(req.user.trainerId, group, db.getData().courses)) {
+      return res.status(403).json({ error: 'لا يمكنك إنشاء اختبار لمجموعة غير مخصصة لك' });
+    }
+    const effectiveTrainerId = req.user?.role === 'trainer' && req.user.trainerId ? req.user.trainerId : (exam.trainerId || group?.trainerId || undefined);
 
     const newExam: Exam = {
       id: 'exam-' + Date.now(),
@@ -7991,7 +8166,7 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
       branchId: exam.branchId || group?.branchId || course?.branchId || 'branch-1',
       courseId: exam.courseId,
       groupId: exam.groupId || undefined,
-      trainerId: exam.trainerId || group?.trainerId || undefined,
+      trainerId: effectiveTrainerId,
       examDate: exam.examDate || new Date().toISOString().split('T')[0],
       totalMarks: Number(exam.totalMarks) || 100,
       passingMarks: Number(exam.passingMarks) || 60,
@@ -8504,7 +8679,7 @@ apiRouter.delete('/exams/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: R
   }
 });
 
-apiRouter.get('/exams/:id/results', async (req: Request, res: Response) => {
+apiRouter.get('/exams/:id/results', async (req: AuthenticatedRequest, res: Response) => {
   try {
     // Clean up any accidental trial results for 'لين' with rating 'راسب'
     if (db.getData().examResults) {
@@ -8525,8 +8700,19 @@ apiRouter.get('/exams/:id/results', async (req: Request, res: Response) => {
     // Filter out any lingering failed trial for 'لين'
     results = results.filter(r => !((r as any).traineeName?.includes('لين') && r.rating === 'راسب'));
 
-    // Attach trainee name and code for UI convenience
+    const allGroups = db.getData().groups || [];
     const trainees = await TraineeRepo.getAll();
+
+    // Strict per-trainer isolation: trainers only see results of students owned by them
+    if (req.user?.role === 'trainer' && req.user.trainerId) {
+      const tId = req.user.trainerId;
+      results = results.filter(r => {
+        const tr = trainees.find(t => t.id === r.traineeId);
+        return tr ? isTraineeOwnedByTrainer(tId, tr, allGroups) : false;
+      });
+    }
+
+    // Attach trainee name and code for UI convenience
     const enhancedResults = results.map(r => {
       const tr = trainees.find(t => t.id === r.traineeId);
       return {
@@ -8949,34 +9135,162 @@ apiRouter.get('/certificates', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/certificates', async (req: Request, res: Response) => {
+// Public verification endpoint for QR & serial code inspection (returns certificate + safe branding details)
+apiRouter.get('/certificates/verify/:serialOrId', async (req: Request, res: Response) => {
+  try {
+    const key = decodeURIComponent(String(req.params.serialOrId || '')).trim().toLowerCase();
+    const data = db.getData();
+    const certs = data.certificates || [];
+    const found = certs.find((c: any) =>
+      String(c.id || '').trim().toLowerCase() === key ||
+      String(c.serialNumber || '').trim().toLowerCase() === key ||
+      String(c.certificateNumber || '').trim().toLowerCase() === key ||
+      String(c.qrPayload || '').trim().toLowerCase() === key
+    );
+    if (!found) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على الشهادة برقم التسلسل المطلوب' });
+    }
+    const foundCert: any = found;
+    const matchedTrainee: any = (data.trainees || []).find((t: any) => t.id === foundCert.traineeId || t.code === foundCert.traineeCode);
+    const matchedCourse: any = (data.courses || []).find((c: any) => c.id === foundCert.courseId || c.name === foundCert.courseName);
+    const matchedGroup: any = ((data as any).groups || []).find((g: any) => g.id === (foundCert.groupId || matchedTrainee?.groupId));
+    const settings: any = data.settings || {};
+    const availableTemplates = (data.certificateTemplates || []).map((t: any) => ({
+      id: t.id,
+      name: t.name,
+      theme: t.theme,
+      primaryColor: t.primaryColor,
+      accentColor: t.accentColor,
+      titleArabic: t.titleArabic,
+      titleEnglish: t.titleEnglish,
+      isDefault: Boolean(t.isDefault)
+    }));
+    return res.json({
+      success: true,
+      certificate: {
+        ...foundCert,
+        traineeCode: foundCert.traineeCode || matchedTrainee?.code || '',
+        traineePhoto: foundCert.traineePhoto || matchedTrainee?.photoUrl || '',
+        traineeNameEn: foundCert.traineeNameEn || matchedTrainee?.englishTraineeName || '',
+        courseNameEn: foundCert.courseNameEn || matchedCourse?.englishName || '',
+        groupName: foundCert.groupName || matchedGroup?.name || matchedTrainee?.groupName || ''
+      },
+      centerBranding: {
+        centerName: settings.centerName || 'مركز النجاح للتدريب والاستشارات',
+        centerNameEn: settings.centerNameEn || 'Nagah Training & Consulting Center',
+        logoUrl: settings.logoUrl || '/icon-512.png',
+        managerName: foundCert.managerName || settings.managerName || 'د. محمد رمضان بخيت',
+        signatureImageUrl: settings.signatureImageUrl || '',
+        trainerSignatureUrl: settings.trainerSignatureUrl || '',
+        sealImageUrl: settings.sealImageUrl || ''
+      },
+      availableTemplates
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'فشل التحقق من الشهادة' });
+  }
+});
+
+apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const certData = req.body;
     if (!certData) return res.status(400).json({ error: 'بيانات الشهادة مطلوبة' });
 
     const trainees = await TraineeRepo.getAll();
-    const matchedTr = trainees.find(t => t.id === (certData.traineeId || certData.studentId));
+    const targetTraineeId = certData.traineeId || certData.studentId;
+    const matchedTr = trainees.find(t => t.id === targetTraineeId);
     const effectiveBranchId = certData.branchId || matchedTr?.branchId || 'branch-1';
-    const isMedal = (certData.grade && certData.grade.includes('وسام')) || 
-                    certData.type === 'excellence' || 
-                    (certData.certificateTitle && certData.certificateTitle.includes('وسام'));
+    const isMedal = String(certData.grade || '').includes('وسام') ||
+                    certData.type === 'excellence' ||
+                    String(certData.certificateTitle || '').includes('وسام');
+
+    if (!db.getData().certificates) {
+      db.getData().certificates = [];
+    }
+
+    const norm = (s: any) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const incomingSerial = String(certData.serialNumber || certData.certificateNumber || '').trim();
+    const incomingCtx = norm(certData.durationText || certData.lectureTitle || '');
+    const incomingDate = String(certData.issueDate || new Date().toISOString().split('T')[0]).trim();
+    const incomingCourseId = certData.courseId || matchedTr?.courseId || '';
+
+    const existingCert = db.getData().certificates.find((c: any) => {
+      if (!c) return false;
+      const existingSerial = String(c.serialNumber || c.certificateNumber || '').trim();
+      if (
+        incomingSerial &&
+        incomingSerial.toUpperCase() !== 'NAGAH-CERT' &&
+        !incomingSerial.startsWith('CERT-') &&
+        existingSerial &&
+        existingSerial.toLowerCase() === incomingSerial.toLowerCase()
+      ) {
+        return true;
+      }
+      const sameTrainee =
+        (targetTraineeId && c.traineeId === targetTraineeId) ||
+        (certData.traineeName && norm(c.traineeName) === norm(certData.traineeName));
+      const sameCourse =
+        (!incomingCourseId && !c.courseId) ||
+        c.courseId === incomingCourseId ||
+        (certData.courseName && norm(c.courseName) === norm(certData.courseName));
+      const sameDate = String(c.issueDate || '').trim() === incomingDate;
+      const existingCtx = norm(c.durationText || c.lectureTitle || '');
+      return Boolean(sameTrainee && sameCourse && sameDate && existingCtx === incomingCtx);
+    });
+
+    if (existingCert) {
+      const updatedFields: any = {
+        traineeCode: certData.traineeCode || existingCert.traineeCode || matchedTr?.code || '',
+        groupId: certData.groupId || existingCert.groupId || matchedTr?.groupId || '',
+        groupName: certData.groupName || existingCert.groupName || matchedTr?.groupName || '',
+        templateTheme: certData.templateTheme || existingCert.templateTheme || 'royal_gold',
+        awardTitle: certData.awardTitle || existingCert.awardTitle || certData.grade || '',
+        grade: certData.grade || existingCert.grade || '',
+        customPraise: certData.customPraise !== undefined ? certData.customPraise : existingCert.customPraise,
+        certificateText: certData.certificateText !== undefined ? certData.certificateText : (certData.customPraise ?? existingCert.certificateText),
+        certificateTitle: certData.certificateTitle || existingCert.certificateTitle,
+        certificateTitleEn: certData.certificateTitleEn || existingCert.certificateTitleEn,
+        trainerName: certData.trainerName || existingCert.trainerName,
+        managerName: certData.managerName || existingCert.managerName,
+        pointsEarned: certData.pointsEarned !== undefined ? Number(certData.pointsEarned) : existingCert.pointsEarned,
+        starsCount: certData.starsCount !== undefined ? Number(certData.starsCount) : existingCert.starsCount,
+        updatedAt: new Date().toISOString()
+      };
+      Object.assign(existingCert, updatedFields);
+      try {
+        await CertificateRepo.update(existingCert.id, existingCert);
+      } catch {}
+      db.save();
+      return res.json({ success: true, certificate: existingCert, deduplicated: true });
+    }
 
     const newCert: any = {
       id: certData.id || 'cert-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-      traineeId: certData.traineeId || certData.studentId,
+      traineeId: targetTraineeId,
+      traineeCode: certData.traineeCode || matchedTr?.code || '',
       traineeName: certData.traineeName || certData.studentName || matchedTr?.fullName || 'المتدرب',
-      courseId: certData.courseId || matchedTr?.courseId || '',
+      courseId: incomingCourseId,
       courseName: certData.courseName || '',
+      groupId: certData.groupId || matchedTr?.groupId || '',
+      groupName: certData.groupName || matchedTr?.groupName || '',
       branchId: effectiveBranchId,
-      issueDate: certData.issueDate || new Date().toISOString().split('T')[0],
+      issueDate: incomingDate,
       grade: certData.grade || (isMedal ? 'وسام تميز وتفوق' : 'امتياز'),
-      certificateNumber: certData.certificateNumber || 'CERT-' + Math.floor(100000 + Math.random() * 900000),
-      serialNumber: certData.serialNumber || certData.certificateNumber || '',
+      awardTitle: certData.awardTitle || certData.grade || '',
+      customPraise: certData.customPraise || certData.certificateText || '',
+      certificateText: certData.certificateText || certData.customPraise || '',
+      lectureTitle: certData.lectureTitle || certData.durationText || '',
+      pointsEarned: certData.pointsEarned !== undefined ? Number(certData.pointsEarned) : undefined,
+      starsCount: certData.starsCount !== undefined ? Number(certData.starsCount) : undefined,
+      certificateNumber: incomingSerial || 'CERT-' + Math.floor(100000 + Math.random() * 900000),
+      serialNumber: incomingSerial || certData.certificateNumber || '',
       durationText: certData.durationText || '',
       trainerName: certData.trainerName || '',
       managerName: certData.managerName || 'د. محمد رمضان بخيت',
       certificateTitle: certData.certificateTitle || (isMedal ? 'وسام تميز' : 'شهادة تقدير'),
       certificateTitleEn: certData.certificateTitleEn || (isMedal ? 'Medal of Excellence' : 'Certificate of Appreciation'),
+      templateTheme: certData.templateTheme || 'royal_gold',
+      qrPayload: certData.qrPayload || incomingSerial || certData.certificateNumber || '',
       status: certData.status || 'issued',
       qrCode: certData.qrCode || '',
       type: certData.type || (isMedal ? 'excellence' : 'appreciation'),
@@ -8987,12 +9301,10 @@ apiRouter.post('/certificates', async (req: Request, res: Response) => {
       rank: certData.rank !== undefined ? Number(certData.rank) : undefined,
       createdAt: new Date().toISOString()
     };
+    if (!newCert.serialNumber) newCert.serialNumber = newCert.certificateNumber;
     newCert.studentId = newCert.traineeId;
     newCert.studentName = newCert.traineeName;
 
-    if (!db.getData().certificates) {
-      db.getData().certificates = [];
-    }
     db.getData().certificates.push(newCert);
 
     // Award bonus points and excellence badge to the trainee for receiving a certificate or medal
@@ -9002,10 +9314,11 @@ apiRouter.post('/certificates', async (req: Request, res: Response) => {
         const bonusPts = isMedal ? 30 : 50;
         tr.points = (Number(tr.points) || 0) + bonusPts;
         tr.totalPoints = (Number(tr.totalPoints) || 0) + bonusPts;
-        await TraineeRepo.update(tr.id, { points: tr.points, totalPoints: tr.totalPoints });
+        tr.starsCount = Math.max(0, Math.floor(tr.totalPoints / 10));
+        await TraineeRepo.update(tr.id, { points: tr.points, totalPoints: tr.totalPoints, starsCount: tr.starsCount });
 
-        const badgeTitle = isMedal 
-          ? (newCert.certificateTitle || 'وسام تميز وتفوق 🏅') 
+        const badgeTitle = isMedal
+          ? (newCert.certificateTitle || 'وسام تميز وتفوق 🏅')
           : (newCert.certificateTitle || 'شهادة تقدير وتفوق 📜⭐');
         const badgeIcon = isMedal ? '🏅' : '🏆';
 
@@ -9045,7 +9358,7 @@ apiRouter.post('/certificates', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.get('/certificates/templates', async (req: Request, res: Response) => {
+apiRouter.get('/certificates/templates', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const templates = db.getData().certificateTemplates || [];
     res.json(templates);
@@ -9054,7 +9367,7 @@ apiRouter.get('/certificates/templates', async (req: Request, res: Response) => 
   }
 });
 
-apiRouter.post('/certificates/templates', async (req: Request, res: Response) => {
+apiRouter.post('/certificates/templates', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const templateData = req.body;
     const newTemplate = {
@@ -9076,7 +9389,7 @@ apiRouter.post('/certificates/templates', async (req: Request, res: Response) =>
   }
 });
 
-apiRouter.put('/certificates/templates/:id', async (req: Request, res: Response) => {
+apiRouter.put('/certificates/templates/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const templateData = req.body;
@@ -9097,13 +9410,16 @@ apiRouter.put('/certificates/templates/:id', async (req: Request, res: Response)
   }
 });
 
-apiRouter.delete('/certificates/templates/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/certificates/templates/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
     if (data.certificateTemplates) {
       data.certificateTemplates = data.certificateTemplates.filter((t: any) => t.id !== id);
     }
+    try {
+      await CertificateTemplateRepo.delete(id);
+    } catch {}
     db.save();
     res.json({ success: true, message: 'تم حذف قالب الشهادة بنجاح' });
   } catch (err: any) {
@@ -9111,14 +9427,45 @@ apiRouter.delete('/certificates/templates/:id', async (req: Request, res: Respon
   }
 });
 
+// Update Certificate (e.g. templateTheme or display details)
+apiRouter.put('/certificates/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body || {};
+    const data = db.getData();
+    if (!data.certificates) data.certificates = [];
+    const idx = data.certificates.findIndex((c: any) => c.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'الشهادة غير موجودة' });
+    }
+    const updatedCert = {
+      ...data.certificates[idx],
+      ...updates,
+      id,
+      updatedAt: new Date().toISOString()
+    };
+    data.certificates[idx] = updatedCert;
+    try {
+      await CertificateRepo.update(id, updatedCert);
+    } catch {}
+    db.save();
+    return res.json({ success: true, certificate: updatedCert });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'فشل تحديث بيانات الشهادة' });
+  }
+});
+
 // Delete Certificate
-apiRouter.delete(['/certificates/:id', '/certificates/delete/:id'], async (req: Request, res: Response) => {
+apiRouter.delete(['/certificates/:id', '/certificates/delete/:id'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
     if (data.certificates) {
       data.certificates = data.certificates.filter(c => c.id !== id);
     }
+    try {
+      await CertificateRepo.delete(id);
+    } catch {}
     db.save();
     res.json({ success: true, message: 'تم حذف الشهادة بنجاح' });
   } catch (err: any) {
@@ -9547,16 +9894,41 @@ apiRouter.get('/question-bank', (req: Request, res: Response) => {
 apiRouter.get('/devices', (req: Request, res: Response) => {
   let devices = db.getData().devices || [];
   const now = Date.now();
-  const defaultDesktopSvg = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjgwIDcyMCIgd2lkdGg9IjEyODAiIGhlaWdodD0iNzIwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMWUzYThhIi8+PHN0b3Agb2Zmc2V0PSI1MCUiIHN0b3AtY29sb3I9IiMwZjE3MmEiLz48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMwMjA2MTciLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cmVjdCB3aWR0aD0iMTI4MCIgaGVpZ2h0PSI3MjAiIGZpbGw9InVybCgjYmcpIi8+PHJlY3QgeD0iMCIgeT0iNjgwIiB3aWR0aD0iMTI4MCIgaGVpZ2h0PSI0MCIgZmlsbD0iIzAyMDYxNyIgb3BhY2l0eT0iMC45Ii8+PHJlY3QgeD0iNTYwIiB5PSI2ODIiIHdpZHRoPSIxNjAiIGhlaWdodD0iMzYiIHJ4PSI4IiBmaWxsPSIjMWUyOTNiIiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMSIvPjxjaXJjbGUgY3g9IjU4NSIgY3k9IjcwMCIgcj0iMTAiIGZpbGw9IiMzOGJkZjgiLz48cmVjdCB4PSI2MTAiIHk9IjY5NCIgd2lkdGg9IjkwIiBoZWlnaHQ9IjEyIiByeD0iMyIgZmlsbD0iI2NiZDVlMSIvPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYwLCA2MCkiPjxyZWN0IHg9IjAiIHk9IjAiIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgcng9IjEyIiBmaWxsPSIjZmJiZjI0Ii8+PHRleHQgeD0iMzAiIHk9IjM4IiBmb250LXNpemU9IjI4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7wn5OBPC90ZXh0Pjx0ZXh0IHg9IjMwIiB5PSI3OCIgZm9udC1zaXplPSIxMiIgZmlsbD0iI2ZmZmZmZiIgZm9udC1mYW1pbHk9IkFyaWFsIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7Yp9mE2YXYtNin2LHZiti5PC90ZXh0PjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg2MCwgMTYwKSI+PHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTIiIGZpbGw9IiMzOGJkZjgiLz48dGV4dCB4PSIzMCIgeT0iMzgiIGZvbnQtc2l6ZT0iMjgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPvCfkrs8L3RleHQ+PHRleHQgeD0iMzAiIHk9Ijc4IiBmb250LXNpemU9IjEyIiZmLWZpbGw9IiNmZmZmZmYiIGZvbnQtZmFtaWx5PSJBcmlhbCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+tiq2LfYqNmK2YLYp9iqPC90ZXh0PjwvZz48cmVjdCB4PSIzMDAiIHk9IjEyMCIgd2lkdGg9IjY4MCIgaGVpZ2h0PSI0MjAiIHJ4PSIxMiIgZmlsbD0iIzBmMTcyYSIgc3Ryb2tlPSIjMzM0MTU1IiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSIzMDAiIHk9IjEyMCIgd2lkdGg9IjY4MCIgaGVpZ2h0PSI0MCIgcng9IjEyIiBmaWxsPSIjMWUyOTNiIi8+PGNpcmNsZSBjeD0iMzI1IiBjeT0iMTQwIiByPSI2IiBmaWxsPSIjZjQzZjVlIi8+PGNpcmNsZSBjeD0iMzQ1IiBjeT0iMTQwIiByPSI2IiBmaWxsPSIjZmJiZjI0Ii8+PGNpcmNsZSBjeD0iMzY1IiBjeT0iMTQwIiByPSI2IiBmaWxsPSIjMTBiOTgxIi8+PHRleHQgeD0iNjQwIiB5PSIxNDUiIGZvbnQtc2l6ZT0iMTQiIGZpbGw9IiNlMmU4ZjAiIGZvbnQtZmFtaWx5PSJBcmlhbCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC13ZWlnaHQ9ImJvbGQiPtio2YrYptipINin2YTYqti32YjZitixINmI2KfZhNiq2K/YsdmK2Kgg2KfZhNi52YXZhNmKIC0g2LPYt9itINmF2YPYqtioINin2YTYt9in2YTYqDwvdGV4dD48dGV4dCB4PSI2NDAiIHk9IjMyMCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzM4YmRmOCIgZm9udC1mYW1pbHk9IkFyaWFsIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7Yp9mE2YXYudmF2YQg2KfZhNmF2KjYp9i02LEgLSDYp9mE2KzZh9in2LIg2KzYp9mH2LIg2YTZhNin2KrYtdin2YQg8J+Vpe+4jzwvdGV4dD48L3N2Zz4=';
+  const defaultDesktopSvg =
+    'data:image/svg+xml;base64,' +
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">' +
+        '<defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">' +
+        '<stop offset="0%" stop-color="#1e3a8a"/><stop offset="50%" stop-color="#0f172a"/><stop offset="100%" stop-color="#020617"/>' +
+        '</linearGradient></defs>' +
+        '<rect width="1280" height="720" fill="url(#bg)"/>' +
+        '<rect x="0" y="680" width="1280" height="40" fill="#020617" opacity="0.9"/>' +
+        '<rect x="560" y="682" width="160" height="36" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>' +
+        '<circle cx="585" cy="700" r="10" fill="#38bdf8"/>' +
+        '<rect x="610" y="694" width="90" height="12" rx="3" fill="#cbd5e1"/>' +
+        '<g transform="translate(60, 60)"><rect x="0" y="0" width="60" height="60" rx="12" fill="#fbbf24"/>' +
+        '<text x="30" y="38" font-size="28" text-anchor="middle">🌟</text>' +
+        '<text x="30" y="78" font-size="12" fill="#ffffff" font-family="Arial" text-anchor="middle">النجاح</text></g>' +
+        '<g transform="translate(60, 160)"><rect x="0" y="0" width="60" height="60" rx="12" fill="#38bdf8"/>' +
+        '<text x="30" y="38" font-size="28" text-anchor="middle">💻</text>' +
+        '<text x="30" y="78" font-size="12" fill="#ffffff" font-family="Arial" text-anchor="middle">معمل الحاسب</text></g>' +
+        '<rect x="300" y="120" width="680" height="420" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2"/>' +
+        '<rect x="300" y="120" width="680" height="40" rx="12" fill="#1e293b"/>' +
+        '<circle cx="325" cy="140" r="6" fill="#f43f5e"/><circle cx="345" cy="140" r="6" fill="#fbbf24"/><circle cx="365" cy="140" r="6" fill="#10b981"/>' +
+        '<text x="640" y="145" font-size="14" fill="#e2e8f0" font-family="Arial" text-anchor="middle" font-weight="bold">مركز النجاح للتدريب والاستشارات - وحدة أجهزة المعمل الذكية</text>' +
+        '<text x="640" y="320" font-size="24" fill="#38bdf8" font-family="Arial" text-anchor="middle">منصة التدريب الذكية - معمل الحاسب الآلي 🌟</text>' +
+        '</svg>',
+      'utf8'
+    ).toString('base64');
 
   // Purge any auto generated mock devices
   devices = devices.filter(d => !d.id?.startsWith('dev-auto-'));
 
   devices.forEach(d => {
     const last = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
-    // Keep logged-in lab kiosk sessions online for a full 90-minute lecture window (until logout or lab reset)
-    const sessionTimeoutMs = d.currentTraineeId || (d as any).currentTraineeCode ? 90 * 60 * 1000 : 10 * 60 * 1000;
-    const isRecent = (now - last < sessionTimeoutMs);
+    // 60-minute (1 hour) session timeout window matching working hours (1 PM to 8 PM)
+    const sessionTimeoutMs = 60 * 60 * 1000;
+    const isRecent = (now - last < sessionTimeoutMs) && d.currentTraineeId;
     d.isOnline = isRecent;
     if (!isRecent) {
       d.currentTraineeName = undefined;
@@ -9626,7 +9998,7 @@ apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), (req: R
   res.json({ success: true, message: 'تم تفريغ جميع أجهزة المعمل وإزالة ارتباطات الطلاب القدامى بنجاح' });
 });
 
-apiRouter.post('/devices', (req: Request, res: Response) => {
+apiRouter.post('/devices', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { deviceId, name, assignedUser, userType, branchId, ipAddress } = req.body;
   if (!deviceId || !name || !branchId) {
     return res.status(400).json({ error: 'معرف الجهاز والاسم والفرع مطلوبين' });
@@ -9672,7 +10044,7 @@ apiRouter.post('/devices', (req: Request, res: Response) => {
   res.json({ success: true, device: newDevice });
 });
 
-apiRouter.post('/devices/:id/command', (req: Request, res: Response) => {
+apiRouter.post('/devices/:id/command', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { id } = req.params;
   const { commandType, payload, issuedByUserId } = req.body;
   const device = db.getData().devices.find(d => d.id === id || d.deviceId === id);
@@ -9737,7 +10109,7 @@ let projectorState = {
 // ----------------------------------------------------
 // Master Screen Broadcast & Relay
 // ----------------------------------------------------
-apiRouter.post('/agent/broadcast/start', (req: Request, res: Response) => {
+apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { trainerName, initialFrame, activeUrl, message } = req.body;
   masterBroadcast.isBroadcasting = true;
   masterBroadcast.trainerName = trainerName || 'المدرب';
@@ -9763,7 +10135,7 @@ apiRouter.post('/agent/broadcast/start', (req: Request, res: Response) => {
   res.json({ success: true, broadcast: masterBroadcast });
 });
 
-apiRouter.post('/agent/broadcast/frame', (req: Request, res: Response) => {
+apiRouter.post('/agent/broadcast/frame', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) masterBroadcast.streamFrame = frame;
   if (audioChunk !== undefined) masterBroadcast.streamAudioChunk = audioChunk;
@@ -9772,7 +10144,7 @@ apiRouter.post('/agent/broadcast/frame', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-apiRouter.post('/agent/broadcast/stop', (req: Request, res: Response) => {
+apiRouter.post('/agent/broadcast/stop', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   masterBroadcast.isBroadcasting = false;
   masterBroadcast.streamFrame = '';
   masterBroadcast.streamAudioChunk = '';
@@ -9789,7 +10161,7 @@ apiRouter.get('/agent/broadcast/state', (req: Request, res: Response) => {
 });
 
 // Push File / Assignment to All or Selected Lab PCs
-apiRouter.post('/agent/push-file', (req: Request, res: Response) => {
+apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds } = req.body;
   if (!fileName) return res.status(400).json({ error: 'اسم الملف مطلوب' });
 
@@ -9822,7 +10194,7 @@ apiRouter.post('/agent/push-file', (req: Request, res: Response) => {
 });
 
 // Remote Launch URL on Lab PCs
-apiRouter.post('/agent/open-url', (req: Request, res: Response) => {
+apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { url, targetDeviceIds } = req.body;
   if (!url) return res.status(400).json({ error: 'الرابط مطلوب' });
 
@@ -9867,7 +10239,7 @@ apiRouter.delete('/devices/screenshots/archive', requireRole(STAFF_ROLES), (req:
 });
 
 // Projector Broadcast Mode
-apiRouter.post('/agent/projector/set-source', (req: Request, res: Response) => {
+apiRouter.post('/agent/projector/set-source', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { source, deviceId, deviceName, streamFrame } = req.body;
   projectorState.activeSource = source || 'master';
   projectorState.deviceId = deviceId || '';
@@ -9891,20 +10263,29 @@ function getTraineeRankAndStats(traineeId: string) {
 
   const points = trainee.totalPoints || trainee.points || 0;
 
-  // Overall Rank calculation
+  // Overall Rank calculation (tie-aware)
   const sortedOverall = [...trainees].sort((a, b) => (b.totalPoints || b.points || 0) - (a.totalPoints || a.points || 0));
-  const overallIndex = sortedOverall.findIndex(t => t.id === traineeId);
-  const overallRank = overallIndex !== -1 ? overallIndex + 1 : 1;
+  let overallRank = 1;
+  for (let i = 0; i < sortedOverall.length; i++) {
+    if (i > 0 && (sortedOverall[i].totalPoints || sortedOverall[i].points || 0) < (sortedOverall[i - 1].totalPoints || sortedOverall[i - 1].points || 0)) {
+      overallRank = i + 1;
+    }
+    if (sortedOverall[i].id === traineeId) break;
+  }
   const totalTrainees = trainees.length;
 
-  // Group Rank calculation
+  // Group Rank calculation (tie-aware)
   let groupRank = 1;
   let groupTotal = 1;
   if (trainee.groupId) {
     const groupTrainees = trainees.filter(t => t.groupId === trainee.groupId);
     const sortedGroup = [...groupTrainees].sort((a, b) => (b.totalPoints || b.points || 0) - (a.totalPoints || a.points || 0));
-    const groupIndex = sortedGroup.findIndex(t => t.id === traineeId);
-    groupRank = groupIndex !== -1 ? groupIndex + 1 : 1;
+    for (let i = 0; i < sortedGroup.length; i++) {
+      if (i > 0 && (sortedGroup[i].totalPoints || sortedGroup[i].points || 0) < (sortedGroup[i - 1].totalPoints || sortedGroup[i - 1].points || 0)) {
+        groupRank = i + 1;
+      }
+      if (sortedGroup[i].id === traineeId) break;
+    }
     groupTotal = groupTrainees.length;
   }
 
@@ -10127,6 +10508,8 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
     photoUrl: trainee.photoUrl || '',
     points: effectivePoints,
     totalPoints: effectivePoints,
+    starsCount: Math.max(0, Math.floor(effectivePoints / 10)),
+    attendanceSummary: trainee.attendanceSummary || (db.getData().attendanceArchiveSummary || {})[trainee.id],
     courseName: course?.name || 'التكنولوجيا والبرمجة الحديثة',
     groupName: group?.name || 'غير مسكن بمجموعة بعد',
     grade: trainee.grade || (trainee as any).schoolGrade || (trainee as any).stage || '',
@@ -10176,6 +10559,13 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
     (h.studentCode && trainee.code && String(h.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase())
   );
 
+  const studentHomeworkNotes = (db.getData().homeworkArchiveNotes || []).filter((h: any) =>
+    h.traineeId === trainee.id ||
+    h.studentId === trainee.id ||
+    (h.traineeCode && trainee.code && String(h.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()) ||
+    (h.studentCode && trainee.code && String(h.studentCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase())
+  );
+
   const allStudentMsgs = (db.getData().portalMessages || []).filter((m: any) =>
     m.traineeId === trainee.id ||
     (m.traineeCode && trainee.code && String(m.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase()) ||
@@ -10209,6 +10599,7 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
     trainer: trainerData,
     badges: studentBadges,
     homeworks: studentHomeworks,
+    homeworkArchiveNotes: studentHomeworkNotes,
     exams: (db.getData().examResults || []).filter((er: any) =>
       er.traineeId === trainee.id ||
       (er.traineeCode && trainee.code && String(er.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase())
@@ -10717,7 +11108,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
 });
 
 // Periodic Reinforcement / Kudos / Motivation Broadcast & Instant Award
-apiRouter.post('/agent/send-reinforcement', async (req: Request, res: Response) => {
+apiRouter.post('/agent/send-reinforcement', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const {
     targetDeviceIds,
     targetTraineeIds,
@@ -10764,12 +11155,13 @@ apiRouter.post('/agent/send-reinforcement', async (req: Request, res: Response) 
     }
   });
 
-  // Award points & stars to trainees
+  // Award points & numeric stars to trainees
   matchedTraineeIds.forEach(tId => {
     const tr = trainees.find(t => t.id === tId);
     if (tr) {
       tr.points = (tr.points || 0) + pts;
       tr.totalPoints = (tr.totalPoints || 0) + pts;
+      tr.starsCount = Math.max(0, Math.floor((tr.totalPoints || 0) / 10));
       tr.updatedAt = new Date().toISOString();
       affectedTrainees.push(tr);
 
@@ -11632,7 +12024,7 @@ function ensureDefaultPortalMessages(data: any) {
 
 // Portal Messages & Communication API
 // ===================================================
-apiRouter.get(['/messages/all-portal', '/messages/all-portal/'], async (req: Request, res: Response) => {
+apiRouter.get(['/messages/all-portal', '/messages/all-portal/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = db.getData();
     ensureDefaultPortalMessages(data);
@@ -11687,7 +12079,7 @@ apiRouter.get(['/student/messages/:traineeId', '/parent/messages/:traineeId'], a
   }
 });
 
-apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/'], async (req: Request, res: Response) => {
+apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { traineeId, recipientType, message, messageType, senderName, portalSource, senderRole } = req.body;
     if (!message || !message.trim()) {
@@ -11725,7 +12117,7 @@ apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/
   }
 });
 
-apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], async (req: Request, res: Response) => {
+apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { traineeId } = req.body;
     const data = db.getData();
@@ -11747,7 +12139,7 @@ apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], async (req
   }
 });
 
-apiRouter.post(['/messages/clear-all', '/messages/clear-all/'], async (req: Request, res: Response) => {
+apiRouter.post(['/messages/clear-all', '/messages/clear-all/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = db.getData();
     data.portalMessages = [];
@@ -11758,7 +12150,7 @@ apiRouter.post(['/messages/clear-all', '/messages/clear-all/'], async (req: Requ
   }
 });
 
-apiRouter.delete('/messages/thread/:traineeId', async (req: Request, res: Response) => {
+apiRouter.delete('/messages/thread/:traineeId', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { traineeId } = req.params;
     const data = db.getData();
@@ -12378,7 +12770,7 @@ const getStandardInitialRecaps = (): any[] => [
   getStandardPrep1Recap()
 ];
 
-apiRouter.get(['/lecture-recaps', '/lecture-recaps/'], async (req: Request, res: Response) => {
+apiRouter.get(['/lecture-recaps', '/lecture-recaps/'], async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { gradeLevel, groupId, courseId } = req.query;
     const data = db.getData();
@@ -12387,6 +12779,18 @@ apiRouter.get(['/lecture-recaps', '/lecture-recaps/'], async (req: Request, res:
       db.saveImmediate();
     }
     let list: any[] = (data as any).lectureRecaps;
+    if (req.user?.role === 'trainer' && req.user.trainerId) {
+      const tid = req.user.trainerId;
+      const tr = (data.trainers || []).find((t: any) => t.id === tid);
+      const tGroupIds = new Set((data.groups || []).filter((g: any) => isGroupOwnedByTrainer(tid, g, data.courses)).map((g: any) => g.id));
+      const tGroupNames = new Set((data.groups || []).filter((g: any) => isGroupOwnedByTrainer(tid, g, data.courses)).map((g: any) => String(g.name || '').trim()));
+      list = list.filter(r =>
+        r.trainerId === tid ||
+        (tr?.name && r.trainerName === tr.name) ||
+        (r.groupId && tGroupIds.has(r.groupId)) ||
+        (r.groupName && tGroupNames.has(String(r.groupName).trim()))
+      );
+    }
     if (gradeLevel) {
       const gl = String(gradeLevel).toLowerCase();
       list = list.filter(r => (r.gradeLevel || '').toLowerCase().includes(gl) || (r.title || '').toLowerCase().includes(gl));
@@ -12426,7 +12830,7 @@ apiRouter.get(['/lecture-recaps/latest', '/lecture-recaps/latest/'], async (req:
   }
 });
 
-apiRouter.post(['/lecture-recaps', '/lecture-recaps/'], async (req: Request, res: Response) => {
+apiRouter.post(['/lecture-recaps', '/lecture-recaps/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const {
       title,
@@ -12454,6 +12858,9 @@ apiRouter.post(['/lecture-recaps', '/lecture-recaps/'], async (req: Request, res
       (data as any).lectureRecaps = [];
     }
 
+    const effectiveTrainerId = req.user?.role === 'trainer' && req.user.trainerId ? req.user.trainerId : trainerId;
+    const effectiveTrainerObj = effectiveTrainerId ? (data.trainers || []).find((t: any) => t.id === effectiveTrainerId) : null;
+
     const newRecap: any = {
       id: 'recap-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
       title: title || 'ملخص المحاضرة والتكليفات والتطبيق العملي',
@@ -12464,8 +12871,8 @@ apiRouter.post(['/lecture-recaps', '/lecture-recaps/'], async (req: Request, res
       groupId: groupId || '',
       groupName: groupName || '',
       branchId: branchId || '',
-      trainerId: trainerId || '',
-      trainerName: trainerName || 'المدرب المعتمد',
+      trainerId: effectiveTrainerId || '',
+      trainerName: trainerName || effectiveTrainerObj?.name || 'المدرب المعتمد',
       lectureDate: lectureDate || new Date().toISOString(),
       lectureNumber: lectureNumber || undefined,
       recapSummary: recapSummary || { points: [], detailedNotes: '' },
@@ -12515,7 +12922,7 @@ apiRouter.post(['/lecture-recaps', '/lecture-recaps/'], async (req: Request, res
 });
 
 // Update/Edit Existing Lecture Recap (PUT)
-apiRouter.put(['/lecture-recaps/:id', '/lecture-recaps/:id/'], async (req: Request, res: Response) => {
+apiRouter.put(['/lecture-recaps/:id', '/lecture-recaps/:id/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const updateFields = req.body;
@@ -12556,7 +12963,7 @@ apiRouter.put(['/lecture-recaps/:id', '/lecture-recaps/:id/'], async (req: Reque
 });
 
 // Delete Existing Lecture Recap (DELETE)
-apiRouter.delete(['/lecture-recaps/:id', '/lecture-recaps/:id/'], async (req: Request, res: Response) => {
+apiRouter.delete(['/lecture-recaps/:id', '/lecture-recaps/:id/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -12583,7 +12990,7 @@ apiRouter.delete(['/lecture-recaps/:id', '/lecture-recaps/:id/'], async (req: Re
   }
 });
 
-apiRouter.post(['/lecture-recaps/ai-structure-voice', '/lecture-recaps/ai-structure-voice/'], async (req: Request, res: Response) => {
+apiRouter.post(['/lecture-recaps/ai-structure-voice', '/lecture-recaps/ai-structure-voice/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const {
       audioBase64,
@@ -13127,8 +13534,21 @@ apiRouter.post('/parent/login', portalAuthRateLimiter, async (req: Request, res:
       delete safeTrainee.portalPassword;
       delete safeTrainee.parentPortalPassword;
 
+      const childArchiveNotes = (data.homeworkArchiveNotes || []).filter((h: any) =>
+        h.traineeId === t.id ||
+        h.studentId === t.id ||
+        (h.traineeCode && t.code && String(h.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()) ||
+        (h.studentCode && t.code && String(h.studentCode).trim().toLowerCase() === String(t.code).trim().toLowerCase())
+      );
+
+      const attSummary = t.attendanceSummary || (data.attendanceArchiveSummary || {})[t.id] || null;
+      const presentCount = childAtt.filter((a: any) => a.status === 'present' || a.status === 'حاضر').length + Number(attSummary?.present || 0);
+      const totalAttCount = childAtt.length + Number(attSummary?.total || 0);
+
       return {
         ...safeTrainee,
+        starsCount: t.starsCount !== undefined ? Number(t.starsCount) : Math.max(0, Math.floor((Number(t.totalPoints ?? t.points) || 0) / 10)),
+        attendanceSummary: attSummary,
         hasParentPassword: Boolean((t as any).parentPortalPassword && String((t as any).parentPortalPassword).trim()),
         courseName: course?.name || 'البرنامج التدريبي العام',
         groupName: group?.name || 'غير مسكن بمجموعة بعد',
@@ -13136,14 +13556,15 @@ apiRouter.post('/parent/login', portalAuthRateLimiter, async (req: Request, res:
         certificates: childCerts,
         evaluations: childEvals,
         attendance: childAtt,
-        attendanceCount: childAtt.filter((a: any) => a.status === 'present' || a.status === 'حاضر').length,
-        totalAttendance: childAtt.length,
+        attendanceCount: presentCount,
+        totalAttendance: totalAttCount,
         schedules: resolvedSchedules,
         payments: childPay,
         messages: childMsgs,
         assignments: childAssignments,
         homeworks: childHWList,
         homeworkSubmissions: childHWList,
+        homeworkArchiveNotes: childArchiveNotes,
         recaps: childRecaps,
         latestSessionSummary: buildTraineeSessionSummary(t.id, t.code),
         groupDetails: group,
@@ -13255,8 +13676,20 @@ apiRouter.post('/parent/link-child', requirePortalOrStaff('parent'), async (req:
       (s.studentCode && targetStudent.code && String(s.studentCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase())
     );
 
+    const childHWNotes = (data.homeworkArchiveNotes || []).filter((h: any) =>
+      h.traineeId === targetStudent.id ||
+      h.studentId === targetStudent.id ||
+      (h.traineeCode && targetStudent.code && String(h.traineeCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase())
+    );
+    const linkedAttSummary = targetStudent.attendanceSummary || (data.attendanceArchiveSummary || {})[targetStudent.id] || null;
+    const safeTarget = sanitizeTraineeDTO(targetStudent, 'parent');
+    delete safeTarget.portalPassword;
+    delete safeTarget.parentPortalPassword;
+
     const enriched = {
-      ...targetStudent,
+      ...safeTarget,
+      starsCount: targetStudent.starsCount !== undefined ? Number(targetStudent.starsCount) : Math.max(0, Math.floor((Number(targetStudent.totalPoints ?? targetStudent.points) || 0) / 10)),
+      attendanceSummary: linkedAttSummary,
       courseName: course?.name || 'البرنامج التدريبي العام',
       groupName: group?.name || 'المجموعة المعتمدة',
       badges: childBadges,
@@ -13264,12 +13697,13 @@ apiRouter.post('/parent/link-child', requirePortalOrStaff('parent'), async (req:
       evaluations: [],
       attendance: childAtt,
       schedules: childSched,
-      attendanceCount: childAtt.filter((a: any) => a.status === 'present').length,
-      totalAttendance: childAtt.length,
+      attendanceCount: childAtt.filter((a: any) => a.status === 'present').length + Number(linkedAttSummary?.present || 0),
+      totalAttendance: childAtt.length + Number(linkedAttSummary?.total || 0),
       payments: childPay,
       messages: childMsgs,
       assignments: [],
       homeworks: childHWList,
+      homeworkArchiveNotes: childHWNotes,
       recaps: [],
       groupDetails: group,
       trainer: trainer ? {
@@ -13501,13 +13935,109 @@ apiRouter.post('/student/forgot-password', portalAuthRateLimiter, async (req: Re
   }
 });
 
-// 13. Lab Schedules Auto-Generate Endpoint
-apiRouter.post('/lab-schedules/auto-generate', async (req: Request, res: Response) => {
+// 13. Lab Schedules CRUD + Auto-Generate Endpoints
+apiRouter.get('/lab-schedules', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const { branchId } = req.query;
+    const data = db.getData() as any;
+    const existing = Array.isArray(data.labSchedules) ? data.labSchedules : [];
+    const groups = Array.isArray(data.groups) ? data.groups : [];
+    const courses = Array.isArray(data.courses) ? data.courses : [];
+    const trainers = Array.isArray(data.trainers) ? data.trainers : [];
+
+    const slotMap = new Map<string, any>();
+    for (const s of existing) {
+      if (s && s.id) slotMap.set(s.id, s);
+    }
+
+    for (const g of groups) {
+      if (!g) continue;
+      const days = g.scheduleDays || g.days || [];
+      const course = courses.find((c: any) => c.id === g.courseId) || {};
+      const assignedIds = Array.from(new Set([...(Array.isArray(g.trainerIds) ? g.trainerIds : []), ...(g.trainerId ? [g.trainerId] : [])].filter(Boolean)));
+      const assignedTrainerNames = assignedIds
+        .map((tid: string) => {
+          const found: any = trainers.find((tr: any) => tr.id === tid);
+          return found ? (found.fullName || found.name) : '';
+        })
+        .filter(Boolean);
+      const trainer = trainers.find((tr: any) => tr.id === (g.trainerId || assignedIds[0])) || {};
+      for (const day of days) {
+        const slotId = `sch-${g.id}-${day}`;
+        if (!slotMap.has(slotId)) {
+          slotMap.set(slotId, {
+            id: slotId,
+            branchId: g.branchId || 'branch-1',
+            groupId: g.id,
+            groupName: g.name,
+            courseName: (course as any).title_arabic || (course as any).name || 'دورة تدريبية',
+            trainerId: g.trainerId || assignedIds[0],
+            trainerIds: assignedIds,
+            trainerName: assignedTrainerNames.length > 0 ? assignedTrainerNames.join('، ') : ((trainer as any).fullName || (trainer as any).name || 'المدرب المسؤول'),
+            roomName: g.roomName || 'معمل 1',
+            dayOfWeek: day,
+            startTime: g.startTime || '16:00',
+            endTime: g.endTime || '18:00'
+          });
+        }
+      }
+    }
+
+    let slots = Array.from(slotMap.values());
+    if (branchId && branchId !== 'all') {
+      slots = slots.filter((s: any) => s.branchId === branchId);
+    }
+    res.json(slots);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/lab-schedules', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const data = db.getData() as any;
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
+    const slot = {
+      id: body.id || ('sch-man-' + Date.now()),
+      branchId: body.branchId || 'branch-1',
+      groupId: body.groupId || '',
+      groupName: body.groupName || 'مجموعة جديدة',
+      courseName: body.courseName || 'دورة تدريبية',
+      trainerId: body.trainerId || '',
+      trainerName: body.trainerName || 'مدرب معتمد',
+      roomName: body.roomName || 'معمل 1',
+      dayOfWeek: body.dayOfWeek || 'السبت',
+      startTime: body.startTime || '16:00',
+      endTime: body.endTime || '18:00'
+    };
+    data.labSchedules.push(slot);
+    await db.saveLocalOnly();
+    res.json({ success: true, slot });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.delete('/lab-schedules/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const data = db.getData() as any;
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
+    data.labSchedules = data.labSchedules.filter((s: any) => s && s.id !== id);
+    await db.saveLocalOnly();
+    res.json({ success: true, message: 'تم حذف الموعد من جدول المعمل بنجاح' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/lab-schedules/auto-generate', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const groups = await GroupRepo.getAll();
     const courses = await CourseRepo.getAll();
     const trainers = await TrainerRepo.getAll();
-    const data = db.getData();
+    const data = db.getData() as any;
     if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
     groups.forEach((g: any) => {
       const days = g.scheduleDays || g.days || [];
@@ -13515,7 +14045,7 @@ apiRouter.post('/lab-schedules/auto-generate', async (req: Request, res: Respons
       const assignedIds = Array.from(new Set([...(Array.isArray(g.trainerIds) ? g.trainerIds : []), ...(g.trainerId ? [g.trainerId] : [])].filter(Boolean)));
       const assignedTrainerNames = assignedIds
         .map((tid: string) => {
-          const found = trainers.find((tr: any) => tr.id === tid);
+          const found: any = trainers.find((tr: any) => tr.id === tid);
           return found ? (found.fullName || found.name) : '';
         })
         .filter(Boolean);
@@ -13552,16 +14082,16 @@ apiRouter.post('/lab-schedules/auto-generate', async (req: Request, res: Respons
 });
 
 // 14. Google Drive Sync & Media Endpoints
-apiRouter.get('/system/google-drive-sync', async (req: Request, res: Response) => {
-  const data = db.getData();
+apiRouter.get('/system/google-drive-sync', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const data = db.getData() as any;
   res.json({
     status: 'connected',
-    lastSync: (data.googleDriveSync as any)?.lastSync || new Date().toISOString(),
+    lastSync: data.googleDriveSync?.lastSync || new Date().toISOString(),
     syncedFilesCount: ((data.labSchedules?.length || 0) + (data.courses?.length || 0)) || 15
   });
 });
 
-apiRouter.post('/system/google-drive-sync', async (req: Request, res: Response) => {
+apiRouter.post('/system/google-drive-sync', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = db.getData();
     if (!data.googleDriveSync) data.googleDriveSync = {} as any;
@@ -13671,7 +14201,7 @@ apiRouter.post('/drive/upload-photo', async (req: Request, res: Response) => {
 });
 
 // Generic /api/upload endpoint
-apiRouter.post('/upload', async (req: Request, res: Response) => {
+apiRouter.post('/upload', requireAuth, async (req: Request, res: Response) => {
   try {
     const { fileData, fileName } = req.body;
     if (!fileData) {
@@ -13808,7 +14338,7 @@ apiRouter.post('/sessions/grades/batch', requireRole(LAB_OPERATIONAL_ROLES), asy
 // ==============================================================================
 // Smart End-of-Session / Page-Exit Pending Cloud Sync Flush (0 Writes if Clean!)
 // ==============================================================================
-apiRouter.post('/system/flush-pending-sync', async (_req: Request, res: Response) => {
+apiRouter.post('/system/flush-pending-sync', requireRole(STAFF_ROLES), async (_req: Request, res: Response) => {
   try {
     const result = await db.flushDirtyCollectionsToCloud();
     res.json({

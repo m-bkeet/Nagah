@@ -15,15 +15,44 @@ interface AcademicCalendarAndExamsWidgetProps {
   groups: Group[];
   onNavigate?: (view: string) => void;
   onOpenCurriculumPlan?: (courseId?: string, groupId?: string) => void;
+  trainerId?: string;
 }
 
 export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWidgetProps> = ({
   courses,
   groups,
   onNavigate,
-  onOpenCurriculumPlan
+  onOpenCurriculumPlan,
+  trainerId
 }) => {
   const { showToast } = useCenter();
+
+  const persistGroupOverrides = useCallback(async (groupId: string, updatedGroupOverrides: any) => {
+    if (trainerId) {
+      const token =
+        typeof window !== 'undefined'
+          ? sessionStorage.getItem('nagah_trainer_portal_token') ||
+            localStorage.getItem('nagah_trainer_portal_token')
+          : null;
+      const res = await fetch('/api/trainer-portal/update-group-schedule', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          trainerId,
+          groupId,
+          monthlyScheduleOverrides: updatedGroupOverrides
+        })
+      });
+      if (!res.ok) throw new Error('تعذر حفظ التعديل في السيرفر');
+      return;
+    }
+    await api.updateGroup(groupId, {
+      monthlyScheduleOverrides: updatedGroupOverrides
+    });
+  }, [trainerId]);
 
   // Active Selected Group (defaults to first available group)
   const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
@@ -182,9 +211,7 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
 
     setIsSavingOverride(true);
     try {
-      await api.updateGroup(activeGroup.id, {
-        monthlyScheduleOverrides: updatedGroupOverrides
-      });
+      await persistGroupOverrides(activeGroup.id, updatedGroupOverrides);
       showToast(
         newStatus === 'cancelled' 
           ? `تم تعيين المحاضرة رقم ${lectureIdx} كعطلة/إجازة معتمدة بنجاح`
@@ -201,7 +228,7 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
     } finally {
       setIsSavingOverride(false);
     }
-  }, [activeGroup, overrides, selectedMonthKey, showToast]);
+  }, [activeGroup, overrides, selectedMonthKey, showToast, persistGroupOverrides]);
 
   // Batch action: Set standard 8 lectures (cancel extra 9th if exists)
   const handleSetStandard8Lectures = useCallback(async () => {
@@ -219,11 +246,9 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
     if (activeGroup) {
       setIsSavingOverride(true);
       try {
-        await api.updateGroup(activeGroup.id, {
-          monthlyScheduleOverrides: {
-            ...(activeGroup.monthlyScheduleOverrides || {}),
-            [selectedMonthKey]: nextOverrides
-          }
+        await persistGroupOverrides(activeGroup.id, {
+          ...(activeGroup.monthlyScheduleOverrides || {}),
+          [selectedMonthKey]: nextOverrides
         });
         showToast('تم إلغاء المحاضرة الإضافية واعتماد الشهر كـ 8 محاضرات رسمية فقط ✅', 'success');
       } catch (err) {
@@ -232,7 +257,7 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
         setIsSavingOverride(false);
       }
     }
-  }, [rawLectureDates, overrides, activeGroup, selectedMonthKey, showToast]);
+  }, [rawLectureDates, overrides, activeGroup, selectedMonthKey, showToast, persistGroupOverrides]);
 
   // Batch action: Set extra lecture as revision
   const handleSetExtraAsRevision = useCallback(async () => {
@@ -246,11 +271,9 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
     if (activeGroup) {
       setIsSavingOverride(true);
       try {
-        await api.updateGroup(activeGroup.id, {
-          monthlyScheduleOverrides: {
-            ...(activeGroup.monthlyScheduleOverrides || {}),
-            [selectedMonthKey]: nextOverrides
-          }
+        await persistGroupOverrides(activeGroup.id, {
+          ...(activeGroup.monthlyScheduleOverrides || {}),
+          [selectedMonthKey]: nextOverrides
         });
         showToast('تم تعيين المحاضرة الإضافية كمراجعة ليلة الامتحان الشاملة 📝', 'success');
       } catch (err) {
@@ -259,7 +282,7 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
         setIsSavingOverride(false);
       }
     }
-  }, [rawLectureDates, overrides, activeGroup, selectedMonthKey, showToast]);
+  }, [rawLectureDates, overrides, activeGroup, selectedMonthKey, showToast, persistGroupOverrides]);
 
   // Batch action: Reset all to active
   const handleActivateAllLectures = useCallback(async () => {
@@ -269,11 +292,9 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
     if (activeGroup) {
       setIsSavingOverride(true);
       try {
-        await api.updateGroup(activeGroup.id, {
-          monthlyScheduleOverrides: {
-            ...(activeGroup.monthlyScheduleOverrides || {}),
-            [selectedMonthKey]: nextOverrides
-          }
+        await persistGroupOverrides(activeGroup.id, {
+          ...(activeGroup.monthlyScheduleOverrides || {}),
+          [selectedMonthKey]: nextOverrides
         });
         showToast(`تم تفعيل كافة مواعيد المحاضرات (${rawLectureDates.length} محاضرات)`, 'success');
       } catch (err) {
@@ -282,7 +303,7 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
         setIsSavingOverride(false);
       }
     }
-  }, [rawLectureDates, activeGroup, selectedMonthKey, showToast]);
+  }, [rawLectureDates, activeGroup, selectedMonthKey, showToast, persistGroupOverrides]);
 
   // Construct full detailed lectures list for the month with 2026/2027 Languages topics
   const fullMonthlyLectures = useMemo(() => {

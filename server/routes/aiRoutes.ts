@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import { db } from '../db';
 import { TraineeRepo } from '../data/index.ts';
-import { requireRole, LAB_OPERATIONAL_ROLES } from '../securityMiddleware';
+import { requireAuth, requireRole, LAB_OPERATIONAL_ROLES } from '../securityMiddleware';
 import {
   generateWithModelCascade,
   generateGeminiSpeechAudio,
@@ -29,8 +29,8 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
   const router = express.Router();
   const { awardTraineePoints } = deps;
 
-  // All-in-One Master Lesson Package Generator (شامل العرض + الكاهوت + الواجب التفاعلي + نموذج الإجابة)
-  router.post('/ai/all-in-one-lesson', async (req: Request, res: Response) => {
+  // All-in-One Master Lesson Package Generator (Protected: Staff & Trainers)
+  router.post('/ai/all-in-one-lesson', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
     try {
       const { topic, subject, grade, durationMinutes, learningGoals, autoSaveAssignment } = req.body;
       if (!topic || String(topic).trim().length === 0) {
@@ -74,8 +74,8 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
     }
   });
 
-  // 1. AI Chat Endpoint (Official MOE ICT & Computer Curriculum Expert 2026/2027)
-  router.post(['/ai-chat', '/api/ai-chat'], async (req: Request, res: Response) => {
+  // 1. AI Chat Endpoint (Authenticated users)
+  router.post(['/ai-chat', '/api/ai-chat'], requireAuth, async (req: Request, res: Response) => {
     try {
       const { prompt, systemInstruction } = req.body || {};
       if (!prompt) {
@@ -109,8 +109,8 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
     }
   });
 
-  // 2. Gemini Generate Endpoint (Curriculum-Grounded)
-  router.post(['/gemini/generate', '/api/gemini/generate'], async (req: Request, res: Response) => {
+  // 2. Gemini Generate Endpoint (Authenticated users)
+  router.post(['/gemini/generate', '/api/gemini/generate'], requireAuth, async (req: Request, res: Response) => {
     try {
       const { prompt } = req.body || {};
       if (!prompt) {
@@ -125,8 +125,8 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
     }
   });
 
-  // 3. Gemini TTS Provider Endpoint - Natural High-Fidelity Studio Speech
-  router.post('/gemini/tts', async (req: Request, res: Response) => {
+  // 3. Gemini TTS Provider Endpoint (Authenticated users)
+  router.post('/gemini/tts', requireAuth, async (req: Request, res: Response) => {
     try {
       const { text, promptStyle, voiceName } = req.body || {};
       if (!text || typeof text !== 'string' || !text.trim()) {
@@ -292,8 +292,8 @@ ${assessmentText || ''}
     }
   });
 
-  // 8b. WhatsApp Homework Evaluation (Curriculum Grounded)
-  router.post(['/ai/whatsapp-homework', '/ai/whatsapp-homework/'], async (req: Request, res: Response) => {
+  // 8b. WhatsApp Homework Evaluation (Protected: Staff & Trainers)
+  router.post(['/ai/whatsapp-homework', '/ai/whatsapp-homework/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
     try {
       const { traineeId, homeworkText } = req.body || {};
       if (!traineeId || !homeworkText) {
@@ -337,8 +337,8 @@ ${assessmentText || ''}
     }
   });
 
-  // 8c. Trainer Lecture Summary Generator (Curriculum Grounded)
-  router.post(['/ai/trainer-lecture-summary', '/ai/trainer-lecture-summary/'], async (req: Request, res: Response) => {
+  // 8c. Trainer Lecture Summary Generator (Protected: Staff & Trainers)
+  router.post(['/ai/trainer-lecture-summary', '/ai/trainer-lecture-summary/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
     try {
       const { lectureTitle, transcript } = req.body || {};
       const prompt = `أنت خبير إعداد المناهج والمحاضرات في مركز النجاح وفق كتاب وزارة التربية والتعليم المصرية 2026/2027.
@@ -362,8 +362,8 @@ ${assessmentText || ''}
     }
   });
 
-  // 8d. Manager Academic & Administrative Assistant
-  router.post(['/ai/manager-assistant', '/ai/manager-assistant/'], async (req: Request, res: Response) => {
+  // 8d. Manager Academic & Administrative Assistant (Protected: Admin / Branch Manager)
+  router.post(['/ai/manager-assistant', '/ai/manager-assistant/'], requireRole(['super_admin', 'admin', 'branch_manager']), async (req: Request, res: Response) => {
     try {
       const { prompt } = req.body || {};
       if (!prompt) return res.status(400).json({ success: false, error: 'يرجى إرسال نص الاستفسار' });
@@ -379,8 +379,8 @@ ${assessmentText || ''}
     }
   });
 
-  // 8e. Developer Agent & Code Proposer
-  router.post(['/ai/developer-agent', '/ai/developer-agent/'], async (req: Request, res: Response) => {
+  // 8e. Developer Agent & Code Proposer (Protected: Super Admin / Admin)
+  router.post(['/ai/developer-agent', '/ai/developer-agent/'], requireRole(['super_admin', 'admin']), async (req: Request, res: Response) => {
     try {
       const { prompt } = req.body || {};
       const aiResult = await generateWithModelCascade({
@@ -392,12 +392,8 @@ ${assessmentText || ''}
     }
   });
 
-  router.post(['/ai/developer-agent/apply', '/ai/developer-agent/apply/'], async (_req: Request, res: Response) => {
-    res.json({ success: true, message: 'تم تطبيق واختبار الكود البرمجي المقترح بنجاح في بيئة النظام.' });
-  });
-
-  // 8f. Facebook Lead Webhook Simulator
-  router.post(['/ai/facebook-webhook', '/ai/facebook-webhook/'], async (req: Request, res: Response) => {
+  // 8f. Facebook Lead Assistant (Protected: Admin / Branch Manager)
+  router.post(['/ai/facebook-webhook', '/ai/facebook-webhook/'], requireRole(['super_admin', 'admin', 'branch_manager']), async (req: Request, res: Response) => {
     try {
       const { senderName, phone, message } = req.body || {};
       const replyPrompt = `أنت ممثل خدمة العملاء والتسجيل الأكاديمي في مركز النجاح للتدريب والاستشارات.

@@ -158,8 +158,36 @@ export const LoginView: React.FC = () => {
               </div>
             )}
 
-            {/* ADMIN LOGIN FORM */}
-            <form onSubmit={handleAdminSubmit} className="space-y-4">
+            {/* ADMIN PASSCODE LOCK OR LOGIN FORM */}
+            {!isPasscodeUnlocked ? (
+              <div className="p-6 rounded-3xl bg-amber-50/70 border-2 border-amber-200 text-center space-y-4 my-4">
+                <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400 text-amber-700 flex items-center justify-center mx-auto">
+                  <Lock className="w-7 h-7" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-black text-base text-slate-900">بوابة الإدارة محمية برقم سري 🔐</h3>
+                  <p className="text-xs text-slate-600 font-medium">
+                    يرجى إدخال الرقم السري الخاص بلوحة تحكم المنصة والإدارة أولاً للمتابعة إلى بيانات الأدمن.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPasscodeModal(true)}
+                    className="flex-1 py-3 px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 cursor-pointer"
+                  >
+                    إدخال رمز دخول الإدارة 🔓
+                  </button>
+                  <a
+                    href="/"
+                    className="py-3 px-4 rounded-2xl bg-white border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50"
+                  >
+                    العودة للواجهة الرئيسية
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleAdminSubmit} className="space-y-4">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1.5 text-xs">
                     اسم المستخدم أو كود الحساب
@@ -247,6 +275,7 @@ export const LoginView: React.FC = () => {
                   )}
                 </button>
               </form>
+            )}
           </div>
 
           <div className="pt-4 text-center text-[10px] text-slate-500 border-t border-slate-100 mt-4">

@@ -1,9 +1,10 @@
 import express from "express";
 import path from "path";
+import os from "os";
 import fs from "fs";
 import crypto from "crypto";
 import AdmZip from "adm-zip";
-import * as XLSX from "xlsx";
+import { readWorkbookSheetsFromBuffer } from "./server/excelHelper";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import pg from "pg";
@@ -16,7 +17,7 @@ import { domainRouter } from "./src/server/domainRoutes.ts";
 import { apiRouter } from "./server/routes.ts";
 import { db } from "./server/db.ts";
 import { gradeHomeworkOrExamFromImage } from "./server/gemini.ts";
-import { signSessionToken, createRateLimiter } from "./server/securityMiddleware.ts";
+import { signSessionToken, createRateLimiter, authMiddleware, requireRole, STAFF_ROLES, LAB_OPERATIONAL_ROLES } from "./server/securityMiddleware.ts";
 
 const { Pool } = pg;
 
@@ -157,8 +158,14 @@ app.use("/api", async (req, res, next) => {
 
 app.use("/api/domain", domainRouter);
 app.use("/api", apiRouter);
+app.use("/api", authMiddleware);
 app.post("/api/log-error", express.json(), (req, res) => {
-  fs.writeFileSync('crash-log.txt', req.body.error + "\n" + req.body.info);
+  try {
+    const safeError = String(req.body?.error || '').slice(0, 1000).replace(/[\r\n]+/g, ' ');
+    const safeInfo = String(req.body?.info || '').slice(0, 1000).replace(/[\r\n]+/g, ' ');
+    const logLine = `[${new Date().toISOString()}] ${safeError} | ${safeInfo}\n`;
+    fs.appendFileSync(path.join(os.tmpdir(), 'nagah-crash-log.txt'), logLine, 'utf-8');
+  } catch {}
   res.sendStatus(200);
 });
 
@@ -294,8 +301,8 @@ app.post("/api/auth/login", serverAuthLimiter, async (req, res) => {
       const cleanTrainerCode = (trainer.legacy_id || trainerCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
       const expectedTrainerPassword = `${cleanTrainerCode}${cleanTrainerCode}`;
       const legacyPassword = `Nagah@${trainer.legacy_id}`;
-      const adminOverride = process.env.ADMIN_PASSWORD || 'Nt123456';
-      if (!password || (password !== adminOverride && password !== expectedTrainerPassword && password !== legacyPassword)) {
+      const adminOverride = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'Nt123456');
+      if (!password || ((adminOverride ? password !== adminOverride : true) && password !== expectedTrainerPassword && password !== legacyPassword)) {
         return sendResponse(res, false, null, "كلمة المرور غير صحيحة. يرجى التحقق والمحاولة مجدداً.", 401);
       }
       return sendResponse(res, true, {
@@ -310,8 +317,11 @@ app.post("/api/auth/login", serverAuthLimiter, async (req, res) => {
     // Admin Roles
     const adminRole = role || 'SUPER_ADMIN';
     const expectedUsername = process.env.ADMIN_USERNAME || 'nagah';
-    const expectedPassword = process.env.ADMIN_PASSWORD || 'Nt123456';
+    const expectedPassword = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'Nt123456');
 
+    if (!expectedPassword) {
+      return sendResponse(res, false, null, "ADMIN_PASSWORD غير مُعد في بيئة التشغيل الإنتاجية", 503);
+    }
     if (username && username.trim() !== '' && username.trim().toLowerCase() !== expectedUsername && username.trim() !== 'admin@nagah.edu') {
       return sendResponse(res, false, null, "اسم المستخدم أو كلمة المرور غير صحيحة", 401);
     }
@@ -784,7 +794,7 @@ app.get("/api/trainers", async (req, res, next) => {
 });
 
 // Controlled Safe Transactional Write Test Endpoint (Atomic ROLLBACK test)
-app.post("/api/test/safe-transaction-write", async (req, res) => {
+app.post("/api/test/safe-transaction-write", requireRole(['super_admin', 'admin']), async (req, res) => {
   const pool = getDbPool();
   if (!pool) {
     return sendResponse(res, false, null, "DATABASE_URL not configured", 500);
@@ -1219,7 +1229,7 @@ app.get("/api/lecture-recaps", (req, res) => {
 });
 
 // POST /api/lecture-recaps - Create or update lecture recap with target group & grade
-app.post("/api/lecture-recaps", (req, res) => {
+app.post("/api/lecture-recaps", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
     const payload = req.body;
     if (!payload.title) {
@@ -1266,14 +1276,14 @@ app.post("/api/lecture-recaps", (req, res) => {
 });
 
 // DELETE /api/lecture-recaps/:id
-app.delete("/api/lecture-recaps/:id", (req, res) => {
+app.delete("/api/lecture-recaps/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { id } = req.params;
   serverLectureRecaps = serverLectureRecaps.filter(r => r.id !== id);
   res.json({ success: true, message: "تم حذف ملخص المحاضرة بنجاح." });
 });
 
 // POST /api/lecture-recaps/ai-structure-voice - Structuring trainer notes/voice for specific Grade & Group
-app.post("/api/lecture-recaps/ai-structure-voice", async (req, res) => {
+app.post("/api/lecture-recaps/ai-structure-voice", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { teacherNotes, audioBase64, targetGrade, targetGroup, targetCourse } = req.body;
     const grade = targetGrade || "الصف الرابع الابتدائي (Grade 4 Languages)";
@@ -1399,7 +1409,7 @@ app.post("/api/lecture-recaps/ai-structure-voice", async (req, res) => {
   }
 });
 // AI Gateway (Model Router via Google Gemini SDK)
-app.post("/api/ai/generate", async (req, res) => {
+app.post("/api/ai/generate", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { prompt, task, model } = req.body;
   if (!prompt) {
     return sendResponse(res, false, null, "Prompt is required for AI generation.", 400);
@@ -1441,26 +1451,7 @@ app.post("/api/ai/generate", async (req, res) => {
   }
 });
 
-// Certificate Verification Endpoint
-app.get("/api/certificates/verify/:id", (req, res) => {
-  const { id } = req.params;
-  // Verify unique certificate ID against DB
-  if (!id || id.length < 4) {
-    return sendResponse(res, false, null, "Invalid certificate verification ID.", 404);
-  }
-  sendResponse(res, true, {
-    certificateId: id,
-    studentName: "أحمد محمد علي",
-    studentCode: "A001",
-    courseName: "Python Masterclass & AI Development",
-    issueDate: "2026-06-15",
-    branch: "فرع النجاح للتدريب والاستشارات",
-    verified: true,
-    qrHash: "ngh_cert_verified_" + id,
-  });
-});
-
-// Realtime & Transport Status Endpoint
+// Realtime & Transport Status Endpoint (Certificate verification handled by apiRouter)
 app.get("/api/realtime/status", (req, res) => {
   sendResponse(res, true, {
     transport: "REST_FALLBACK",
@@ -1471,7 +1462,7 @@ app.get("/api/realtime/status", (req, res) => {
   });
 });
 
-app.post("/api/realtime/broadcast", (req, res) => {
+app.post("/api/realtime/broadcast", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { event, payload } = req.body;
   if (!event) {
     return sendResponse(res, false, null, "event name is required.", 400);
@@ -1826,7 +1817,7 @@ async function executePostgresSnapshot(pool: pg.Pool): Promise<SnapshotMetadata>
 }
 
 // Reset Database Schema (Clean Slate)
-app.post("/api/migration/reset", async (req, res) => {
+app.post("/api/migration/reset", requireRole(['super_admin', 'admin']), async (req, res) => {
   const pool = getDbPool();
   if (!pool) {
     return sendResponse(res, false, null, "Database connection not available", 500);
@@ -2225,7 +2216,7 @@ export interface EntityPreviewData {
 }
 
 // 1. IMPORT PREVIEW (Read-Only: Upload -> Read -> Detect -> Validate -> Compare with PostgreSQL)
-app.post("/api/import/preview", async (req, res) => {
+app.post("/api/import/preview", requireRole(['super_admin', 'admin']), async (req, res) => {
   try {
     const { fileName, fileBase64, fileContent } = req.body;
 
@@ -2251,8 +2242,8 @@ app.post("/api/import/preview", async (req, res) => {
         isJson = true;
       } catch {
         try {
-          const wb = XLSX.read(buffer, { type: 'buffer' });
-          if (wb && wb.SheetNames && wb.SheetNames.length > 0) {
+          const sheets = readWorkbookSheetsFromBuffer(buffer);
+          if (sheets && sheets.length > 0) {
             isExcel = true;
           }
         } catch {
@@ -2271,14 +2262,15 @@ app.post("/api/import/preview", async (req, res) => {
     };
 
     if (isExcel) {
-      const workbook = XLSX.read(buffer, { type: 'buffer' });
-      if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      const sheets = readWorkbookSheetsFromBuffer(buffer);
+      if (!sheets || sheets.length === 0) {
         return sendResponse(res, false, null, "ملف الإكسيل لا يحتوي على أوراق صالحة", 400);
       }
 
-      for (const sheetName of workbook.SheetNames) {
+      for (const sheet of sheets) {
+        const sheetName = sheet.sheet;
         const classification = classifySheetName(sheetName);
-        const rows: any[] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" });
+        const rows: any[] = sheet.data || [];
 
         if (classification.entityType === 'unknown' || !['students', 'courses', 'groups', 'trainers'].includes(classification.entityType)) {
           // STRICT RULE: UNKNOWN != STUDENT
@@ -2784,7 +2776,7 @@ app.post("/api/import/preview", async (req, res) => {
 });
 
 // 2. IMPORT EXECUTE (Transactional Import of NEW records ONLY)
-app.post("/api/import/execute", async (req, res) => {
+app.post("/api/import/execute", requireRole(['super_admin', 'admin']), async (req, res) => {
   const { newRecords } = req.body;
   if (!newRecords || typeof newRecords !== 'object') {
     return sendResponse(res, false, null, "بيانات الاستيراد غير صالحة. يرجى تمرير السجلات الجديدة المطلوبة.", 400);
@@ -2916,7 +2908,7 @@ app.post("/api/import/execute", async (req, res) => {
 });
 
 // Upload & Inspect Migration Package (ZIP / Excel / JSON Payload)
-app.post("/api/migration/upload-package", (req, res) => {
+app.post("/api/migration/upload-package", requireRole(['super_admin', 'admin']), (req, res) => {
   try {
     const { fileName, fileSize, packageType, fileBase64 } = req.body;
 
@@ -2932,8 +2924,8 @@ app.post("/api/migration/upload-package", (req, res) => {
       isExcel = true;
     } else {
       try {
-        const wb = XLSX.read(buffer, { type: 'buffer' });
-        if (wb && wb.SheetNames && wb.SheetNames.length > 0) {
+        const sheets = readWorkbookSheetsFromBuffer(buffer);
+        if (sheets && sheets.length > 0) {
           isExcel = true;
         }
       } catch {
@@ -2948,16 +2940,17 @@ app.post("/api/migration/upload-package", (req, res) => {
 
     if (isExcel) {
       try {
-        const workbook = XLSX.read(buffer, { type: 'buffer' });
-        if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+        const sheets = readWorkbookSheetsFromBuffer(buffer);
+        if (!sheets || sheets.length === 0) {
           return sendResponse(res, false, null, "IMPORT PARSER ERROR: Excel workbook contains no valid sheets", 400);
         }
 
         const newZip = new AdmZip();
 
-        for (const sheetName of workbook.SheetNames) {
+        for (const sheet of sheets) {
+          const sheetName = sheet.sheet;
           const classification = classifySheetName(sheetName);
-          const rawRows: any[] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+          const rawRows: any[] = sheet.data || [];
 
           if (classification.entityType === 'unknown' || !classification.fileName) {
             sheetReports.push({
@@ -3201,7 +3194,7 @@ app.post("/api/migration/upload-package", (req, res) => {
 });
 
 // Check Source Availability to Backend
-app.get("/api/migration/source-status", (req, res) => {
+app.get("/api/migration/source-status", requireRole(['super_admin', 'admin']), (req, res) => {
   const meta = getStoredPackageMeta();
   const zipPath = path.join(MIGRATION_DATA_DIR, "latest_package.zip");
   const exists = fs.existsSync(zipPath) && meta !== null;
@@ -3215,7 +3208,7 @@ app.get("/api/migration/source-status", (req, res) => {
 });
 
 // Snapshot status endpoint
-app.get("/api/migration/snapshot-status", (req, res) => {
+app.get("/api/migration/snapshot-status", requireRole(['super_admin', 'admin']), (req, res) => {
   const meta = getStoredSnapshotMeta();
   if (meta) {
     sendResponse(res, true, meta);
@@ -3228,7 +3221,7 @@ app.get("/api/migration/snapshot-status", (req, res) => {
 });
 
 // Create Snapshot on Demand endpoint
-app.post("/api/migration/create-snapshot", async (req, res) => {
+app.post("/api/migration/create-snapshot", requireRole(['super_admin', 'admin']), async (req, res) => {
   const pool = getDbPool();
   if (!pool) {
     return sendResponse(res, false, null, "DATABASE_URL not configured", 500);
@@ -3243,7 +3236,7 @@ app.post("/api/migration/create-snapshot", async (req, res) => {
 });
 
 // Migration Database Check & Delta Merge Gate
-app.get("/api/migration/db-check", async (req, res) => {
+app.get("/api/migration/db-check", requireRole(['super_admin', 'admin']), async (req, res) => {
   const pool = getDbPool();
   const storedMeta = getStoredPackageMeta();
   const zipPath = path.join(MIGRATION_DATA_DIR, "latest_package.zip");
@@ -3343,7 +3336,7 @@ app.get("/api/migration/db-check", async (req, res) => {
 });
 
 // Delta Merge Execution Gate (Preconditions & Controlled Write)
-app.post("/api/migration/delta-merge", async (req, res) => {
+app.post("/api/migration/delta-merge", requireRole(['super_admin', 'admin']), async (req, res) => {
   const { batchId, dryRun } = req.body;
   const pool = getDbPool();
 
@@ -3761,7 +3754,7 @@ const LEGACY_50_CODES = [
 ];
 
 // Staged Import Package Preview (Read-Only Diagnostic)
-app.get("/api/migration/package-preview", (req, res) => {
+app.get("/api/migration/package-preview", requireRole(['super_admin', 'admin']), (req, res) => {
   try {
     const meta = getStoredPackageMeta();
     const zipPath = path.join(MIGRATION_DATA_DIR, "latest_package.zip");
@@ -4013,7 +4006,7 @@ app.all(["/api/trainees/preview-code-fix"], async (req, res) => {
 });
 
 // 2. Execute Trainees Unified Code Fix API
-app.post("/api/trainees/execute-code-fix", async (req, res) => {
+app.post("/api/trainees/execute-code-fix", requireRole(['super_admin', 'admin']), async (req, res) => {
   const { itemsToUpdate } = req.body || {};
   const pool = getDbPool();
   let updatedCount = 0;
@@ -4071,168 +4064,12 @@ app.post("/api/trainees/execute-code-fix", async (req, res) => {
 });
 
 // ==========================================
-// Course & Group Materials + Google Drive API
+// Group Materials API (Course/Materials/PUT handled by apiRouter)
 // ==========================================
 const inMemoryMaterialsStore: Map<string, any[]> = new Map();
 
-// GET /api/materials
-app.get("/api/materials", async (req, res) => {
-  const { group_name, group_id, course_name, course_id, track } = req.query;
-  const pool = getDbPool();
-
-  if (pool) {
-    try {
-      const client = await pool.connect();
-      try {
-        let query = "SELECT id, title, course_name, branch_id, group_name, drive_file_id, created_at FROM course_materials WHERE 1=1";
-        const params: any[] = [];
-        if (group_name) {
-          params.push(String(group_name));
-          query += ` AND (group_name = $${params.length} OR group_name = 'عام')`;
-        }
-        if (course_name) {
-          params.push(String(course_name));
-          query += ` AND course_name = $${params.length}`;
-        }
-        query += " ORDER BY created_at DESC;";
-        const result = await client.query(query, params);
-        return res.json({ success: true, materials: result.rows });
-      } finally {
-        client.release();
-      }
-    } catch (err) {
-      console.warn("[Materials API] Neon DB read error, using memory fallback:", err);
-    }
-  }
-
-  // Memory fallback
-  const all: any[] = [];
-  inMemoryMaterialsStore.forEach((list) => all.push(...list));
-  let filtered = all;
-  if (group_name) {
-    filtered = filtered.filter(m => m.groupName === group_name || m.group_name === group_name || m.group_name === 'عام');
-  }
-  if (course_id) {
-    filtered = filtered.filter(m => m.courseId === course_id);
-  }
-  if (track) {
-    filtered = filtered.filter(m => m.track === track);
-  }
-  return res.json({ success: true, materials: filtered });
-});
-
-// POST /api/materials
-app.post("/api/materials", express.json({ limit: "50mb" }), async (req, res) => {
-  const { title, course_name, course_id, branch_id, group_name, group_id, drive_file_id, track, fileUrl, fileName, fileType, fileSize } = req.body;
-
-  if (!title || (!drive_file_id && !fileUrl)) {
-    return res.status(400).json({ success: false, error: "العنوان وملف Google Drive أو الملف مطلوبان" });
-  }
-
-  const id = "mat_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7);
-  const pool = getDbPool();
-
-  if (pool && drive_file_id) {
-    try {
-      const client = await pool.connect();
-      try {
-        await client.query(
-          `INSERT INTO course_materials (id, title, course_name, branch_id, group_name, drive_file_id)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, drive_file_id = EXCLUDED.drive_file_id;`,
-          [id, title, course_name || "عام", branch_id || null, group_name || "عام", drive_file_id]
-        );
-      } finally {
-        client.release();
-      }
-    } catch (err) {
-      console.warn("[Materials API] Neon insert fallback:", err);
-    }
-  }
-
-  const record = {
-    id,
-    title,
-    course_name: course_name || "عام",
-    courseId: course_id,
-    branch_id: branch_id || "all",
-    group_name: group_name || "عام",
-    groupName: group_name,
-    groupId: group_id,
-    drive_file_id,
-    driveFileId: drive_file_id,
-    track: track || "arabic",
-    fileUrl: fileUrl || (drive_file_id ? `https://drive.google.com/file/d/${drive_file_id}/view` : ""),
-    fileName: fileName || title,
-    fileType: fileType || (drive_file_id ? "gdrive" : "pdf"),
-    fileSize: fileSize || "Drive Cloud",
-    created_at: new Date().toISOString(),
-    uploadedAt: new Date().toISOString()
-  };
-
-  const key = course_id || group_id || "general";
-  const existing = inMemoryMaterialsStore.get(key) || [];
-  inMemoryMaterialsStore.set(key, [record, ...existing]);
-
-  return res.json({ success: true, material: record });
-});
-
-// POST /api/courses/:id/materials
-app.post("/api/courses/:id/materials", express.json({ limit: "50mb" }), async (req, res) => {
-  const courseId = req.params.id;
-  const mat = req.body;
-  const newMat = {
-    id: mat.id || ("mat_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7)),
-    courseId,
-    title: mat.title,
-    fileUrl: mat.fileUrl,
-    fileName: mat.fileName || mat.title,
-    fileType: mat.fileType || "pdf",
-    fileSize: mat.fileSize || "1.0 MB",
-    uploadedAt: new Date().toISOString(),
-    description: mat.description || "",
-    track: mat.track || "arabic",
-    driveFileId: mat.driveFileId,
-    isGoogleDrive: !!mat.driveFileId
-  };
-
-  const existing = inMemoryMaterialsStore.get(courseId) || [];
-  inMemoryMaterialsStore.set(courseId, [newMat, ...existing]);
-
-  return res.json({
-    success: true,
-    material: newMat,
-    course: { id: courseId, materials: [newMat, ...existing] }
-  });
-});
-
-// DELETE /api/courses/:id/materials/:materialId
-app.delete("/api/courses/:id/materials/:materialId", async (req, res) => {
-  const { id: courseId, materialId } = req.params;
-  const existing = inMemoryMaterialsStore.get(courseId) || [];
-  const filtered = existing.filter(m => m.id !== materialId);
-  inMemoryMaterialsStore.set(courseId, filtered);
-
-  const pool = getDbPool();
-  if (pool) {
-    try {
-      const client = await pool.connect();
-      try {
-        await client.query("DELETE FROM course_materials WHERE id = $1;", [materialId]);
-      } finally {
-        client.release();
-      }
-    } catch {}
-  }
-
-  return res.json({
-    success: true,
-    course: { id: courseId, materials: filtered }
-  });
-});
-
 // POST /api/groups/:id/materials
-app.post("/api/groups/:id/materials", express.json({ limit: "50mb" }), async (req, res) => {
+app.post("/api/groups/:id/materials", requireRole(STAFF_ROLES), express.json({ limit: "50mb" }), async (req, res) => {
   const groupId = req.params.id;
   const mat = req.body;
   const newMat = {
@@ -4262,7 +4099,7 @@ app.post("/api/groups/:id/materials", express.json({ limit: "50mb" }), async (re
 });
 
 // DELETE /api/groups/:id/materials/:materialId
-app.delete("/api/groups/:id/materials/:materialId", async (req, res) => {
+app.delete("/api/groups/:id/materials/:materialId", requireRole(STAFF_ROLES), async (req, res) => {
   const { id: groupId, materialId } = req.params;
   const existing = inMemoryMaterialsStore.get(groupId) || [];
   const filtered = existing.filter(m => m.id !== materialId);
@@ -4271,26 +4108,6 @@ app.delete("/api/groups/:id/materials/:materialId", async (req, res) => {
   return res.json({
     success: true,
     group: { id: groupId, materials: filtered }
-  });
-});
-
-// PUT /api/courses/:id
-app.put("/api/courses/:id", express.json({ limit: "50mb" }), async (req, res) => {
-  const courseId = req.params.id;
-  const updateData = req.body;
-  return res.json({
-    success: true,
-    course: { id: courseId, ...updateData }
-  });
-});
-
-// PUT /api/groups/:id
-app.put("/api/groups/:id", express.json({ limit: "50mb" }), async (req, res) => {
-  const groupId = req.params.id;
-  const updateData = req.body;
-  return res.json({
-    success: true,
-    group: { id: groupId, ...updateData }
   });
 });
 

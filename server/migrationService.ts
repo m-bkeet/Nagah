@@ -3,7 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
 import JSZip from 'jszip';
-import * as XLSX from 'xlsx';
+import { buildExcelBuffer } from './excelHelper';
 import { db } from './db';
 import { loadCollectionFromFirestore } from './firestoreStorage';
 import {
@@ -1373,12 +1373,11 @@ export class MigrationService {
 
   static async buildFullDatabaseExcel(): Promise<{ excelBuffer: Buffer; filename: string }> {
     const data = await this.extractAllData();
-    const wb = XLSX.utils.book_new();
 
-    const addSheet = (sheetName: string, items: any[]) => {
-      const formatted = (items || []).map(item => {
+    const formatRows = (items: any[]) =>
+      (items || []).map((item) => {
         const clean: any = {};
-        for (const [k, v] of Object.entries(item)) {
+        for (const [k, v] of Object.entries(item || {})) {
           let val: any = v;
           if (typeof v === 'object' && v !== null) {
             val = JSON.stringify(v);
@@ -1397,27 +1396,25 @@ export class MigrationService {
         }
         return clean;
       });
-      const ws = XLSX.utils.json_to_sheet(formatted.length > 0 ? formatted : [{ info: 'لا توجد بيانات' }]);
-      XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31)); // Excel sheet name max length is 31 chars
-    };
 
-    addSheet('الطلاب (Students)', data.allStudents);
-    addSheet('المدربون (Trainers)', data.allTrainers);
-    addSheet('الدورات (Courses)', data.allCourses);
-    addSheet('المجموعات (Groups)', data.allGroups);
-    addSheet('الفروع (Branches)', data.allBranches);
-    addSheet('المعامل (Labs)', data.allLabs);
-    addSheet('الحضور (Attendance)', data.allAttendance);
-    addSheet('المعاملات المالية (Payments)', data.allPayments);
-    addSheet('المصروفات (Expenses)', data.allExpenses);
-    addSheet('الشهادات (Certificates)', data.allCertificates);
-    addSheet('الاختبارات (Exams)', data.allExams);
-    addSheet('نتائج الاختبارات (Results)', data.allExamResults);
-    addSheet('نقاط المكافآت (Points)', data.allPointTransactions);
-    addSheet('سجل النشاطات (AuditLogs)', data.allAuditLogs);
-    addSheet('المستخدمون (Users)', data.allUsers);
+    const excelBuffer = await buildExcelBuffer([
+      { name: 'الطلاب (Students)', rows: formatRows(data.allStudents) },
+      { name: 'المدربون (Trainers)', rows: formatRows(data.allTrainers) },
+      { name: 'الدورات (Courses)', rows: formatRows(data.allCourses) },
+      { name: 'المجموعات (Groups)', rows: formatRows(data.allGroups) },
+      { name: 'الفروع (Branches)', rows: formatRows(data.allBranches) },
+      { name: 'المعامل (Labs)', rows: formatRows(data.allLabs) },
+      { name: 'الحضور (Attendance)', rows: formatRows(data.allAttendance) },
+      { name: 'المعاملات المالية (Payments)', rows: formatRows(data.allPayments) },
+      { name: 'المصروفات (Expenses)', rows: formatRows(data.allExpenses) },
+      { name: 'الشهادات (Certificates)', rows: formatRows(data.allCertificates) },
+      { name: 'الاختبارات (Exams)', rows: formatRows(data.allExams) },
+      { name: 'نتائج الاختبارات (Results)', rows: formatRows(data.allExamResults) },
+      { name: 'نقاط المكافآت (Points)', rows: formatRows(data.allPointTransactions) },
+      { name: 'سجل النشاطات (AuditLogs)', rows: formatRows(data.allAuditLogs) },
+      { name: 'المستخدمون (Users)', rows: formatRows(data.allUsers) }
+    ]);
 
-    const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' });
     const filename = `Nagah_Full_Database_Center_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
     return { excelBuffer, filename };
@@ -1457,9 +1454,7 @@ export class MigrationService {
   static async exportLegacyBasicDataExcel() {
     const legacy = this.getLegacySourceFilesData();
     const data = legacy.students.length > 0 ? legacy : await this.extractAllData();
-    const workbook = XLSX.utils.book_new();
 
-    // 1. Students sheet (student_code preserved exactly as is)
     const rawStudents = legacy.students.length > 0 ? legacy.students : ((data as any).allStudents || (data as any).students || []);
     const studentsRows = rawStudents.map((s: any) => ({
       student_code: s.code || s.studentCode || s.traineeCode || '',
@@ -1470,10 +1465,7 @@ export class MigrationService {
       courseName: s.courseName || '',
       groupName: s.groupName || ''
     }));
-    const wsStudents = XLSX.utils.json_to_sheet(studentsRows.length > 0 ? studentsRows : [{ student_code: '', name: 'No Students' }]);
-    XLSX.utils.book_append_sheet(workbook, wsStudents, 'Students');
 
-    // 2. Courses sheet
     const rawCourses = legacy.courses.length > 0 ? legacy.courses : ((data as any).allCourses || (data as any).courses || []);
     const coursesRows = rawCourses.map((c: any) => ({
       id: c.id || '',
@@ -1481,10 +1473,7 @@ export class MigrationService {
       name: c.name || c.title || '',
       description: c.description || ''
     }));
-    const wsCourses = XLSX.utils.json_to_sheet(coursesRows.length > 0 ? coursesRows : [{ id: '', name: 'No Courses' }]);
-    XLSX.utils.book_append_sheet(workbook, wsCourses, 'Courses');
 
-    // 3. Groups sheet
     const rawGroups = legacy.groups.length > 0 ? legacy.groups : ((data as any).allGroups || (data as any).groups || []);
     const groupsRows = rawGroups.map((g: any) => ({
       id: g.id || '',
@@ -1492,10 +1481,7 @@ export class MigrationService {
       name: g.name || '',
       branchId: g.branchId || ''
     }));
-    const wsGroups = XLSX.utils.json_to_sheet(groupsRows.length > 0 ? groupsRows : [{ id: '', name: 'No Groups' }]);
-    XLSX.utils.book_append_sheet(workbook, wsGroups, 'Groups');
 
-    // 4. Trainers sheet
     const rawTrainers = legacy.trainers.length > 0 ? legacy.trainers : ((data as any).allTrainers || (data as any).trainers || []);
     const trainersRows = rawTrainers.map((t: any) => ({
       id: t.id || '',
@@ -1503,10 +1489,13 @@ export class MigrationService {
       phone: t.phone || '',
       email: t.email || ''
     }));
-    const wsTrainers = XLSX.utils.json_to_sheet(trainersRows.length > 0 ? trainersRows : [{ id: '', name: 'No Trainers' }]);
-    XLSX.utils.book_append_sheet(workbook, wsTrainers, 'Trainers');
 
-    const excelBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' });
+    const excelBuffer = await buildExcelBuffer([
+      { name: 'Students', rows: studentsRows.length > 0 ? studentsRows : [{ student_code: '', name: 'No Students' }] },
+      { name: 'Courses', rows: coursesRows.length > 0 ? coursesRows : [{ id: '', name: 'No Courses' }] },
+      { name: 'Groups', rows: groupsRows.length > 0 ? groupsRows : [{ id: '', name: 'No Groups' }] },
+      { name: 'Trainers', rows: trainersRows.length > 0 ? trainersRows : [{ id: '', name: 'No Trainers' }] }
+    ]);
     const filename = 'NAGAH_BASIC_DATA_EXPORT_v1.xlsx';
     return {
       excelBuffer,

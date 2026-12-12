@@ -9,6 +9,8 @@ import { migrationManager } from './migrationManager';
 import { db } from './db';
 import { getSystemQuotaStatus } from './systemQuotaService';
 
+import { authMiddleware, requireRole, STAFF_ROLES } from './securityMiddleware';
+
 const app = express();
 
 // Global trailing slash removal middleware
@@ -78,50 +80,6 @@ app.get(['/health', '/api/health'], async (_req, res) => {
   });
 });
 
-// Dedicated Quota & Cloud Health Endpoints for Vercel
-app.get(['/system/quota-status', '/api/system/quota-status'], async (req, res) => {
-  try {
-    const forceRefresh = req.query.forceRefresh === 'true' || req.query.fresh === 'true';
-    const status = await getSystemQuotaStatus(forceRefresh);
-    res.json(status);
-  } catch (err: any) {
-    res.status(500).json({ error: 'Failed to retrieve quota status: ' + err.message });
-  }
-});
-
-app.post(['/system/quota-refresh', '/api/system/quota-refresh'], async (_req, res) => {
-  try {
-    const status = await getSystemQuotaStatus(true);
-    res.json({ success: true, status });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post(['/system/quota-config', '/api/system/quota-config'], async (req, res) => {
-  try {
-    const { token, projectId, teamId } = req.body || {};
-    const curDb = db.getData();
-    if (!curDb.settings) curDb.settings = {} as any;
-
-    curDb.settings.vercelApiToken = (token || '').trim();
-    if (projectId) curDb.settings.vercelProjectId = (projectId || '').trim();
-    if (teamId !== undefined) curDb.settings.vercelTeamId = (teamId || '').trim();
-
-    const updatedStatus = await getSystemQuotaStatus(true);
-    res.json({
-      success: true,
-      message: updatedStatus.vercel.connected
-        ? 'تم ربط حساب Vercel بنجاح وقراءة الاستهلاك اللحظي!'
-        : 'تم حفظ الإعدادات بنجاح.',
-      vercel: updatedStatus.vercel,
-      status: updatedStatus
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Vercel: ' + err.message });
-  }
-});
-
 // Add CORS to allow external forms/apps to hit the public APIs
 app.use(cors({
   origin: true,
@@ -148,6 +106,54 @@ app.use((req: any, res: any, next: any) => {
 
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+// Verify cryptographic session tokens before protected handlers
+app.use(authMiddleware);
+
+// Dedicated Quota & Cloud Health Endpoints for Vercel (Protected: Staff / Super Admin)
+app.get(['/system/quota-status', '/api/system/quota-status'], requireRole(STAFF_ROLES), async (req, res) => {
+  try {
+    const forceRefresh = req.query.forceRefresh === 'true' || req.query.fresh === 'true';
+    const status = await getSystemQuotaStatus(forceRefresh);
+    res.json(status);
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to retrieve quota status: ' + err.message });
+  }
+});
+
+app.post(['/system/quota-refresh', '/api/system/quota-refresh'], requireRole(STAFF_ROLES), async (_req, res) => {
+  try {
+    const status = await getSystemQuotaStatus(true);
+    res.json({ success: true, status });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post(['/system/quota-config', '/api/system/quota-config'], requireRole(['super_admin', 'admin']), async (req, res) => {
+  try {
+    const { token, projectId, teamId } = req.body || {};
+    const curDb = db.getData();
+    if (!curDb.settings) curDb.settings = {} as any;
+
+    curDb.settings.vercelApiToken = (token || '').trim();
+    if (projectId) curDb.settings.vercelProjectId = (projectId || '').trim();
+    if (teamId !== undefined) curDb.settings.vercelTeamId = (teamId || '').trim();
+
+    await db.saveLocalOnly();
+    const updatedStatus = await getSystemQuotaStatus(true);
+    res.json({
+      success: true,
+      message: updatedStatus.vercel.connected
+        ? 'تم ربط حساب Vercel بنجاح وقراءة الاستهلاك اللحظي!'
+        : 'تم حفظ الإعدادات بنجاح.',
+      vercel: updatedStatus.vercel,
+      status: updatedStatus
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Vercel: ' + err.message });
+  }
+});
+
 // Ensure clients and edge proxies always receive up-to-date financial and academic state
 app.use((req, res, next) => {
   if (req.method === 'GET' && !req.url.includes('/export') && !req.url.includes('/backup')) {
@@ -156,11 +162,25 @@ app.use((req, res, next) => {
   next();
 });
 
-// Ensure database state is hydrated from cloud Firestore (uses fast 10s sync_meta check inside db.ensureHydrated)
+// Ensure database state is hydrated from cloud Firestore (skips local-only real-time routes to eliminate cold quota waste)
 app.use(async (req, res, next) => {
   try {
-    const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';
-    await db.ensureHydrated(isFresh);
+    const urlPath = (req.url || '').replace(/^\/api/, '');
+    const isLocalOnlyRoute =
+      urlPath.startsWith('/health') ||
+      urlPath.startsWith('/lab/') ||
+      urlPath.startsWith('/devices') ||
+      urlPath.startsWith('/kiosk/') ||
+      urlPath.startsWith('/agent/') ||
+      urlPath.startsWith('/classroom/') ||
+      urlPath.startsWith('/rtc/') ||
+      urlPath.startsWith('/system/quota') ||
+      urlPath.startsWith('/audit-logs');
+
+    if (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute)) {
+      const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';
+      await db.ensureHydrated(isFresh);
+    }
   } catch (e) {
     console.warn('[Hydration Middleware Notice]', e);
   }

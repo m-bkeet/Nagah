@@ -137,6 +137,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [paymentCollectorFilter, setPaymentCollectorFilter] = useState<string>('all');
 
   // Pending Proof & Lightbox States
   const [selectedProofForLightbox, setSelectedProofForLightbox] = useState<Payment | null>(null);
@@ -579,12 +580,47 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   };
 
   const sourcePayments = searchQuery.trim() ? allPayments : payments;
-  const filteredPayments = sourcePayments.filter(
-    (p) =>
-      p.receiptNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.traineeName && p.traineeName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (p.traineeCode && p.traineeCode.toLowerCase().includes(searchQuery.toLowerCase()))
+  const isTrainerCollectedPayment = (p: Payment) =>
+    p.collectedVia === 'trainer_portal' ||
+    Boolean(p.collectedByTrainerId) ||
+    Boolean(p.receivedByUserName && p.receivedByUserName.includes('تحصيل المدرب'));
+
+  const trainerCollectedAll = useMemo(
+    () => sourcePayments.filter(isTrainerCollectedPayment),
+    [sourcePayments]
   );
+
+  const trainerCollectorsSummary = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; count: number; total: number }>();
+    trainerCollectedAll.forEach((p) => {
+      const id = p.collectedByTrainerId || p.trainerId || p.receivedByUserId || 'trainer';
+      const name = p.collectedByTrainerName || p.trainerName || p.receivedByUserName || 'مدرب';
+      const cur = map.get(id) || { id, name, count: 0, total: 0 };
+      cur.count += 1;
+      cur.total += Number(p.amount) || 0;
+      map.set(id, cur);
+    });
+    return Array.from(map.values());
+  }, [trainerCollectedAll]);
+
+  const filteredPayments = sourcePayments.filter((p) => {
+    if (paymentCollectorFilter === 'trainer_portal' && !isTrainerCollectedPayment(p)) return false;
+    if (
+      paymentCollectorFilter !== 'all' &&
+      paymentCollectorFilter !== 'trainer_portal' &&
+      (p.collectedByTrainerId || p.trainerId || p.receivedByUserId) !== paymentCollectorFilter
+    ) {
+      return false;
+    }
+    const q = searchQuery.toLowerCase();
+    return (
+      !q ||
+      p.receiptNumber.toLowerCase().includes(q) ||
+      (p.traineeName && p.traineeName.toLowerCase().includes(q)) ||
+      (p.traineeCode && p.traineeCode.toLowerCase().includes(q)) ||
+      (p.receivedByUserName && p.receivedByUserName.toLowerCase().includes(q))
+    );
+  });
 
   const getTraineeCourseFee = (t: Trainee) => {
     if (t.feeAmount && t.feeAmount > 0) return t.feeAmount;
@@ -2105,6 +2141,52 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       {/* Table: Receipts / Payments */}
       {activeTab === 'payments' && (
         <div className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-3xl shadow-sm dark:shadow-xl overflow-hidden backdrop-blur-md">
+          {trainerCollectedAll.length > 0 && (
+            <div className="p-3.5 bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-emerald-200 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-black text-emerald-800 dark:text-emerald-300">
+                  👨‍🏫 تحصيلات المدربين عبر بوابة المدرب:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPaymentCollectorFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer ${
+                    paymentCollectorFilter === 'all'
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  كل الإيصالات ({sourcePayments.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentCollectorFilter('trainer_portal')}
+                  className={`px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer ${
+                    paymentCollectorFilter === 'trainer_portal'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
+                  }`}
+                >
+                  كل تحصيلات المدربين ({trainerCollectedAll.length} •{' '}
+                  {trainerCollectedAll.reduce((s, x) => s + (Number(x.amount) || 0), 0).toLocaleString('ar-EG')} ج.م)
+                </button>
+                {trainerCollectorsSummary.map((tc) => (
+                  <button
+                    key={tc.id}
+                    type="button"
+                    onClick={() => setPaymentCollectorFilter(tc.id)}
+                    className={`px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer ${
+                      paymentCollectorFilter === tc.id
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700'
+                    }`}
+                  >
+                    {tc.name}: {tc.total.toLocaleString('ar-EG')} ج.م ({tc.count})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-50 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700 select-none">
@@ -2164,7 +2246,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                             : 'تحويل'}
                         </span>
                       </td>
-                      <td className="p-3.5 text-slate-600 dark:text-slate-300 font-bold">{p.receivedByUserName || 'مسؤول الخزينة'}</td>
+                      <td className="p-3.5 text-slate-600 dark:text-slate-300 font-bold">
+                        {isTrainerCollectedPayment(p) ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-[11px] font-bold">
+                            👨‍🏫 {p.receivedByUserName || `تحصيل المدرب: ${p.collectedByTrainerName || p.trainerName || ''}`}
+                          </span>
+                        ) : (
+                          p.receivedByUserName || 'مسؤول الخزينة'
+                        )}
+                      </td>
                       <td className="p-3.5 text-center flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => setSelectedAuditPayment(p)}

@@ -15,7 +15,8 @@ import { KahootGameModal } from '../components/homeworks/KahootGameModal';
 import { VoiceSummaryRecorderModal } from '../components/homeworks/VoiceSummaryRecorderModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
-import { captureElementToCanvas } from '../utils/captureUtils';
+import { captureA4HtmlStringToCanvas } from '../utils/captureUtils';
+import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml } from '../utils/certificatePrintHelper';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import {
   BookOpen,
@@ -88,6 +89,8 @@ interface StudentData {
   photoUrl?: string;
   points: number;
   totalPoints: number;
+  starsCount?: number;
+  attendanceSummary?: { present: number; absent: number; late: number; excused: number; total: number; lastArchivedDate?: string };
   courseName: string;
   groupName: string;
   grade?: string;
@@ -242,6 +245,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [trainer, setTrainer] = useState<TrainerData | null>(() => initialSession?.trainer || null);
   const [badges, setBadges] = useState<TraineeBadge[]>(() => initialSession?.badges || []);
   const [homeworks, setHomeworks] = useState<HomeworkSubmission[]>(() => initialSession?.homeworks || []);
+  const [homeworkArchiveNotes, setHomeworkArchiveNotes] = useState<any[]>(() => initialSession?.homeworkArchiveNotes || []);
   const [labSchedules, setLabSchedules] = useState<any[]>(() => initialSession?.labSchedules || []);
   const [groupTasks, setGroupTasks] = useState<any[]>(() => initialSession?.groupTasks || []);
   const [certificates, setCertificates] = useState<any[]>(() => initialSession?.certificates || []);
@@ -306,7 +310,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       ? setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchBroadcast();
-        }, 20000)
+        }, 30000)
       : null;
 
     const handleFocus = () => {
@@ -614,95 +618,41 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
   };
 
-  // Download Certificate as PNG image using captureElementToCanvas
+  // Download Certificate as full-bleed A4 Landscape PNG (2246×1588px exact 297:210)
   const handleDownloadCertImage = async (certId: string, certName: string) => {
-    const el = document.getElementById(`cert-card-${certId}`);
-    if (!el) {
-      showPortalToast('تعذر الوصول لعنصر الشهادة', 'warning');
-      return;
-    }
+    const certObj = certificates.find((c: any) => c.id === certId) || {};
     try {
-      const canvas = await captureElementToCanvas(el, { scale: 2, backgroundColor: '#ffffff' });
+      const a4Html = buildA4CertificateStandaloneHtml({
+        ...certObj,
+        traineeName: certObj.traineeName || certName || student?.fullName || student?.name || 'متدرب متميز',
+        traineeCode: certObj.traineeCode || student?.code
+      });
+      const canvas = await captureA4HtmlStringToCanvas(a4Html, 2);
       if (!canvas) throw new Error('Capture failed');
-      const imgData = canvas.toDataURL('image/png');
+      const imgData = canvas.toDataURL('image/png', 1.0);
       const link = document.createElement('a');
       link.href = imgData;
-      link.download = `شهادة-${certName || 'النجاح'}.png`;
+      link.download = `شهادة-${(certName || certObj.traineeName || 'النجاح').replace(/\s+/g, '_')}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      showPortalToast('تم تنزيل الشهادة بنجاح! 🎉', 'success');
+      showPortalToast('تم تنزيل الشهادة بمقاس A4 كامل عالي الدقة بنجاح! 🎉', 'success');
     } catch (err) {
       showPortalToast('حدث خطأ أثناء حفظ الشهادة كصورة', 'error');
     }
   };
 
-  // Print Certificate as Clean PDF
+  // Print Certificate as True A4 Landscape PDF
   const handlePrintCert = (cert: any) => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-    const certTitle = cert.title || cert.titleArabic || (
-      cert.type === 'appreciation' || cert.type === 'honor' || cert.certificateType === 'appreciation' || (cert.grade && cert.grade.includes('وسام'))
-        ? 'شهادة تقدير ووسام تميز'
-        : 'شهادة إتمام برنامج تدريبي معتمد'
-    );
-    const certStatement = (cert.type === 'appreciation' || cert.type === 'honor' || cert.certificateType === 'appreciation' || (cert.grade && cert.grade.includes('وسام')))
-      ? 'نظراً لتميزه وتفوقه الأخلاقي والأكاديمي واستحقاقه العالي في البرنامج التدريبي:'
-      : 'قد أتم/ت بنجاح ومتطلبات البرنامج التدريبي التخصصي:';
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html dir="rtl" lang="ar">
-      <head>
-        <meta charset="utf-8">
-        <title>${certTitle} - ${cert.traineeName}</title>
-        <style>
-          @page { size: A4 landscape; margin: 0; }
-          body { font-family: 'Cairo', 'Tajawal', sans-serif; margin: 0; padding: 40px; background: #fff; color: #1e293b; display: flex; align-items: center; justify-content: center; min-h: 100vh; }
-          .cert-container { width: 900px; padding: 40px; border: 12px double #b45309; border-radius: 16px; background: linear-gradient(135deg, #fffdfa 0%, #fff7ed 100%); text-align: center; position: relative; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
-          .header-logo { width: 100px; height: 100px; margin: 0 auto 10px; border-radius: 50%; object-fit: contain; }
-          h1 { font-size: 32px; color: #78350f; margin: 5px 0 15px; font-weight: 900; }
-          h2 { font-size: 20px; color: #d97706; margin-bottom: 25px; }
-          .trainee-name { font-size: 34px; color: #0f172a; font-weight: 900; text-decoration: underline; text-decoration-color: #f59e0b; margin: 15px 0; }
-          .course-title { font-size: 26px; color: #1e3a8a; font-weight: 800; margin: 10px 0; }
-          .meta-info { font-size: 16px; color: #475569; margin: 20px 0; line-height: 1.8; }
-          .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 40px; padding-top: 20px; border-top: 2px stroke #fde68a; }
-          .seal-box { position: relative; }
-          .seal-img { width: 110px; height: 110px; opacity: 0.95; }
-        </style>
-      </head>
-      <body>
-        <div class="cert-container">
-          <img src="/icon-512.png" class="header-logo" alt="مركز النجاح" />
-          <h2>جمهورية مصر العربية - مركز النجاح للتدريب والاستشارات</h2>
-          <h1>${certTitle}</h1>
-          <p class="meta-info">تشهد إدارة مركز النجاح للتدريب والاستشارات بأن المتدرب / المتدربة:</p>
-          <div class="trainee-name">${cert.traineeName}</div>
-          <p class="meta-info">${certStatement}</p>
-          <div class="course-title">${cert.courseName}</div>
-          <p class="meta-info">بتقدير عام: <strong>${cert.grade || 'وسام تميز وتفوق'}</strong> | تاريخ الإصدار: ${cert.issueDate} | الرقم التسلسلي: ${cert.certificateNumber}</p>
-          <div class="footer">
-            <div>
-              <p>مُحاضر المادة / المدرب</p>
-              <strong style="font-size:18px">${cert.trainerName || 'المدرب المعتمد'}</strong>
-            </div>
-            <div class="seal-box">
-              <img src="/stamp.svg" class="seal-img" />
-              <p style="font-size:11px; color:#64748b; margin-top:4px">الختم الرسمي المعتمد للمركز</p>
-            </div>
-            <div>
-              <p>مدير عام المركز</p>
-              <strong style="font-size:18px">${cert.managerName || 'د. محمد رمضان بخيت'}</strong>
-            </div>
-          </div>
-        </div>
-        <script>
-          window.onload = function() { window.print(); }
-        </script>
-      </body>
-      </html>
-    `);
-    printWindow.document.close();
+    const html = buildA4CertificateStandaloneHtml({
+      ...cert,
+      traineeName: cert?.traineeName || student?.fullName || student?.name || 'متدرب متميز',
+      traineeCode: cert?.traineeCode || student?.code
+    });
+    const ok = printCertificateHtmlAsA4(html, `شهادة-${cert?.traineeName || student?.name || 'النجاح'}`);
+    if (!ok) {
+      showPortalToast('تعذر فتح نافذة الطباعة، يرجى المحاولة مرة أخرى', 'error');
+    }
   };
 
   // Homework Upload Form State
@@ -869,6 +819,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setTrainer(data.trainer);
         setBadges(data.badges || []);
         setHomeworks(data.homeworks || []);
+        setHomeworkArchiveNotes(data.homeworkArchiveNotes || []);
         setLabSchedules(data.labSchedules || []);
         setGroupTasks(data.groupTasks || []);
         setCertificates(data.certificates || []);
@@ -1437,7 +1388,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         </div>
       )}
 
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl w-full mx-auto p-4 md:p-6 pb-24 md:pb-8 space-y-6 custom-scrollbar">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl w-full mx-auto p-2.5 sm:p-4 md:p-6 pb-20 md:pb-8 space-y-3.5 sm:space-y-5 custom-scrollbar">
         {/* PUBLIC CHALLENGE LANDING OR LOGIN FORM SECTION */}
         {activeChallengeId && !bypassChallengeLanding && !isLoggedIn ? (
           <div className="max-w-3xl mx-auto my-2">
@@ -1586,30 +1537,30 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           </div>
         ) : (
           /* LOGGED IN STUDENT PORTAL VIEW */
-          <div className="space-y-6">
+          <div className="space-y-3.5 sm:space-y-5">
             {/* Facebook-style Student Profile Header */}
-            <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-xl backdrop-blur-xl relative">
+            <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl backdrop-blur-xl relative">
               {/* Cover Photo */}
-              <div className="h-44 md:h-56 relative bg-gradient-to-r from-amber-600 via-amber-500 to-amber-700 overflow-hidden">
+              <div className="h-24 sm:h-40 md:h-52 relative bg-gradient-to-r from-amber-600 via-amber-500 to-amber-700 overflow-hidden">
                 <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
                 <img 
                   src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=80" 
                   alt="Cover" 
                   className="w-full h-full object-cover mix-blend-overlay opacity-60"
                 />
-                <div className="absolute top-4 right-4 bg-white/90 dark:bg-slate-950/80 text-amber-800 dark:text-amber-400 font-mono text-[10px] font-black px-3 py-1 rounded-full border border-amber-400/40 shadow-sm backdrop-blur-md">
+                <div className="absolute top-3 right-3 sm:top-4 sm:right-4 bg-white/90 dark:bg-slate-950/80 text-amber-800 dark:text-amber-400 font-mono text-[9px] sm:text-[10px] font-black px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border border-amber-400/40 shadow-sm backdrop-blur-md">
                   بوابة التعلم والابتكار البرمجي
                 </div>
               </div>
 
               {/* Profile Details Container (Overlapping) */}
-              <div className="px-5 md:px-8 pb-6 relative">
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 -mt-16 md:-mt-20 relative z-10 mb-4">
+              <div className="px-3.5 sm:px-5 md:px-8 pb-4 sm:pb-6 relative">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-5 -mt-11 sm:-mt-16 md:-mt-20 relative z-10 mb-3 sm:mb-4">
                   
                   {/* Avatar & Name */}
-                  <div className="flex flex-col md:flex-row items-center md:items-end gap-4 text-center md:text-right">
+                  <div className="flex flex-col md:flex-row items-center md:items-end gap-2.5 sm:gap-4 text-center md:text-right">
                     <div className="relative group shrink-0">
-                      <div className="w-28 h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-4 border-white dark:border-slate-900 shadow-2xl bg-white dark:bg-slate-950 relative">
+                      <div className="w-20 h-20 sm:w-28 sm:h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-4 border-white dark:border-slate-900 shadow-2xl bg-white dark:bg-slate-950 relative">
                         {student?.photoUrl ? (
                           <img
                             src={student.photoUrl}
@@ -1617,7 +1568,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="w-full h-full bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-black flex items-center justify-center text-4xl">
+                          <div className="w-full h-full bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-black flex items-center justify-center text-2xl sm:text-4xl">
                             {student?.fullName?.slice(0, 1) || 'ط'}
                           </div>
                         )}
@@ -1626,31 +1577,31 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         type="button"
                         onClick={() => setIsPhotoStudioOpen(true)}
                         title="استوديو تعديل وتجميل الصورة بالذكاء الاصطناعي"
-                        className="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-white dark:bg-slate-950 border-2 border-amber-500 text-amber-600 dark:text-amber-400 hover:text-white hover:bg-amber-500 flex items-center justify-center transition-all shadow-lg cursor-pointer"
+                        className="absolute bottom-0.5 right-0.5 sm:bottom-1 sm:right-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white dark:bg-slate-950 border-2 border-amber-500 text-amber-600 dark:text-amber-400 hover:text-white hover:bg-amber-500 flex items-center justify-center transition-all shadow-lg cursor-pointer"
                       >
-                        <Camera className="w-4 h-4" />
+                        <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </button>
-                      <span className={`absolute top-2 right-2 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-white dark:border-slate-900 shadow-md ${
+                      <span className={`absolute top-0.5 right-0 sm:top-2 sm:right-2 text-[9px] sm:text-[10px] font-black px-1.5 sm:px-2 py-0.5 rounded-full border-2 border-white dark:border-slate-900 shadow-md ${
                         isSuspended ? 'bg-rose-600 text-white' : 'bg-emerald-500 text-slate-950'
                       }`}>
-                        {isSuspended ? 'حساب متوقف 🛑' : 'نشط للبوابة ✓'}
+                        {isSuspended ? 'متوقف 🛑' : 'نشط ✓'}
                       </span>
                     </div>
 
-                    <div className="space-y-1.5 md:mb-2">
-                      <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
-                        <h2 className="text-xl md:text-2xl font-black text-slate-900 dark:text-slate-100 drop-shadow-xs">{student?.fullName}</h2>
-                        <span className="bg-amber-500/20 text-amber-800 dark:text-amber-300 font-mono font-bold text-xs px-2.5 py-0.5 rounded-lg border border-amber-500/30">
+                    <div className="space-y-1 sm:space-y-1.5 md:mb-2">
+                      <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 sm:gap-2">
+                        <h2 className="text-base sm:text-xl md:text-2xl font-black text-slate-900 dark:text-slate-100 drop-shadow-xs">{student?.fullName}</h2>
+                        <span className="bg-amber-500/20 text-amber-800 dark:text-amber-300 font-mono font-bold text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-lg border border-amber-500/30">
                           {student?.code}
                         </span>
                         {isSuspended && (
-                          <span className="bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-xs px-2.5 py-0.5 rounded-lg border border-rose-500/30">
+                          <span className="bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-[11px] sm:text-xs px-2 py-0.5 rounded-lg border border-rose-500/30">
                             متوقف / معفي من السداد
                           </span>
                         )}
                       </div>
 
-                      <p className="text-xs text-slate-600 dark:text-slate-300 font-medium flex items-center justify-center md:justify-start gap-2">
+                      <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 font-medium flex items-center justify-center md:justify-start gap-2">
                         <span>{student?.courseName}</span>
                         <span className="text-slate-400 dark:text-slate-600">•</span>
                         <span className="text-amber-600 dark:text-amber-400 font-bold">{student?.groupName}</span>
@@ -1664,7 +1615,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   </div>
 
                   {/* Actions & Stats */}
-                  <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto justify-center md:justify-end">
+                  <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 w-full md:w-auto justify-center md:justify-end">
                     
                     {/* Compact stats */}
                     {!isSuspended ? (
@@ -1675,12 +1626,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       </div>
                     )}
 
-                    <div className="flex items-center gap-2 bg-white/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2 rounded-2xl backdrop-blur-md shadow-xs">
-                      <div className="px-3 py-1 text-center border-l border-slate-200 dark:border-slate-800">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 bg-white/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl backdrop-blur-md shadow-xs w-full sm:w-auto">
+                      <div className="px-2 sm:px-3 py-1 text-center border-l border-slate-200 dark:border-slate-800">
                         <span className="text-[9px] text-slate-500 dark:text-slate-400 font-bold block">رصيد النقاط</span>
                         <span className="text-sm font-black text-amber-600 dark:text-amber-400 font-mono">{student?.totalPoints || 0}</span>
                       </div>
-                      <div className="px-3 py-1 text-center">
+                      <div className="px-2 sm:px-3 py-1 text-center">
                         <span className="text-[9px] text-slate-500 dark:text-slate-400 font-bold block">الأوسمة والشهادات</span>
                         <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">{badges.length + certificates.length}</span>
                       </div>
@@ -1690,7 +1641,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <button
                       type="button"
                       onClick={() => setIsProfileSettingsOpen(true)}
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-2xl bg-gradient-to-b from-white to-amber-50/40 dark:bg-slate-850 hover:from-white hover:to-amber-100/60 dark:hover:bg-slate-800 border border-amber-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                      className="w-full sm:w-auto px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl bg-gradient-to-b from-white to-amber-50/40 dark:bg-slate-850 hover:from-white hover:to-amber-100/60 dark:hover:bg-slate-800 border border-amber-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                     >
                       <Settings className="w-4 h-4 text-amber-500 dark:text-amber-400 animate-spin-slow" />
                       <span>تأمين الحساب وربط السوشيال 🔒</span>
@@ -1700,10 +1651,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 </div>
 
                 {/* Bio and Social Links row */}
-                <div className="border-t border-slate-200/80 dark:border-slate-800/60 pt-4 flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="text-xs text-slate-500 dark:text-slate-400 text-center md:text-right">
-                    <p className="font-bold text-slate-700 dark:text-slate-300">💡 نبذة عن الحساب:</p>
-                    <p className="mt-0.5">طالب متميز بمركز النجاح للتدريب والاستشارات • نسعى للتألق واكتساب المهارات الرقمية والبرمجية.</p>
+                <div className="border-t border-slate-200/80 dark:border-slate-800/60 pt-3 sm:pt-4 flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
+                  <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 text-center md:text-right">
+                    <p className="font-bold text-slate-700 dark:text-slate-300 hidden sm:block">💡 نبذة عن الحساب:</p>
+                    <p className="sm:mt-0.5">طالب متميز بمركز النجاح للتدريب والاستشارات • نسعى للتألق واكتساب المهارات الرقمية والبرمجية.</p>
                   </div>
 
                   {/* Connected Social Accounts */}
@@ -2025,11 +1976,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             )}
 
             {/* Navigation Bar */}
-            <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-2 rounded-3xl shadow-xl shadow-indigo-950/5 backdrop-blur-2xl grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-9 gap-2">
+            <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl shadow-xl shadow-indigo-950/5 backdrop-blur-2xl grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setActiveTab('recap_tasks')}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`p-2 sm:p-2.5 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'recap_tasks'
                     ? 'bg-gradient-to-b from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/50 ring-2 ring-indigo-400/30 font-black scale-[1.02] -translate-y-0.5'
                     : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
@@ -3234,6 +3185,38 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     ))}
                   </div>
                 )}
+
+                {homeworkArchiveNotes && homeworkArchiveNotes.length > 0 && (
+                  <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs font-black text-slate-700 dark:text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-amber-500" />
+                        <span>ملاحظات مختصرة عن واجباتك السابقة (أكثر من 7 أيام)</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] border border-amber-500/20">
+                        {homeworkArchiveNotes.length} سجل
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {homeworkArchiveNotes.slice(0, 15).map((noteItem: any) => (
+                        <div
+                          key={noteItem.id}
+                          className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-3 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-900 dark:text-slate-100">{noteItem.taskTitle}</div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">{noteItem.note}</div>
+                          </div>
+                          {noteItem.grade !== undefined && noteItem.grade !== null && (
+                            <span className="shrink-0 font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-xl text-[11px]">
+                              {noteItem.grade}/{noteItem.maxGrade || 100}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -3411,7 +3394,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             </div>
                             <div>
                               <span className="bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full border border-amber-500/30 mb-1 inline-block">
-                                {cert.title || (cert.type === 'appreciation' || cert.grade?.includes('وسام') ? 'شهادة تقدير ووسام تميز 🎖️' : 'شهادة تدريبية معتمدة 📜')}
+                                {cert.title || (cert.type === 'appreciation' || String(cert.grade || '').includes('وسام') ? 'شهادة تقدير ووسام تميز 🎖️' : 'شهادة تدريبية معتمدة 📜')}
                               </span>
                               <h4 className="text-base font-black text-slate-900 dark:text-slate-100">{cert.courseName}</h4>
                               <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">رقم الشهادة: {cert.certificateNumber}</p>

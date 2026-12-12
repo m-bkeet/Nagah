@@ -1,9 +1,9 @@
 /**
  * Progressive Web App Service Worker for Nagah Training Center Portal
- * Full offline support, asset precaching, and network-first sync.
+ * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v10';
+const CACHE_NAME = 'nagah-pwa-v12';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
@@ -30,13 +30,13 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate Event - Clean old caches and claim clients immediately
+// Activate Event - Clean old caches (including any legacy API cache) and claim clients immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME && key !== 'nagah-api-cache') {
+          if (key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
@@ -45,7 +45,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch Event - Network-First for Navigation & HTML, Cache-First for static assets
+// Fetch Event - Network-only for APIs; Network-First for HTML; Stale-While-Revalidate for static assets
 self.addEventListener('fetch', (event) => {
   if (!event.request.url || !event.request.url.startsWith('http')) return;
 
@@ -59,7 +59,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Navigation / Document requests -> Network First with Offline Fallback
+  // 1. API Requests -> Strictly Network-Only (never cache sensitive API payloads in SW)
+  if (requestUrl.pathname.startsWith('/api/') || requestUrl.pathname === '/api') {
+    event.respondWith(
+      fetch(event.request).catch(() => {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            offline: true,
+            error: 'تعذر الاتصال بالخادم (وضع عدم الاتصال)',
+            message: 'تعذر الاتصال بالخادم حالياً — يرجى المحاولة عند عودة الاتصال'
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+        );
+      })
+    );
+    return;
+  }
+
+  // 2. Navigation / Document requests -> Network First with Offline Fallback
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
       fetch(event.request)
@@ -76,15 +94,15 @@ self.addEventListener('fetch', (event) => {
           const fallback = await caches.match(OFFLINE_FALLBACK_URL);
           if (fallback) return fallback;
           return new Response(
-            '<!DOCTYPE html><html dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2>مركز النجاح للتدريب</h2><p>أنت حالياً في وضع عدم الاتصال. يتم حفظ بياناتك وسيقوم النظام بالمزامنة التلقائية فور عودة الإنترنت.</p></body></html>',
-            { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+            '<!DOCTYPE html><html dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2>مركز النجاح للتدريب</h2><p>أنت حالياً في وضع عدم الاتصال. يرجى المحاولة مرة أخرى عند توفر الاتصال بالإنترنت.</p></body></html>',
+            { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
           );
         })
     );
     return;
   }
 
-  // 2. Static Assets (Icons, Images, Fonts, Scripts) -> Cache First / Stale While Revalidate
+  // 3. Static Assets (Icons, Images, Fonts, Scripts) -> Cache First / Stale While Revalidate
   if (
     requestUrl.pathname.match(/\.(png|jpg|jpeg|svg|gif|ico|webp|woff2|woff|ttf|css|js)$/)
   ) {
@@ -107,34 +125,6 @@ self.addEventListener('fetch', (event) => {
         });
       })
     );
-    return;
-  }
-
-  // 3. API Requests -> Network-First with resilient cache
-  if (requestUrl.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.ok && event.request.method === 'GET') {
-            const responseClone = networkResponse.clone();
-            caches.open('nagah-api-cache').then((cache) => cache.put(event.request, responseClone));
-          }
-          return networkResponse;
-        })
-        .catch(async () => {
-          const cached = await caches.match(event.request);
-          if (cached && event.request.method === 'GET') return cached;
-          return new Response(
-            JSON.stringify({ 
-              success: false, 
-              offline: true, 
-              message: 'تم حفظ العملية محلياً وستتم المزامنة فور عودة الاتصال' 
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          );
-        })
-    );
-    return;
   }
 });
 
@@ -156,7 +146,7 @@ self.addEventListener('push', (event) => {
   let payload = { title: 'مركز النجاح للتدريب', body: 'تنبيه جديد من المنصة الذكية', icon: '/icon-192.png' };
   try {
     if (event.data) payload = event.data.json();
-  } catch (e) {}
+  } catch {}
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {

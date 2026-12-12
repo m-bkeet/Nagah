@@ -29,8 +29,6 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const currentGradeData: GradeCurriculum | undefined = MOE_CURRICULA[selectedGradeKey] || MOE_CURRICULA.grade4;
   const term1Units = currentGradeData?.terms?.term1?.units || [];
   const allTerm1Lessons = term1Units.flatMap(u => u.lessons);
@@ -111,6 +109,8 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
       setTimeout(() => setAiNote(null), 5000);
     }, 1200);
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-md overflow-hidden" dir="rtl">

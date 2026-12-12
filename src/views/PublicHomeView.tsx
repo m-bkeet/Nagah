@@ -60,9 +60,13 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         title: settings?.centerName || 'مركز النجاح للتدريب والاستشارات',
         text: 'بوابة الطلاب وأولياء الأمور - مركز النجاح للتدريب',
         url: window.location.origin
-      }).catch(() => {});
+      }).catch((err: any) => {
+        if (err?.name === 'AbortError') return;
+        navigator.clipboard?.writeText(window.location.origin).catch(() => {});
+        showToast('تم نسخ رابط المنصة بنجاح! 📋', 'success');
+      });
     } else {
-      navigator.clipboard.writeText(window.location.origin);
+      navigator.clipboard?.writeText(window.location.origin).catch(() => {});
       showToast('تم نسخ رابط المنصة بنجاح! 📋', 'success');
     }
   };
@@ -111,7 +115,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   return (
     <div 
-      className="min-h-screen lg:h-screen lg:max-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between overflow-y-auto lg:overflow-hidden transition-colors duration-300 font-sans"
+      className="min-h-[100dvh] w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between overflow-x-hidden overflow-y-auto transition-colors duration-300 font-sans"
       style={{
         backgroundImage: isDark 
           ? `radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.08) 0%, transparent 60%)`
@@ -119,11 +123,11 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       }}
       dir="rtl"
     >
-      {/* Top Header - Compact & Crisp */}
-      <header className="shrink-0 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 backdrop-blur-xl px-3 sm:px-5 py-2 shadow-xs z-30">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+      {/* Top Header - Compact & Sticky */}
+      <header className="shrink-0 sticky top-0 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 backdrop-blur-xl px-3 sm:px-5 py-1.5 sm:py-2 shadow-xs z-30 safe-top">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5">
           {/* Logo & Center Title */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-slate-950 p-1 border border-amber-500/40 shadow-xs flex items-center justify-center shrink-0">
               <img 
                 src="/logo.png" 
@@ -146,7 +150,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
             <ThemeQuickSwitcher />
             <button
               onClick={handleShareApp}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 text-[11px] font-bold border border-slate-200 dark:border-slate-700 cursor-pointer"
+              className="min-h-[36px] px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 text-[11px] font-bold border border-slate-200 dark:border-slate-700 cursor-pointer"
               title="مشاركة رابط المنصة"
             >
               <Share2 className="w-3.5 h-3.5" />
@@ -156,105 +160,105 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         </div>
       </header>
 
-      {/* Main Responsive Auto-Fit Area */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-5 py-2 sm:py-3 flex-1 flex flex-col justify-between w-full gap-2.5 sm:gap-3.5 overflow-hidden">
+      {/* Main Responsive Auto-Fit Area (Never clipped, always scrollable if needed) */}
+      <main className="max-w-7xl mx-auto px-2.5 sm:px-5 py-2 sm:py-3 flex-1 flex flex-col justify-between w-full gap-2 sm:gap-3">
         
         {/* Streamlined Welcome Hero Ribbon */}
-        <div className="shrink-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3.5 py-2.5 sm:py-3 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4" />
+        <div className="shrink-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3 py-2 sm:px-4 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
-            <div>
-              <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 leading-tight">
-                الوصول المباشر لخدمات الطلاب وأولياء الأمور
+            <div className="min-w-0">
+              <h2 className="text-[11px] sm:text-sm font-black text-slate-900 dark:text-slate-100 leading-tight truncate">
+                الوصول المباشر لخدمات الطلاب والمدربين وأولياء الأمور
               </h2>
-              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 leading-none mt-0.5">
-                متابعة الحضور والغياب، تسليم الواجبات، كشف الدرجات، والتسجيل الفوري
+              <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 leading-none mt-1 truncate">
+                متابعة الحضور والغياب، تسليم الواجبات، كشف الدرجات، وإدارة المحاضرات والتسجيل الفوري
               </p>
             </div>
           </div>
 
-          <div className="hidden md:flex items-center gap-2 text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800 shrink-0">
-            <span>✨ نظام ذكي تفاعلي متكامل</span>
-          </div>
+          <span className="hidden md:inline-block text-[11px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+            نظام ذكي تفاعلي متكامل
+          </span>
         </div>
 
-        {/* 5 Core Balanced Cards Grid - Perfectly Fits Viewport */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3 flex-1 items-stretch overflow-hidden">
+        {/* 5 Core Balanced Cards Grid - Auto-adapts: 2-col compact bento on Mobile, 3+2 on Tablet, 5-col on Laptop/Desktop */}
+        <div className="grid grid-cols-2 md:grid-cols-6 lg:grid-cols-5 gap-2 sm:gap-3 flex-1 items-stretch">
           
           {/* Card 1: بوابة المتدرب */}
-          <div className="group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform">
-                  <GraduationCap className="w-5 h-5" />
+          <div className="md:col-span-2 lg:col-span-1 group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-2.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2">
+            <div className="space-y-1.5 sm:space-y-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform shrink-0">
+                  <GraduationCap className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[10px] font-black bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 truncate">
                   دخول الطلاب
                 </span>
               </div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+              <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors leading-snug">
                 بوابة المتدرب الذكية
               </h3>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                الدخول برقم الهاتف أو الكود لاستعراض الواجبات، تسليم المهمات، الدرجات، ونقاط الكارنيه الرقمي.
+              <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-3">
+                الواجبات، الدرجات، الاختبارات، ونقاط الكارنيه الرقمي.
               </p>
             </div>
             <button
               onClick={() => onNavigate('student_portal')}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              className="w-full min-h-[38px] sm:min-h-[40px] py-1.5 sm:py-2 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-[11px] sm:text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>فتح بوابة المتدرب</span>
-              <ArrowRight className="w-3 h-3 rotate-180" />
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>بوابة المتدرب</span>
+              <ArrowRight className="w-3 h-3 rotate-180 shrink-0 hidden sm:inline" />
             </button>
           </div>
 
           {/* Card 2: بوابة ولي الأمر */}
-          <div className="group relative bg-white dark:bg-slate-900 hover:bg-emerald-50/20 dark:hover:bg-slate-850 border border-emerald-400/40 dark:border-emerald-500/30 hover:border-emerald-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">
-                  <Users className="w-5 h-5" />
+          <div className="md:col-span-2 lg:col-span-1 group relative bg-white dark:bg-slate-900 hover:bg-emerald-50/20 dark:hover:bg-slate-850 border border-emerald-400/40 dark:border-emerald-500/30 hover:border-emerald-500 rounded-2xl p-2.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2">
+            <div className="space-y-1.5 sm:space-y-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform shrink-0">
+                  <Users className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[10px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
                   متابعة الأبناء
                 </span>
               </div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+              <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors leading-snug">
                 بوابة ولي الأمر
               </h3>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                متابعة تقارير حضور وغياب الطالب، درجات الاختبارات الدورية، إيصالات السداد، والتقارير التدريبية.
+              <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-3">
+                متابعة حضور وغياب الطالب، الدرجات، وإيصالات السداد.
               </p>
             </div>
             <button
               onClick={() => onNavigate('parent_portal')}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white font-black text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              className="w-full min-h-[38px] sm:min-h-[40px] py-1.5 sm:py-2 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white font-black text-[11px] sm:text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>فتح بوابة ولي الأمر</span>
-              <ArrowRight className="w-3 h-3 rotate-180" />
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>ولي الأمر</span>
+              <ArrowRight className="w-3 h-3 rotate-180 shrink-0 hidden sm:inline" />
             </button>
           </div>
 
           {/* Card 3: بوابة المدرب */}
-          <div className="group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform">
-                  <Laptop className="w-5 h-5" />
+          <div className="md:col-span-2 lg:col-span-1 group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-2.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2">
+            <div className="space-y-1.5 sm:space-y-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform shrink-0">
+                  <Laptop className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[10px] font-black bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 truncate">
                   بوابة المحاضرين
                 </span>
               </div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+              <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors leading-snug">
                 بوابة المدرب 👨‍🏫
               </h3>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                تسجيل الحضور، استعراض المجموعات، إدارة الاختبارات، ورفع المحاضرات برقم سري وكود المدرب.
+              <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-3">
+                الحضور، المجموعات، الاختبارات، ورفع المحاضرات برقم سري.
               </p>
             </div>
             <button
@@ -265,70 +269,72 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                   setShowTrainerPasscodeModal(true);
                 }
               }}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-black text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              className="w-full min-h-[38px] sm:min-h-[40px] py-1.5 sm:py-2 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-black text-[11px] sm:text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>دخول بوابة المدرب</span>
-              <ArrowRight className="w-3 h-3 rotate-180" />
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>دخول المدرب</span>
+              <ArrowRight className="w-3 h-3 rotate-180 shrink-0 hidden sm:inline" />
             </button>
           </div>
 
           {/* Card 4: تسجيل طالب جديد */}
-          <div className="group relative bg-white dark:bg-slate-900 hover:bg-indigo-50/20 dark:hover:bg-slate-850 border border-indigo-400/40 dark:border-indigo-500/30 hover:border-indigo-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition-transform">
-                  <UserPlus className="w-5 h-5" />
+          <div className="md:col-span-3 lg:col-span-1 group relative bg-white dark:bg-slate-900 hover:bg-indigo-50/20 dark:hover:bg-slate-850 border border-indigo-400/40 dark:border-indigo-500/30 hover:border-indigo-500 rounded-2xl p-2.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2">
+            <div className="space-y-1.5 sm:space-y-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition-transform shrink-0">
+                  <UserPlus className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[10px] font-black bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 truncate">
                   انضمام جديد
                 </span>
               </div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+              <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-snug">
                 تسجيل طالب جديد
               </h3>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                الالتحاق بالدورات التدريبية المتاحة والتسجيل السريع للطلاب الجدد بالمركز بخطوات بسيطة.
+              <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-3">
+                الالتحاق بالدورات التدريبية والتسجيل السريع للطلاب الجدد.
               </p>
             </div>
             <button
               onClick={() => onNavigate('register')}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white font-black text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              className="w-full min-h-[38px] sm:min-h-[40px] py-1.5 sm:py-2 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white font-black text-[11px] sm:text-xs shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>بدء التسجيل والالتحاق</span>
-              <ArrowRight className="w-3 h-3 rotate-180" />
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>التسجيل الآن</span>
+              <ArrowRight className="w-3 h-3 rotate-180 shrink-0 hidden sm:inline" />
             </button>
           </div>
 
-          {/* Card 4: تنزيل وتثبيت التطبيق */}
-          <div className="group relative bg-white dark:bg-slate-900 hover:bg-sky-50/20 dark:hover:bg-slate-850 border border-sky-400/40 dark:border-sky-500/30 hover:border-sky-500 rounded-2xl p-3.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-600 dark:text-sky-400 group-hover:scale-105 transition-transform">
-                  <Download className="w-5 h-5" />
+          {/* Card 5: تنزيل وتثبيت التطبيق (Horizontal compact banner on small phones so everything fits on 1 screen!) */}
+          <div className="col-span-2 sm:col-span-1 md:col-span-3 lg:col-span-1 group relative bg-white dark:bg-slate-900 hover:bg-sky-50/20 dark:hover:bg-slate-850 border border-sky-400/40 dark:border-sky-500/30 hover:border-sky-500 rounded-2xl p-2.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-2.5">
+            <div className="flex sm:block items-center gap-2.5 sm:space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-1.5 shrink-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-600 dark:text-sky-400 group-hover:scale-105 transition-transform shrink-0">
+                  <Download className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[10px] font-black bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                <span className="hidden sm:inline text-[10px] font-bold text-sky-700 dark:text-sky-300 truncate">
                   تطبيقات الأجهزة
                 </span>
               </div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
-                تنزيل وتثبيت التطبيق
-              </h3>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                تثبيت تطبيق مركز النجاح على الهواتف الذكية والكمبيوتر (Windows/Mac) للتشغيل السريع.
-              </p>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors leading-snug truncate">
+                  تنزيل وتثبيت التطبيق
+                </h3>
+                <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 leading-snug sm:leading-relaxed line-clamp-1 sm:line-clamp-3">
+                  تثبيت سريع على الموبايل والكمبيوتر.
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-1.5 shrink-0">
+            <div className="flex sm:flex-col items-center sm:items-stretch gap-1.5 shrink-0">
               <PwaInstallPrompt />
               <button
                 type="button"
                 onClick={() => setShowInstallModal(true)}
-                className="w-full py-1.5 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sky-700 dark:text-sky-300 font-bold text-[11px] border border-sky-300 dark:border-sky-500/30 transition-all flex items-center justify-center gap-1 cursor-pointer"
+                className="min-h-[38px] sm:min-h-[40px] py-1.5 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sky-700 dark:text-sky-300 font-bold text-[11px] border border-sky-300 dark:border-sky-500/30 transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>طريقة التثبيت خطوة بخطوة</span>
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span>طريقة التثبيت</span>
               </button>
             </div>
           </div>
@@ -345,14 +351,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
               setSubmittedSuccess(false);
               setShowIssueModal(true);
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-bold border border-rose-200 dark:border-rose-800 transition-all cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[38px] flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-[11px] sm:text-xs font-bold border border-rose-200 dark:border-rose-800 transition-all cursor-pointer whitespace-nowrap"
           >
-            <HelpCircle className="w-3.5 h-3.5 text-rose-500" />
-            <span>هل تواجه مشكلة في تسجيل الدخول؟ أرسل طلباً للدعم</span>
+            <HelpCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+            <span>مشكلة بالدخول؟ دعم فني</span>
           </button>
 
           {/* Admin & Staff Login Gate */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-1 sm:flex-none justify-end">
             <button
               onClick={() => {
                 if (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true') {
@@ -362,13 +368,13 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                   setShowAdminPasscodeModal(true);
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+              className="w-full sm:w-auto min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] sm:text-xs font-bold border border-slate-200 dark:border-slate-700 transition-all cursor-pointer whitespace-nowrap"
             >
-              <Lock className="w-3.5 h-3.5 text-amber-500" />
-              <span>دخول الكادر والإدارة 🔐</span>
+              <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>دخول الإدارة 🔐</span>
             </button>
 
-            <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:inline">
+            <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden md:inline whitespace-nowrap">
               © {new Date().getFullYear()} {settings?.centerName || 'النجاح للتدريب'}
             </span>
           </div>
