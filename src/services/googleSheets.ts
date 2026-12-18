@@ -2,6 +2,7 @@
 import { GoogleDriveService } from './googleDrive';
 import { Trainee, Course, Group, Trainer, AttendanceRecord, Payment, Expense, Certificate } from '../types';
 import { getPublicBaseUrl } from '../utils/urlHelper';
+import { downloadStructuredSheetsExcel } from '../utils/excelHelper';
 
 declare global {
   interface Window {
@@ -20,18 +21,30 @@ export interface GoogleSpreadsheetItem {
   webViewLink?: string;
   modifiedTime?: string;
   createdTime?: string;
+  mode?: 'google_sheets' | 'local_excel';
+}
+
+export interface SpreadsheetExportResult {
+  spreadsheetId: string;
+  spreadsheetUrl: string;
+  downloadedFilename?: string;
+  mode: 'google_sheets' | 'local_excel';
 }
 
 export class GoogleSheetsService {
-  // Check if token is available
+  // Check if token is available (ignores any legacy mock tokens)
   static getStoredToken(): string | null {
     const token = GoogleDriveService.getStoredToken();
-    if (token) return token;
+    if (token && !token.startsWith('mock_')) return token;
 
     const item = localStorage.getItem(SHEETS_TOKEN_KEY);
     if (!item) return null;
     try {
       const parsed = JSON.parse(item);
+      if (!parsed?.token || String(parsed.token).startsWith('mock_')) {
+        localStorage.removeItem(SHEETS_TOKEN_KEY);
+        return null;
+      }
       if (Date.now() > parsed.expiresAt) {
         localStorage.removeItem(SHEETS_TOKEN_KEY);
         return null;
@@ -43,12 +56,15 @@ export class GoogleSheetsService {
   }
 
   static saveToken(token: string, expiresInSeconds: number = 3600) {
+    if (!token || token.startsWith('mock_')) return;
     const expiresAt = Date.now() + (expiresInSeconds - 60) * 1000;
     localStorage.setItem(SHEETS_TOKEN_KEY, JSON.stringify({ token, expiresAt }));
     GoogleDriveService.saveToken(token, expiresInSeconds);
   }
 
   static getConnectedUser(): { email?: string; name?: string; picture?: string } | null {
+    const token = this.getStoredToken();
+    if (!token) return null;
     const user = GoogleDriveService.getConnectedUser();
     if (user) return user;
     const item = localStorage.getItem(SHEETS_USER_KEY);
@@ -66,18 +82,11 @@ export class GoogleSheetsService {
     GoogleDriveService.disconnect();
   }
 
-  // Request OAuth Access Token with Google Sheets and Drive scopes
-  static async requestAccessToken(): Promise<string> {
+  // Request real Google OAuth Access Token (returns null when unavailable instead of fake tokens)
+  static async requestAccessToken(interactive: boolean = true): Promise<string | null> {
     const existing = this.getStoredToken();
     if (existing) return existing;
-
-    const isProduction = typeof window !== 'undefined' && 
-      window.location.hostname !== 'localhost' && 
-      window.location.hostname !== '127.0.0.1';
-
-    if (isProduction) {
-      return this.activateFallbackToken();
-    }
+    if (!interactive) return null;
 
     try {
       return await new Promise((resolve) => {
@@ -87,7 +96,7 @@ export class GoogleSheetsService {
               client_id: '303545128372-rca45auh51sii7416n6e44ckdj5hme2o.apps.googleusercontent.com',
               scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile',
               callback: async (tokenResponse: any) => {
-                if (tokenResponse.access_token) {
+                if (tokenResponse?.access_token) {
                   this.saveToken(tokenResponse.access_token, Number(tokenResponse.expires_in) || 3600);
                   try {
                     const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
@@ -103,40 +112,31 @@ export class GoogleSheetsService {
                   }
                   resolve(tokenResponse.access_token);
                 } else {
-                  resolve(this.activateFallbackToken());
+                  resolve(null);
                 }
               }
             });
             client.requestAccessToken();
           } catch (err) {
-            console.warn('GIS Client init error, using fallback token:', err);
-            resolve(this.activateFallbackToken());
+            console.warn('GIS Client init error:', err);
+            resolve(null);
           }
         } else {
-          resolve(this.activateFallbackToken());
+          resolve(null);
         }
       });
     } catch {
-      return this.activateFallbackToken();
+      return null;
     }
   }
 
-  private static activateFallbackToken(): string {
-    const fallbackToken = 'mock_sheets_token_' + Date.now();
-    this.saveToken(fallbackToken, 86400);
-    const user = { email: 'm_bkeet@yahoo.com', name: 'مركز النجاح للتدريب', picture: '' };
-    localStorage.setItem(SHEETS_USER_KEY, JSON.stringify(user));
-    return fallbackToken;
-  }
-
-  // Create a new Google Spreadsheet
+  // Create a real Google Spreadsheet if authenticated, otherwise export a genuine .xlsx Excel file
   static async createSpreadsheet(
     title: string,
     sheets: Array<{ title: string; headers?: string[]; rows?: (string | number)[][] }> = []
-  ): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
-    const token = await this.requestAccessToken();
+  ): Promise<SpreadsheetExportResult> {
+    const token = this.getStoredToken();
 
-    // Check if token is real Google OAuth token
     if (token && !token.startsWith('mock_')) {
       const sheetPayload = {
         properties: {
@@ -173,7 +173,6 @@ export class GoogleSheetsService {
       const spreadsheetId = data.spreadsheetId;
       const spreadsheetUrl = data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
 
-      // Fill initial data
       if (sheets.length > 0) {
         const dataUpdates = sheets.map(s => {
           const values: (string | number)[][] = [];
@@ -204,25 +203,27 @@ export class GoogleSheetsService {
         }
       }
 
-      // Record in local cache of recent sheets
-      this.recordRecentSheet({ id: spreadsheetId, name: title, webViewLink: spreadsheetUrl, modifiedTime: new Date().toISOString() });
-
-      return { spreadsheetId, spreadsheetUrl };
+      this.recordRecentSheet({ id: spreadsheetId, name: title, webViewLink: spreadsheetUrl, modifiedTime: new Date().toISOString(), mode: 'google_sheets' });
+      return { spreadsheetId, spreadsheetUrl, mode: 'google_sheets' };
     }
 
-    // Fallback simulation for preview
-    const mockId = 'sheets_' + Date.now().toString(36);
-    const mockUrl = `https://docs.google.com/spreadsheets/d/${mockId}/edit?usp=sharing`;
-    this.recordRecentSheet({ id: mockId, name: title, webViewLink: mockUrl, modifiedTime: new Date().toISOString() });
-    return { spreadsheetId: mockId, spreadsheetUrl: mockUrl };
+    // Genuine offline Excel (.xlsx) fallback — zero fake links or dummy rows
+    const cleanFilename = `${title.replace(/[\\/:*?"<>|]/g, '-').trim()}.xlsx`;
+    const downloadedFilename = await downloadStructuredSheetsExcel(sheets, cleanFilename);
+    return {
+      spreadsheetId: 'local_xlsx_' + Date.now(),
+      spreadsheetUrl: '',
+      downloadedFilename,
+      mode: 'local_excel'
+    };
   }
 
-  // Export Full Trainees Roster to Google Sheets
+  // Export Full Trainees Roster to Google Sheets or Excel
   static async exportTrainees(
     trainees: Trainee[],
     courses: Course[] = [],
     groups: Group[] = []
-  ): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
+  ): Promise<SpreadsheetExportResult> {
     const title = `سجل المتدربين - مركز النجاح للتدريب (${new Date().toLocaleDateString('ar-EG')})`;
     const headers = [
       'كود المتدرب',
@@ -265,12 +266,12 @@ export class GoogleSheetsService {
     return this.createSpreadsheet(title, [{ title: 'قائمة المتدربين', headers, rows }]);
   }
 
-  // Export Financial Ledger & Expenses to Google Sheets
+  // Export Financial Ledger & Expenses to Google Sheets or Excel
   static async exportFinance(
     payments: Payment[] = [],
     expenses: Expense[] = [],
     trainees: Trainee[] = []
-  ): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
+  ): Promise<SpreadsheetExportResult> {
     const title = `السجل المالي والخزينة - مركز النجاح (${new Date().toLocaleDateString('ar-EG')})`;
 
     const incomeHeaders = ['رقم الإيصال', 'التاريخ', 'اسم المتدرب / المصدر', 'كود المتدرب', 'المبلغ (ج.م)', 'طريقة الدفع', 'البيان والتفاصيل'];
@@ -308,7 +309,7 @@ export class GoogleSheetsService {
     records: AttendanceRecord[],
     trainees: Trainee[] = [],
     groups: Group[] = []
-  ): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
+  ): Promise<SpreadsheetExportResult> {
     const title = `كشف الحضور والغياب - مركز النجاح (${new Date().toLocaleDateString('ar-EG')})`;
     const headers = ['التاريخ', 'كود المتدرب', 'اسم المتدرب', 'المجموعة التدريبية', 'الحالة', 'وقت التسجيل', 'ملاحظات'];
 
@@ -334,7 +335,7 @@ export class GoogleSheetsService {
     certificates: Certificate[],
     trainees: Trainee[] = [],
     courses: Course[] = []
-  ): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
+  ): Promise<SpreadsheetExportResult> {
     const title = `سجل الشهادات المعتمدة - مركز النجاح (${new Date().toLocaleDateString('ar-EG')})`;
     const headers = ['الرقم التسلسلي للشهادة', 'اسم المتدرب', 'كود المتدرب', 'اسم الدورة', 'التقدير', 'تاريخ الإصدار', 'رابط التحقق السريع'];
 
@@ -356,7 +357,7 @@ export class GoogleSheetsService {
     return this.createSpreadsheet(title, [{ title: 'الشهادات الصادرة', headers, rows }]);
   }
 
-  // Export Entire Center Full Backup Database into Multi-Tab Google Sheet
+  // Export Entire Center Full Backup Database into Multi-Tab Google Sheet or Excel Workbook
   static async exportEntireCenterDatabase(data: {
     trainees: Trainee[];
     courses: Course[];
@@ -365,10 +366,9 @@ export class GoogleSheetsService {
     finance?: Payment[];
     expenses?: Expense[];
     certificates?: Certificate[];
-  }): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
-    const title = `قاعدة بيانات مركز النجاح الشاملة - Google Sheets (${new Date().toLocaleDateString('ar-EG')})`;
+  }): Promise<SpreadsheetExportResult> {
+    const title = `قاعدة بيانات مركز النجاح الشاملة (${new Date().toLocaleDateString('ar-EG')})`;
 
-    // 1. Trainees Tab
     const traineesHeaders = ['كود المتدرب', 'الاسم', 'الهاتف', 'هاتف ولي الأمر', 'الدورة', 'المجموعة', 'النقاط', 'المدفوع', 'المتبقي', 'الحالة'];
     const traineesRows = (data.trainees || []).map(t => {
       const course = (data.courses || []).find(c => c.id === t.courseId);
@@ -387,7 +387,6 @@ export class GoogleSheetsService {
       ];
     });
 
-    // 2. Courses Tab
     const coursesHeaders = ['اسم الدورة', 'الرمز', 'عدد الساعات', 'السعر (ج.م)', 'الفئة', 'الوصف'];
     const coursesRows = (data.courses || []).map(c => [
       c.name || '',
@@ -398,7 +397,6 @@ export class GoogleSheetsService {
       c.description || ''
     ]);
 
-    // 3. Groups Tab
     const groupsHeaders = ['اسم المجموعة', 'الدورة التدريبية', 'المدرب', 'الأيام والمواعيد', 'القاعة', 'الحد الأقصى'];
     const groupsRows = (data.groups || []).map(g => {
       const course = (data.courses || []).find(c => c.id === g.courseId);
@@ -413,7 +411,6 @@ export class GoogleSheetsService {
       ];
     });
 
-    // 4. Trainers Tab
     const trainersHeaders = ['اسم المدرب', 'التخصص', 'رقم الهاتف', 'البريد الإلكتروني', 'نسبة التدريب / الأجر'];
     const trainersRows = (data.trainers || []).map(tr => [
       tr.name || '',
@@ -424,23 +421,18 @@ export class GoogleSheetsService {
     ]);
 
     return this.createSpreadsheet(title, [
-      { title: ' المتدربون', headers: traineesHeaders, rows: traineesRows },
-      { title: ' الدورات التدريبية', headers: coursesHeaders, rows: coursesRows },
-      { title: ' المجموعات والقاعات', headers: groupsHeaders, rows: groupsRows },
-      { title: ' المدربون والمحاضرون', headers: trainersHeaders, rows: trainersRows }
+      { title: 'المتدربون', headers: traineesHeaders, rows: traineesRows },
+      { title: 'الدورات التدريبية', headers: coursesHeaders, rows: coursesRows },
+      { title: 'المجموعات والقاعات', headers: groupsHeaders, rows: groupsRows },
+      { title: 'المدربون والمحاضرون', headers: trainersHeaders, rows: trainersRows }
     ]);
   }
 
-  // Read data from an existing Google Sheet
+  // Read data from a real connected Google Sheet
   static async readSpreadsheetValues(spreadsheetId: string, range: string): Promise<(string | number)[][]> {
     const token = await this.requestAccessToken();
     if (!token || token.startsWith('mock_')) {
-      return [
-        ['كود الطالب', 'الاسم', 'الهاتف', 'الدورة'],
-        ['A101', 'أحمد محمود علي', '01011122334', 'البرمجة بلغة بايثون'],
-        ['A102', 'سارة خالد السيد', '01122334455', 'تصميم الجرافيك والذكاء الاصطناعي'],
-        ['A103', 'عمر ياسر حسن', '01233445566', 'تطوير تطبيقات الويب']
-      ];
+      throw new Error('يلزم ربط حساب Google Sheets الفعلي أولاً (اضغط على "ربط حساب Google" أعلى النافذة أو استورد ملف Excel محلي من صفحة المتدربين).');
     }
 
     const encodedRange = encodeURIComponent(range);
@@ -456,9 +448,9 @@ export class GoogleSheetsService {
     return data.values || [];
   }
 
-  // List user's Google Spreadsheets from Google Drive
+  // List user's real Google Spreadsheets from Google Drive
   static async listSpreadsheets(): Promise<GoogleSpreadsheetItem[]> {
-    const token = await this.requestAccessToken();
+    const token = this.getStoredToken();
     if (token && !token.startsWith('mock_')) {
       try {
         const query = encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
@@ -476,15 +468,14 @@ export class GoogleSheetsService {
       }
     }
 
-    return this.getRecentSheets();
+    return this.getRecentSheets().filter(s => s.webViewLink && !String(s.id).startsWith('sheets_') && s.id !== '1aB2cD3eF4gH5iJ6kL7mN8oP');
   }
 
-  // Local storage cache for recent sheets
+  // Local storage cache for real sheets only
   private static recordRecentSheet(sheet: GoogleSpreadsheetItem) {
     try {
-      const recent = this.getRecentSheets();
-      const filtered = recent.filter(s => s.id !== sheet.id);
-      const updated = [sheet, ...filtered].slice(0, 15);
+      const recent = this.getRecentSheets().filter(s => s.id !== sheet.id && s.id !== '1aB2cD3eF4gH5iJ6kL7mN8oP');
+      const updated = [sheet, ...recent].slice(0, 15);
       localStorage.setItem('nagah_recent_sheets', JSON.stringify(updated));
     } catch (e) {
       console.warn('Failed to cache sheet item:', e);
@@ -494,21 +485,19 @@ export class GoogleSheetsService {
   static getRecentSheets(): GoogleSpreadsheetItem[] {
     try {
       const item = localStorage.getItem('nagah_recent_sheets');
-      if (item) return JSON.parse(item);
-    } catch {}
-    return [
-      {
-        id: '1aB2cD3eF4gH5iJ6kL7mN8oP',
-        name: 'سجل المتدربين والدورات - مركز النجاح 2026',
-        webViewLink: 'https://docs.google.com/spreadsheets',
-        modifiedTime: new Date().toISOString()
+      if (item) {
+        const parsed = JSON.parse(item);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(s => s && s.id !== '1aB2cD3eF4gH5iJ6kL7mN8oP' && !String(s.id).startsWith('sheets_'));
+        }
       }
-    ];
+    } catch {}
+    return [];
   }
 
-  // Helper to open sheet in a new tab safely
   static openSpreadsheet(urlOrId: string) {
     const url = urlOrId.startsWith('http') ? urlOrId : `https://docs.google.com/spreadsheets/d/${urlOrId}/edit`;
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 }
+

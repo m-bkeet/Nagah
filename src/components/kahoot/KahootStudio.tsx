@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Play,
   Sparkles,
@@ -30,35 +30,22 @@ import {
   Minimize2,
   Upload,
   Layers,
-  Star
+  Star,
+  Search
 } from 'lucide-react';
 import { Group, Course, Trainee } from '../../types';
+import { api } from '../../services/api';
+import { NagahCupLeaderboardPanel } from './NagahCupLeaderboardPanel';
+import {
+  buildAllCurriculumKahootDecks,
+  KAHOOT_GRADE_FILTER_OPTIONS,
+  KahootCurriculumGradeKey,
+  KahootLibraryDeck,
+  KahootQuestionItem,
+  KahootGamePackage
+} from '../../data/kahootCurriculumPacks';
 
-export interface KahootQuestionItem {
-  id: string;
-  type: 'mcq' | 'true_false' | 'short_answer' | 'puzzle' | 'poll';
-  question: string;
-  options: string[];
-  correctIndex: number;
-  timeLimit: number;
-  pointsType: 'normal' | 'double' | 'no_points';
-  explanation: string;
-  emojiOrTheme?: string;
-  category?: string;
-}
-
-export interface KahootGamePackage {
-  id: string;
-  title: string;
-  description: string;
-  subject: string;
-  grade: string;
-  coverEmoji?: string;
-  timeLimitDefault: number;
-  questions: KahootQuestionItem[];
-  createdBy?: string;
-  createdAt?: string;
-}
+export type { KahootQuestionItem, KahootGamePackage };
 
 interface KahootStudioProps {
   initialTopic?: string;
@@ -216,9 +203,11 @@ const kahootAudio = new KahootAudioSynthesizer();
 // ----------------------------------------------------
 // Built-in Kahoot Library Templates
 // ----------------------------------------------------
-const BUILTIN_KAHOOT_LIBRARY: KahootGamePackage[] = [
+const BUILTIN_KAHOOT_LIBRARY: KahootLibraryDeck[] = [
   {
     id: 'lib-kahoot-ai',
+    gradeKey: 'general',
+    deckKind: 'general',
     title: 'تحدي الذكاء الاصطناعي والتكنولوجيا الحديثة 🤖',
     description: 'تحدي مباشر يغطي مفاهيم الذكاء الاصطناعي، الآلات الذكية، والبرمجة',
     subject: 'تكنولوجيا المعلومات والبرمجة',
@@ -279,6 +268,8 @@ const BUILTIN_KAHOOT_LIBRARY: KahootGamePackage[] = [
   },
   {
     id: 'lib-kahoot-python',
+    gradeKey: 'general',
+    deckKind: 'general',
     title: 'تحدي المبرمج الذكي: بايثون وسكراتش 🐍',
     description: 'أسئلة تفاعلية حماسية اختبر فيها مهاراتك البرمجية والمنطقية',
     subject: 'البرمجة والتفكير المنطقي',
@@ -323,6 +314,8 @@ const BUILTIN_KAHOOT_LIBRARY: KahootGamePackage[] = [
   },
   {
     id: 'lib-kahoot-cyber',
+    gradeKey: 'general',
+    deckKind: 'general',
     title: 'تحدي الأبطال: الأمن السيبراني والسلامة الرقمية 🛡️',
     description: 'تحدي التوعية بحماية كلمة السر وتفادي الفيروسات والمواقع الضارة',
     subject: 'الأمن الرقمي والسلامة',
@@ -368,7 +361,34 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   embeddedMode = false
 }) => {
   // Navigation / View State
-  const [activeTab, setActiveTab] = useState<'live_host' | 'ai_creator' | 'challenge' | 'library' | 'editor' | 'reports'>('live_host');
+  const [activeTab, setActiveTab] = useState<'live_host' | 'ai_creator' | 'challenge' | 'library' | 'editor' | 'reports' | 'nagah_cup'>('live_host');
+  const [cupTitle, setCupTitle] = useState<string>('كأس النجاح — الصف الرابع الابتدائي (ICT Term 1)');
+  const [cupCourseId, setCupCourseId] = useState<string>(courses[0]?.id || '');
+  const [cupDurationDays, setCupDurationDays] = useState<number>(3);
+  const [cupSelectedGroupIds, setCupSelectedGroupIds] = useState<string[]>(() => groups.map(g => g.id));
+  const [isLaunchingCup, setIsLaunchingCup] = useState<boolean>(false);
+
+  // Built-in + Official Per-Lesson & Full-Term Library Filters
+  const allLibraryDecks = useMemo<KahootLibraryDeck[]>(
+    () => [...buildAllCurriculumKahootDecks(), ...BUILTIN_KAHOOT_LIBRARY],
+    []
+  );
+  const [libGradeFilter, setLibGradeFilter] = useState<'all' | KahootCurriculumGradeKey>('all');
+  const [libKindFilter, setLibKindFilter] = useState<'all' | 'lesson' | 'full_term'>('all');
+  const [libSearch, setLibSearch] = useState<string>('');
+
+  const filteredLibraryDecks = useMemo(() => {
+    const q = libSearch.trim().toLowerCase();
+    return allLibraryDecks.filter((deck) => {
+      if (libGradeFilter !== 'all' && deck.gradeKey !== libGradeFilter) return false;
+      if (libKindFilter !== 'all' && deck.deckKind !== libKindFilter) return false;
+      if (q) {
+        const hay = `${deck.title} ${deck.description} ${deck.grade} ${deck.subject}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allLibraryDecks, libGradeFilter, libKindFilter, libSearch]);
 
   // Active Game Package State
   const [activeGame, setActiveGame] = useState<KahootGamePackage>(() => {
@@ -813,6 +833,18 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             <BarChart2 className="w-4 h-4" />
             <span>تقارير الأداء 📊</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('nagah_cup')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shrink-0 ${
+              activeTab === 'nagah_cup'
+                ? 'bg-amber-500 text-slate-950 font-black shadow-lg'
+                : 'bg-purple-950/40 text-amber-300 hover:bg-purple-900/60 border border-amber-500/40'
+            }`}
+          >
+            <Trophy className="w-4 h-4" />
+            <span>كأس النجاح (بين المجموعات) 🏆</span>
+          </button>
         </div>
       </div>
 
@@ -1251,41 +1283,121 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
         </div>
       )}
 
-      {/* TAB 3: BUILT-IN LIBRARY */}
+      {/* TAB 3: BUILT-IN & CURRICULUM LIBRARY (Per-Lesson + Full-Term Finale) */}
       {activeTab === 'library' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {BUILTIN_KAHOOT_LIBRARY.map((item) => (
-            <div
-              key={item.id}
-              className="bg-slate-900 border border-purple-900/60 hover:border-purple-500/80 p-5 rounded-3xl space-y-4 shadow-xl transition-all flex flex-col justify-between"
-            >
-              <div>
-                <div className="text-4xl mb-2">{item.coverEmoji || '⚡'}</div>
-                <h4 className="text-base font-black text-white">{item.title}</h4>
-                <p className="text-xs text-slate-400 mt-1">{item.description}</p>
-              </div>
+        <div className="space-y-4">
+          {/* Unified Filter Toolbar */}
+          <div className="bg-slate-900/90 border border-purple-900/60 p-3.5 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+              <select
+                value={libGradeFilter}
+                onChange={(e) => setLibGradeFilter(e.target.value as 'all' | KahootCurriculumGradeKey)}
+                className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-purple-500"
+              >
+                {KAHOOT_GRADE_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
 
-              <div className="space-y-3 pt-3 border-t border-slate-800">
-                <div className="flex items-center justify-between text-[10px] text-purple-300 font-bold">
-                  <span>{item.subject}</span>
-                  <span>{item.questions.length} أسئلة ⚡</span>
-                </div>
-
-                <button
-                  onClick={() => {
-                    setActiveGame(item);
-                    setActiveTab('live_host');
-                    setHostStage('lobby');
-                    onShowToast(`تم تحميل مسابقة "${item.title}" للبدء المباشر!`, 'success');
-                  }}
-                  className="w-full py-2.5 bg-purple-900/60 hover:bg-purple-800 text-purple-200 border border-purple-700 text-xs font-bold rounded-2xl flex items-center justify-center gap-1.5 transition-all"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>تشغيل التحدي المباشر 🚀</span>
-                </button>
+              <div className="inline-flex bg-slate-950 border border-slate-800 rounded-xl p-1">
+                {(
+                  [
+                    { k: 'all', label: `الكل (${filteredLibraryDecks.length})` },
+                    { k: 'lesson', label: 'كل درس لوحده' },
+                    { k: 'full_term', label: 'جولة شاملة لكل الدروس' }
+                  ] as const
+                ).map((modeOpt) => (
+                  <button
+                    key={modeOpt.k}
+                    type="button"
+                    onClick={() => setLibKindFilter(modeOpt.k)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      libKindFilter === modeOpt.k
+                        ? modeOpt.k === 'full_term'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-purple-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {modeOpt.label}
+                  </button>
+                ))}
               </div>
             </div>
-          ))}
+
+            <div className="relative w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={libSearch}
+                onChange={(e) => setLibSearch(e.target.value)}
+                placeholder="ابحث باسم الدرس أو الوحدة..."
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl pr-8 pl-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredLibraryDecks.map((item) => (
+              <div
+                key={item.id}
+                className={`bg-slate-900 border p-5 rounded-3xl space-y-4 shadow-xl transition-all flex flex-col justify-between ${
+                  item.deckKind === 'full_term'
+                    ? 'border-amber-500/70 hover:border-amber-400 bg-gradient-to-b from-amber-950/20 to-slate-900'
+                    : 'border-purple-900/60 hover:border-purple-500/80'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-3xl">{item.coverEmoji || '⚡'}</span>
+                    <span
+                      className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                        item.deckKind === 'full_term'
+                          ? 'bg-amber-500 text-slate-950'
+                          : item.deckKind === 'lesson'
+                          ? 'bg-purple-900/80 text-purple-200 border border-purple-700/70'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {item.deckKind === 'full_term'
+                        ? '🏆 جولة شاملة لكل الدروس'
+                        : item.deckKind === 'lesson'
+                        ? '📖 مراجعة درس'
+                        : '⚡ تحدي عام'}
+                    </span>
+                  </div>
+                  <h4 className="text-sm font-black text-white leading-snug">{item.title}</h4>
+                  <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{item.description}</p>
+                </div>
+
+                <div className="space-y-3 pt-3 border-t border-slate-800">
+                  <div className="flex items-center justify-between text-[10px] text-purple-300 font-bold gap-2">
+                    <span className="truncate">{item.grade}</span>
+                    <span className="shrink-0 tabular-nums">{item.questions.length} أسئلة ⚡</span>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setActiveGame(item);
+                      setActiveTab('live_host');
+                      setHostStage('lobby');
+                      onShowToast(`تم تحميل "${item.title}" للبدء المباشر (${item.questions.length} أسئلة)!`, 'success');
+                    }}
+                    className={`w-full py-2.5 text-xs font-bold rounded-2xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      item.deckKind === 'full_term'
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-black'
+                        : 'bg-purple-900/60 hover:bg-purple-800 text-purple-200 border border-purple-700'
+                    }`}
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>تشغيل التحدي المباشر 🚀</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1397,6 +1509,192 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               <div className="text-3xl font-black text-purple-300 font-mono">{joinedPlayers.length}</div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB 6: NAGAH CUP MULTI-GROUP COMPETITION */}
+      {activeTab === 'nagah_cup' && (
+        <div className="space-y-6">
+          <div className="bg-slate-900 border border-purple-900/60 rounded-2xl p-5 space-y-4 text-white">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div>
+                <h3 className="text-sm font-black flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-amber-400" />
+                  <span>إطلاق مسابقة كأس النجاح (نظام أساينمنت كاهوت بين المجموعات)</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  استخدم أسئلة المسابقة الحالية ({activeGame.questions.length} سؤال) أو حمّل أسئلة الصف الرابع / أولى إعدادي وأطلقها للمجموعات المختارة.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const selectedId = e.target.value;
+                    if (!selectedId) return;
+                    const deck = allLibraryDecks.find((d) => d.id === selectedId);
+                    if (!deck) return;
+                    setActiveGame(deck);
+                    setCupTitle(`كأس النجاح — ${deck.title.replace(/^🏆\s*/, '')}`);
+                    const gradeMatchers: Record<string, RegExp> = {
+                      grade4: /4|رابع|ict\s*4/i,
+                      grade5: /5|خامس|ict\s*5/i,
+                      grade6: /6|سادس|ict\s*6/i,
+                      prep1: /أولى|اولى|prep\s*1|p1/i,
+                      prep3: /ثالثة|تالتة|prep\s*3|p3/i,
+                      sec2: /بكالوريا|ثانية ثانوي|sec\s*2|s2/i
+                    };
+                    const matcher = gradeMatchers[deck.gradeKey];
+                    if (matcher) {
+                      const matchedGroupIds = groups
+                        .filter((g) => matcher.test(`${g.name} ${g.grade || ''} ${g.courseName || ''}`))
+                        .map((g) => g.id);
+                      if (matchedGroupIds.length > 0) setCupSelectedGroupIds(matchedGroupIds);
+                    }
+                    onShowToast(`تم تحميل "${deck.title}" (${deck.questions.length} سؤال) في كأس النجاح!`, 'success');
+                  }}
+                  className="bg-slate-950 border border-amber-500/60 text-amber-300 rounded-xl px-3 py-1.5 text-xs font-bold focus:outline-none cursor-pointer max-w-xs"
+                >
+                  <option value="">اختر صف أو درس لتحميله في الكأس...</option>
+                  {allLibraryDecks
+                    .filter((d) => d.deckKind === 'full_term' || d.deckKind === 'lesson')
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.deckKind === 'full_term' ? '🏆 ' : '📖 '}
+                        {d.grade} — {d.title} ({d.questions.length}س)
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">اسم البطولة</label>
+                <input
+                  type="text"
+                  value={cupTitle}
+                  onChange={(e) => setCupTitle(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">الدورة المرتبطة</label>
+                <select
+                  value={cupCourseId}
+                  onChange={(e) => setCupCourseId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                >
+                  <option value="">{courses[0]?.name || 'اختر الدورة (أو عام)'}</option>
+                  {courses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">مدة التحدي</label>
+                <select
+                  value={cupDurationDays}
+                  onChange={(e) => setCupDurationDays(Number(e.target.value))}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                >
+                  <option value={2}>يومان</option>
+                  <option value={3}>3 أيام (موصى به)</option>
+                  <option value={5}>5 أيام</option>
+                  <option value={7}>7 أيام</option>
+                </select>
+              </div>
+            </div>
+
+            {groups.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-300">
+                  المجموعات المتنافسة ({cupSelectedGroupIds.length}):
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {groups.map(g => {
+                    const selected = cupSelectedGroupIds.includes(g.id);
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() =>
+                          setCupSelectedGroupIds(prev =>
+                            selected ? prev.filter(id => id !== g.id) : [...prev, g.id]
+                          )
+                        }
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                          selected
+                            ? 'bg-amber-500 text-slate-950 border-amber-500'
+                            : 'bg-slate-950 text-slate-300 border-slate-800'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}{g.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={isLaunchingCup || !cupTitle.trim()}
+              onClick={async () => {
+                setIsLaunchingCup(true);
+                try {
+                  const targetCourse = courses.find(c => c.id === cupCourseId) || courses[0];
+                  const targetNames = cupSelectedGroupIds
+                    .map(gid => groups.find(g => g.id === gid)?.name)
+                    .filter((n): n is string => Boolean(n));
+                  const res = await api.createAssignment({
+                    title: cupTitle.trim(),
+                    description: `بطولة كأس النجاح لمدة ${cupDurationDays} أيام بين ${targetNames.join(' · ') || 'المجموعات المشاركة'}`,
+                    courseId: targetCourse?.id || 'ict-cup',
+                    courseName: targetCourse?.name || activeGame.subject,
+                    groupId: cupSelectedGroupIds[0] || undefined,
+                    groupName: targetNames.join(' · '),
+                    targetGroupIds: cupSelectedGroupIds,
+                    targetGroupNames: targetNames,
+                    isCupCompetition: true,
+                    cupTitle: cupTitle.trim(),
+                    cupDurationDays,
+                    gradeLevel: activeGame.grade,
+                    totalMarks: 100,
+                    dueDate: new Date(Date.now() + cupDurationDays * 86400000).toISOString(),
+                    preventLateSubmission: true,
+                    assignmentType: 'interactive_quiz',
+                    quizGame: {
+                      id: `cup-quiz-${Date.now()}`,
+                      title: cupTitle.trim(),
+                      description: activeGame.description,
+                      subject: targetCourse?.name || activeGame.subject,
+                      grade: activeGame.grade,
+                      timeLimitDefault: activeGame.timeLimitDefault || 20,
+                      questions: activeGame.questions
+                    }
+                  });
+                  if (res.success) {
+                    onShowToast('تم إطلاق بطولة كأس النجاح بنجاح وتظهر الآن في بوابات الطلاب!', 'success');
+                  }
+                } catch (err: any) {
+                  onShowToast(err?.message || 'فشل إطلاق البطولة', 'error');
+                } finally {
+                  setIsLaunchingCup(false);
+                }
+              }}
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-60"
+            >
+              {isLaunchingCup ? 'جاري إطلاق البطولة...' : 'نشر وإطلاق كأس النجاح للطلاب الآن'}
+            </button>
+          </div>
+
+          <NagahCupLeaderboardPanel
+            groups={groups}
+            trainees={trainees}
+            canAward={true}
+            onShowToast={onShowToast}
+          />
         </div>
       )}
     </div>

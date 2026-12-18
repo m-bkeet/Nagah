@@ -33,6 +33,7 @@ import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { audioService } from '../services/audioService';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 
 export type WheelSourceMode = 'lab_present' | 'group_all' | 'questions' | 'seats' | 'custom';
 export type WheelThemeId = 'classic_academy' | 'vibrant_game' | 'cinema_night' | 'calm_pastel';
@@ -892,7 +893,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
       <div
         ref={modalContainerRef}
         className={`bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 ${
-          isFullscreen ? 'w-screen h-screen rounded-none' : 'w-[96vw] max-w-[1440px] h-[93vh] rounded-3xl'
+          isFullscreen ? 'w-screen h-screen rounded-none' : 'w-[96vw] max-w-[1440px] h-[88vh] sm:h-[88vh] max-h-[88vh] rounded-3xl'
         }`}
       >
         {/* TOP HEADER BAR (Clean 3-Zone Contract) */}
@@ -1222,11 +1223,12 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
 
                   {/* Avatar or Trophy Emblem */}
                   <div className="flex flex-col items-center gap-3">
-                    {liveFeaturedTrainee?.photoUrl || (liveFeaturedTrainee as any)?.photo ? (
+                    {getResolvedTraineePhoto(liveFeaturedTrainee) ? (
                       <img
-                        src={liveFeaturedTrainee?.photoUrl || (liveFeaturedTrainee as any)?.photo}
+                        src={getResolvedTraineePhoto(liveFeaturedTrainee)}
                         alt={winnerItem.label}
                         referrerPolicy="no-referrer"
+                        onError={handleTraineePhotoError}
                         className="w-24 h-24 rounded-3xl object-cover border-4 border-amber-400 shadow-lg"
                       />
                     ) : (

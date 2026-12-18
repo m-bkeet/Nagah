@@ -1,4 +1,53 @@
 import { ExamQuestion } from '../types';
+import {
+  SEC2_BACCALAUREATE_BANK,
+  SEC2_LESSONS_META,
+  buildSec2QuickReviewQuiz,
+  getSec2LessonQuestions,
+  getSec2UnitQuestions
+} from './sec2BaccalaureateQuestionBank';
+import {
+  GRADE4_ICT_TERM1_BANK,
+  getGrade4ExamQuestions,
+  getGrade4QuestionBankItems,
+  buildGrade4StandardizedModelExam
+} from './grade4IctTerm1';
+import {
+  PREP1_ICT_TERM1_BANK,
+  getPrep1ExamQuestions,
+  getPrep1QuestionBankItems
+} from './prep1IctTerm1';
+import {
+  GRADE5_ICT_BANK,
+  GRADE6_ICT_BANK,
+  PREP3_ICT_2027_BANK,
+  getGrade5ExamQuestions,
+  getGrade6ExamQuestions,
+  getPrep3ExamQuestions,
+  toQuestionBankItems
+} from './grades56Prep3IctBank';
+
+export {
+  SEC2_BACCALAUREATE_BANK,
+  SEC2_LESSONS_META,
+  buildSec2QuickReviewQuiz,
+  getSec2LessonQuestions,
+  getSec2UnitQuestions,
+  GRADE4_ICT_TERM1_BANK,
+  getGrade4ExamQuestions,
+  getGrade4QuestionBankItems,
+  buildGrade4StandardizedModelExam,
+  PREP1_ICT_TERM1_BANK,
+  getPrep1ExamQuestions,
+  getPrep1QuestionBankItems,
+  GRADE5_ICT_BANK,
+  GRADE6_ICT_BANK,
+  PREP3_ICT_2027_BANK,
+  getGrade5ExamQuestions,
+  getGrade6ExamQuestions,
+  getPrep3ExamQuestions,
+  toQuestionBankItems
+};
 
 export interface ICTCurriculumPackage {
   id: string;
@@ -114,106 +163,53 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
   },
 
   // ----------------------------------------------------
-  // الصف السادس الابتدائي - لغات (ICT Grade 6 - Language Schools)
+  // الصف السادس الابتدائي - لغات (ICT Grade 6 - Languages 2026/2027)
   // ----------------------------------------------------
   {
     id: 'ict-primary-6-en',
     grade: 'الصف السادس الابتدائي (لغات)',
-    subjectName: 'ICT Grade 6 - Languages',
+    subjectName: 'ICT Grade 6 — Languages (Units 1 & 2 · 2026/2027)',
     language: 'en',
-    topics: ['Networking Devices', 'Artificial Intelligence & Future Tech', 'Cybersecurity & MFA', 'Web Design with HTML', 'Excel Formulas'],
-    questions: [
-      {
-        id: 'p6-en-q1',
-        questionType: 'mcq',
-        questionText: 'Which network device connects a Local Area Network (LAN) to the Internet via an ISP?',
-        options: ['Modem', 'Switch', 'Printer', 'Scanner'],
-        correctAnswer: 'Modem',
-        marks: 10,
-        explanation: 'A modem converts signals from an Internet Service Provider (ISP) into digital data that computers understand.'
-      },
-      {
-        id: 'p6-en-q2',
-        questionType: 'mcq',
-        questionText: 'A device that sends data only to a specific designated destination device on the network is called a:',
-        options: ['Switch', 'Hub', 'Modem', 'Power Cable'],
-        correctAnswer: 'Switch',
-        marks: 10,
-        explanation: 'A switch is an intelligent device that delivers network data directly to the intended destination device.'
-      },
-      {
-        id: 'p6-en-q3',
-        questionType: 'true_false',
-        questionText: 'Multi-Factor Authentication (MFA) requires at least two ways to verify user identity.',
-        options: ['True', 'False'],
-        correctAnswer: 'True',
-        marks: 10,
-        explanation: 'MFA strengthens account security by combining a password with a second verification step such as an OTP or fingerprint.'
-      },
-      {
-        id: 'p6-en-q4',
-        questionType: 'mcq',
-        questionText: 'In HTML coding, which tag is used to create the largest and most prominent heading?',
-        options: ['<h1>', '<p>', '<h6>', '<header>'],
-        correctAnswer: '<h1>',
-        marks: 10,
-        explanation: 'The <h1> element represents the highest level heading on an HTML webpage.'
-      },
-      {
-        id: 'p6-en-q5',
-        questionType: 'mcq',
-        questionText: 'In Microsoft Excel, all mathematical formulas and functions MUST begin with which symbol?',
-        options: ['=', '+', '*', '%'],
-        correctAnswer: '=',
-        marks: 10,
-        explanation: 'The equal sign (=) instructs Excel to calculate the expression rather than treating it as plain text.'
-      },
-      {
-        id: 'p6-en-q6',
-        questionType: 'mcq',
-        questionText: 'Which technology overlays digital 3D models and information onto the real world via mobile camera?',
-        options: ['Augmented Reality (AR)', 'Virtual Reality (VR)', 'Artificial Intelligence (AI)', 'Cloud Computing'],
-        correctAnswer: 'Augmented Reality (AR)',
-        marks: 10,
-        explanation: 'Augmented Reality (AR) superimposes virtual objects onto real-world surroundings.'
-      },
-      {
-        id: 'p6-en-q7',
-        questionType: 'mcq',
-        questionText: 'In HTML, which tag is used to define a regular paragraph of text?',
-        options: ['<p>', '<para>', '<text>', '<br>'],
-        correctAnswer: '<p>',
-        marks: 10,
-        explanation: 'The <p> tag defines a paragraph in HTML documents.'
-      },
-      {
-        id: 'p6-en-q8',
-        questionType: 'true_false',
-        questionText: 'Cloud computing allows users to store, backup, and access files from anywhere via the Internet.',
-        options: ['True', 'False'],
-        correctAnswer: 'True',
-        marks: 10,
-        explanation: 'Cloud storage platforms like OneDrive and Google Drive provide ubiquitous access to your files.'
-      },
-      {
-        id: 'p6-en-q9',
-        questionType: 'mcq',
-        questionText: 'A strong, secure password should contain at least:',
-        options: ['8 characters including upper/lower case letters, numbers, and symbols', 'Only your name and birthday', 'Sequential numbers like 12345678', 'Your phone number'],
-        correctAnswer: '8 characters including upper/lower case letters, numbers, and symbols',
-        marks: 10,
-        explanation: 'Complex combinations of characters prevent brute-force attacks and unauthorized access.'
-      },
-      {
-        id: 'p6-en-q10',
-        questionType: 'mcq',
-        questionText: 'In Microsoft Excel, which function is used to calculate the sum of values across a range of cells?',
-        options: ['SUM', 'AVERAGE', 'MAX', 'COUNT'],
-        correctAnswer: 'SUM',
-        marks: 10,
-        explanation: 'The SUM function totals all numbers specified in cell arguments.'
-      }
-    ]
+    topics: ['Kartik Sawhney', 'Modem, Switch & Router', 'AI, VR & AR', 'Operating Systems & Linux', 'HTML Tags', 'Cybersecurity & Cloud Storage'],
+    questions: GRADE6_ICT_BANK.map(q => ({
+      id: q.id,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      options: q.options ? [...q.options] : [],
+      correctAnswer: q.correctAnswer,
+      keywords: q.keywords ? [...q.keywords] : undefined,
+      lessonId: q.lessonId,
+      lessonTitle: q.lessonTitle,
+      unitNumber: q.unitNumber,
+      difficulty: q.difficulty,
+      marks: q.marks,
+      explanation: q.explanation
+    }))
+  },
+
+  // ----------------------------------------------------
+  // الصف الخامس الابتدائي - لغات (ICT Grade 5 - Languages 2026/2027)
+  // ----------------------------------------------------
+  {
+    id: 'ict-primary-5-en',
+    grade: 'الصف الخامس الابتدائي (لغات)',
+    subjectName: 'ICT Grade 5 — Languages (Units 1 & 2 · 2026/2027)',
+    language: 'en',
+    topics: ['Fred Hiebert', 'HDMI & Storage Units (Bit–TB)', 'LAN, Intranet & IoT', 'Troubleshooting & Excel SUM', 'MFA, Smishing & Copyright'],
+    questions: GRADE5_ICT_BANK.map(q => ({
+      id: q.id,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      options: q.options ? [...q.options] : [],
+      correctAnswer: q.correctAnswer,
+      keywords: q.keywords ? [...q.keywords] : undefined,
+      lessonId: q.lessonId,
+      lessonTitle: q.lessonTitle,
+      unitNumber: q.unitNumber,
+      difficulty: q.difficulty,
+      marks: q.marks,
+      explanation: q.explanation
+    }))
   },
 
   // ----------------------------------------------------
@@ -312,20 +308,240 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
         explanation: 'أنظمة إدارة قواعد البيانات (DBMS) مثل Access و SQL متخصصة في حفظ واستعلام كميات ضخمة من البيانات المنظمة.'
       }
     ]
+  },
+
+  // ----------------------------------------------------
+  // الصف الثاني الثانوي - بكالوريا لغات (Part One: Programming & AI 2026/2027)
+  // ----------------------------------------------------
+  {
+    id: 'ict-sec2-baccalaureate-en',
+    grade: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+    subjectName: 'Programming and Artificial Intelligence — Part One (2026/2027 - 14 Lessons)',
+    language: 'en',
+    topics: [
+      'Unit 1 (Lessons 1-1 to 1-4): IT & Society, How AI Works, AI in Daily Life, AI Ethics (pp. 4–32)',
+      'Unit 2 (Lessons 2-1 to 2-3): Crypto & MFA, Network Security Design, Incident Response & Risk (pp. 33–54)',
+      'Unit 3 (Lessons 3-1 to 3-3): Web App Structure, HTTP/HTTPS & APIs, Frontend Fundamentals (pp. 55–74)',
+      'Unit 4 (Lessons 4-1 to 4-4): Media Types, UX & CRAP Design, Website Evaluation, Iterative PDCA & A/B Testing (pp. 75–101)'
+    ],
+    questions: SEC2_BACCALAUREATE_BANK.map(q => ({
+      id: q.id,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      options: q.options ? [...q.options] : [],
+      correctAnswer: q.correctAnswer,
+      keywords: q.keywords ? [...q.keywords] : undefined,
+      lessonId: q.lessonId,
+      lessonTitle: q.lessonTitle,
+      unitNumber: q.unitNumber,
+      difficulty: q.difficulty,
+      marks: q.marks,
+      explanation: q.explanation
+    }))
+  },
+
+  // ----------------------------------------------------
+  // الصف الرابع الابتدائي - لغات (ICT Grade 4 - Term 1 2026/2027)
+  // ----------------------------------------------------
+  {
+    id: 'ict-primary-4-en',
+    grade: 'الصف الرابع الابتدائي (لغات)',
+    subjectName: 'ICT Grade 4 — Languages (Term 1 · Units 1 & 2)',
+    language: 'en',
+    topics: [
+      'Unit 1: Albert Lin, Tech Evolution, Computer Hardware & CPU, OS & Assistive Tech, Data & Bar Graphs, Troubleshooting',
+      'Unit 2: Anika Ullah & Credible Sources (EKB), Online Safety, Ethics & Tagging, Smart Search Operators, Cyberbullying & Passwords'
+    ],
+    questions: GRADE4_ICT_TERM1_BANK.map(q => ({
+      id: q.id,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      options: q.options ? [...q.options] : [],
+      correctAnswer: q.correctAnswer,
+      keywords: q.keywords ? [...q.keywords] : undefined,
+      lessonId: q.lessonId,
+      lessonTitle: q.lessonTitle,
+      unitNumber: q.unitNumber,
+      difficulty: q.difficulty,
+      marks: q.marks,
+      explanation: q.explanation
+    }))
+  },
+
+  // ----------------------------------------------------
+  // الصف الأول الإعدادي - لغات (ICT Prep 1 - Term 1 Final Review)
+  // ----------------------------------------------------
+  {
+    id: 'ict-prep1-en',
+    grade: 'الصف الأول الإعدادي (لغات)',
+    subjectName: 'ICT First Preparatory — Final Review (Lessons 1–10)',
+    language: 'en',
+    topics: [
+      'Lessons 1–4: Green Technology, Digital Transformation, Operating Systems, Software & Peripherals',
+      'Lessons 5–10: Email, Cloud Computing, Google Meet, MS Access Database Design, Forms & Queries, Digital Project'
+    ],
+    questions: PREP1_ICT_TERM1_BANK.map(q => ({
+      id: q.id,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      options: q.options ? [...q.options] : [],
+      correctAnswer: q.correctAnswer,
+      keywords: q.keywords ? [...q.keywords] : undefined,
+      lessonId: q.lessonId,
+      lessonTitle: q.lessonTitle,
+      unitNumber: 1,
+      difficulty: q.difficulty,
+      marks: q.marks,
+      explanation: q.explanation
+    }))
+  },
+
+  // ----------------------------------------------------
+  // الصف الثالث الإعدادي - لغات (Prep 3 ICT & AI 2026/2027)
+  // ----------------------------------------------------
+  {
+    id: 'ict-prep3-en',
+    grade: 'الصف الثالث الإعدادي (لغات)',
+    subjectName: 'ICT Prep 3 — AI, Computational Thinking & Python (2026/2027)',
+    language: 'en',
+    topics: [
+      'Unit 1: Computational Thinking, AI Algorithms, Python Strings & Lists, Functions, Error Handling (try/except)',
+      'Unit 2: AI Prediction Models (Classification/Regression) & Intellectual Property / Deepfakes'
+    ],
+    questions: PREP3_ICT_2027_BANK.map(q => ({
+      id: q.id,
+      questionType: q.questionType,
+      questionText: q.questionText,
+      options: q.options ? [...q.options] : [],
+      correctAnswer: q.correctAnswer,
+      keywords: q.keywords ? [...q.keywords] : undefined,
+      lessonId: q.lessonId,
+      lessonTitle: q.lessonTitle,
+      unitNumber: q.unitNumber,
+      difficulty: q.difficulty,
+      marks: q.marks,
+      explanation: q.explanation
+    }))
   }
 ];
 
-export function getCurriculumExamQuestions(grade?: string, language: 'ar' | 'en' = 'ar', examId: string = 'exam-demo'): ExamQuestion[] {
+export function getCurriculumExamQuestions(
+  grade?: string,
+  language: 'ar' | 'en' = 'ar',
+  examId: string = 'exam-demo',
+  opts?: { lessonId?: string; unitNumber?: number; questionCount?: number }
+): ExamQuestion[] {
+  const gLower = (grade || '').toLowerCase();
   let targetPkg = ICT_CURRICULUM_DATA.find(pkg => {
-    if (language === 'en') return pkg.language === 'en';
-    if (grade && grade.includes('سادس')) return pkg.id === 'ict-primary-6-ar';
-    if (grade && (grade.includes('رابع') || grade.includes('خامس'))) return pkg.id === 'ict-primary-4-5-ar';
-    if (grade && grade.includes('إعدادي')) return pkg.id === 'ict-prep-ar';
+    if (
+      gLower.includes('ثاني ثانوي') ||
+      gLower.includes('تاني ثانوي') ||
+      gLower.includes('بكالوريا') ||
+      gLower.includes('بكلوريا') ||
+      gLower.includes('sec2') ||
+      gLower.includes('sec 2') ||
+      gLower.includes('ict-s2') ||
+      gLower.includes('s2') ||
+      gLower.includes('2nd year') ||
+      gLower.includes('grade 11')
+    ) {
+      return pkg.id === 'ict-sec2-baccalaureate-en';
+    }
+    if (
+      gLower.includes('ثالث إعدادي') ||
+      gLower.includes('ثالث اعدادي') ||
+      gLower.includes('تالتة إعدادي') ||
+      gLower.includes('تالته اعدادي') ||
+      gLower.includes('prep 3') ||
+      gLower.includes('prep3') ||
+      gLower.includes('ict-p3') ||
+      gLower.includes('ict p3') ||
+      gLower.includes('p3')
+    ) {
+      return pkg.id === 'ict-prep3-en';
+    }
+    if (
+      gLower.includes('أول إعدادي') ||
+      gLower.includes('اول اعدادي') ||
+      gLower.includes('prep 1') ||
+      gLower.includes('prep1') ||
+      gLower.includes('ictp1') ||
+      gLower.includes('ict-p1') ||
+      gLower.includes('p1') ||
+      gLower.includes('أولى إعدادي') ||
+      gLower.includes('اولى اعدادي')
+    ) {
+      return pkg.id === 'ict-prep1-en';
+    }
+    if (
+      gLower.includes('رابع') ||
+      gLower.includes('grade 4') ||
+      gLower.includes('primary 4') ||
+      gLower.includes('ict4') ||
+      gLower.includes('p4')
+    ) {
+      return pkg.id === 'ict-primary-4-en';
+    }
+    if (
+      gLower.includes('خامس') ||
+      gLower.includes('grade 5') ||
+      gLower.includes('primary 5') ||
+      gLower.includes('ict5') ||
+      gLower.includes('ict 5') ||
+      gLower.includes('p5')
+    ) {
+      return pkg.id === 'ict-primary-5-en';
+    }
+    if (
+      gLower.includes('سادس') ||
+      gLower.includes('grade 6') ||
+      gLower.includes('primary 6') ||
+      gLower.includes('ict6') ||
+      gLower.includes('ict 6') ||
+      gLower.includes('p6')
+    ) {
+      return language === 'ar' && !gLower.includes('لغات') && !gLower.includes('ict')
+        ? pkg.id === 'ict-primary-6-ar'
+        : pkg.id === 'ict-primary-6-en';
+    }
+    if (language === 'en') return pkg.language === 'en' && pkg.id === 'ict-primary-6-en';
+    if (grade && (grade.includes('إعدادي') || grade.includes('اعدادي'))) return pkg.id === 'ict-prep-ar';
     return pkg.id === 'ict-primary-6-ar';
   });
 
   if (!targetPkg) {
     targetPkg = ICT_CURRICULUM_DATA[0];
+  }
+
+  if (targetPkg.id === 'ict-primary-4-en') {
+    return getGrade4ExamQuestions(examId, opts?.unitNumber, opts?.questionCount || 16);
+  }
+  if (targetPkg.id === 'ict-primary-5-en') {
+    return getGrade5ExamQuestions(examId, opts?.questionCount || 15, opts?.lessonId);
+  }
+  if (targetPkg.id === 'ict-primary-6-en') {
+    return getGrade6ExamQuestions(examId, opts?.questionCount || 14, opts?.lessonId);
+  }
+  if (targetPkg.id === 'ict-prep1-en') {
+    return getPrep1ExamQuestions(examId, opts?.questionCount || 16);
+  }
+  if (targetPkg.id === 'ict-prep3-en') {
+    return getPrep3ExamQuestions(examId, opts?.questionCount || 15, opts?.lessonId);
+  }
+
+  if (targetPkg.id === 'ict-sec2-baccalaureate-en') {
+    if (opts?.lessonId && opts.lessonId !== 'all') {
+      return getSec2LessonQuestions(opts.lessonId, examId);
+    }
+    if (opts?.unitNumber && opts.unitNumber > 0 && !opts?.questionCount) {
+      return buildSec2QuickReviewQuiz({ unitNumber: opts.unitNumber, questionCount: 10, examId });
+    }
+    return buildSec2QuickReviewQuiz({
+      lessonId: opts?.lessonId,
+      unitNumber: opts?.unitNumber,
+      questionCount: opts?.questionCount || 10,
+      examId
+    });
   }
 
   return targetPkg.questions.map((q, idx) => ({

@@ -340,7 +340,7 @@ export const PrintModal: React.FC = () => {
       case 'trainee_badge': {
         const { trainee, branchName, courseName } = printData.data;
         const managerName = settings?.managerName || 'د. محمد رمضان بخيت';
-        const scanUrl = `${getPublicBaseUrl()}/?view=student_portal&code=${trainee.code || ''}&action=checkin&source=badge_print`;
+        const scanUrl = `${getPublicBaseUrl()}/?view=student_portal&action=checkin&source=badge_print`;
 
         return (
           <div className="w-[360px] mx-auto bg-white text-slate-900 border-2 border-amber-500 rounded-3xl shadow-xl font-sans print:shadow-none print:border-amber-500 relative overflow-hidden flex flex-col justify-between" dir="rtl">

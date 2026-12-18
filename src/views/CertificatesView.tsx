@@ -78,6 +78,12 @@ export const CertificatesView: React.FC = () => {
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isLectureModalOpen, setIsLectureModalOpen] = useState(false);
+  const [isTop3ModalOpen, setIsTop3ModalOpen] = useState(false);
+  const [top3CourseId, setTop3CourseId] = useState('');
+  const [top3GroupId, setTop3GroupId] = useState('');
+  const [top3AwardTitle, setTop3AwardTitle] = useState('أوائل المجموعة والتفوق الدراسي');
+  const [top3Theme, setTop3Theme] = useState<CertificateThemeId>('royal_gold');
+  const [isIssuingTop3, setIsIssuingTop3] = useState(false);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [bulkCourseId, setBulkCourseId] = useState('');
   const [isAddTemplateModalOpen, setIsAddTemplateModalOpen] = useState(false);
@@ -714,7 +720,7 @@ export const CertificatesView: React.FC = () => {
         certificate: mockCert,
         cert: mockCert,
         template: certTemplate,
-        trainee: { fullName: mockCert.traineeName, code: mockCert.traineeCode, courseId: registeredTrainee?.courseId, photoUrl: registeredTrainee?.photoUrl, photo: (registeredTrainee as any)?.photo },
+        trainee: { fullName: mockCert.traineeName, code: mockCert.traineeCode, courseId: registeredTrainee?.courseId, photoUrl: getResolvedTraineePhoto(registeredTrainee) || registeredTrainee?.photoUrl, photo: (registeredTrainee as any)?.photo },
         course: { name: mockCert.courseName },
         traineeName: mockCert.traineeName,
         courseName: mockCert.courseName,
@@ -773,6 +779,18 @@ export const CertificatesView: React.FC = () => {
           >
             <Crown className="w-4 h-4 text-slate-950" />
             <span>+ شهادة تفوق في محاضرة 🎖️</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!top3CourseId && courses[0]?.id) setTop3CourseId(courses[0].id);
+              setIsTop3ModalOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm transition-all cursor-pointer"
+          >
+            <Star className="w-4 h-4 text-amber-300" />
+            <span>🏆 أوائل المجموعة (Top 3)</span>
           </button>
 
           <button
@@ -2182,6 +2200,229 @@ export const CertificatesView: React.FC = () => {
         onClose={() => setIsLectureModalOpen(false)}
         onCertificateIssued={() => loadData()}
       />
+
+      {/* TOP-3 GROUP CERTIFICATES GENERATOR MODAL */}
+      {isTop3ModalOpen && (() => {
+        const filteredGroups = (ctxGroups || []).filter((g: any) => !top3CourseId || g.courseId === top3CourseId);
+        const candidates = trainees
+          .filter((t) => {
+            if (top3GroupId) return t.groupId === top3GroupId;
+            if (top3CourseId) return t.courseId === top3CourseId;
+            return true;
+          })
+          .slice()
+          .sort((a, b) => {
+            const ptsDiff = Number(b.points || 0) - Number(a.points || 0);
+            if (ptsDiff !== 0) return ptsDiff;
+            return Number(b.attendanceCount || 0) - Number(a.attendanceCount || 0);
+          })
+          .slice(0, 3);
+
+        const rankLabels = ['المركز الأول 🥇', 'المركز الثاني 🥈', 'المركز الثالث 🥉'];
+
+        const handleIssueTop3 = async (andPrint: boolean) => {
+          if (candidates.length === 0) {
+            showToast('لا يوجد طلاب في النطاق المحدد لإصدار الشهادات', 'error');
+            return;
+          }
+          setIsIssuingTop3(true);
+          try {
+            const selectedCourse = courses.find(c => c.id === top3CourseId);
+            const selectedGroup = (ctxGroups || []).find((g: any) => g.id === top3GroupId);
+            const todayStr = new Date().toISOString().split('T')[0];
+            const centerLogo = getEffectiveCenterLogo(settings?.logoUrl);
+            const issuedObjects: any[] = [];
+
+            for (let i = 0; i < candidates.length; i++) {
+              const t = candidates[i];
+              const rankLabel = rankLabels[i] || `المركز ${i + 1}`;
+              const courseObj = courses.find(c => c.id === t.courseId) || selectedCourse;
+              const courseName = courseObj?.name || t.courseName || 'البرنامج التدريبي';
+              const grpObj = (ctxGroups || []).find((g: any) => g.id === t.groupId) || selectedGroup;
+              const courseCode = courseObj?.code || 'TOP3';
+              const serial = `${courseCode}-${t.code || 'S'}-R${i + 1}-${Date.now().toString().slice(-3)}`;
+
+              const payload: any = {
+                traineeId: t.id,
+                traineeName: t.fullName,
+                traineeNameEn: t.englishTraineeName || transliterateArabicToEnglish(t.fullName),
+                traineeCode: t.code,
+                courseId: t.courseId || top3CourseId || 'general',
+                courseName,
+                courseNameEn: translateCourseToEnglish(courseName),
+                groupName: grpObj?.name || t.groupName || '',
+                branchId: t.branchId || activeBranchId || 'branch-1',
+                grade: `${rankLabel} — ${top3AwardTitle}`,
+                awardTitle: rankLabel,
+                certificateTitle: top3AwardTitle || 'شهادة تفوق أوائل المجموعة',
+                issueDate: todayStr,
+                durationText: `${t.points || 0} نقطة تميز`,
+                trainerName: formData.trainerName || 'المدرب المعتمد',
+                managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+                templateId: formData.templateId || templates?.[0]?.id,
+                templateTheme: top3Theme,
+                serialNumber: serial,
+                certificateNumber: serial,
+                pointsEarned: Number(t.points || 0)
+              };
+
+              await api.createCertificate(payload);
+              issuedObjects.push({ trainee: t, payload });
+            }
+
+            await loadData();
+            showToast(`تم إصدار ${issuedObjects.length} شهادات لأوائل المجموعة بنجاح! 🏆`, 'success');
+
+            if (andPrint && issuedObjects.length > 0) {
+              const htmlList = issuedObjects.map(({ trainee, payload }) =>
+                buildA4CertificateStandaloneHtml({
+                  ...payload,
+                  traineePhoto: getResolvedTraineePhoto(trainee) || trainee?.photoUrl || '',
+                  logoUrl: centerLogo,
+                  signatureImageUrl: settings?.signatureImageUrl,
+                  trainerSignatureUrl: settings?.trainerSignatureUrl
+                })
+              );
+              printBatchCertificatesAsA4Pdf(htmlList, `أوائل_المجموعة_Top3`);
+            }
+            setIsTop3ModalOpen(false);
+          } catch (err: any) {
+            showToast(err?.message || 'تعذر إصدار شهادات الأوائل', 'error');
+          } finally {
+            setIsIssuingTop3(false);
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+            <div className="max-w-2xl w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Crown className="w-5 h-5 text-amber-500" />
+                  <span>إصدار وطباعة شهادات أوائل المجموعة (Top 3) بضغطة واحدة</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsTop3ModalOpen(false)}
+                  className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الدورة التدريبية</label>
+                  <select
+                    value={top3CourseId}
+                    onChange={(e) => {
+                      setTop3CourseId(e.target.value);
+                      setTop3GroupId('');
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  >
+                    <option value="">كل الدورات</option>
+                    {courses.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المجموعة التدريبية</label>
+                  <select
+                    value={top3GroupId}
+                    onChange={(e) => setTop3GroupId(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  >
+                    <option value="">جميع المجموعات</option>
+                    {filteredGroups.map((g: any) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">مسمى التكريم</label>
+                  <input
+                    type="text"
+                    value={top3AwardTitle}
+                    onChange={(e) => setTop3AwardTitle(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تصميم الشهادات</label>
+                  <select
+                    value={top3Theme}
+                    onChange={(e) => setTop3Theme(e.target.value as CertificateThemeId)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  >
+                    {(Object.keys(CERTIFICATE_LIGHT_THEMES) as CertificateThemeId[]).map(tid => (
+                      <option key={tid} value={tid}>{CERTIFICATE_LIGHT_THEMES[tid].name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Top 3 Preview */}
+              <div className="space-y-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                <span className="text-xs font-black text-slate-700 dark:text-slate-200 block">
+                  المرشحون للثلاثة مراكز الأولى (ترتيب تلقائي حسب النقاط والحضور):
+                </span>
+                {candidates.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-4">لا يوجد طلاب في هذه المجموعة.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {candidates.map((t, i) => (
+                      <div key={t.id} className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-black">
+                            {rankLabels[i]}
+                          </span>
+                          <span className="font-black text-slate-900 dark:text-white">{t.fullName}</span>
+                          <span className="font-mono text-slate-500">({t.code})</span>
+                        </div>
+                        <span className="font-mono tabular-nums font-black text-emerald-600 dark:text-emerald-400">
+                          {t.points || 0} نقطة
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsTop3ModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  disabled={isIssuingTop3 || candidates.length === 0}
+                  onClick={() => handleIssueTop3(false)}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {isIssuingTop3 ? 'جاري الإصدار...' : 'إصدار وحفظ فقط'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isIssuingTop3 || candidates.length === 0}
+                  onClick={() => handleIssueTop3(true)}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{isIssuingTop3 ? 'جاري التجهيز...' : 'إصدار وطباعة PDF فوري (Top 3)'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

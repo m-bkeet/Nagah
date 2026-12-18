@@ -399,15 +399,16 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     // Set matching course if found
     const matchingCourse = courses.find(c =>
       c.name.includes(pkg.grade) ||
-      (pkg.language === 'en' && (c.name.toLowerCase().includes('لغات') || c.name.toLowerCase().includes('languages')))
+      (pkgId === 'ict-sec2-baccalaureate-en' && (c.name.toUpperCase().includes('S2') || c.code === 'CRS-796' || (c.grade || '').includes('الثاني الثانوي'))) ||
+      (pkg.language === 'en' && pkgId !== 'ict-sec2-baccalaureate-en' && (c.name.toLowerCase().includes('لغات') || c.name.toLowerCase().includes('languages')))
     );
     if (matchingCourse) {
       setSelectedCourseId(matchingCourse.id);
     }
 
-    const titlePrefix = pkg.language === 'en' ? 'ICT Final Exam - ' : 'اختبار مادة تكنولوجيا المعلومات والاتصالات - ';
+    const titlePrefix = pkg.language === 'en' ? 'Official Curriculum Exam - ' : 'اختبار مادة تكنولوجيا المعلومات والاتصالات - ';
     setExamTitle(`${titlePrefix}${pkg.grade}`);
-    setDurationMinutes(30);
+    setDurationMinutes(pkgId === 'ict-sec2-baccalaureate-en' ? 40 : 30);
     setPassingMarks(60);
 
     const mappedQuestions: ExtractedQuestionDraft[] = pkg.questions.map((q, idx) => ({
@@ -1000,15 +1001,15 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => handleLoadCurriculumPreset('ict-primary-5-ar')}
-                    className="p-2.5 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 rounded-xl text-right transition-all text-xs cursor-pointer shadow-sm group"
+                    onClick={() => handleLoadCurriculumPreset('ict-sec2-baccalaureate-en')}
+                    className="p-2.5 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/40 border border-slate-200 dark:border-slate-700 hover:border-amber-400 rounded-xl text-right transition-all text-xs cursor-pointer shadow-sm group"
                   >
-                    <div className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 flex items-center justify-between">
-                      <span>الصف الخامس الابتدائي</span>
-                      <span className="text-[10px] text-emerald-600 font-bold">6 أسئلة ✅</span>
+                    <div className="font-bold text-slate-900 dark:text-white group-hover:text-amber-600 flex items-center justify-between">
+                      <span>٢ ثانوي بكالوريا (لغات)</span>
+                      <span className="text-[10px] text-amber-600 font-bold">14 سؤال 2027 🎓</span>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-1">
-                      وحدات البت والبايت، بنك المعرفة EKB، الحماية
+                      AI Ethics, TLS/MFA/Zero Trust, Web APIs, CRAP & PDCA
                     </p>
                   </button>
                 </div>

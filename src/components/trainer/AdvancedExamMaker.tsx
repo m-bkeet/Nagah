@@ -14,10 +14,19 @@ import {
   BookOpen,
   Code,
   Globe,
-  RefreshCw
+  RefreshCw,
+  Printer,
+  Cloud
 } from 'lucide-react';
 import { Trainer, Group, Course } from '../../types';
 import { getPublicBaseUrl } from '../../utils/urlHelper';
+import { GoogleDriveBookImporterModal } from '../curriculum/GoogleDriveBookImporterModal';
+import {
+  buildFourSectionPresetData,
+  mapQuestionsToFourSections,
+  printStandardizedPaperExam,
+  resolvePaperExamGradeLabel
+} from '../../utils/examPrintHelper';
 
 interface AdvancedExamMakerProps {
   trainer: Trainer;
@@ -69,6 +78,8 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
   const [isSavingToSystem, setIsSavingToSystem] = useState(false);
   const [savedExamLink, setSavedExamLink] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isDrivePickerOpen, setIsDrivePickerOpen] = useState(false);
+  const [paperPresetMode, setPaperPresetMode] = useState<'16q_15m' | '15q_10m'>('16q_15m');
 
   const gradesList = [
     'الصف الرابع الابتدائي',
@@ -237,6 +248,86 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
         </div>
       </div>
 
+      {/* Quick Standardized 4-Section Exam Presets (نظام د. محمد رمضان الموحد) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold text-white">نماذج نظام الاختبار الموحد (4 أقسام · ورقة A4 جاهزة للطباعة)</h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Choose + Put (✔/✖) + Read and Complete + Answer — من بنك الصف الرابع وأولى إعدادي
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setPaperPresetMode('16q_15m')}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                paperPresetMode === '16q_15m' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'
+              }`}
+            >
+              16 سؤال · 15 د
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaperPresetMode('15q_10m')}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                paperPresetMode === '15q_10m' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'
+              }`}
+            >
+              15 سؤال · 10 د
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const data = buildFourSectionPresetData('model1', paperPresetMode);
+              setGeneratedExam({
+                title: data.title,
+                grade: 'الصف الرابع الابتدائي',
+                courseName,
+                description: 'نموذج اختبار 4 أقسام — الوحدة الأولى (30 درجة)',
+                totalMarks: data.totalMarks,
+                durationMinutes: data.durationMinutes,
+                questions: [
+                  ...data.choose.map((q) => ({ type: 'multiple_choice', question: q.questionText, options: q.options, correctAnswer: q.options.indexOf(q.correctAnswer), explanation: q.correctAnswer, points: 2 })),
+                  ...data.trueFalse.map((q) => ({ type: 'true_false', question: q.questionText, options: ['True', 'False'], correctAnswer: q.correctAnswer === 'True' ? 0 : 1, explanation: q.correctAnswer, points: 1.5 })),
+                  ...data.complete.map((q) => ({ type: 'fill_blanks', question: q.questionText, options: [], correctAnswer: q.correctAnswer, explanation: q.correctAnswer, points: 2 })),
+                  ...data.answer.map((q) => ({ type: 'short_answer', question: q.questionText, options: [], correctAnswer: q.correctAnswer, explanation: q.correctAnswer, points: 2.5 }))
+                ]
+              });
+              onShowToast('تم تجهيز اختبار الصف الرابع نموذج (1) بنظام الـ 4 أقسام!', 'success');
+            }}
+            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+          >
+            تحميل نموذج 1 (Grade 4)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const data = buildFourSectionPresetData('model2', paperPresetMode);
+              setGeneratedExam({
+                title: data.title,
+                grade: 'الصف الرابع الابتدائي',
+                courseName,
+                description: 'نموذج اختبار 4 أقسام — الوحدة الثانية والمراجعة (30 درجة)',
+                totalMarks: data.totalMarks,
+                durationMinutes: data.durationMinutes,
+                questions: [
+                  ...data.choose.map((q) => ({ type: 'multiple_choice', question: q.questionText, options: q.options, correctAnswer: q.options.indexOf(q.correctAnswer), explanation: q.correctAnswer, points: 2 })),
+                  ...data.trueFalse.map((q) => ({ type: 'true_false', question: q.questionText, options: ['True', 'False'], correctAnswer: q.correctAnswer === 'True' ? 0 : 1, explanation: q.correctAnswer, points: 1.5 })),
+                  ...data.complete.map((q) => ({ type: 'fill_blanks', question: q.questionText, options: [], correctAnswer: q.correctAnswer, explanation: q.correctAnswer, points: 2 })),
+                  ...data.answer.map((q) => ({ type: 'short_answer', question: q.questionText, options: [], correctAnswer: q.correctAnswer, explanation: q.correctAnswer, points: 2.5 }))
+                ]
+              });
+              onShowToast('تم تجهيز اختبار الصف الرابع نموذج (2) الشامل!', 'success');
+            }}
+            className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
+          >
+            تحميل نموذج 2 (Grade 4)
+          </button>
+        </div>
+      </div>
+
       {/* Generator Settings Card */}
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 md:p-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -378,10 +469,18 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 transition-all active:scale-95"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 transition-all active:scale-95 cursor-pointer"
             >
               <BookOpen className="w-4 h-4 text-amber-400" />
-              <span>رفع كتاب PDF أو صورة أسئلة 📚📸</span>
+              <span>رفع كتاب PDF أو صورة أسئلة</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDrivePickerOpen(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 font-bold text-xs border border-blue-500/40 transition-all cursor-pointer"
+            >
+              <Cloud className="w-4 h-4" />
+              <span>استيراد من Google Drive</span>
             </button>
 
             {uploadedImageBase64 && (
@@ -440,11 +539,51 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
               <p className="text-xs text-slate-400 mt-1">{generatedExam.description}</p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const mapped = mapQuestionsToFourSections(
+                    generatedExam.title || examTopic || 'Model Exam',
+                    resolvePaperExamGradeLabel(selectedGrade),
+                    generatedExam.questions || [],
+                    {
+                      totalMarks: generatedExam.totalMarks || 30,
+                      durationMinutes: generatedExam.durationMinutes || (paperPresetMode === '15q_10m' ? 10 : 15),
+                      includeAnswerKey: false
+                    }
+                  );
+                  printStandardizedPaperExam(mapped);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-amber-400" />
+                <span>طباعة ورقة طالب A4</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const mapped = mapQuestionsToFourSections(
+                    generatedExam.title || examTopic || 'Model Exam',
+                    resolvePaperExamGradeLabel(selectedGrade),
+                    generatedExam.questions || [],
+                    {
+                      totalMarks: generatedExam.totalMarks || 30,
+                      durationMinutes: generatedExam.durationMinutes || (paperPresetMode === '15q_10m' ? 10 : 15),
+                      includeAnswerKey: true
+                    }
+                  );
+                  printStandardizedPaperExam(mapped);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>ورقة + نموذج الإجابة</span>
+              </button>
               <button
                 onClick={handleSaveExamToSystem}
                 disabled={isSavingToSystem}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg transition-all active:scale-95"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg transition-all active:scale-95 cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 <span>{isSavingToSystem ? 'جاري الاعتماد...' : 'اعتماد ونشر الاختبار للطلاب 🚀'}</span>
@@ -520,6 +659,17 @@ export const AdvancedExamMaker: React.FC<AdvancedExamMakerProps> = ({
           </div>
         </div>
       )}
+      <GoogleDriveBookImporterModal
+        isOpen={isDrivePickerOpen}
+        onClose={() => setIsDrivePickerOpen(false)}
+        defaultQuery={selectedGrade.includes('رابع') ? 'ICT 4' : ''}
+        mode="exam"
+        onExtractedForExam={({ fileName, extracted }) => {
+          setExamTopic(`أسئلة من كتاب ${fileName} (ص ${extracted.startPage}–${extracted.endPage}):\n${extracted.combinedText.slice(0, 1800)}`);
+          setUploadedFileName(fileName);
+          onShowToast(`تم استخراج نص الصفحات (${extracted.startPage}–${extracted.endPage}) من "${fileName}"! اضغط توليد الأسئلة الآن.`, 'success');
+        }}
+      />
     </div>
   );
 };

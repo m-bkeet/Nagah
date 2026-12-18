@@ -1,0 +1,309 @@
+import { GRADE4_ICT_TERM1_BANK } from './grade4IctTerm1';
+import { PREP1_ICT_TERM1_BANK } from './prep1IctTerm1';
+import {
+  GRADE5_ICT_BANK,
+  GRADE6_ICT_BANK,
+  PREP3_ICT_2027_BANK
+} from './grades56Prep3IctBank';
+import { SEC2_BACCALAUREATE_BANK } from './sec2BaccalaureateQuestionBank';
+
+export interface KahootQuestionItem {
+  id: string;
+  type: 'mcq' | 'true_false' | 'short_answer' | 'puzzle' | 'poll';
+  question: string;
+  options: string[];
+  correctIndex: number;
+  timeLimit: number;
+  pointsType: 'normal' | 'double' | 'no_points';
+  explanation: string;
+  emojiOrTheme?: string;
+  category?: string;
+}
+
+export interface KahootGamePackage {
+  id: string;
+  title: string;
+  description: string;
+  subject: string;
+  grade: string;
+  coverEmoji?: string;
+  timeLimitDefault: number;
+  questions: KahootQuestionItem[];
+  createdBy?: string;
+  createdAt?: string;
+}
+
+export type KahootCurriculumGradeKey =
+  | 'grade4'
+  | 'grade5'
+  | 'grade6'
+  | 'prep1'
+  | 'prep3'
+  | 'sec2'
+  | 'general';
+
+export interface KahootLibraryDeck extends KahootGamePackage {
+  gradeKey: KahootCurriculumGradeKey;
+  deckKind: 'lesson' | 'full_term' | 'general';
+  lessonId?: string;
+}
+
+interface RawBankItem {
+  id: string;
+  lessonId: string;
+  lessonTitle: string;
+  questionType: 'mcq' | 'true_false' | 'fill_blanks' | 'short_answer';
+  questionText: string;
+  options?: string[];
+  correctAnswer: string;
+  explanation: string;
+}
+
+interface GradeBankConfig {
+  gradeKey: Exclude<KahootCurriculumGradeKey, 'general'>;
+  gradeLabelAr: string;
+  subjectLabelAr: string;
+  emoji: string;
+  questions: RawBankItem[];
+}
+
+const GRADE_CONFIGS: GradeBankConfig[] = [
+  {
+    gradeKey: 'grade4',
+    gradeLabelAr: 'الصف الرابع الابتدائي (ICT 4)',
+    subjectLabelAr: 'تكنولوجيا المعلومات — Grade 4',
+    emoji: '💻',
+    questions: GRADE4_ICT_TERM1_BANK
+  },
+  {
+    gradeKey: 'grade5',
+    gradeLabelAr: 'الصف الخامس الابتدائي (ICT 5)',
+    subjectLabelAr: 'تكنولوجيا المعلومات — Grade 5',
+    emoji: '🌐',
+    questions: GRADE5_ICT_BANK
+  },
+  {
+    gradeKey: 'grade6',
+    gradeLabelAr: 'الصف السادس الابتدائي (ICT 6)',
+    subjectLabelAr: 'تكنولوجيا المعلومات والويب — Grade 6',
+    emoji: '🤖',
+    questions: GRADE6_ICT_BANK
+  },
+  {
+    gradeKey: 'prep1',
+    gradeLabelAr: 'أولى إعدادي لغات (Prep 1)',
+    subjectLabelAr: 'تكنولوجيا المعلومات وقواعد البيانات — Prep 1',
+    emoji: '🗄️',
+    questions: PREP1_ICT_TERM1_BANK
+  },
+  {
+    gradeKey: 'prep3',
+    gradeLabelAr: 'تالتة إعدادي 2027 (AI & Python)',
+    subjectLabelAr: 'الذكاء الاصطناعي وبايثون 2027 — Prep 3',
+    emoji: '🐍',
+    questions: PREP3_ICT_2027_BANK
+  },
+  {
+    gradeKey: 'sec2',
+    gradeLabelAr: 'تانية ثانوي بكالوريا (Sec 2 AI)',
+    subjectLabelAr: 'البرمجة والذكاء الاصطناعي — Sec 2',
+    emoji: '🚀',
+    questions: SEC2_BACCALAUREATE_BANK
+  }
+];
+
+function simpleHash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function toKahootItem(
+  q: RawBankItem,
+  distractorPool: string[],
+  isDoublePoints = false
+): KahootQuestionItem | null {
+  if (q.questionType === 'true_false') {
+    const isTrue = /^true|صواب|صح/i.test(q.correctAnswer.trim());
+    return {
+      id: `kh-${q.id}`,
+      type: 'true_false',
+      question: q.questionText,
+      options: ['True ✅ (صواب)', 'False ❌ (خطأ)'],
+      correctIndex: isTrue ? 0 : 1,
+      timeLimit: 15,
+      pointsType: isDoublePoints ? 'double' : 'normal',
+      explanation: q.explanation,
+      emojiOrTheme: isTrue ? '✅' : '⚡'
+    };
+  }
+
+  if (q.questionType === 'mcq' && Array.isArray(q.options) && q.options.length >= 2) {
+    const opts = q.options.slice(0, 4);
+    let cIdx = opts.findIndex(
+      (o) => o.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()
+    );
+    if (cIdx < 0) {
+      cIdx = opts.findIndex((o) =>
+        o.trim().toLowerCase().includes(q.correctAnswer.trim().toLowerCase())
+      );
+    }
+    return {
+      id: `kh-${q.id}`,
+      type: 'mcq',
+      question: q.questionText,
+      options: opts,
+      correctIndex: Math.max(0, cIdx),
+      timeLimit: 20,
+      pointsType: isDoublePoints ? 'double' : 'normal',
+      explanation: q.explanation,
+      emojiOrTheme: '🎯'
+    };
+  }
+
+  // Convert concise fill_blanks into an interactive 4-option MCQ for Kahoot playability
+  if (q.questionType === 'fill_blanks' && q.correctAnswer.trim().length <= 45) {
+    const ans = q.correctAnswer.trim();
+    const candidates = distractorPool.filter(
+      (d) =>
+        d.toLowerCase() !== ans.toLowerCase() &&
+        d.length <= 42 &&
+        !/^(true|false)$/i.test(d)
+    );
+    if (candidates.length >= 2) {
+      const picked = candidates.slice(0, 3);
+      const allOpts = [ans, ...picked];
+      const rotate = simpleHash(q.id) % allOpts.length;
+      const rotated = [...allOpts.slice(rotate), ...allOpts.slice(0, rotate)];
+      return {
+        id: `kh-${q.id}`,
+        type: 'mcq',
+        question: q.questionText,
+        options: rotated,
+        correctIndex: rotated.indexOf(ans),
+        timeLimit: 20,
+        pointsType: isDoublePoints ? 'double' : 'normal',
+        explanation: q.explanation,
+        emojiOrTheme: '✍️'
+      };
+    }
+  }
+
+  return null;
+}
+
+export function buildAllCurriculumKahootDecks(): KahootLibraryDeck[] {
+  const decks: KahootLibraryDeck[] = [];
+
+  for (const cfg of GRADE_CONFIGS) {
+    const distractorPool = Array.from(
+      new Set(
+        cfg.questions
+          .flatMap((q) => [...(q.options || []), q.correctAnswer])
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 2 && s.length <= 42)
+      )
+    );
+
+    // Group questions by lessonId preserving order
+    const byLesson = new Map<string, { title: string; items: RawBankItem[] }>();
+    for (const q of cfg.questions) {
+      const existing = byLesson.get(q.lessonId);
+      if (existing) {
+        existing.items.push(q);
+      } else {
+        byLesson.set(q.lessonId, { title: q.lessonTitle, items: [q] });
+      }
+    }
+
+    const allGradeKahootQuestions: KahootQuestionItem[] = [];
+
+    // 1) Full-term Finale Deck ("جولة شاملة لكل الدروس") placed first per grade
+    let lessonCounter = 0;
+    const perLessonDecks: KahootLibraryDeck[] = [];
+
+    byLesson.forEach((group, lessonId) => {
+      lessonCounter++;
+      const converted: KahootQuestionItem[] = [];
+      for (const rawQ of group.items) {
+        const item = toKahootItem(rawQ, distractorPool, false);
+        if (item) {
+          converted.push(item);
+          allGradeKahootQuestions.push(item);
+        }
+      }
+
+      // If a lesson had mostly essay questions, supplement with 1–2 relevant MCQs from the unit
+      if (converted.length === 0) {
+        const fallback = cfg.questions
+          .map((rawQ) => toKahootItem(rawQ, distractorPool, false))
+          .filter((x): x is KahootQuestionItem => Boolean(x))
+          .slice(0, 4);
+        converted.push(...fallback);
+      }
+
+      if (converted.length > 0) {
+        perLessonDecks.push({
+          id: `deck-${cfg.gradeKey}-${lessonId}`,
+          gradeKey: cfg.gradeKey,
+          deckKind: 'lesson',
+          lessonId,
+          title: group.title,
+          description: `تحدي كاهوت مخصص للدرس (${converted.length} أسئلة تفاعلية) — ${cfg.gradeLabelAr}`,
+          subject: cfg.subjectLabelAr,
+          grade: cfg.gradeLabelAr,
+          coverEmoji: lessonCounter % 2 === 0 ? '⚡' : cfg.emoji,
+          timeLimitDefault: 20,
+          questions: converted
+        });
+      }
+    });
+
+    // Sample up to 18 varied questions across all lessons for the Full-Term Finale
+    const step = Math.max(1, Math.floor(allGradeKahootQuestions.length / 18));
+    const sampledFinale = allGradeKahootQuestions
+      .filter((_, i) => i % step === 0)
+      .slice(0, 18)
+      .map((q, idx, arr) => ({
+        ...q,
+        id: `${q.id}-full-${idx}`,
+        pointsType: (idx >= arr.length - 2 ? 'double' : 'normal') as 'normal' | 'double'
+      }));
+
+    if (sampledFinale.length > 0) {
+      decks.push({
+        id: `deck-${cfg.gradeKey}-full-term`,
+        gradeKey: cfg.gradeKey,
+        deckKind: 'full_term',
+        title: `🏆 جولة شاملة لكل الدروس — ${cfg.gradeLabelAr}`,
+        description: `مراجعة نهائية كاملة تغطي جميع دروس المنهج (${sampledFinale.length} سؤالاً + آخر سؤالين دبل نقاط 🔥)`,
+        subject: cfg.subjectLabelAr,
+        grade: cfg.gradeLabelAr,
+        coverEmoji: '🏆',
+        timeLimitDefault: 20,
+        questions: sampledFinale
+      });
+    }
+
+    decks.push(...perLessonDecks);
+  }
+
+  return decks;
+}
+
+export const KAHOOT_GRADE_FILTER_OPTIONS: Array<{
+  key: 'all' | KahootCurriculumGradeKey;
+  label: string;
+}> = [
+  { key: 'all', label: 'كل الصفوف الدراسية' },
+  { key: 'grade4', label: 'الصف الرابع الابتدائي (ICT 4)' },
+  { key: 'grade5', label: 'الصف الخامس الابتدائي (ICT 5)' },
+  { key: 'grade6', label: 'الصف السادس الابتدائي (ICT 6)' },
+  { key: 'prep1', label: 'أولى إعدادي لغات (Prep 1)' },
+  { key: 'prep3', label: 'تالتة إعدادي 2027 (AI & Python)' },
+  { key: 'sec2', label: 'تانية ثانوي بكالوريا (Sec 2)' },
+  { key: 'general', label: 'تحديات عامة ومهارات البرمجة' }
+];

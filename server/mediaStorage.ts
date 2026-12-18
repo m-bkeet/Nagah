@@ -63,21 +63,28 @@ const DATA_URI_RE = /^data:([a-zA-Z0-9.+\-\/]+);base64,([A-Za-z0-9+/=\s]+)$/;
  * and returns its lightweight relative URL (`/api/media/<sha256>.<ext>`).
  * Non-data-URI strings or tiny payloads (< 4KB) are returned untouched.
  */
-export function extractBase64ToMediaUrl(value: unknown, minBytes = 4096): unknown {
-  if (typeof value !== 'string') return value;
-  if (!value.startsWith('data:') || value.length < minBytes) return value;
+export interface ExtractedMediaResult {
+  url: string;
+  filename?: string;
+  buffer?: Buffer;
+  mimeType?: string;
+}
+
+export function extractBase64ToMediaDetailed(value: unknown, minBytes = 4096): ExtractedMediaResult {
+  if (typeof value !== 'string') return { url: String(value || '') };
+  if (!value.startsWith('data:') || value.length < minBytes) return { url: value };
 
   const match = DATA_URI_RE.exec(value);
-  if (!match) return value;
+  if (!match) return { url: value };
 
   const mime = match[1].toLowerCase();
   const ext = MIME_TO_EXT[mime];
-  if (!ext) return value;
+  if (!ext) return { url: value };
 
   try {
     const cleanB64 = match[2].replace(/\s+/g, '');
     const buffer = Buffer.from(cleanB64, 'base64');
-    if (buffer.length < 256) return value;
+    if (buffer.length < 256) return { url: value };
 
     const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 24);
     const filename = `${hash}.${ext}`;
@@ -90,11 +97,39 @@ export function extractBase64ToMediaUrl(value: unknown, minBytes = 4096): unknow
       fs.writeFileSync(fullPath, buffer);
     }
 
-    return `/api/media/${filename}`;
+    return {
+      url: `/api/media/${filename}`,
+      filename,
+      buffer,
+      mimeType: mime
+    };
   } catch (err) {
     console.warn('[MediaStorage] Failed to extract base64 blob:', err);
-    return value;
+    return { url: value };
   }
+}
+
+export function writeMediaFileToDisk(filename: string, buffer: Buffer): string | null {
+  if (!filename || !/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(filename)) {
+    return null;
+  }
+  try {
+    if (!fs.existsSync(MEDIA_DIR)) {
+      fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    }
+    const filePath = path.join(MEDIA_DIR, path.basename(filename).toLowerCase());
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, buffer);
+    }
+    return filePath;
+  } catch {
+    return null;
+  }
+}
+
+export function extractBase64ToMediaUrl(value: unknown, minBytes = 4096): unknown {
+  if (typeof value !== 'string') return value;
+  return extractBase64ToMediaDetailed(value, minBytes).url;
 }
 
 /**
@@ -169,5 +204,31 @@ export function getMediaStorageStats(): { fileCount: number; totalBytes: number;
     return { fileCount: files.length, totalBytes, dir: MEDIA_DIR };
   } catch {
     return { fileCount: 0, totalBytes: 0, dir: MEDIA_DIR };
+  }
+}
+
+export function listMediaFilesOnDisk(): Array<{ filename: string; filePath: string; mimeType: string; size: number }> {
+  try {
+    if (!fs.existsSync(MEDIA_DIR)) return [];
+    const entries = fs.readdirSync(MEDIA_DIR);
+    const out: Array<{ filename: string; filePath: string; mimeType: string; size: number }> = [];
+    for (const f of entries) {
+      if (!/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(f)) continue;
+      const fullPath = path.join(MEDIA_DIR, f);
+      try {
+        const st = fs.statSync(fullPath);
+        if (!st.isFile()) continue;
+        const ext = path.extname(f).slice(1).toLowerCase();
+        out.push({
+          filename: f,
+          filePath: fullPath,
+          mimeType: EXT_TO_MIME[ext] || 'application/octet-stream',
+          size: st.size
+        });
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
   }
 }

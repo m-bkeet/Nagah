@@ -58,7 +58,9 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
   // Determine default selected group
   const [selectedGroup, setSelectedGroup] = useState<string>(() => {
-    if (initialGroupId && initialGroupId !== 'all') return initialGroupId;
+    if (initialGroupId && initialGroupId !== 'all' && initialGroupId !== 'auto' && initialGroupId !== 'all_branch') {
+      return initialGroupId;
+    }
     if (safeGroups.length > 0) {
       const now = new Date();
       const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -74,8 +76,20 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
     return 'all';
   });
 
-  const [filterMode, setFilterMode] = useState<'present_only' | 'group_all'>('group_all');
+  const [filterMode, setFilterMode] = useState<'present_only' | 'group_all'>(
+    initialAttendeesOnly ? 'present_only' : 'group_all'
+  );
   const [sessionName, setSessionName] = useState<string>('حفل تتويج نجوم اليوم 🌟');
+
+  useEffect(() => {
+    if (initialGroupId && initialGroupId !== 'all' && initialGroupId !== 'auto' && initialGroupId !== 'all_branch') {
+      setSelectedGroup(initialGroupId);
+    }
+  }, [initialGroupId]);
+
+  useEffect(() => {
+    setFilterMode(initialAttendeesOnly ? 'present_only' : 'group_all');
+  }, [initialAttendeesOnly]);
 
   const [ceremonyStep, setCeremonyStep] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -685,10 +699,15 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                       return (
                         <div key={st.id || index} className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 flex items-center gap-3 shadow-sm">
                           <div className={`w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 ${rank.ring} bg-slate-100 dark:bg-slate-900 flex items-center justify-center relative`}>
-                            {photo ? (
-                              <img src={photo} alt={displayName} className="w-full h-full object-cover" />
-                            ) : (
-                              <span className="font-bold text-xs text-amber-600 dark:text-amber-400">{displayName.slice(0, 1)}</span>
+                            <span className="font-bold text-xs text-amber-600 dark:text-amber-400">{displayName.slice(0, 1)}</span>
+                            {photo && (
+                              <img
+                                src={photo}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onError={handleTraineePhotoError}
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
@@ -819,19 +838,18 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
                         {/* Photo Avatar */}
                         <div className="pt-3 flex justify-center">
-                          <div className="w-16 h-16 rounded-full overflow-hidden border-3 border-sky-500 dark:border-cyan-600 shadow-md bg-white dark:bg-slate-900">
-                            {top3[1]?.photoUrl || (top3[1] as any)?.photo ? (
-                              <img 
-                                src={top3[1]?.photoUrl || (top3[1] as any)?.photo} 
-                                alt={top3[1]?.fullName || 'المتدرّب'} 
-                                crossOrigin="anonymous"
+                          <div className="relative w-16 h-16 rounded-full overflow-hidden border-3 border-sky-500 dark:border-cyan-600 shadow-md bg-slate-100 dark:bg-slate-900 flex items-center justify-center">
+                            <span className="font-black text-sky-700 dark:text-cyan-400 text-lg">
+                              {(top3[1]?.fullName || 'م').slice(0, 1)}
+                            </span>
+                            {getResolvedTraineePhoto(top3[1]) && (
+                              <img
+                                src={getResolvedTraineePhoto(top3[1])}
+                                alt=""
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover" 
+                                onError={handleTraineePhotoError}
+                                className="absolute inset-0 w-full h-full object-cover"
                               />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-slate-100 dark:bg-slate-900 font-black text-sky-700 dark:text-cyan-400 text-lg">
-                                {(top3[1]?.fullName || 'م').slice(0, 1)}
-                              </div>
                             )}
                           </div>
                         </div>
@@ -880,19 +898,18 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
                         {/* Photo Avatar */}
                         <div className="pt-4 flex justify-center">
-                          <div className="w-20 h-20 rounded-full overflow-hidden border-4 border-amber-500 dark:border-slate-950 shadow-md bg-white dark:bg-slate-950">
-                            {top3[0]?.photoUrl || (top3[0] as any)?.photo ? (
-                              <img 
-                                src={top3[0]?.photoUrl || (top3[0] as any)?.photo} 
-                                alt={top3[0]?.fullName || 'البطل'} 
-                                crossOrigin="anonymous"
+                          <div className="relative w-20 h-20 rounded-full overflow-hidden border-4 border-amber-500 dark:border-slate-950 shadow-md bg-amber-50 dark:bg-slate-950 flex items-center justify-center">
+                            <span className="font-black text-amber-700 dark:text-amber-400 text-2xl">
+                              {(top3[0]?.fullName || 'ب').slice(0, 1)}
+                            </span>
+                            {getResolvedTraineePhoto(top3[0]) && (
+                              <img
+                                src={getResolvedTraineePhoto(top3[0])}
+                                alt=""
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover" 
+                                onError={handleTraineePhotoError}
+                                className="absolute inset-0 w-full h-full object-cover"
                               />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-amber-50 dark:bg-slate-950 font-black text-amber-700 dark:text-amber-400 text-2xl">
-                                {(top3[0]?.fullName || 'ب').slice(0, 1)}
-                              </div>
                             )}
                           </div>
                         </div>
@@ -971,19 +988,18 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
                         {/* Photo Avatar */}
                         <div className="pt-3 flex justify-center">
-                          <div className="w-16 h-16 rounded-full overflow-hidden border-3 border-orange-400 shadow-md bg-white dark:bg-slate-950">
-                            {top3[2]?.photoUrl || (top3[2] as any)?.photo ? (
-                              <img 
-                                src={top3[2]?.photoUrl || (top3[2] as any)?.photo} 
-                                alt={top3[2]?.fullName || 'المتدرّب'} 
-                                crossOrigin="anonymous"
+                          <div className="relative w-16 h-16 rounded-full overflow-hidden border-3 border-orange-400 shadow-md bg-orange-50 dark:bg-slate-950 flex items-center justify-center">
+                            <span className="font-black text-orange-700 dark:text-amber-400 text-lg">
+                              {(top3[2]?.fullName || 'م').slice(0, 1)}
+                            </span>
+                            {getResolvedTraineePhoto(top3[2]) && (
+                              <img
+                                src={getResolvedTraineePhoto(top3[2])}
+                                alt=""
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover" 
+                                onError={handleTraineePhotoError}
+                                className="absolute inset-0 w-full h-full object-cover"
                               />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-orange-50 dark:bg-slate-950 font-black text-orange-700 dark:text-amber-400 text-lg">
-                                {(top3[2]?.fullName || 'م').slice(0, 1)}
-                              </div>
                             )}
                           </div>
                         </div>

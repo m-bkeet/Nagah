@@ -24,6 +24,7 @@ import {
 import confetti from 'canvas-confetti';
 import { api } from '../services/api';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
+import { evaluateAnswerByKeywords } from '../utils/examAnswerEvaluator';
 
 // Seeded PRNG + Fisher-Yates Shuffle for Per-Student Anti-Cheat Ordering
 function hashSeedString(str: string): number {
@@ -145,10 +146,24 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // Default rich public exams curriculum
   const availablePublicExams = [
     {
+      id: 'sec2_quick_review_2026',
+      title: '2nd Sec Baccalaureate Languages — 10-Min Quick Review (Part 1)',
+      courseName: 'Programming & AI (Languages 2026/2027)',
+      gradeKey: 'بكالوريا',
+      language: 'en' as const,
+      durationMinutes: 10,
+      totalMarks: 60,
+      passingMarks: 36,
+      icon: '🚀',
+      badge: '٢ ثانوي لغات (١٠ دقائق)',
+      description: 'اختبار مراجعة سريع لمدة 10 دقائق يشمل الأنماط الأربعة (Choose / True & False / Complete / Answer) مع تصحيح بالكلمات المفتاحية.'
+    },
+    {
       id: 'ict_g6_2026',
       title: 'اختبار تكنولوجيا المعلومات والاتصالات - الصف السادس الابتدائي',
       courseName: 'تكنولوجيا المعلومات والاتصالات ICT',
       gradeKey: 'سادس',
+      language: 'ar' as const,
       durationMinutes: 30,
       totalMarks: 100,
       passingMarks: 60,
@@ -161,6 +176,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       title: 'اختبار مهارات الحاسب والإنترنت - الصف الخامس الابتدائي',
       courseName: 'تكنولوجيا المعلومات والاتصالات ICT',
       gradeKey: 'خامس',
+      language: 'ar' as const,
       durationMinutes: 30,
       totalMarks: 100,
       passingMarks: 60,
@@ -173,6 +189,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       title: 'اختبار أساسيات التكنولوجيا والتطبيقات - الصف الرابع الابتدائي',
       courseName: 'تكنولوجيا المعلومات والاتصالات ICT',
       gradeKey: 'رابع',
+      language: 'ar' as const,
       durationMinutes: 25,
       totalMarks: 100,
       passingMarks: 60,
@@ -185,6 +202,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       title: 'مسابقة التحدي التفاعلية في تكنولوجيا المستقبل والبرمجة',
       courseName: 'المهارات الرقمية المتقدمة',
       gradeKey: 'سادس',
+      language: 'ar' as const,
       durationMinutes: 20,
       totalMarks: 50,
       passingMarks: 30,
@@ -195,17 +213,28 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   ];
 
   const handleSelectLobbyExam = (exam: typeof availablePublicExams[0]) => {
+    const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const lessonParam = search?.get('lessonId') || undefined;
+    const unitParam = search?.get('unit') ? Number(search.get('unit')) : undefined;
+    const loadedQuestions = getCurriculumExamQuestions(exam.gradeKey, exam.language || 'ar', exam.id, {
+      lessonId: lessonParam,
+      unitNumber: unitParam
+    });
+    const computedMarks = loadedQuestions.reduce((acc, q) => acc + (Number(q.marks) || 5), 0) || exam.totalMarks;
     setExamId(exam.id);
     setExamData({
       id: exam.id,
       title: exam.title,
       courseName: exam.courseName,
       durationMinutes: exam.durationMinutes,
-      totalMarks: exam.totalMarks,
-      passingMarks: exam.passingMarks,
-      instructions: 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
+      totalMarks: computedMarks,
+      passingMarks: Math.round(computedMarks * 0.6),
+      language: exam.language,
+      instructions:
+        exam.language === 'en'
+          ? 'Answer all 4 question types (Choose, True/False, Complete, Answer). Short essays are graded by Answer Keys regardless of grammar phrasing.'
+          : 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
     });
-    const loadedQuestions = getCurriculumExamQuestions(exam.gradeKey, 'ar', exam.id);
     setQuestions(loadedQuestions);
     setTimeLeftSeconds(exam.durationMinutes * 60);
     setPhase('welcome');
@@ -251,8 +280,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
           let loadedQuestions = res.questions || [];
           if (!loadedQuestions || loadedQuestions.length === 0) {
-            const isLang = res.exam.title?.toLowerCase().includes('lang') || res.exam.title?.toLowerCase().includes('لغات') || res.exam.title?.toLowerCase().includes('english');
-            const gradeKey = res.exam.title?.includes('رابع') ? 'رابع' : (res.exam.title?.includes('خامس') ? 'خامس' : 'سادس');
+            const tLower = (res.exam.title || '').toLowerCase();
+            const isSec2 = tLower.includes('بكالوريا') || tLower.includes('بكلوريا') || tLower.includes('ثاني ثانوي') || tLower.includes('s2') || tLower.includes('sec2');
+            const isLang = isSec2 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
+            const gradeKey = isSec2 ? 'بكالوريا' : (res.exam.title?.includes('رابع') ? 'رابع' : (res.exam.title?.includes('خامس') ? 'خامس' : 'سادس'));
             loadedQuestions = getCurriculumExamQuestions(gradeKey, isLang ? 'en' : 'ar', examId);
           }
 
@@ -397,7 +428,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     setPhase('submitting');
     const timeSpent = Math.max(1, Math.round((Date.now() - startTime) / 1000));
 
-    // In Preview Mode, calculate score locally to avoid polluting production database
+    // In Preview Mode, calculate score locally using Answer-Key evaluator (matches live server grading!)
     if (isPreviewMode) {
       let earnedMarks = 0;
       let totalMarks = 0;
@@ -407,18 +438,21 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         const qMarks = Number(q.marks) || 10;
         totalMarks += qMarks;
 
-        const isCorrect = studentAns.toLowerCase() === correctAns.toLowerCase();
-        if (isCorrect) earnedMarks += qMarks;
+        const evalRes = evaluateAnswerByKeywords(q, studentAns);
+        earnedMarks += evalRes.marksEarned;
 
         return {
           questionNumber: idx + 1,
           questionText: q.questionText,
           studentAnswer: studentAns || 'لم تتم الإجابة',
           correctAnswer: correctAns,
-          isCorrect,
-          marksEarned: isCorrect ? qMarks : 0,
+          keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
+          isCorrect: evalRes.isCorrect,
+          marksEarned: evalRes.marksEarned,
           marksTotal: qMarks,
-          explanation: q.explanation || ''
+          explanation: evalRes.feedback
+            ? `${q.explanation ? q.explanation + ' — ' : ''}${evalRes.feedback}`
+            : (q.explanation || '')
         };
       });
 
@@ -495,12 +529,26 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     return `${mins.toString().padStart(2, '0')}:${remSecs.toString().padStart(2, '0')}`;
   };
 
-  // Share result WhatsApp
-  const handleShareResult = () => {
+  // Share result safely (no window.open)
+  const handleShareResult = async () => {
     if (!submissionResult) return;
-    const text = `🏆 *نتيجة الاختبار التفاعلي* 🌟\n\n👤 *الطالب:* ${submissionResult.traineeName}\n📝 *الاختبار:* ${examData?.title}\n🎯 *الدرجة:* ${submissionResult.score} من ${submissionResult.totalMarks} (${submissionResult.percentage}%)\n🎖️ *التقدير:* ${submissionResult.rating}\n\n*مركز النجاح للتدريب والاستشارات*`;
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, '_blank');
+    const text = `🏆 نتيجة الاختبار التفاعلي\n👤 الطالب: ${submissionResult.traineeName}\n📝 الاختبار: ${examData?.title}\n🎯 الدرجة: ${submissionResult.score} من ${submissionResult.totalMarks} (${submissionResult.percentage}%)\n🎖️ التقدير: ${submissionResult.rating}\nمركز النجاح للتدريب والاستشارات`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: examData?.title || 'نتيجة الاختبار', text });
+        return;
+      }
+    } catch {}
+    try {
+      await navigator.clipboard.writeText(text);
+      showExamToast('تم نسخ ملخص نتيجتك للحافظة لمشاركتها مع ولي الأمر أو المدرب! 📋', 'success');
+    } catch {
+      const link = document.createElement('a');
+      link.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+    }
   };
 
   // Unified, Harmonious Theme Styles (NO white patches on dark background!)
@@ -1411,6 +1459,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         </p>
                       )}
                     </div>
+
+                    {Array.isArray(rev.keywords) && rev.keywords.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 pt-1" dir="ltr">
+                        <span className="text-[10px] font-bold opacity-75">Answer Keys:</span>
+                        {rev.keywords.map((kw: string, kIdx: number) => (
+                          <span
+                            key={kIdx}
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
+                              isDarkMode ? 'bg-indigo-950/60 text-indigo-300 border border-indigo-800/50' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            }`}
+                          >
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {rev.explanation && (
                       <p className={`text-[10px] pt-1 border-t ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>

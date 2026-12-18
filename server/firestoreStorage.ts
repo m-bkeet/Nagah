@@ -751,11 +751,11 @@ function sanitizeForFirestore(collectionName: string, items: any): any {
         sanitized.photoUrl = `https://lh3.googleusercontent.com/d/${cleanDriveId}`;
         delete sanitized.photo;
       } else {
-        // STRICT ZERO BASE64 IN FIRESTORE: Purge raw data URLs
-        if (typeof sanitized.photoUrl === 'string' && (sanitized.photoUrl.startsWith('data:image') || sanitized.photoUrl.startsWith('data:'))) {
+        // Keep `/api/media/...`, external URLs, or compact avatars (<= 28KB); purge oversized data URLs
+        if (typeof sanitized.photoUrl === 'string' && sanitized.photoUrl.startsWith('data:') && sanitized.photoUrl.length > 28000) {
           delete sanitized.photoUrl;
         }
-        if (typeof sanitized.photo === 'string' && (sanitized.photo.startsWith('data:image') || sanitized.photo.startsWith('data:'))) {
+        if (typeof sanitized.photo === 'string' && (sanitized.photo.startsWith('data:') && sanitized.photo.length > 28000 || sanitized.photoUrl)) {
           delete sanitized.photo;
         }
       }
@@ -1336,3 +1336,72 @@ export function getFirestoreQuotaMetrics() {
   };
 }
 
+const missingMediaNegCache = new Map<string, number>();
+
+function toMediaFirestoreDocId(filename: string): string | null {
+  const clean = String(filename || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/.test(clean)) {
+    return null;
+  }
+  return `media_${clean.replace(/[^a-z0-9]/g, '_')}`;
+}
+
+export async function saveMediaToFirestore(filename: string, buffer: Buffer, mimeType: string): Promise<boolean> {
+  if (isFirestoreBlocked() || !buffer || buffer.length === 0) return false;
+  const docId = toMediaFirestoreDocId(filename);
+  if (!docId) return false;
+  try {
+    const dataUri = `data:${mimeType || 'image/jpeg'};base64,${buffer.toString('base64')}`;
+    const serialized = JSON.stringify({ filename: filename.toLowerCase(), mimeType: mimeType || 'image/jpeg', dataUri });
+    if (serialized.length > 650000) {
+      return false;
+    }
+    missingMediaNegCache.delete(docId);
+    await restWriteDoc(docId, {
+      payload: { stringValue: serialized },
+      isDelta: { booleanValue: true },
+      itemCount: { integerValue: '1' },
+      updatedAt: { integerValue: String(Date.now()) }
+    }, 8000);
+    recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
+    return true;
+  } catch (err: any) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+export async function loadMediaFromFirestore(filename: string): Promise<{ buffer: Buffer; mimeType: string } | null> {
+  const docId = toMediaFirestoreDocId(filename);
+  if (!docId || isFirestoreBlocked()) return null;
+
+  const negTs = missingMediaNegCache.get(docId);
+  if (negTs && Date.now() - negTs < 5 * 60 * 1000) {
+    return null;
+  }
+
+  try {
+    const res = await restReadDoc(docId, 7000);
+    if (res.status === 'not_found') {
+      missingMediaNegCache.set(docId, Date.now());
+      return null;
+    }
+    if (res.status !== 'ok') return null;
+
+    const rawPayload = res.fields?.payload?.stringValue;
+    if (!rawPayload) return null;
+    const parsed = JSON.parse(rawPayload);
+    const dataUri = String(parsed?.dataUri || '');
+    const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUri);
+    if (!m) return null;
+    const buffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+    if (buffer.length === 0) return null;
+    return {
+      buffer,
+      mimeType: String(parsed?.mimeType || m[1] || 'image/jpeg')
+    };
+  } catch (err: any) {
+    handleQuotaExceeded(err);
+    return null;
+  }
+}

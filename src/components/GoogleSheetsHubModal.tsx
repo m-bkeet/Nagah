@@ -67,10 +67,14 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
   const handleConnectGoogle = async () => {
     setError(null);
     try {
-      showToast('جارٍ الاتصال بحساب Google... ⏳', 'info');
-      await GoogleSheetsService.requestAccessToken();
+      showToast('جارٍ الاتصال بحساب Google...', 'info');
+      const token = await GoogleSheetsService.requestAccessToken(true);
       checkAuthStatus();
-      showToast('تم الاتصال بحساب Google Sheets بنجاح! 🚀', 'success');
+      if (token) {
+        showToast('تم الاتصال بحساب Google Sheets بنجاح!', 'success');
+      } else {
+        setError('تعذر فتح ربط Google OAuth في هذا المتصفح. يمكنك استخدام أزرار التصدير بالأسفل لتنزيل ملفات Excel حقيقية (.xlsx) مباشرة.');
+      }
     } catch (err: any) {
       setError(err?.message || 'فشل الاتصال بحساب Google');
       showToast('فشل الاتصال بحساب Google', 'error');
@@ -97,25 +101,39 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
     }
   };
 
+  const applyExportSuccess = (result: any, cloudMsg: string, excelMsgPrefix: string) => {
+    if (result?.mode === 'local_excel') {
+      setCreatedSheetUrl(null);
+      const msg = `${excelMsgPrefix} كملف Excel حقيقي (${result.downloadedFilename})`;
+      setActionSuccess(msg);
+      showToast(msg, 'success');
+    } else {
+      setCreatedSheetUrl(result?.spreadsheetUrl || null);
+      setActionSuccess(cloudMsg);
+      showToast(cloudMsg, 'success');
+      loadUserSheets();
+    }
+  };
+
   const handleExportTrainees = async () => {
     setIsExporting('trainees');
     setError(null);
     setActionSuccess(null);
     try {
-      showToast('جارٍ إنشاء وتصدير جدول المتدربين إلى Google Sheets... ⏳', 'info');
       const [trainees, courses, groups] = await Promise.all([
         api.getTrainees().catch(() => []),
         api.getCourses().catch(() => []),
         api.getGroups().catch(() => [])
       ]);
       const result = await GoogleSheetsService.exportTrainees(trainees, courses, groups);
-      setCreatedSheetUrl(result.spreadsheetUrl);
-      setActionSuccess('تم تصدير سجل المتدربين بنجاح إلى جدول Google Sheets!');
-      showToast('تم تصدير سجل المتدربين بنجاح! 📊', 'success');
-      loadUserSheets();
+      applyExportSuccess(
+        result,
+        'تم تصدير سجل المتدربين بنجاح إلى Google Sheets!',
+        'تم تجهيز وتنزيل سجل المتدربين'
+      );
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء التصدير');
-      showToast('فشل التصدير إلى Google Sheets', 'error');
+      showToast('فشل التصدير', 'error');
     } finally {
       setIsExporting(null);
     }
@@ -126,17 +144,17 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
     setError(null);
     setActionSuccess(null);
     try {
-      showToast('جارٍ جلب وتصدير المعاملات المالية والخزينة إلى Google Sheets... ⏳', 'info');
       const [payments, expenses, trainees] = await Promise.all([
         api.getPayments().catch(() => []),
         api.getExpenses().catch(() => []),
         api.getTrainees().catch(() => [])
       ]);
       const result = await GoogleSheetsService.exportFinance(payments, expenses, trainees);
-      setCreatedSheetUrl(result.spreadsheetUrl);
-      setActionSuccess('تم تصدير السجل المالي والخزينة بنجاح إلى Google Sheets!');
-      showToast('تم إنشاء جدول الحسابات على Google Sheets بنجاح! 💰', 'success');
-      loadUserSheets();
+      applyExportSuccess(
+        result,
+        'تم تصدير السجل المالي والخزينة بنجاح إلى Google Sheets!',
+        'تم تجهيز وتنزيل السجل المالي والخزينة'
+      );
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء التصدير');
       showToast('فشل تصدير الحسابات', 'error');
@@ -150,17 +168,17 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
     setError(null);
     setActionSuccess(null);
     try {
-      showToast('جارٍ تصدير سجلات الحضور والغياب إلى Google Sheets... ⏳', 'info');
       const [attendance, trainees, groups] = await Promise.all([
         api.getAttendance().catch(() => []),
         api.getTrainees().catch(() => []),
         api.getGroups().catch(() => [])
       ]);
       const result = await GoogleSheetsService.exportAttendance(attendance, trainees, groups);
-      setCreatedSheetUrl(result.spreadsheetUrl);
-      setActionSuccess('تم تصدير كشف الحضور والغياب بنجاح إلى Google Sheets!');
-      showToast('تم تصدير الحضور والغياب بنجاح! 📋', 'success');
-      loadUserSheets();
+      applyExportSuccess(
+        result,
+        'تم تصدير كشف الحضور والغياب بنجاح إلى Google Sheets!',
+        'تم تجهيز وتنزيل كشف الحضور والغياب'
+      );
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء تصدير الحضور');
       showToast('فشل تصدير الحضور', 'error');
@@ -174,17 +192,17 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
     setError(null);
     setActionSuccess(null);
     try {
-      showToast('جارٍ تصدير سجل الشهادات المعتمدة إلى Google Sheets... ⏳', 'info');
       const [certificates, trainees, courses] = await Promise.all([
         api.getCertificates().catch(() => []),
         api.getTrainees().catch(() => []),
         api.getCourses().catch(() => [])
       ]);
       const result = await GoogleSheetsService.exportCertificates(certificates, trainees, courses);
-      setCreatedSheetUrl(result.spreadsheetUrl);
-      setActionSuccess('تم تصدير سجل الشهادات المعتمدة بنجاح إلى Google Sheets!');
-      showToast('تم تصدير سجل الشهادات بنجاح! 🎓', 'success');
-      loadUserSheets();
+      applyExportSuccess(
+        result,
+        'تم تصدير سجل الشهادات المعتمدة بنجاح إلى Google Sheets!',
+        'تم تجهيز وتنزيل سجل الشهادات المعتمدة'
+      );
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء تصدير الشهادات');
       showToast('فشل تصدير الشهادات', 'error');
@@ -198,7 +216,6 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
     setError(null);
     setActionSuccess(null);
     try {
-      showToast('جارٍ تصدير قاعدة بيانات المركز بالكامل إلى Google Sheets... ⏳', 'info');
       const [trainees, courses, groups, trainers] = await Promise.all([
         api.getTrainees().catch(() => []),
         api.getCourses().catch(() => []),
@@ -211,10 +228,11 @@ export const GoogleSheetsHubModal: React.FC<GoogleSheetsHubModalProps> = ({
         groups,
         trainers
       });
-      setCreatedSheetUrl(result.spreadsheetUrl);
-      setActionSuccess('تم إنشاء نسخة احتياطية سحابية كاملة على Google Sheets بنجاح!');
-      showToast('تم تصدير قاعدة بيانات المركز بالكامل! 🗄️', 'success');
-      loadUserSheets();
+      applyExportSuccess(
+        result,
+        'تم إنشاء نسخة احتياطية سحابية كاملة على Google Sheets بنجاح!',
+        'تم تجهيز وتنزيل قاعدة البيانات الشاملة (4 ورقات عمل)'
+      );
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء التصدير الشامل');
       showToast('فشل التصدير الشامل', 'error');

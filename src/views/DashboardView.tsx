@@ -11,7 +11,7 @@ import {
 import { Trainee, Course, Group } from '../types';
 import { SessionCelebrationOverlay } from '../components/SessionCelebrationOverlay';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
-import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
+import { getEffectiveCenterLogo, handleLogoError, getResolvedTraineePhoto } from '../utils/centerLogo';
 
 interface DashboardViewProps {
   onNavigate: (view: string) => void;
@@ -66,7 +66,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       traineeId: trObj?.id || item.id,
       traineeName: item.name,
       traineeCode: item.code || trObj?.code,
-      traineePhoto: item.avatar || trObj?.photoUrl,
+      traineePhoto: item.avatar || getResolvedTraineePhoto(trObj),
       traineePhone: trObj?.phone,
       courseId: crs?.id || trObj?.courseId,
       courseName: crs?.name || item.course,
@@ -175,7 +175,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         group: t.groupName || tAny.group || '',
         points: points,
         grade: grade,
-        avatar: t.photoUrl || tAny.photo || tAny.photoUrl || '',
+        avatar: getResolvedTraineePhoto(t) || '',
         gender: t.gender || tAny.gender || 'male',
         badge: (tBadges && tBadges.length > 0) ? `${tBadges[0].title || tBadges[0].name || badgeTitle}` : badgeTitle,
         initial: ((t.fullName || tAny.name || 'ن').trim()).charAt(0)

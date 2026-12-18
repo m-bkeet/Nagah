@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import {
   FileCheck2,
   Plus,
@@ -78,7 +79,16 @@ import { EditExamModal } from '../components/EditExamModal';
 import { ExamGroupBroadcastModal } from '../components/ExamGroupBroadcastModal';
 import { EditStudentExamResultModal } from '../components/EditStudentExamResultModal';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
-import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
+import {
+  getCurriculumExamQuestions,
+  SEC2_LESSONS_META,
+  buildSec2QuickReviewQuiz,
+  getSec2LessonQuestions
+} from '../data/ictCurriculumQuestions';
+import { getSec2QuestionBankItems } from '../data/sec2BaccalaureateQuestionBank';
+import { getGrade4QuestionBankItems } from '../data/grade4IctTerm1';
+import { getPrep1QuestionBankItems } from '../data/prep1IctTerm1';
+import { evaluateAnswerByKeywords } from '../utils/examAnswerEvaluator';
 import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
 import { getResolvedTraineePhoto, getEffectiveCenterLogo } from '../utils/centerLogo';
 import {
@@ -87,6 +97,8 @@ import {
   CERTIFICATE_LIGHT_THEMES,
   CertificateThemeId
 } from '../utils/certificatePrintHelper';
+import { RevisionBookletStudioModal } from '../components/curriculum/RevisionBookletStudioModal';
+import { mapQuestionsToFourSections, printStandardizedPaperExam, resolvePaperExamGradeLabel } from '../utils/examPrintHelper';
 
 export const ExamsView: React.FC = () => {
   const { 
@@ -135,7 +147,25 @@ export const ExamsView: React.FC = () => {
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [courseFilter, setCourseFilter] = useState('all');
+  const [examListSearch, setExamListSearch] = useState('');
+  const [examListCourseFilter, setExamListCourseFilter] = useState('all');
+  const [examListGroupFilter, setExamListGroupFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
+  const [unitFilter, setUnitFilter] = useState<string>('all');
+  const [lessonFilter, setLessonFilter] = useState<string>('all');
+  const [questionTypeFilter, setQuestionTypeFilter] = useState<string>('all');
+
+  // Quick 10-Minute Review / Interactive Homework Builder Modal
+  const [isQuickQuizModalOpen, setIsQuickQuizModalOpen] = useState(false);
+  const [quickQuizCourseId, setQuickQuizCourseId] = useState('');
+  const [quickQuizGroupId, setQuickQuizGroupId] = useState('');
+  const [quickQuizUnit, setQuickQuizUnit] = useState<string>('all');
+  const [quickQuizLessonId, setQuickQuizLessonId] = useState<string>('s2_t1_u1_l1');
+  const [quickQuizPurpose, setQuickQuizPurpose] = useState<'homework' | 'kiosk'>('homework');
+  const [quickQuizDuration, setQuickQuizDuration] = useState<number>(10);
+  const [quickQuizCount, setQuickQuizCount] = useState<number>(8);
+  const [quickQuizCustomTitle, setQuickQuizCustomTitle] = useState<string>('');
+  const [isCreatingQuickQuiz, setIsCreatingQuickQuiz] = useState(false);
 
   // Modals
   const [isAddExamModalOpen, setIsAddExamModalOpen] = useState(false);
@@ -167,6 +197,7 @@ export const ExamsView: React.FC = () => {
   const [isEditResultModalOpen, setIsEditResultModalOpen] = useState(false);
   const [selectedResultToEdit, setSelectedResultToEdit] = useState<ExamResult | null>(null);
   const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
+  const [isBookletStudioOpen, setIsBookletStudioOpen] = useState(false);
 
   // AI Question Generator Form
   const [aiGenCourseId, setAiGenCourseId] = useState('');
@@ -204,23 +235,103 @@ export const ExamsView: React.FC = () => {
   });
 
   // New Question Bank Form
-  const [questionForm, setQuestionForm] = useState<Partial<QuestionBankItem>>({
+  const [questionForm, setQuestionForm] = useState<Partial<QuestionBankItem> & { keywordsInput?: string }>({
     courseId: '',
-    topic: 'الأساسيات',
+    topic: '2nd Sec Baccalaureate Languages',
     difficulty: 'medium',
-    questionType: 'coding',
+    questionType: 'mcq',
     questionText: '',
     options: ['', '', '', ''],
     correctAnswer: '',
+    keywords: [],
+    keywordsInput: '',
+    lessonId: 's2_t1_u1_l1',
     explanation: '',
-    marks: 10,
+    marks: 5,
     programmingLanguage: 'python',
-    codeTemplate: 'def solution():\n    # اكتب كود الحل هنا\n    pass',
+    codeTemplate: 'def solution():\n    # Write your code here\n    pass',
     testCases: [
-      { input: '5', expectedOutput: '25', isHidden: false, points: 5, description: 'اختبار الأساس' },
-      { input: '10', expectedOutput: '100', isHidden: true, points: 5, description: 'اختبار القيمة العظمى المخفي' }
+      { input: '5', expectedOutput: '25', isHidden: false, points: 5, description: 'Base case' },
+      { input: '10', expectedOutput: '100', isHidden: true, points: 5, description: 'Hidden case' }
     ]
   });
+
+  // Unified Question Bank (server DB + 2nd Sec Baccalaureate + Grade 4 ICT + Prep 1 ICT)
+  const mergedQuestionBank = React.useMemo(() => {
+    const builtInDefaults = [
+      ...getSec2QuestionBankItems(),
+      ...getGrade4QuestionBankItems(),
+      ...getPrep1QuestionBankItems()
+    ];
+    const byId = new Map<string, QuestionBankItem>();
+    for (const item of builtInDefaults) {
+      byId.set(item.id, item);
+    }
+    for (const item of questionBank) {
+      const existing = byId.get(item.id);
+      byId.set(item.id, existing ? { ...existing, ...item } : item);
+    }
+    return Array.from(byId.values());
+  }, [questionBank]);
+
+  const filteredQuestionBank = React.useMemo(() => {
+    return mergedQuestionBank
+      .filter(q => (difficultyFilter === 'all' ? true : q.difficulty === difficultyFilter))
+      .filter(q => (questionTypeFilter === 'all' ? true : q.questionType === questionTypeFilter))
+      .filter(q => (unitFilter === 'all' ? true : String(q.unitNumber || '') === unitFilter))
+      .filter(q => (lessonFilter === 'all' ? true : q.lessonId === lessonFilter))
+      .filter(q => {
+        if (!searchQuery.trim()) return true;
+        const s = searchQuery.toLowerCase();
+        return (
+          (q.questionText || '').toLowerCase().includes(s) ||
+          (q.lessonTitle || '').toLowerCase().includes(s) ||
+          (q.topic || '').toLowerCase().includes(s) ||
+          (q.correctAnswer || '').toLowerCase().includes(s) ||
+          (Array.isArray(q.keywords) && q.keywords.some(k => k.toLowerCase().includes(s)))
+        );
+      });
+  }, [mergedQuestionBank, difficultyFilter, questionTypeFilter, unitFilter, lessonFilter, searchQuery]);
+
+  const quickQuizPreviewQuestions = React.useMemo(() => {
+    if (quickQuizLessonId && quickQuizLessonId !== 'all') {
+      const lessonQs = getSec2LessonQuestions(quickQuizLessonId, 'preview');
+      if (quickQuizCount >= lessonQs.length) return lessonQs;
+      return buildSec2QuickReviewQuiz({
+        lessonId: quickQuizLessonId,
+        questionCount: quickQuizCount,
+        examId: 'preview'
+      });
+    }
+    return buildSec2QuickReviewQuiz({
+      unitNumber: quickQuizUnit !== 'all' ? Number(quickQuizUnit) : undefined,
+      questionCount: quickQuizCount,
+      examId: 'preview'
+    });
+  }, [quickQuizLessonId, quickQuizUnit, quickQuizCount]);
+
+  const openQuickQuizModal = (presetLessonId?: string) => {
+    const defaultCourse =
+      courses.find(c => /بكالوريا|لغات|ثاني ثانوي|sec2|baccalaureate|ict-s2/i.test(`${c.name} ${c.grade || ''} ${c.code || ''}`)) ||
+      courses[0];
+    if (defaultCourse && !quickQuizCourseId) {
+      setQuickQuizCourseId(defaultCourse.id);
+    }
+    if (presetLessonId && presetLessonId !== 'all') {
+      const meta = SEC2_LESSONS_META.find(l => l.lessonId === presetLessonId);
+      setQuickQuizLessonId(presetLessonId);
+      if (meta) setQuickQuizUnit(String(meta.unitNumber));
+      setQuickQuizCount(8);
+    } else if (lessonFilter !== 'all') {
+      setQuickQuizLessonId(lessonFilter);
+      const meta = SEC2_LESSONS_META.find(l => l.lessonId === lessonFilter);
+      if (meta) setQuickQuizUnit(String(meta.unitNumber));
+    } else if (unitFilter !== 'all') {
+      setQuickQuizUnit(unitFilter);
+      setQuickQuizLessonId('all');
+    }
+    setIsQuickQuizModalOpen(true);
+  };
 
   // Student Kiosk Sandbox State
   const [kioskExam, setKioskExam] = useState<Exam | null>(null);
@@ -437,24 +548,141 @@ export const ExamsView: React.FC = () => {
     }
   };
 
+  const handleCreateQuickReviewQuiz = async () => {
+    const targetCourseId =
+      quickQuizCourseId ||
+      courses.find(c => /بكالوريا|لغات|ثاني ثانوي|sec2|baccalaureate/i.test(`${c.name} ${c.grade || ''}`))?.id ||
+      courses[0]?.id ||
+      'crs-796';
+
+    const selectedQuestions = quickQuizPreviewQuestions;
+    if (selectedQuestions.length === 0) {
+      showToast('لم يتم العثور على أسئلة للنطاق المختار', 'warning');
+      return;
+    }
+
+    const lessonMeta = SEC2_LESSONS_META.find(l => l.lessonId === quickQuizLessonId);
+    const scopeLabel = lessonMeta
+      ? lessonMeta.titleEn
+      : quickQuizUnit !== 'all'
+      ? `Unit ${quickQuizUnit} Review`
+      : '2nd Sec Baccalaureate Quick Review';
+    const safeDuration = Math.min(10, Math.max(3, Number(quickQuizDuration) || 10));
+    const autoTitle = quickQuizCustomTitle.trim()
+      ? quickQuizCustomTitle.trim()
+      : `${quickQuizPurpose === 'homework' ? 'Interactive HW' : 'Lab Quick Quiz'} (${safeDuration}m) — ${scopeLabel}`;
+
+    const totalMarks = selectedQuestions.reduce((sum, q) => sum + (Number(q.marks) || 5), 0);
+    const passingMarks = Math.max(1, Math.round(totalMarks * 0.6));
+
+    setIsCreatingQuickQuiz(true);
+    try {
+      const res = await api.createFullExam({
+        exam: {
+          title: autoTitle,
+          courseId: targetCourseId,
+          groupId: quickQuizGroupId || undefined,
+          totalMarks,
+          passingMarks,
+          durationMinutes: safeDuration,
+          examType: 'theoretical',
+          examMode: quickQuizPurpose === 'kiosk' ? 'lab' : 'online',
+          status: 'ongoing',
+          language: 'en',
+          instructions:
+            'Answer Choose, True/False, Complete, and Short Answer questions carefully. In Complete & Essay answers, focus on the core Answer Keys (grammar/phrasing errors will NOT reduce your score).',
+          policy: {
+            shuffleQuestions: false,
+            shuffleOptions: false,
+            lockdownLabMode: quickQuizPurpose === 'kiosk',
+            blockInternet: quickQuizPurpose === 'kiosk',
+            disableCopyPaste: quickQuizPurpose === 'kiosk',
+            maxViolationsAllowed: 3,
+            autoSaveIntervalSeconds: 10,
+            instantResults: true,
+            issueCertificateOnPass: true,
+            sendParentNotification: true
+          }
+        },
+        questions: selectedQuestions.map(q => ({
+          questionType: q.questionType,
+          questionText: q.questionText,
+          options: q.options || [],
+          correctAnswer: q.correctAnswer,
+          keywords: q.keywords,
+          lessonId: q.lessonId,
+          lessonTitle: q.lessonTitle,
+          unitNumber: q.unitNumber,
+          explanation: q.explanation,
+          marks: Number(q.marks) || 5
+        }))
+      });
+
+      if (res?.success && res.exam) {
+        const createdExam: Exam = {
+          ...res.exam,
+          questionsCount: res.questionsCount || selectedQuestions.length
+        };
+        setExams(prev => [createdExam, ...prev.filter(e => e.id !== createdExam.id)]);
+        setSelectedExamId(createdExam.id);
+        setSelectedExam(createdExam);
+        setIsQuickQuizModalOpen(false);
+        setQuickQuizCustomTitle('');
+
+        if (quickQuizPurpose === 'kiosk') {
+          showToast(`تم تجهيز مراجعة المعمل السريعة (${safeDuration} دقائق) وتشغيل شاشة الاختبار 🚀`, 'success');
+          await handleLaunchStudentKiosk(createdExam, (res as any).questions || selectedQuestions);
+        } else {
+          showToast(`تم إنشاء الواجب/الاختبار السريع (${res.questionsCount || selectedQuestions.length} أسئلة بـ 4 أنماط) ورابط المشاركة جاهز 🎉`, 'success');
+          setShareModalExam(createdExam);
+        }
+      } else {
+        showToast('تعذر إنشاء الاختبار السريع', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'حدث خطأ أثناء إنشاء الاختبار السريع', 'error');
+    } finally {
+      setIsCreatingQuickQuiz(false);
+    }
+  };
+
   const handleAddQuestionToBank = async () => {
-    if (!questionForm.questionText || !questionForm.courseId) {
-      showToast('يرجى إدخال نص السؤال واختيار الدورة التدريبية', 'error');
+    if (!questionForm.questionText?.trim()) {
+      showToast('يرجى إدخال نص السؤال أولاً', 'error');
       return;
     }
 
     try {
       const selectedCourse = courses.find(c => c.id === questionForm.courseId);
+      const lessonMeta = SEC2_LESSONS_META.find(l => l.lessonId === questionForm.lessonId);
+      const parsedKeywords = (questionForm.keywordsInput || '')
+        .split(/[,،\n]+/)
+        .map(k => k.trim())
+        .filter(Boolean);
+      const qType = questionForm.questionType || 'mcq';
+      const normalizedOptions =
+        qType === 'true_false'
+          ? ['True', 'False']
+          : qType === 'mcq'
+          ? (questionForm.options || []).map(o => o.trim()).filter(Boolean)
+          : [];
+
       const newItem: Partial<QuestionBankItem> = {
         ...questionForm,
         id: 'qb-' + Date.now(),
-        courseName: selectedCourse?.name || 'عام',
+        courseId: questionForm.courseId || courses[0]?.id || 'crs-796',
+        courseName: selectedCourse?.name || '2nd Sec Baccalaureate — Programming & AI (Languages)',
+        unitNumber: lessonMeta?.unitNumber || questionForm.unitNumber,
+        lessonId: lessonMeta?.lessonId || questionForm.lessonId,
+        lessonTitle: lessonMeta?.titleEn || questionForm.topic,
+        options: normalizedOptions,
+        keywords: parsedKeywords.length > 0 ? parsedKeywords : undefined,
         createdAt: new Date().toISOString()
       };
 
       await api.addQuestionBankItem(newItem).catch(() => {});
       setQuestionBank(prev => [newItem as QuestionBankItem, ...prev]);
-      showToast('تمت إضافة السؤال لبنك الأسئلة الذكي', 'success');
+      showToast('تمت إضافة السؤال لبنك الأسئلة الذكي ✅', 'success');
       setIsAddQuestionModalOpen(false);
     } catch (e) {
       showToast('خطأ أثناء إضافة السؤال', 'error');
@@ -484,8 +712,8 @@ export const ExamsView: React.FC = () => {
         showToast(`تم توليد ${res.questions.length} سؤالاً بنجاح بواسطة الذكاء الاصطناعي ✨`, 'success');
       } else {
         // Fallback: draw directly from authentic MOE ICT curriculum question bank
-        const gradeHint = selectedCourse?.name || aiGenTopic || 'ICT';
-        const isLang = (gradeHint || '').toLowerCase().includes('lang') || (gradeHint || '').toLowerCase().includes('لغات');
+        const gradeHint = `${selectedCourse?.name || ''} ${selectedCourse?.grade || ''} ${aiGenTopic || ''}`.trim() || 'ICT';
+        const isLang = /lang|لغات|baccalaureate|بكالوريا|ict-s2|s2|sec2/i.test(gradeHint);
         const currQuestions = getCurriculumExamQuestions(gradeHint, isLang ? 'en' : 'ar', 'qb-gen');
         const generatedCurriculumItems: QuestionBankItem[] = Array.from({ length: aiGenCount }).map((_, idx) => {
           const q = currQuestions[idx % currQuestions.length];
@@ -520,32 +748,35 @@ export const ExamsView: React.FC = () => {
   // Mock Exam Questions Fallback Generator (Ministry ICT Curriculum)
   // ----------------------------------------------------
   const getMockExamQuestions = (examId: string, examTitle?: string): ExamQuestion[] => {
-    const isLang = examTitle?.toLowerCase().includes('lang') || examTitle?.toLowerCase().includes('لغات') || examTitle?.toLowerCase().includes('english');
-    const isGrade45 = examTitle?.includes('رابع') || examTitle?.includes('خامس') || examTitle?.includes('primary 4') || examTitle?.includes('primary 5');
-    const isPrep = examTitle?.includes('إعدادي') || examTitle?.includes('prep');
+    const tLower = (examTitle || '').toLowerCase();
+    const isSec2 = tLower.includes('بكالوريا') || tLower.includes('بكلوريا') || tLower.includes('ثاني ثانوي') || tLower.includes('s2') || tLower.includes('sec2');
+    const isLang = isSec2 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
+    const isGrade45 = examTitle?.includes('رابع') || examTitle?.includes('خامس') || tLower.includes('primary 4') || tLower.includes('primary 5');
+    const isPrep = examTitle?.includes('إعدادي') || examTitle?.includes('اعدادي') || tLower.includes('prep');
     
-    const gradeKey = isPrep ? 'إعدادي' : (isGrade45 ? 'رابع' : 'سادس');
+    const gradeKey = isSec2 ? 'بكالوريا' : (isPrep ? 'إعدادي' : (isGrade45 ? 'رابع' : 'سادس'));
     return getCurriculumExamQuestions(gradeKey, isLang ? 'en' : 'ar', examId);
   };
 
   // ----------------------------------------------------
   // Student Kiosk Actions & Code Execution Runner
   // ----------------------------------------------------
-  const handleLaunchStudentKiosk = async (exam: Exam) => {
+  const handleLaunchStudentKiosk = async (exam: Exam, overrideQuestions?: ExamQuestion[]) => {
     setKioskExam(exam);
-    
-    // Check if questions are already in state for this exam, or fetch them, or fallback to mock
-    let questions: ExamQuestion[] = [];
-    if (selectedExamId === exam.id && examQuestions.length > 0) {
-      questions = [...examQuestions];
-    } else {
-      try {
-        const fetched = await api.getExamQuestions(exam.id).catch(() => []);
-        if (Array.isArray(fetched) && fetched.length > 0) {
-          questions = fetched;
+
+    let questions: ExamQuestion[] = Array.isArray(overrideQuestions) && overrideQuestions.length > 0 ? [...overrideQuestions] : [];
+    if (questions.length === 0) {
+      if (selectedExamId === exam.id && examQuestions.length > 0) {
+        questions = [...examQuestions];
+      } else {
+        try {
+          const fetched = await api.getExamQuestions(exam.id).catch(() => []);
+          if (Array.isArray(fetched) && fetched.length > 0) {
+            questions = fetched;
+          }
+        } catch (err) {
+          // Fallback to curriculum questions
         }
-      } catch (err) {
-        // Fallback to mock questions
       }
     }
 
@@ -555,7 +786,7 @@ export const ExamsView: React.FC = () => {
 
     setKioskQuestions(questions);
     setKioskCurrentIndex(0);
-    setKioskRemainingSeconds((exam.durationMinutes || 45) * 60);
+    setKioskRemainingSeconds((exam.durationMinutes || 10) * 60);
     setKioskAnswers({});
     setKioskViolations([]);
     setActiveTab('kiosk');
@@ -631,6 +862,29 @@ export const ExamsView: React.FC = () => {
   const handleAutoSubmitKiosk = async () => {
     setKioskIsSubmitting(true);
     try {
+      let computedScore = 0;
+      let computedTotalMarks = 0;
+      for (const q of kioskQuestions) {
+        const qMarks = Number(q.marks) || 5;
+        computedTotalMarks += qMarks;
+        const ans = kioskAnswers[q.id];
+        if (q.questionType === 'coding') {
+          const tcRes = kioskTestCaseResults[q.id];
+          if (tcRes && tcRes.totalCount > 0) {
+            computedScore += Math.round((tcRes.passedCount / tcRes.totalCount) * qMarks);
+          } else if (ans?.code && ans.code.trim().length > 20) {
+            computedScore += Math.round(qMarks * 0.7);
+          }
+        } else {
+          const stuText = ans?.answerText ?? ans?.code ?? '';
+          const evalRes = evaluateAnswerByKeywords(q, stuText);
+          computedScore += evalRes.marksEarned;
+        }
+      }
+      const finalTotal = computedTotalMarks > 0 ? computedTotalMarks : (kioskExam?.totalMarks || 100);
+      const finalPct = Math.round((computedScore / Math.max(finalTotal, 1)) * 100);
+      const passMark = kioskExam?.passingMarks || Math.round(finalTotal * 0.6);
+
       const submission: Partial<StudentExamSubmission> = {
         examId: kioskExam?.id || '',
         examTitle: kioskExam?.title,
@@ -641,21 +895,21 @@ export const ExamsView: React.FC = () => {
         startedAt: new Date().toLocaleTimeString('ar-EG'),
         submittedAt: new Date().toLocaleTimeString('ar-EG'),
         status: 'submitted',
-        score: 85,
-        totalMarks: kioskExam?.totalMarks || 100,
-        percentage: 85,
-        passed: true,
+        score: computedScore,
+        totalMarks: finalTotal,
+        percentage: finalPct,
+        passed: computedScore >= passMark,
         answers: kioskAnswers as any,
         violations: kioskViolations,
         aiAnalysis: {
-          strengths: ['التفوق في الحل العملي والتعامل مع الأخطاء'],
-          improvements: ['سرعة التنفيذ وإدارة وقت الاختبار'],
-          overallFeedback: 'تم اجتياز الاختبار بنجاح مع أداء ممتاز في قسم الكود.'
+          strengths: ['تقييم تلقائي يعتمد على الكلمات المفتاحية (Answer Keys)'],
+          improvements: ['مراجعة الدروس ذات الكلمات المفتاحية الناقصة'],
+          overallFeedback: `الدرجة المحققة في بيئة المعمل: ${computedScore} / ${finalTotal} (${finalPct}%).`
         }
       };
 
       await api.submitStudentExam(submission).catch(() => {});
-      showToast('تم تسليم الاختبار بنجاح وحفظ الإجابات في السحابة 🎉', 'success');
+      showToast(`تم تسليم اختبار المعمل بنجاح! النتيجة: ${computedScore} / ${finalTotal} (${finalPct}%) 🎉`, 'success');
       setActiveTab('exams');
     } catch (e) {
       showToast('حدث خطأ أثناء التسليم', 'error');
@@ -733,6 +987,14 @@ export const ExamsView: React.FC = () => {
         {/* Quick Action Controls */}
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={() => openQuickQuizModal()}
+            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 rounded-xl text-sm font-black shadow-md shadow-amber-500/25 transition-all cursor-pointer"
+          >
+            <Zap className="w-4 h-4 text-slate-950" />
+            <span>اختبار/واجب سريع (≤ 10 دقائق)</span>
+          </button>
+
+          <button
             onClick={() => setIsAiExamUploadOpen(true)}
             className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl text-sm font-bold shadow-md shadow-blue-500/25 transition-all cursor-pointer"
           >
@@ -750,24 +1012,32 @@ export const ExamsView: React.FC = () => {
 
           <button
             onClick={() => setIsAddExamModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-sm font-medium shadow-sm transition-all"
+            className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-sm font-medium shadow-sm transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>إنشاء اختبار محمي</span>
           </button>
           <button
             onClick={() => setIsAiGeneratorModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-medium transition-all"
+            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-medium transition-all cursor-pointer"
           >
             <Sparkles className="w-4 h-4 text-purple-600" />
             <span>توليد أسئلة</span>
           </button>
           <button
             onClick={() => setIsAiScannerModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-medium transition-all"
+            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-medium transition-all cursor-pointer"
           >
             <ScanLine className="w-4 h-4 text-emerald-600" />
             <span>ماسح الورق</span>
+          </button>
+
+          <button
+            onClick={() => setIsBookletStudioOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow-sm transition-all cursor-pointer"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>مذكرات المراجعة (A4)</span>
           </button>
         </div>
       </div>
@@ -797,7 +1067,7 @@ export const ExamsView: React.FC = () => {
           }`}
         >
           <Brain className="w-4 h-4" />
-          <span>بنك الأسئلة الذكي ({questionBank.length})</span>
+          <span>بنك الأسئلة الذكي ({mergedQuestionBank.length})</span>
         </button>
 
         <button
@@ -880,9 +1150,104 @@ export const ExamsView: React.FC = () => {
             </div>
           </div>
 
+          {/* Exams Filter Toolbar (Course, Group, Search) */}
+          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row items-stretch md:items-center gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={examListSearch}
+                onChange={e => setExamListSearch(e.target.value)}
+                placeholder="ابحث باسم الاختبار أو الدورة أو المجموعة..."
+                className="w-full pr-9 pl-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <select
+              value={examListCourseFilter}
+              onChange={e => {
+                setExamListCourseFilter(e.target.value);
+                setExamListGroupFilter('all');
+              }}
+              className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200"
+            >
+              <option value="all">جميع الدورات ({courses.filter(c => activeBranchId === 'all' || c.branchId === activeBranchId).length})</option>
+              {courses
+                .filter(c => activeBranchId === 'all' || c.branchId === activeBranchId)
+                .map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}{c.grade ? ` — ${c.grade}` : ''}
+                  </option>
+                ))}
+            </select>
+
+            <select
+              value={examListGroupFilter}
+              onChange={e => setExamListGroupFilter(e.target.value)}
+              className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200"
+            >
+              <option value="all">جميع المجموعات</option>
+              {groups
+                .filter(g => (activeBranchId === 'all' || g.branchId === activeBranchId) && (examListCourseFilter === 'all' || g.courseId === examListCourseFilter))
+                .map(g => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+            </select>
+
+            {(examListSearch || examListCourseFilter !== 'all' || examListGroupFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setExamListSearch('');
+                  setExamListCourseFilter('all');
+                  setExamListGroupFilter('all');
+                }}
+                className="px-3 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>إعادة ضبط</span>
+              </button>
+            )}
+          </div>
+
           {/* Exams Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {exams.map(exam => (
+            {(() => {
+              const filteredExamsList = exams.filter(exam => {
+                if (activeBranchId !== 'all' && exam.branchId && exam.branchId !== activeBranchId) return false;
+                if (examListCourseFilter !== 'all' && exam.courseId !== examListCourseFilter) return false;
+                if (examListGroupFilter !== 'all' && exam.groupId !== examListGroupFilter) return false;
+                if (examListSearch.trim()) {
+                  const q = examListSearch.trim().toLowerCase();
+                  const cObj = courses.find(c => c.id === exam.courseId);
+                  const gObj = groups.find(g => g.id === exam.groupId);
+                  const haystack = `${exam.title} ${cObj?.name || (exam as any).courseName || ''} ${cObj?.grade || (exam as any).grade || ''} ${gObj?.name || (exam as any).groupName || ''}`.toLowerCase();
+                  if (!haystack.includes(q)) return false;
+                }
+                return true;
+              });
+
+              if (filteredExamsList.length === 0) {
+                return (
+                  <div className="col-span-full bg-white dark:bg-slate-800 p-10 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                    <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className="text-sm font-bold text-slate-700 dark:text-slate-300">لا توجد اختبارات مطابقة للتصفية الحالية</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">يمكنك تغيير الدورة أو المجموعة من الفلتر بالأعلى أو إنشاء اختبار جديد.</p>
+                  </div>
+                );
+              }
+
+              return filteredExamsList.map(exam => {
+                const examCourse = courses.find(c => c.id === exam.courseId);
+                const examGroup = exam.groupId ? groups.find(g => g.id === exam.groupId) : undefined;
+                const resolvedCourseName = examCourse?.name || (exam as any).courseName || 'دورة غير محددة';
+                const resolvedGrade = examCourse?.grade || examGroup?.grade || (exam as any).grade || '';
+                const resolvedGroupName = examGroup?.name || (exam as any).groupName || 'متاح لجميع مجموعات الدورة';
+                const qCount = Number(exam.questionsCount || 0);
+
+                return (
               <div
                 key={exam.id}
                 className={`bg-white dark:bg-slate-800 p-5 rounded-2xl border transition-all ${
@@ -892,8 +1257,8 @@ export const ExamsView: React.FC = () => {
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`px-2.5 py-0.5 text-xs font-semibold rounded-full ${
                           exam.status === 'ongoing'
@@ -903,7 +1268,7 @@ export const ExamsView: React.FC = () => {
                             : 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
                         }`}
                       >
-                        {exam.status === 'ongoing' ? 'مباشر الآن 🔴' : exam.status === 'completed' ? 'مكتمل 🏁' : 'جدول 📅'}
+                        {exam.status === 'ongoing' ? 'مباشر الآن' : exam.status === 'completed' ? 'مكتمل 🏁' : 'مجدول 📅'}
                       </span>
 
                       <span className="px-2.5 py-0.5 text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-full">
@@ -912,12 +1277,40 @@ export const ExamsView: React.FC = () => {
                     </div>
 
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-2">{exam.title}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{exam.description || exam.instructions}</p>
+
+                    {/* Course, Grade & Group Assignment Strip */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50">
+                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                        <span>الدورة: {resolvedCourseName}</span>
+                      </span>
+
+                      {resolvedGrade && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300 border border-purple-200/70 dark:border-purple-700/50">
+                          <span>🎓 {resolvedGrade}</span>
+                        </span>
+                      )}
+
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                          examGroup || (exam as any).groupName
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-700/50'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-700/60 dark:text-slate-300 border-slate-200 dark:border-slate-600'
+                        }`}
+                      >
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                        <span>المجموعة: {resolvedGroupName}</span>
+                      </span>
+                    </div>
+
+                    {(exam.description || exam.instructions) && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 line-clamp-2">{exam.description || exam.instructions}</p>
+                    )}
                   </div>
 
                   <button
                     onClick={() => handleDeleteExam(exam.id)}
-                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors"
+                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1039,6 +1432,41 @@ export const ExamsView: React.FC = () => {
                       <Terminal className="w-3.5 h-3.5" />
                       <span>كشك المعمل</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const fetched = await api.getExamQuestions(exam.id).catch(() => []);
+                          const list =
+                            Array.isArray(fetched) && fetched.length > 0
+                              ? fetched
+                              : getCurriculumExamQuestions(resolvedGrade || resolvedCourseName, 'en', exam.id);
+                          const gradeLabel = resolvePaperExamGradeLabel(resolvedGrade || resolvedCourseName);
+                          const payload = mapQuestionsToFourSections(
+                            exam.title,
+                            gradeLabel,
+                            list,
+                            {
+                              totalMarks: exam.totalMarks || 30,
+                              durationMinutes: exam.durationMinutes || 15,
+                              logoUrl: getEffectiveCenterLogo(settings),
+                              centerName: settings?.centerName,
+                              includeAnswerKey: true
+                            }
+                          );
+                          printStandardizedPaperExam(payload);
+                          showToast('تم تجهيز ورقة الاختبار الموحدة (4 أقسام + نموذج الإجابة) للطباعة', 'success');
+                        } catch {
+                          showToast('تعذر تجهيز الورقة المطبوعة حالياً', 'error');
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                      title="طباعة ورقة الطالب الموحدة من 4 أقسام مع نموذج الإجابة"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>طباعة ورقي (4 أقسام)</span>
+                    </button>
                   </div>
 
                   <button
@@ -1055,7 +1483,9 @@ export const ExamsView: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+              });
+            })()}
           </div>
         </div>
       )}
@@ -1065,145 +1495,261 @@ export const ExamsView: React.FC = () => {
       {/* ---------------------------------------------------- */}
       {activeTab === 'bank' && (
         <div className="space-y-6">
+          {/* Curriculum Banner for 2nd Sec Baccalaureate Languages */}
+          <div className="bg-gradient-to-l from-indigo-600 via-blue-700 to-slate-900 text-white p-5 rounded-2xl shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 text-[11px] font-black bg-amber-400 text-slate-950 rounded-full">
+                  منهج ٢ ثانوي بكالوريا لغات 2026/2027
+                </span>
+                <span className="text-xs text-blue-100 font-bold">
+                  14 درساً • 112 سؤالاً تغطي الأنماط الأربعة (Choose • True/False • Complete • Answer)
+                </span>
+              </div>
+              <h3 className="text-base sm:text-lg font-black">
+                بنك أسئلة Programming &amp; Artificial Intelligence — Part One (إنجليزي بالكامل)
+              </h3>
+              <p className="text-xs text-blue-100/90">
+                الأسئلة المقالية والإكمال تعتمد على الكلمات المفتاحية (Answer Keys) ولا تخصم درجات بسبب صياغة الجملة أو القواعد اللغوية.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                onClick={() => openQuickQuizModal(lessonFilter !== 'all' ? lessonFilter : undefined)}
+                className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow flex items-center gap-2 transition-all cursor-pointer"
+              >
+                <Zap className="w-4 h-4" />
+                <span>إنشاء مراجعة/واجب سريع (≤ 10 دقائق)</span>
+              </button>
+            </div>
+          </div>
+
           {/* Filters & Control Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-              <div className="relative flex-1 sm:flex-none">
+          <div className="flex flex-col gap-3 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-3 w-full">
+              <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="بحث في بنك الأسئلة..."
+                  placeholder="بحث بنص السؤال أو الـ Answer Keys..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  className="pr-9 pl-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-64"
+                  className="pr-9 pl-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full"
                 />
               </div>
 
               <select
+                value={unitFilter}
+                onChange={e => {
+                  setUnitFilter(e.target.value);
+                  setLessonFilter('all');
+                }}
+                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none"
+              >
+                <option value="all">كافة الوحدات (Units 1–4)</option>
+                <option value="1">Unit 1: IT &amp; AI Ethics</option>
+                <option value="2">Unit 2: Cybersecurity</option>
+                <option value="3">Unit 3: Web Architecture &amp; APIs</option>
+                <option value="4">Unit 4: Media, UX &amp; PDCA</option>
+              </select>
+
+              <select
+                value={lessonFilter}
+                onChange={e => setLessonFilter(e.target.value)}
+                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none max-w-xs"
+              >
+                <option value="all">كافة الدروس (14 درساً)</option>
+                {SEC2_LESSONS_META.filter(l => unitFilter === 'all' || String(l.unitNumber) === unitFilter).map(lesson => (
+                  <option key={lesson.lessonId} value={lesson.lessonId}>
+                    {lesson.code}: {lesson.titleEn.replace(/^Lesson \d+-\d+:\s*/, '')} ({lesson.pages})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={questionTypeFilter}
+                onChange={e => setQuestionTypeFilter(e.target.value)}
+                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none"
+              >
+                <option value="all">كافة الأنماط (4 أنواع + كود)</option>
+                <option value="mcq">🔘 Choose (اختيار من متعدد)</option>
+                <option value="true_false">⚖️ True &amp; False (صح وخطأ)</option>
+                <option value="fill_blanks">✍️ Complete (أكمل العبارة)</option>
+                <option value="short_answer">📝 Answer / Essay (مقالي بالكلمات المفتاحية)</option>
+                <option value="coding">💻 Coding Challenge</option>
+              </select>
+
+              <select
                 value={difficultyFilter}
                 onChange={e => setDifficultyFilter(e.target.value)}
-                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none"
+                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none"
               >
                 <option value="all">كافة المستويات</option>
-                <option value="easy">مستوى مبتدئ / سهل</option>
-                <option value="medium">مستوى متوسط</option>
-                <option value="hard">مستوى خبير / متقدم</option>
+                <option value="easy">سهل</option>
+                <option value="medium">متوسط</option>
+                <option value="hard">متقدم</option>
               </select>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <button
-                onClick={() => setIsAddQuestionModalOpen(true)}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-medium transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة سؤال يدوياً</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-700/70">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                النتائج المعروضة: <strong className="text-blue-600 dark:text-blue-400">{filteredQuestionBank.length}</strong> سؤالاً
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setIsAddQuestionModalOpen(true)}
+                  className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة سؤال يدوياً</span>
+                </button>
 
-              <button
-                onClick={() => setIsAiGeneratorModalOpen(true)}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-medium transition-all"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>توليد بالذكاء الاصطناعي</span>
-              </button>
+                <button
+                  onClick={() => setIsAiGeneratorModalOpen(true)}
+                  className="flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>توليد بالذكاء الاصطناعي</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Question Cards List */}
           <div className="grid grid-cols-1 gap-4">
-            {questionBank
-              .filter(q =>
-                difficultyFilter === 'all' ? true : q.difficulty === difficultyFilter
-              )
-              .filter(q =>
-                searchQuery ? q.questionText.toLowerCase().includes(searchQuery.toLowerCase()) : true
-              )
-              .map(q => (
-                <div
-                  key={q.id}
-                  className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`px-2.5 py-0.5 text-xs font-semibold rounded-full ${
-                          q.questionType === 'coding'
-                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300'
-                            : q.questionType === 'mcq'
-                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
-                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-                        }`}
-                      >
-                        {q.questionType === 'coding' ? 'تحدي كود 💻' : q.questionType === 'mcq' ? 'اختيار من متعدد 🔘' : 'سؤال مقالي / قصير 📝'}
-                      </span>
+            {filteredQuestionBank.map(q => (
+              <div
+                key={q.id}
+                className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${
+                        q.questionType === 'coding'
+                          ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300'
+                          : q.questionType === 'mcq'
+                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
+                          : q.questionType === 'true_false'
+                          ? 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-300'
+                          : q.questionType === 'fill_blanks'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                          : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                      }`}
+                    >
+                      {q.questionType === 'coding'
+                        ? 'تحدي كود 💻'
+                        : q.questionType === 'mcq'
+                        ? 'Choose 🔘'
+                        : q.questionType === 'true_false'
+                        ? 'True / False ⚖️'
+                        : q.questionType === 'fill_blanks'
+                        ? 'Complete ✍️'
+                        : 'Answer / Essay 📝'}
+                    </span>
 
-                      <span className="px-2 py-0.5 text-xs bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-md font-medium">
-                        {q.courseName || 'عام'}
+                    {q.lessonTitle && (
+                      <span className="px-2 py-0.5 text-xs bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 rounded-md font-semibold dir-ltr">
+                        {q.lessonTitle}
                       </span>
+                    )}
 
-                      <span className="px-2 py-0.5 text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-md font-medium">
-                        {q.marks} درجات
-                      </span>
-                    </div>
+                    <span className="px-2 py-0.5 text-xs bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-md font-medium">
+                      {q.courseName || 'عام'}
+                    </span>
 
+                    <span className="px-2 py-0.5 text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-md font-bold">
+                      {q.marks} درجات
+                    </span>
+                  </div>
+
+                  {!q.id.startsWith('s2_u') && (
                     <button
                       onClick={() => {
                         setQuestionBank(prev => prev.filter(item => item.id !== q.id));
                         showToast('تم حذف السؤال من البنك', 'info');
                       }}
-                      className="text-slate-400 hover:text-red-500 transition-colors p-1"
+                      className="text-slate-400 hover:text-red-500 transition-colors p-1 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
-                  </div>
+                  )}
+                </div>
 
-                  <p className="text-base font-semibold text-slate-900 dark:text-white leading-relaxed">{q.questionText}</p>
+                <p className="text-base font-semibold text-slate-900 dark:text-white leading-relaxed" dir="auto">
+                  {q.questionText}
+                </p>
 
-                  {/* MCQ Options Display */}
-                  {q.questionType === 'mcq' && q.options && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                      {q.options.map((opt, oIdx) => (
+                {/* MCQ or True/False Options Display */}
+                {(q.questionType === 'mcq' || q.questionType === 'true_false') && q.options && q.options.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2" dir="auto">
+                    {q.options.map((opt, oIdx) => {
+                      const isAns = opt.trim().toLowerCase() === String(q.correctAnswer || '').trim().toLowerCase();
+                      return (
                         <div
                           key={oIdx}
                           className={`p-2.5 rounded-xl text-xs font-medium border flex items-center justify-between ${
-                            opt === q.correctAnswer
+                            isAns
                               ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 text-emerald-800 dark:text-emerald-300'
                               : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           <span>{opt}</span>
-                          {opt === q.correctAnswer && <CheckCircle className="w-4 h-4 text-emerald-600" />}
+                          {isAns && <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />}
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    })}
+                  </div>
+                )}
 
-                  {/* Coding Question Details & Test Cases */}
-                  {q.questionType === 'coding' && (
-                    <div className="space-y-2 mt-3 bg-slate-900 text-slate-100 p-4 rounded-xl text-xs font-mono dir-ltr">
-                      <div className="flex items-center justify-between text-slate-400 pb-2 border-b border-slate-800">
-                        <span>Language: {q.programmingLanguage || 'python'}</span>
-                        <span>{q.testCases?.length || 0} Test Cases</span>
+                {/* Complete / Short Answer Model Answer & Answer Keys */}
+                {(q.questionType === 'fill_blanks' || q.questionType === 'short_answer') && (
+                  <div className="mt-2 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5" dir="auto">
+                      <span className="font-black text-emerald-800 dark:text-emerald-300">Model Answer:</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">{q.correctAnswer}</span>
+                    </div>
+                    {Array.isArray(q.keywords) && q.keywords.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5" dir="ltr">
+                        <span className="font-bold text-indigo-700 dark:text-indigo-300 text-[11px]">Answer Keys (grading basis):</span>
+                        {q.keywords.map((kw, kIdx) => (
+                          <span
+                            key={kIdx}
+                            className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 font-mono text-[11px] font-bold"
+                          >
+                            {kw}
+                          </span>
+                        ))}
                       </div>
+                    )}
+                  </div>
+                )}
 
-                      <pre className="text-emerald-400 overflow-x-auto">{q.codeTemplate}</pre>
-
-                      {q.testCases && q.testCases.length > 0 && (
-                        <div className="mt-2 pt-2 border-t border-slate-800 space-y-1">
-                          <p className="text-slate-400 font-sans text-xs">حالات الاختبار المقترنة (Test Cases):</p>
-                          {q.testCases.map((tc, tcIdx) => (
-                            <div key={tcIdx} className="flex items-center justify-between text-[11px] text-slate-300 font-sans bg-slate-800/80 px-2.5 py-1 rounded">
-                              <span>Input: <code className="text-amber-300">{tc.input}</code> → Expected: <code className="text-emerald-300">{tc.expectedOutput}</code></span>
-                              <span>{tc.isHidden ? '🔒 مخفي' : '👁️ علني'} ({tc.points || 5} درجات)</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                {/* Coding Question Details & Test Cases */}
+                {q.questionType === 'coding' && (
+                  <div className="space-y-2 mt-3 bg-slate-900 text-slate-100 p-4 rounded-xl text-xs font-mono dir-ltr">
+                    <div className="flex items-center justify-between text-slate-400 pb-2 border-b border-slate-800">
+                      <span>Language: {q.programmingLanguage || 'python'}</span>
+                      <span>{q.testCases?.length || 0} Test Cases</span>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    <pre className="text-emerald-400 overflow-x-auto">{q.codeTemplate}</pre>
+
+                    {q.testCases && q.testCases.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-slate-800 space-y-1">
+                        <p className="text-slate-400 font-sans text-xs">حالات الاختبار المقترنة (Test Cases):</p>
+                        {q.testCases.map((tc, tcIdx) => (
+                          <div key={tcIdx} className="flex items-center justify-between text-[11px] text-slate-300 font-sans bg-slate-800/80 px-2.5 py-1 rounded">
+                            <span>Input: <code className="text-amber-300">{tc.input}</code> → Expected: <code className="text-emerald-300">{tc.expectedOutput}</code></span>
+                            <span>{tc.isHidden ? '🔒 مخفي' : '👁️ علني'} ({tc.points || 5} درجات)</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -1320,11 +1866,20 @@ export const ExamsView: React.FC = () => {
                         </span>
 
                         <span className="text-xs text-slate-400">
-                          نوع السؤال: {currentQ.questionType === 'coding' ? 'تحدي برمجيات' : 'اختيارات'}
+                          نوع السؤال:{' '}
+                          {currentQ.questionType === 'coding'
+                            ? 'تحدي برمجيات'
+                            : currentQ.questionType === 'true_false'
+                            ? 'True / False'
+                            : currentQ.questionType === 'fill_blanks'
+                            ? 'Complete'
+                            : currentQ.questionType === 'short_answer'
+                            ? 'Answer / Essay'
+                            : 'Choose (MCQ)'}
                         </span>
                       </div>
 
-                      <h3 className="text-lg font-bold text-white leading-relaxed">{currentQ.questionText}</h3>
+                      <h3 className="text-lg font-bold text-white leading-relaxed" dir="auto">{currentQ.questionText}</h3>
 
                       {/* Interactive Code Editor & Test Case Runner */}
                       {currentQ.questionType === 'coding' && (
@@ -1393,10 +1948,10 @@ export const ExamsView: React.FC = () => {
                         </div>
                       )}
 
-                      {/* MCQ Choice Selection */}
-                      {currentQ.questionType === 'mcq' && currentQ.options && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                          {currentQ.options.map((opt, optIdx) => (
+                      {/* MCQ & True/False Selection */}
+                      {(currentQ.questionType === 'mcq' || currentQ.questionType === 'true_false') && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2" dir="auto">
+                          {(currentQ.options && currentQ.options.length > 0 ? currentQ.options : ['True', 'False']).map((opt, optIdx) => (
                             <button
                               key={optIdx}
                               onClick={() => {
@@ -1405,18 +1960,64 @@ export const ExamsView: React.FC = () => {
                                   [currentQ.id]: { selectedOptionIndex: optIdx, answerText: opt }
                                 }));
                               }}
-                              className={`p-4 rounded-xl border text-right transition-all flex items-center justify-between ${
-                                kioskAnswers[currentQ.id]?.selectedOptionIndex === optIdx
+                              className={`p-4 rounded-xl border text-right transition-all flex items-center justify-between cursor-pointer ${
+                                kioskAnswers[currentQ.id]?.answerText === opt
                                   ? 'bg-blue-600 border-blue-400 text-white font-bold'
                                   : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
                               }`}
                             >
                               <span>{opt}</span>
-                              {kioskAnswers[currentQ.id]?.selectedOptionIndex === optIdx && (
-                                <CheckCircle className="w-5 h-5 text-white" />
+                              {kioskAnswers[currentQ.id]?.answerText === opt && (
+                                <CheckCircle className="w-5 h-5 text-white shrink-0" />
                               )}
                             </button>
                           ))}
+                        </div>
+                      )}
+
+                      {/* Complete (Fill in the Blanks) Input */}
+                      {currentQ.questionType === 'fill_blanks' && (
+                        <div className="space-y-2 pt-2" dir="ltr">
+                          <label className="block text-xs font-bold text-amber-300">
+                            Complete Answer (Write the missing term / Answer Key):
+                          </label>
+                          <input
+                            type="text"
+                            value={kioskAnswers[currentQ.id]?.answerText || ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setKioskAnswers(prev => ({
+                                ...prev,
+                                [currentQ.id]: { ...prev[currentQ.id], answerText: val }
+                              }));
+                            }}
+                            placeholder="Type your answer here..."
+                            className="w-full p-3.5 bg-slate-950 border border-slate-700 rounded-xl text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                          />
+                        </div>
+                      )}
+
+                      {/* Answer / Essay (Short Answer) Textarea */}
+                      {currentQ.questionType === 'short_answer' && (
+                        <div className="space-y-2 pt-2" dir="ltr">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="text-xs font-bold text-emerald-300">
+                              Answer / Essay (Evaluated by core Answer Keys — phrasing/grammar mistakes are NOT penalized):
+                            </label>
+                          </div>
+                          <textarea
+                            rows={4}
+                            value={kioskAnswers[currentQ.id]?.answerText || ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setKioskAnswers(prev => ({
+                                ...prev,
+                                [currentQ.id]: { ...prev[currentQ.id], answerText: val }
+                              }));
+                            }}
+                            placeholder="Write your short English answer focusing on the key technical terms..."
+                            className="w-full p-3.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                          />
                         </div>
                       )}
                     </div>
@@ -1762,43 +2363,58 @@ export const ExamsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 1st Place Podium Banner (supports tied #1 co-champions cleanly + batch PDF print) */}
+                {/* 1st Place Podium Banner (supports 1 or 20+ tied #1 co-champions cleanly without text squeezing) */}
                 {topStudentResult && (
-                  <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 p-5 rounded-3xl text-slate-950 shadow-xl flex flex-col lg:flex-row items-center justify-between gap-4 animate-in fade-in">
-                    <div className="flex items-center gap-4 text-right">
+                  <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 p-5 rounded-3xl text-slate-950 shadow-xl flex flex-col gap-4 animate-in fade-in">
+                    <div className="flex flex-col sm:flex-row sm:items-start gap-4 text-right w-full">
                       <div className="w-14 h-14 rounded-2xl bg-white/30 backdrop-blur border border-white/40 flex items-center justify-center text-3xl shadow-inner shrink-0">
                         🥇
                       </div>
-                      <div>
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-slate-950/20 rounded-full text-slate-950 text-xs font-black mb-1">
-                          <Crown className="w-3.5 h-3.5 text-yellow-200" />
-                          <span>
-                            {topWinnerResults.length > 1
-                              ? `المركز الأول مكرر (${topWinnerResults.length} أبطال)`
-                              : 'المركز الأول على الاختبار'}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-2">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-950/20 rounded-full text-slate-950 text-xs font-black">
+                            <Crown className="w-3.5 h-3.5 text-yellow-200" />
+                            <span>
+                              {topWinnerResults.length > 1
+                                ? `المركز الأول مكرر (${topWinnerResults.length} أبطال)`
+                                : 'المركز الأول على الاختبار'}
+                            </span>
                           </span>
+                          <span className="inline-flex items-center px-2.5 py-1 bg-white/40 rounded-full text-xs font-extrabold text-slate-950 tabular-nums">
+                            الدرجة: {topStudentResult.score} / {topStudentResult.totalMarks || totMarks} ({topStudentResult.percentage}%)
+                          </span>
+                          {topWinnerResults.length === 1 && (topStudentResult.traineeCode || topTraineeObj?.code) && (
+                            <span className="inline-flex items-center px-2.5 py-1 bg-slate-950/15 rounded-full text-xs font-bold font-mono text-slate-950">
+                              كود: {topStudentResult.traineeCode || topTraineeObj?.code}
+                            </span>
+                          )}
                         </div>
-                        <h4 className="text-lg font-black text-slate-950 leading-tight">
-                          {topWinnerResults.map((w, wi) => {
-                            const wTr = trainees.find(t => t.id === w.traineeId);
-                            return (
-                              <span key={w.traineeId || wi}>
-                                {wi > 0 ? ' • ' : ''}
-                                {w.traineeName || wTr?.fullName}
-                              </span>
-                            );
-                          })}
-                        </h4>
-                        <p className="text-xs font-bold text-slate-900/80">
-                          الدرجة المحققة: {topStudentResult.score} من {topStudentResult.totalMarks || totMarks} ({topStudentResult.percentage}%)
-                          {topWinnerResults.length === 1 && (topStudentResult.traineeCode || topTraineeObj?.code)
-                            ? ` • كود: ${topStudentResult.traineeCode || topTraineeObj?.code}`
-                            : ''}
-                        </p>
+
+                        {topWinnerResults.length > 1 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {topWinnerResults.map((w, wi) => {
+                              const wTr = trainees.find(t => t.id === w.traineeId);
+                              const nameText = w.traineeName || wTr?.fullName || `بطل ${wi + 1}`;
+                              return (
+                                <span
+                                  key={w.traineeId || wi}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/85 text-slate-950 rounded-xl text-xs font-black shadow-xs whitespace-nowrap border border-amber-700/15"
+                                >
+                                  <span className="text-amber-600 font-mono text-[10px]">#{wi + 1}</span>
+                                  <span>{nameText}</span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <h4 className="text-xl font-black text-slate-950 leading-snug">
+                            {topWinnerResults[0]?.traineeName || topTraineeObj?.fullName}
+                          </h4>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-950/15 w-full">
                       <select
                         value={batchCertTheme}
                         onChange={(e) => setBatchCertTheme(e.target.value as CertificateThemeId)}
@@ -1813,7 +2429,7 @@ export const ExamsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleBatchPrintAnalyticsCertificates('top_only')}
-                        className="px-3.5 py-2.5 bg-slate-950 hover:bg-slate-900 text-amber-300 font-black text-xs rounded-2xl shadow-lg flex items-center gap-1.5 transition-all cursor-pointer"
+                        className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-300 font-black text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                         title="طباعة شهادات أوائل الاختبار معاً في ملف PDF واحد"
                       >
                         <Printer className="w-4 h-4" />
@@ -1823,7 +2439,7 @@ export const ExamsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleBatchPrintAnalyticsCertificates('top_three')}
-                        className="px-3 py-2.5 bg-white/90 hover:bg-white text-slate-950 font-black text-xs rounded-2xl shadow flex items-center gap-1.5 transition-all cursor-pointer"
+                        className="px-3 py-2 bg-white/95 hover:bg-white text-slate-950 font-black text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <Printer className="w-3.5 h-3.5 text-indigo-600" />
                         <span>الثلاثة الأوائل PDF</span>
@@ -1832,7 +2448,7 @@ export const ExamsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleBatchPrintAnalyticsCertificates('all_passed')}
-                        className="px-3 py-2.5 bg-emerald-900 hover:bg-emerald-800 text-white font-black text-xs rounded-2xl shadow flex items-center gap-1.5 transition-all cursor-pointer"
+                        className="px-3 py-2 bg-emerald-900 hover:bg-emerald-800 text-white font-black text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <Printer className="w-3.5 h-3.5 text-emerald-300" />
                         <span>كل الناجحين PDF</span>
@@ -1880,7 +2496,7 @@ export const ExamsView: React.FC = () => {
                               });
                               setIsCertificateModalOpen(true);
                             }}
-                            className="px-3 py-2.5 bg-amber-950/90 hover:bg-slate-950 text-amber-200 font-bold text-xs rounded-2xl shadow flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0"
+                            className="px-3 py-2 bg-amber-950/90 hover:bg-slate-950 text-amber-200 font-bold text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                           >
                             <Trophy className="w-3.5 h-3.5 text-amber-400" />
                             <span>
@@ -2024,21 +2640,25 @@ export const ExamsView: React.FC = () => {
 
                                 <td className="p-3">
                                   <div className="flex items-center gap-2">
-                                    {traineeObj?.photoUrl ? (
-                                      <img src={traineeObj.photoUrl} alt="" className="w-7 h-7 rounded-lg object-cover" />
-                                    ) : (
-                                      <div className="w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-bold text-xs">
-                                        {(res.traineeName || 'ط').charAt(0)}
-                                      </div>
-                                    )}
+                                    <div className="relative w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
+                                      <span>{(res.traineeName || traineeObj?.fullName || 'ط').charAt(0)}</span>
+                                      {getResolvedTraineePhoto(traineeObj) && (
+                                        <img
+                                          src={getResolvedTraineePhoto(traineeObj)}
+                                          alt=""
+                                          onError={handleTraineePhotoError}
+                                          className="absolute inset-0 w-full h-full object-cover"
+                                        />
+                                      )}
+                                    </div>
                                     <span className="font-bold text-slate-900 dark:text-white">
-                                      {res.traineeName || traineeObj?.fullName || 'متدرب'}
+                                      {traineeObj?.fullName || res.traineeName || 'متدرب'}
                                     </span>
                                   </div>
                                 </td>
 
                                 <td className="p-3 font-mono text-slate-500">
-                                  {res.traineeCode || traineeObj?.code || '—'}
+                                  {traineeObj?.code || res.traineeCode || '—'}
                                 </td>
 
                                 <td className="p-3 font-bold text-slate-900 dark:text-white">
@@ -2847,6 +3467,396 @@ export const ExamsView: React.FC = () => {
             onBack={() => setStudentPreviewExam(null)}
           />
         </div>
+      )}
+
+      {/* ---------------------------------------------------- */}
+      {/* MODAL: QUICK 10-MINUTE REVIEW / INTERACTIVE HOMEWORK BUILDER */}
+      {/* ---------------------------------------------------- */}
+      {isQuickQuizModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 rounded-xl">
+                  <Zap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-base text-slate-900 dark:text-white">
+                    منشئ اختبار المراجعة السريع / الواجب التفاعلي (≤ 10 دقائق)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    منهج ٢ ثانوي بكالوريا لغات — يضم الأنماط الأربعة مع تصحيح Answer Keys
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsQuickQuizModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الدورة التدريبية</label>
+                <select
+                  value={quickQuizCourseId}
+                  onChange={e => setQuickQuizCourseId(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                >
+                  <option value="">2nd Sec Baccalaureate Languages</option>
+                  {courses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">المجموعة المستهدفة (اختياري)</label>
+                <select
+                  value={quickQuizGroupId}
+                  onChange={e => setQuickQuizGroupId(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                >
+                  <option value="">جميع المجموعات / مفتوح</option>
+                  {groups
+                    .filter(g => !quickQuizCourseId || g.courseId === quickQuizCourseId)
+                    .map(g => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">نطاق الوحدة (Unit)</label>
+                <select
+                  value={quickQuizUnit}
+                  onChange={e => {
+                    const u = e.target.value;
+                    setQuickQuizUnit(u);
+                    if (u !== 'all') {
+                      const firstLesson = SEC2_LESSONS_META.find(l => String(l.unitNumber) === u);
+                      setQuickQuizLessonId(firstLesson ? firstLesson.lessonId : 'all');
+                    } else {
+                      setQuickQuizLessonId('all');
+                    }
+                  }}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                >
+                  <option value="all">جميع الوحدات (مراجعة شاملة)</option>
+                  <option value="1">Unit 1: IT &amp; AI Ethics (pp. 4–32)</option>
+                  <option value="2">Unit 2: Cybersecurity (pp. 33–54)</option>
+                  <option value="3">Unit 3: Web Architecture &amp; APIs (pp. 55–74)</option>
+                  <option value="4">Unit 4: Media, UX &amp; PDCA (pp. 75–101)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الدرس المحدد (14 درساً)</label>
+                <select
+                  value={quickQuizLessonId}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setQuickQuizLessonId(val);
+                    if (val !== 'all') {
+                      const meta = SEC2_LESSONS_META.find(l => l.lessonId === val);
+                      if (meta) setQuickQuizUnit(String(meta.unitNumber));
+                    }
+                  }}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                >
+                  <option value="all">توزيع متوازن من الوحدة/المنهج</option>
+                  {SEC2_LESSONS_META.filter(l => quickQuizUnit === 'all' || String(l.unitNumber) === quickQuizUnit).map(lesson => (
+                    <option key={lesson.lessonId} value={lesson.lessonId}>
+                      {lesson.code} — {lesson.titleEn.replace(/^Lesson \d+-\d+:\s*/, '')} ({lesson.pages})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">طريقة الاستخدام</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuickQuizPurpose('homework')}
+                    className={`p-2.5 rounded-xl font-bold border text-center cursor-pointer transition-all ${
+                      quickQuizPurpose === 'homework'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    📱 واجب منزلي تفاعلي
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickQuizPurpose('kiosk')}
+                    className={`p-2.5 rounded-xl font-bold border text-center cursor-pointer transition-all ${
+                      quickQuizPurpose === 'kiosk'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    🖥️ مراجعة بالمعمل
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الزمن (≤ 10 د)</label>
+                  <select
+                    value={quickQuizDuration}
+                    onChange={e => setQuickQuizDuration(Math.min(10, Number(e.target.value)))}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                  >
+                    <option value={5}>5 دقائق (سريع)</option>
+                    <option value={8}>8 دقائق</option>
+                    <option value={10}>10 دقائق (الحد الأقصى للمراجعة)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">عدد الأسئلة</label>
+                  <select
+                    value={quickQuizCount}
+                    onChange={e => setQuickQuizCount(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                  >
+                    <option value={4}>4 أسئلة (نمط من كل نوع)</option>
+                    <option value={8}>8 أسئلة (كامل الدرس)</option>
+                    <option value={10}>10 أسئلة (مراجعة شاملة)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                عنوان مخصص للاختبار (اختياري — يُولَّد تلقائياً إن تُرك فارغاً)
+              </label>
+              <input
+                type="text"
+                value={quickQuizCustomTitle}
+                onChange={e => setQuickQuizCustomTitle(e.target.value)}
+                placeholder="مثال: Quiz 1-1 — Development of IT (10 Minutes)"
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                dir="auto"
+              />
+            </div>
+
+            {/* Format Breakdown Summary */}
+            <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-indigo-900 dark:text-indigo-200">
+                  توزيع الأسئلة المختارة ({quickQuizPreviewQuestions.length} سؤالاً • {quickQuizPreviewQuestions.reduce((s, q) => s + (Number(q.marks) || 5), 0)} درجة):
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200 font-bold">
+                  🔘 Choose: {quickQuizPreviewQuestions.filter(q => q.questionType === 'mcq').length}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-cyan-100 dark:bg-cyan-900/50 text-cyan-800 dark:text-cyan-200 font-bold">
+                  ⚖️ True/False: {quickQuizPreviewQuestions.filter(q => q.questionType === 'true_false').length}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 font-bold">
+                  ✍️ Complete: {quickQuizPreviewQuestions.filter(q => q.questionType === 'fill_blanks').length}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 font-bold">
+                  📝 Answer/Essay: {quickQuizPreviewQuestions.filter(q => q.questionType === 'short_answer').length}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsQuickQuizModalOpen(false)}
+                className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateQuickReviewQuiz}
+                disabled={isCreatingQuickQuiz}
+                className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black rounded-xl text-xs shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <Zap className="w-4 h-4" />
+                <span>
+                  {isCreatingQuickQuiz
+                    ? 'جاري الإنشاء...'
+                    : quickQuizPurpose === 'kiosk'
+                    ? 'إنشاء وتشغيل في المعمل الآن 🚀'
+                    : 'إنشاء وتجهيز رابط الواجب التفاعلي 🔗'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------------------------------------------- */}
+      {/* MODAL: MANUAL ADD QUESTION TO SMART BANK */}
+      {/* ---------------------------------------------------- */}
+      {isAddQuestionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="font-black text-base text-slate-900 dark:text-white">
+                إضافة سؤال جديد لبنك الأسئلة (يدعم Answer Keys)
+              </h3>
+              <button
+                onClick={() => setIsAddQuestionModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">نوع السؤال</label>
+                <select
+                  value={questionForm.questionType || 'mcq'}
+                  onChange={e => setQuestionForm({ ...questionForm, questionType: e.target.value as any })}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                >
+                  <option value="mcq">🔘 Choose (اختيار من متعدد)</option>
+                  <option value="true_false">⚖️ True &amp; False (صح وخطأ)</option>
+                  <option value="fill_blanks">✍️ Complete (أكمل العبارة)</option>
+                  <option value="short_answer">📝 Answer / Essay (مقالي)</option>
+                  <option value="coding">💻 Coding Challenge</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الدرس (منهج ٢ ثانوي لغات)</label>
+                <select
+                  value={questionForm.lessonId || 's2_t1_u1_l1'}
+                  onChange={e => setQuestionForm({ ...questionForm, lessonId: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                >
+                  {SEC2_LESSONS_META.map(l => (
+                    <option key={l.lessonId} value={l.lessonId}>{l.code} — {l.titleEn}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">نص السؤال</label>
+                <textarea
+                  rows={2}
+                  value={questionForm.questionText || ''}
+                  onChange={e => setQuestionForm({ ...questionForm, questionText: e.target.value })}
+                  placeholder="Write the question text in English..."
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                  dir="auto"
+                />
+              </div>
+
+              {questionForm.questionType === 'mcq' && (
+                <div className="grid grid-cols-2 gap-2" dir="ltr">
+                  {[0, 1, 2, 3].map(idx => (
+                    <input
+                      key={idx}
+                      type="text"
+                      value={questionForm.options?.[idx] || ''}
+                      onChange={e => {
+                        const opts = [...(questionForm.options || ['', '', '', ''])];
+                        opts[idx] = e.target.value;
+                        setQuestionForm({ ...questionForm, options: opts });
+                      }}
+                      placeholder={`Option ${idx + 1}`}
+                      className="p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الإجابة النموذجية (Correct Answer)</label>
+                  {questionForm.questionType === 'true_false' ? (
+                    <select
+                      value={questionForm.correctAnswer || 'True'}
+                      onChange={e => setQuestionForm({ ...questionForm, correctAnswer: e.target.value })}
+                      className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                    >
+                      <option value="True">True</option>
+                      <option value="False">False</option>
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={questionForm.correctAnswer || ''}
+                      onChange={e => setQuestionForm({ ...questionForm, correctAnswer: e.target.value })}
+                      placeholder="Model answer (separate alternatives with | )"
+                      className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                      dir="auto"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الدرجات</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={questionForm.marks || 5}
+                    onChange={e => setQuestionForm({ ...questionForm, marks: Number(e.target.value) })}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                  />
+                </div>
+              </div>
+
+              {(questionForm.questionType === 'fill_blanks' || questionForm.questionType === 'short_answer') && (
+                <div>
+                  <label className="block font-bold text-indigo-700 dark:text-indigo-300 mb-1">
+                    الكلمات المفتاحية للتصحيح (Answer Keys — مفصولة بفاصلة ،)
+                  </label>
+                  <input
+                    type="text"
+                    value={questionForm.keywordsInput || ''}
+                    onChange={e => setQuestionForm({ ...questionForm, keywordsInput: e.target.value })}
+                    placeholder="e.g. encryption, plaintext, ciphertext"
+                    className="w-full p-2.5 bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-xl font-mono"
+                    dir="ltr"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsAddQuestionModalOpen(false)}
+                className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleAddQuestionToBank}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow cursor-pointer"
+              >
+                حفظ في بنك الأسئلة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isBookletStudioOpen && (
+        <RevisionBookletStudioModal
+          isOpen={isBookletStudioOpen}
+          onClose={() => setIsBookletStudioOpen(false)}
+          centerName={settings?.centerName}
+          logoUrl={getEffectiveCenterLogo(settings)}
+        />
       )}
     </div>
   );

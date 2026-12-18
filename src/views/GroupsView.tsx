@@ -41,6 +41,7 @@ import { CourseGroupMaterialsModal } from '../components/CourseGroupMaterialsMod
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { LabScheduleView } from './LabScheduleView';
 import { CurriculumPlanModal } from '../components/curriculum/CurriculumPlanModal';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 
 interface GroupsViewProps {
   onNavigate?: (view: string) => void;
@@ -132,7 +133,10 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
     notes: '',
     status: 'active',
     grade: '',
-    track: 'عربي'
+    track: 'عربي',
+    centerSharePercentage: 50,
+    splitMode: 'equal',
+    trainerSplitPercentages: {}
   });
 
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
@@ -305,19 +309,34 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
   const renderMultiTrainerSelector = (
     currentTrainerIds: string[],
     onUpdateTrainerIds: (nextIds: string[]) => void,
-    accentColor: 'amber' | 'blue' | 'purple' = 'amber'
+    accentColor: 'amber' | 'blue' | 'purple' = 'amber',
+    splitProps?: {
+      centerSharePercentage?: number;
+      splitMode?: 'equal' | 'custom_pct' | 'by_sessions';
+      trainerSplitPercentages?: Record<string, number>;
+      onChangeSplit: (updates: {
+        centerSharePercentage?: number;
+        splitMode?: 'equal' | 'custom_pct' | 'by_sessions';
+        trainerSplitPercentages?: Record<string, number>;
+      }) => void;
+    }
   ) => {
     const slots = Math.max(3, currentTrainerIds.length);
     const borderFocus = accentColor === 'blue' ? 'focus:border-blue-500' : accentColor === 'purple' ? 'focus:border-purple-500' : 'focus:border-amber-500';
     const slotLabel = (idx: number) =>
       idx === 0 ? 'المدرب الأساسي (1)' : idx === 1 ? 'المدرب المشارك (2)' : `المدرب المشارك (${idx + 1})`;
+    const activeAssignedTrainers = Array.from(new Set(currentTrainerIds.filter(Boolean)));
+    const centerPct = Number(splitProps?.centerSharePercentage ?? 50);
+    const trainerPoolPct = Math.max(0, 100 - centerPct);
+    const currentSplitMode = splitProps?.splitMode || 'equal';
+    const customPcts = splitProps?.trainerSplitPercentages || {};
 
     return (
       <div className="bg-slate-50 dark:bg-slate-950/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="text-slate-700 dark:text-slate-200 font-bold flex items-center gap-1.5 text-xs">
             <GraduationCap className="w-4 h-4 text-amber-500" />
-            <span>فريق المدربين المشرفين على المجموعة (يمكن تعيين 3 مدربين أو أكثر)</span>
+            <span>فريق المدربين المشرفين على المجموعة (يمكن تعيين مدربين مشاركين)</span>
           </label>
           <button
             type="button"
@@ -361,6 +380,96 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
             );
           })}
         </div>
+
+        {splitProps && activeAssignedTrainers.length >= 2 && (
+          <div className="mt-2 pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300">
+                توزيع الإيرادات (المركز + {activeAssignedTrainers.length} مدربين مشاركين — بدون تكرار حساب)
+              </span>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="text-slate-600 dark:text-slate-400 font-bold">حصة المركز %:</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={centerPct}
+                  onChange={(e) => {
+                    const nextCenter = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                    splitProps.onChangeSplit({ centerSharePercentage: nextCenter });
+                  }}
+                  className="w-16 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-center font-mono font-black text-xs text-slate-900 dark:text-white"
+                />
+                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                  (مجمع المدربين: {trainerPoolPct}%)
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              {[
+                { id: 'equal', label: `تساوي (${(trainerPoolPct / activeAssignedTrainers.length).toFixed(1)}% لكل مدرب)` },
+                { id: 'custom_pct', label: 'نسب مخصصة لكل مدرب' },
+                { id: 'by_sessions', label: 'تلقائي حسب عدد المحاضرات المسجلة' }
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    const updates: any = { splitMode: opt.id };
+                    if (opt.id === 'custom_pct') {
+                      const each = Number((trainerPoolPct / activeAssignedTrainers.length).toFixed(2));
+                      const seeded: Record<string, number> = {};
+                      activeAssignedTrainers.forEach((tid) => {
+                        seeded[tid] = customPcts[tid] !== undefined ? customPcts[tid] : each;
+                      });
+                      updates.trainerSplitPercentages = seeded;
+                    }
+                    splitProps.onChangeSplit(updates);
+                  }}
+                  className={`py-1.5 px-2.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer text-center ${
+                    currentSplitMode === opt.id
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {currentSplitMode === 'custom_pct' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                {activeAssignedTrainers.map((tid) => {
+                  const trObj = trainers.find((x) => x.id === tid);
+                  const val = customPcts[tid] ?? Number((trainerPoolPct / activeAssignedTrainers.length).toFixed(1));
+                  return (
+                    <div key={tid} className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5">
+                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">
+                        {trObj?.name || tid}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          value={val}
+                          onChange={(e) => {
+                            const nextMap = { ...customPcts, [tid]: Math.max(0, Number(e.target.value) || 0) };
+                            splitProps.onChangeSplit({ trainerSplitPercentages: nextMap });
+                          }}
+                          className="w-14 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg px-1.5 py-0.5 text-center font-mono text-xs font-black text-indigo-700 dark:text-indigo-300"
+                        />
+                        <span className="text-[10px] font-bold text-slate-500">%</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -389,7 +498,10 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
       notes: '',
       status: 'active',
       grade: defaultCourse?.grade || '',
-      track: 'عربي'
+      track: 'عربي',
+      centerSharePercentage: 50,
+      splitMode: 'equal',
+      trainerSplitPercentages: {}
     });
     setIsAddModalOpen(true);
   };
@@ -446,7 +558,10 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
       notes: g.notes || '',
       status: g.status || 'active',
       grade: g.grade || '',
-      track: g.track || 'عربي'
+      track: g.track || 'عربي',
+      centerSharePercentage: g.centerSharePercentage ?? 50,
+      splitMode: g.splitMode || 'equal',
+      trainerSplitPercentages: g.trainerSplitPercentages || {}
     });
     setIsEditModalOpen(true);
   };
@@ -1795,7 +1910,13 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                         trainerIds: nextIds,
                         trainerId: nextIds.find(Boolean) || ''
                       }),
-                    'amber'
+                    'amber',
+                    {
+                      centerSharePercentage: formData.centerSharePercentage,
+                      splitMode: formData.splitMode,
+                      trainerSplitPercentages: formData.trainerSplitPercentages,
+                      onChangeSplit: (updates) => setFormData((prev: any) => ({ ...prev, ...updates }))
+                    }
                   )}
 
                   <div>
@@ -2173,7 +2294,13 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                         trainerIds: nextIds,
                         trainerId: nextIds.find(Boolean) || ''
                       }),
-                    'blue'
+                    'blue',
+                    {
+                      centerSharePercentage: formData.centerSharePercentage,
+                      splitMode: formData.splitMode,
+                      trainerSplitPercentages: formData.trainerSplitPercentages,
+                      onChangeSplit: (updates) => setFormData((prev: any) => ({ ...prev, ...updates }))
+                    }
                   )}
 
                   <div>
@@ -2740,13 +2867,12 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                       <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-400 font-mono text-[11px] font-bold flex items-center justify-center border border-slate-200 dark:border-transparent shrink-0">
                         {idx + 1}
                       </span>
-                      {t.photoUrl ? (
-                        <img src={t.photoUrl} alt={t.fullName} className="w-9 h-9 rounded-full object-cover border border-amber-500/50 shrink-0" />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-slate-700 text-amber-800 dark:text-amber-400 font-bold text-xs flex items-center justify-center border border-amber-200 dark:border-transparent shrink-0">
-                          {t.fullName?.charAt(0) || '?'}
-                        </div>
-                      )}
+                      <div className="relative w-9 h-9 rounded-full bg-amber-100 dark:bg-slate-700 text-amber-800 dark:text-amber-400 font-bold text-xs flex items-center justify-center border border-amber-200 dark:border-amber-500/40 overflow-hidden shrink-0">
+                        <span>{t.fullName?.charAt(0) || '?'}</span>
+                        {getResolvedTraineePhoto(t) && (
+                          <img src={getResolvedTraineePhoto(t)} alt={t.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
+                        )}
+                      </div>
                       <div>
                         <h4 className="font-black text-xs text-slate-900 dark:text-slate-100">{t.fullName}</h4>
                         <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">

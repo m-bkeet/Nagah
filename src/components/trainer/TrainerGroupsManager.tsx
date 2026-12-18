@@ -18,15 +18,18 @@ import {
   UserPlus,
   DollarSign
 } from 'lucide-react';
-import { Trainer, Group, Course, Trainee } from '../../types';
+import { Trainer, Group, Course, Trainee, Payment } from '../../types';
 import { formatTimeAMPM } from '../../utils/timeFormat';
 import { TrainerAddStudentModal } from './TrainerAddStudentModal';
+import { getTraineeMonthlyLedger, formatShortArabicMonthName } from '../../utils/paymentUtils';
 
 interface TrainerGroupsManagerProps {
   trainer: Trainer;
   groups: Group[];
   courses: Course[];
   trainees: Trainee[];
+  payments?: Payment[];
+  collectorMode?: boolean;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onRefreshData: () => void;
   onOpenStudentProfile?: (trainee: Trainee) => void;
@@ -53,6 +56,8 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
   groups,
   courses,
   trainees,
+  payments = [],
+  collectorMode = false,
   onShowToast,
   onRefreshData,
   onOpenStudentProfile,
@@ -60,16 +65,18 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
   onCollectSubscription
 }) => {
   const [isLocalAddStudentOpen, setIsLocalAddStudentOpen] = useState(false);
-  // Filter trainer groups (supports primary trainerId and co-trainers via trainerIds)
+  // Filter trainer groups (collectorMode shows all branch-scoped groups)
   const trainerGroups = useMemo(
     () =>
-      groups.filter(
-        g =>
-          g.trainerId === trainer.id ||
-          (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)) ||
-          courses.some(c => c.id === g.courseId && c.trainerId === trainer.id)
-      ),
-    [groups, trainer.id, courses]
+      collectorMode
+        ? groups
+        : groups.filter(
+            g =>
+              g.trainerId === trainer.id ||
+              (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)) ||
+              courses.some(c => c.id === g.courseId && c.trainerId === trainer.id)
+          ),
+    [groups, trainer.id, courses, collectorMode]
   );
 
   const [selectedGroupId, setSelectedGroupId] = useState<string>(trainerGroups[0]?.id || groups[0]?.id || '');
@@ -217,9 +224,13 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-base font-black text-slate-900 dark:text-white">إدارة المجموعات المخصصة والطلاب</h2>
+            <h2 className="text-base font-black text-slate-900 dark:text-white">
+              {collectorMode ? 'كشوف المجموعات والتحصيل المالي' : 'إدارة المجموعات المخصصة والطلاب'}
+            </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              عرض مجموعاتك التدريبية، تعديل القاعة والواتساب، ونقل الطلاب بين المجموعات المتاحة للدورة.
+              {collectorMode
+                ? 'استعراض طلاب المجموعات ضمن نطاقك ومتابعة الأشهر المتأخرة والتحصيل الفوري.'
+                : 'عرض مجموعاتك التدريبية، تعديل القاعة والواتساب، ونقل الطلاب بين المجموعات المتاحة للدورة.'}
             </p>
           </div>
         </div>
@@ -300,33 +311,35 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
-                    {g.whatsappGroupLink ? (
-                      <a
-                        href={g.whatsappGroupLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline flex items-center gap-1"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>جروب الواتساب</span>
-                      </a>
-                    ) : (
-                      <span className="text-slate-400 dark:text-slate-500">لا يوجد رابط واتساب</span>
-                    )}
+                  {!collectorMode && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                      {g.whatsappGroupLink ? (
+                        <a
+                          href={g.whatsappGroupLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline flex items-center gap-1"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>جروب الواتساب</span>
+                        </a>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">لا يوجد رابط واتساب</span>
+                      )}
 
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenEditGroup(g);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="w-3 h-3 text-amber-500 dark:text-amber-300" />
-                      <span>تعديل</span>
-                    </button>
-                  </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenEditGroup(g);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3 text-amber-500 dark:text-amber-300" />
+                        <span>تعديل</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -362,45 +375,49 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
-                  <button
-                    onClick={() => {
-                      if (onOpenAddStudent) {
-                        onOpenAddStudent(activeGroup.id);
-                      } else {
-                        setIsLocalAddStudentOpen(true);
-                      }
-                    }}
-                    className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1 transition-all cursor-pointer shadow-sm"
-                    title="إضافة طالب جديد وتوليد كود رسمي له داخل هذه المجموعة"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>+ إضافة طالب</span>
-                  </button>
-                  <button
-                    onClick={handleSendGroupWhatsAppSummary}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shadow-xs"
-                    title="إرسال ملخص المجموعة على واتساب"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>تقرير واتساب</span>
-                  </button>
-                  <button
-                    onClick={() => handleOpenEditGroup(activeGroup)}
-                    className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-600/30 hover:bg-indigo-100 dark:hover:bg-indigo-600 text-indigo-700 dark:text-indigo-200 hover:text-indigo-900 dark:hover:text-white rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-500/40 flex items-center gap-1 transition-all cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>تعديل القاعة</span>
-                  </button>
-                  {isLocalAddStudentOpen && (
-                    <TrainerAddStudentModal
-                      isOpen={isLocalAddStudentOpen}
-                      onClose={() => setIsLocalAddStudentOpen(false)}
-                      trainer={trainer}
-                      groups={trainerGroups}
-                      defaultGroupId={activeGroup?.id}
-                      onStudentAdded={() => onRefreshData()}
-                      onShowToast={onShowToast}
-                    />
+                  {!collectorMode && (
+                    <>
+                      <button
+                        onClick={() => {
+                          if (onOpenAddStudent) {
+                            onOpenAddStudent(activeGroup.id);
+                          } else {
+                            setIsLocalAddStudentOpen(true);
+                          }
+                        }}
+                        className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                        title="إضافة طالب جديد وتوليد كود رسمي له داخل هذه المجموعة"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>+ إضافة طالب</span>
+                      </button>
+                      <button
+                        onClick={handleSendGroupWhatsAppSummary}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                        title="إرسال ملخص المجموعة على واتساب"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>تقرير واتساب</span>
+                      </button>
+                      <button
+                        onClick={() => handleOpenEditGroup(activeGroup)}
+                        className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-600/30 hover:bg-indigo-100 dark:hover:bg-indigo-600 text-indigo-700 dark:text-indigo-200 hover:text-indigo-900 dark:hover:text-white rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-500/40 flex items-center gap-1 transition-all cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>تعديل القاعة</span>
+                      </button>
+                      {isLocalAddStudentOpen && (
+                        <TrainerAddStudentModal
+                          isOpen={isLocalAddStudentOpen}
+                          onClose={() => setIsLocalAddStudentOpen(false)}
+                          trainer={trainer}
+                          groups={trainerGroups}
+                          defaultGroupId={activeGroup?.id}
+                          onStudentAdded={() => onRefreshData()}
+                          onShowToast={onShowToast}
+                        />
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -413,7 +430,11 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {filteredTrainees.map(st => (
+                  {filteredTrainees.map(st => {
+                    const ledger = getTraineeMonthlyLedger(st, { courses, groups, payments });
+                    const unpaidShort = ledger.arrearsMonthKeys.map(formatShortArabicMonthName).join(' + ');
+
+                    return (
                     <div
                       key={st.id}
                       className="bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all shadow-xs"
@@ -423,11 +444,24 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                           {st.fullName?.slice(0, 1)}
                         </div>
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100">{st.fullName}</h4>
                             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold">
                               {st.code}
                             </span>
+                            {ledger.isExempt ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300">
+                                معفى 🎓
+                              </span>
+                            ) : ledger.totalArrears > 0 ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                                متأخر ({unpaidShort}) — {ledger.totalArrears} ج.م ⚠️
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                                مسدد حتى {ledger.nextPaymentDueDate || '-'} ✅
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                             {st.phone && <span>الهاتف: <span className="font-mono text-slate-700 dark:text-slate-200">{st.phone}</span></span>}
@@ -449,7 +483,7 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                             <span>تحصيل 💰</span>
                           </button>
                         )}
-                        {onOpenStudentProfile && (
+                        {!collectorMode && onOpenStudentProfile && (
                           <button
                             type="button"
                             onClick={() => onOpenStudentProfile(st)}
@@ -460,20 +494,23 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                             <span>ملف الطالب</span>
                           </button>
                         )}
-                        <button
-                          onClick={() => {
-                            setTransferringStudent(st);
-                            setTargetGroupId(availableTargetGroups[0]?.id || '');
-                          }}
-                          className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-500 text-amber-700 dark:text-amber-200 hover:text-white dark:hover:text-slate-950 text-xs font-bold border border-amber-200 dark:border-amber-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                          title="نقل أو تبديل الطالب إلى مجموعة أخرى نفس الدورة"
-                        >
-                          <ArrowRightLeft className="w-3.5 h-3.5" />
-                          <span>نقل إلى مجموعة أخرى</span>
-                        </button>
+                        {!collectorMode && (
+                          <button
+                            onClick={() => {
+                              setTransferringStudent(st);
+                              setTargetGroupId(availableTargetGroups[0]?.id || '');
+                            }}
+                            className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-500 text-amber-700 dark:text-amber-200 hover:text-white dark:hover:text-slate-950 text-xs font-bold border border-amber-200 dark:border-amber-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            title="نقل أو تبديل الطالب إلى مجموعة أخرى نفس الدورة"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                            <span>نقل إلى مجموعة أخرى</span>
+                          </button>
+                        )}
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>

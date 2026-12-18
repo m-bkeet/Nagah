@@ -32,6 +32,7 @@ import QRCode from 'qrcode';
 import { useCenter } from '../context/CenterContext';
 import { OfficialSealBadge } from './OfficialSealBadge';
 import { getPublicBaseUrl } from '../utils/urlHelper';
+import { getResolvedTraineePhoto } from '../utils/centerLogo';
 import confetti from 'canvas-confetti';
 import { audioService } from '../services/audioService';
 import { SessionCelebrationOverlay } from './SessionCelebrationOverlay';
@@ -253,8 +254,8 @@ export const AttendanceSheetReport: React.FC<AttendanceSheetReportProps> = ({ da
       `طالب (${t.code || idx + 1})`
     ).trim();
 
-    const resolvedCode = t.code || matchedCenterTrainee?.code || `م${idx + 1}`;
-    const resolvedPhoto = t.photoUrl || matchedCenterTrainee?.photoUrl || '';
+    const resolvedCode = matchedCenterTrainee?.code || t.code || `م${idx + 1}`;
+    const resolvedPhoto = getResolvedTraineePhoto(matchedCenterTrainee) || getResolvedTraineePhoto(t) || '';
     const resolvedPhone = t.phone || t.parentPhone || matchedCenterTrainee?.phone || matchedCenterTrainee?.parentPhone || '';
 
     const notesText = t.notes || '';

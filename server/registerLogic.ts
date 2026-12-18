@@ -333,8 +333,9 @@ export async function handlePublicRegister(req: Request, res: Response) {
       totalPoints: 0,
       points: 0,
       photoUrl: data.photoUrl || '',
-      notes: `[طالب حقيقي - تسجيل ذاتي عبر الرابط الخارجي] - الصف: (${grade}) - المسار: (${track})`
-    };
+      referralSource: data.source ? String(data.source).trim().slice(0, 60) : undefined,
+      notes: `[طالب حقيقي - تسجيل ذاتي عبر الرابط الخارجي${data.source ? ` | المصدر: ${String(data.source).trim().slice(0, 40)}` : ''}] - الصف: (${grade}) - المسار: (${track})`
+    } as any;
 
     await TraineeRepo.create(newTrainee.id, newTrainee);
 

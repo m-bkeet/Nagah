@@ -16,24 +16,91 @@ const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const STORAGE_TOKEN_KEY = 'nagah_google_drive_token';
 const STORAGE_USER_KEY = 'nagah_google_drive_user';
 
+export type DetectedDriveGradeKey =
+  | 'grade4'
+  | 'grade5'
+  | 'grade6'
+  | 'prep1'
+  | 'prep2'
+  | 'prep3'
+  | 'sec1'
+  | 'sec2'
+  | 'general';
+
+export interface DriveLibraryFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  createdTime?: string;
+  webViewLink?: string;
+  thumbnailLink?: string;
+  detectedGradeKey?: DetectedDriveGradeKey;
+  detectedGradeLabelAr?: string;
+}
+
+export function classifyDriveCurriculumFile(fileName: string): {
+  detectedGradeKey: DetectedDriveGradeKey;
+  detectedGradeLabelAr: string;
+} {
+  const s = String(fileName || '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه');
+
+  if (/(sec\s*2|s2|ثاني\s*ثانوي|تاني\s*ثانوي|ثانيه\s*ثانوي|بكالوريا|بكلوريا|البرمجه\s*والذكاء)/.test(s)) {
+    return { detectedGradeKey: 'sec2', detectedGradeLabelAr: 'تانية ثانوي بكالوريا (Sec 2)' };
+  }
+  if (/(sec\s*1|s1|اول\s*ثانوي|اولي\s*ثانوي)/.test(s)) {
+    return { detectedGradeKey: 'sec1', detectedGradeLabelAr: 'أولى ثانوي (Sec 1)' };
+  }
+  if (/(prep\s*3|p3|ثالث\s*اعدادي|ثالثه\s*اعدادي|تالته\s*اعدادي|3\s*اعدادي|python.*ai|computational\s*thinking)/.test(s)) {
+    return { detectedGradeKey: 'prep3', detectedGradeLabelAr: 'تالتة إعدادي (Prep 3)' };
+  }
+  if (/(prep\s*2|p2|ثاني\s*اعدادي|ثانيه\s*اعدادي|تاني\s*اعدادي|2\s*اعدادي)/.test(s)) {
+    return { detectedGradeKey: 'prep2', detectedGradeLabelAr: 'تانية إعدادي (Prep 2)' };
+  }
+  if (/(prep\s*1|first\s*prep|p1|اول\s*اعدادي|اولي\s*اعدادي|1\s*اعدادي)/.test(s)) {
+    return { detectedGradeKey: 'prep1', detectedGradeLabelAr: 'أولى إعدادي (Prep 1)' };
+  }
+  if (/(grade\s*6|prim\s*6|ict\s*6|p6|السادس|سادسه|ساته|6\s*ابتدائي)/.test(s)) {
+    return { detectedGradeKey: 'grade6', detectedGradeLabelAr: 'الصف السادس الابتدائي' };
+  }
+  if (/(grade\s*5|prim\s*5|ict\s*5|p5|الخامس|خامسه|5\s*ابتدائي)/.test(s)) {
+    return { detectedGradeKey: 'grade5', detectedGradeLabelAr: 'الصف الخامس الابتدائي' };
+  }
+  if (/(grade\s*4|prim\s*4|ict\s*4|p4|الرابع|رابعه|4\s*ابتدائي)/.test(s)) {
+    return { detectedGradeKey: 'grade4', detectedGradeLabelAr: 'الصف الرابع الابتدائي' };
+  }
+  return { detectedGradeKey: 'general', detectedGradeLabelAr: 'ملف عام' };
+}
+
 export class GoogleDriveService {
   private static cachedAccessToken: string | null = null;
+  private static tokenExpiresAt: number = 0;
   private static studentPhotosFolderId: string | null = null;
   private static curriculumFolderId: string | null = null;
 
   // Check if user is currently connected to Google Drive
   static getStoredToken(): string | null {
-    if (this.cachedAccessToken) return this.cachedAccessToken;
-    const item = localStorage.getItem(STORAGE_TOKEN_KEY);
-    if (!item) return null;
+    if (this.cachedAccessToken && (this.tokenExpiresAt === 0 || Date.now() < this.tokenExpiresAt)) {
+      return this.cachedAccessToken;
+    }
     try {
+      const item = sessionStorage.getItem(STORAGE_TOKEN_KEY) || localStorage.getItem(STORAGE_TOKEN_KEY);
+      if (!item) return null;
       const parsed = JSON.parse(item);
       if (Date.now() > parsed.expiresAt) {
+        sessionStorage.removeItem(STORAGE_TOKEN_KEY);
         localStorage.removeItem(STORAGE_TOKEN_KEY);
         this.cachedAccessToken = null;
+        this.tokenExpiresAt = 0;
         return null;
       }
       this.cachedAccessToken = parsed.token;
+      this.tokenExpiresAt = Number(parsed.expiresAt) || 0;
       return parsed.token;
     } catch {
       return null;
@@ -41,9 +108,9 @@ export class GoogleDriveService {
   }
 
   static getConnectedUser(): { email?: string; name?: string; picture?: string } | null {
-    const item = localStorage.getItem(STORAGE_USER_KEY);
-    if (!item) return null;
     try {
+      const item = sessionStorage.getItem(STORAGE_USER_KEY) || localStorage.getItem(STORAGE_USER_KEY);
+      if (!item) return null;
       return JSON.parse(item);
     } catch {
       return null;
@@ -51,15 +118,23 @@ export class GoogleDriveService {
   }
 
   static saveToken(token: string, expiresInSeconds: number = 3600) {
+    const expiresAt = Date.now() + Math.max(60, expiresInSeconds - 60) * 1000;
     this.cachedAccessToken = token;
-    const expiresAt = Date.now() + (expiresInSeconds - 60) * 1000;
-    localStorage.setItem(STORAGE_TOKEN_KEY, JSON.stringify({ token, expiresAt }));
+    this.tokenExpiresAt = expiresAt;
+    try {
+      sessionStorage.setItem(STORAGE_TOKEN_KEY, JSON.stringify({ token, expiresAt }));
+    } catch {}
   }
 
   static disconnect() {
     this.cachedAccessToken = null;
-    localStorage.removeItem(STORAGE_TOKEN_KEY);
-    localStorage.removeItem(STORAGE_USER_KEY);
+    this.tokenExpiresAt = 0;
+    try {
+      sessionStorage.removeItem(STORAGE_TOKEN_KEY);
+      sessionStorage.removeItem(STORAGE_USER_KEY);
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_USER_KEY);
+    } catch {}
   }
 
   // Request OAuth access token using Google Identity Services (GIS) or Firebase Auth Provider
@@ -69,14 +144,20 @@ export class GoogleDriveService {
       return existingToken;
     }
 
+    const requiredScopes = [
+      'https://www.googleapis.com/auth/drive.file',
+      'https://www.googleapis.com/auth/drive.readonly',
+      'https://www.googleapis.com/auth/userinfo.email',
+      'https://www.googleapis.com/auth/userinfo.profile'
+    ];
+
     // 1. Try Firebase Auth Google Provider first if available
     try {
       if (auth) {
         const provider = new GoogleAuthProvider();
-        provider.addScope('https://www.googleapis.com/auth/drive.file');
-        provider.addScope('https://www.googleapis.com/auth/userinfo.email');
-        provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
-        
+        requiredScopes.forEach(s => provider.addScope(s));
+        provider.setCustomParameters({ prompt: forceInteractive ? 'consent' : 'select_account' });
+
         const result = await signInWithPopup(auth, provider);
         const credential = GoogleAuthProvider.credentialFromResult(result);
         const token = credential?.accessToken;
@@ -84,11 +165,13 @@ export class GoogleDriveService {
         if (token) {
           this.saveToken(token, 3600);
           if (result.user) {
-            localStorage.setItem(STORAGE_USER_KEY, JSON.stringify({
-              email: result.user.email || '',
-              name: result.user.displayName || 'مدير النظام',
-              picture: result.user.photoURL || ''
-            }));
+            try {
+              sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify({
+                email: result.user.email || '',
+                name: result.user.displayName || 'مدير النظام',
+                picture: result.user.photoURL || ''
+              }));
+            } catch {}
           }
           return token;
         }
@@ -103,7 +186,7 @@ export class GoogleDriveService {
         try {
           const client = window.google.accounts.oauth2.initTokenClient({
             client_id: '303545128372-rca45auh51sii7416n6e44ckdj5hme2o.apps.googleusercontent.com',
-            scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile',
+            scope: requiredScopes.join(' '),
             callback: async (tokenResponse: any) => {
               if (tokenResponse.error) {
                 reject(new Error(`فشل الاتصال بـ Google Drive: ${tokenResponse.error}`));
@@ -117,7 +200,7 @@ export class GoogleDriveService {
                   });
                   if (uRes.ok) {
                     const uData = await uRes.json();
-                    localStorage.setItem(STORAGE_USER_KEY, JSON.stringify({
+                    sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify({
                       email: uData.email,
                       name: uData.name,
                       picture: uData.picture
@@ -133,7 +216,7 @@ export class GoogleDriveService {
             }
           });
 
-          client.requestAccessToken();
+          client.requestAccessToken({ prompt: forceInteractive ? 'consent' : '' });
         } catch (err: any) {
           reject(new Error(`تعذر بدء جلسة Google Drive: ${err?.message || err}`));
         }
@@ -141,6 +224,124 @@ export class GoogleDriveService {
         reject(new Error('خدمة Google Identity Services غير محملة في المتصفح'));
       }
     });
+  }
+
+  // Search PDF / Google Docs / Slides curriculum books in user's Google Drive (drive.readonly)
+  static async searchDrivePdfFiles(searchQuery: string = '', tokenOverride?: string): Promise<DriveLibraryFile[]> {
+    let token = tokenOverride || this.getStoredToken();
+    if (!token) {
+      token = await this.requestAccessToken(false);
+    }
+
+    const sanitizedTerm = searchQuery.trim().replace(/'/g, "\\'");
+    const mimeClause = `(mimeType = 'application/pdf' or mimeType = 'application/vnd.google-apps.document' or mimeType = 'application/vnd.google-apps.presentation')`;
+    const nameClause = sanitizedTerm ? ` and name contains '${sanitizedTerm}'` : '';
+    const query = `${mimeClause}${nameClause} and trashed = false`;
+    const url = `${DRIVE_FILES_URL}?q=${encodeURIComponent(query)}&orderBy=modifiedTime desc&pageSize=40&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,thumbnailLink)`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      this.disconnect();
+      throw new Error('انتهت صلاحية جلسة Google Drive أو يلزم منح صلاحية القراءة (drive.readonly). يرجى إعادة تسجيل الدخول.');
+    }
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`تعذر جلب ملفات Google Drive: ${errTxt || res.statusText}`);
+    }
+
+    const data = await res.json();
+    const rawFiles: DriveLibraryFile[] = Array.isArray(data.files) ? data.files : [];
+    return rawFiles.map((f) => ({
+      ...f,
+      ...classifyDriveCurriculumFile(f.name)
+    }));
+  }
+
+  // Scan up to 100 Drive PDFs/Docs/Slides and classify them across Grade 4, 5, 6, Prep 1, Prep 3, Sec 2
+  static async scanCurriculumLibraryFiles(tokenOverride?: string): Promise<DriveLibraryFile[]> {
+    let token = tokenOverride || this.getStoredToken();
+    if (!token) {
+      token = await this.requestAccessToken(false);
+    }
+
+    const mimeClause = `(mimeType = 'application/pdf' or mimeType = 'application/vnd.google-apps.document' or mimeType = 'application/vnd.google-apps.presentation')`;
+    const query = `${mimeClause} and trashed = false`;
+    const url = `${DRIVE_FILES_URL}?q=${encodeURIComponent(query)}&orderBy=modifiedTime desc&pageSize=100&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,thumbnailLink)`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      this.disconnect();
+      throw new Error('انتهت صلاحية جلسة Google Drive أو يلزم منح صلاحية القراءة (drive.readonly). يرجى إعادة تسجيل الدخول.');
+    }
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`تعذر مسح ملفات المناهج في Google Drive: ${errTxt || res.statusText}`);
+    }
+
+    const data = await res.json();
+    const rawFiles: DriveLibraryFile[] = Array.isArray(data.files) ? data.files : [];
+    const orderWeight: Record<DetectedDriveGradeKey, number> = {
+      grade4: 1,
+      grade5: 2,
+      grade6: 3,
+      prep1: 4,
+      prep2: 5,
+      prep3: 6,
+      sec1: 7,
+      sec2: 8,
+      general: 99
+    };
+
+    return rawFiles
+      .map((f) => ({
+        ...f,
+        ...classifyDriveCurriculumFile(f.name)
+      }))
+      .sort((a, b) => {
+        const wa = orderWeight[a.detectedGradeKey || 'general'];
+        const wb = orderWeight[b.detectedGradeKey || 'general'];
+        return wa - wb;
+      });
+  }
+
+  // Download PDF bytes from Google Drive (supports native PDF and Google Docs/Slides export)
+  static async downloadDriveFileArrayBuffer(
+    fileId: string,
+    mimeType: string = 'application/pdf',
+    tokenOverride?: string
+  ): Promise<ArrayBuffer> {
+    let token = tokenOverride || this.getStoredToken();
+    if (!token) {
+      token = await this.requestAccessToken(false);
+    }
+
+    const isGoogleWorkspaceDoc =
+      mimeType === 'application/vnd.google-apps.document' ||
+      mimeType === 'application/vnd.google-apps.presentation';
+
+    const url = isGoogleWorkspaceDoc
+      ? `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}/export?mimeType=application/pdf`
+      : `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      this.disconnect();
+      throw new Error('انتهت صلاحية جلسة Google Drive. يرجى إعادة ربط الحساب.');
+    }
+    if (!res.ok) {
+      throw new Error(`تعذر تنزيل الملف من Google Drive (رمز ${res.status})`);
+    }
+
+    return await res.arrayBuffer();
   }
 
   // Find or create dedicated folder for Student Photos

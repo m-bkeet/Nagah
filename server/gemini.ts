@@ -1078,6 +1078,7 @@ export interface OpenAnswerEvalItem {
   questionType: string;
   questionText: string;
   modelAnswer: string;
+  keywords?: string[];
   studentAnswer: string;
   maxMarks: number;
 }
@@ -1090,19 +1091,72 @@ export interface OpenAnswerEvalResult {
 }
 
 // Smart semantic batch evaluator for open/essay ("Answer") and "Complete" questions
+// Evaluates strictly by presence of core Answer Keys (keywords) & meaning —
+// NEVER penalizing English sentence phrasing, grammar, or spelling style.
 export async function evaluateOpenExamAnswersWithAI(
   items: OpenAnswerEvalItem[]
 ): Promise<Record<string, OpenAnswerEvalResult>> {
   const results: Record<string, OpenAnswerEvalResult> = {};
   if (!items || items.length === 0) return results;
 
-  // Deterministic keyword/phrase baseline first
-  const tokenize = (s: string) =>
-    s
+  const stopWords = new Set([
+    'the', 'and', 'for', 'are', 'is', 'in', 'on', 'to', 'of', 'a', 'an', 'it', 'its',
+    'by', 'with', 'that', 'this', 'from', 'or', 'as', 'be', 'can', 'will', 'not',
+    'من', 'في', 'على', 'عن', 'إلى', 'أو', 'او', 'ان', 'أن', 'ما', 'هو', 'هي'
+  ]);
+
+  const normalizeText = (s: string) =>
+    String(s || '')
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/['"`]/g, '')
+      .replace(/[^\p{L}\p{N}<>\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const tokenize = (s: string) =>
+    normalizeText(s)
       .split(/\s+/)
-      .filter(w => w.length >= 2 && !['the', 'and', 'for', 'are', 'is', 'in', 'on', 'to', 'of', 'a', 'an', 'من', 'في', 'على', 'عن', 'إلى', 'أو'].includes(w));
+      .filter(w => w.length >= 2 && !stopWords.has(w));
+
+  const matchKeywordSpec = (studentRaw: string, keywordSpec: string): boolean => {
+    const normStu = normalizeText(studentRaw);
+    const compactStu = normStu.replace(/\s+/g, '');
+    if (!normStu) return false;
+
+    const variants = String(keywordSpec || '')
+      .split('/')
+      .map(v => v.trim())
+      .filter(Boolean);
+
+    for (const variant of variants) {
+      const normVar = normalizeText(variant);
+      const compactVar = normVar.replace(/\s+/g, '');
+      if (!normVar) continue;
+      if (normStu.includes(normVar) || (compactVar.length >= 2 && compactStu.includes(compactVar))) {
+        return true;
+      }
+      const varWords = normVar.split(/\s+/).filter(w => w.length >= 2 && !stopWords.has(w));
+      const stuWords = normStu.split(/\s+/);
+      if (varWords.length > 1) {
+        const stuSet = new Set(stuWords);
+        const allOk = varWords.every(w =>
+          stuSet.has(w) ||
+          normStu.includes(w) ||
+          (w.length >= 4 && stuWords.some(sw => sw.startsWith(w.slice(0, 4)) || w.startsWith(sw.slice(0, 4))))
+        );
+        if (allOk) return true;
+      } else if (varWords.length === 1 && varWords[0].length >= 4) {
+        const w = varWords[0];
+        if (stuWords.some(sw => sw.startsWith(w) || (w.startsWith(sw) && sw.length >= w.length - 1))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   for (const item of items) {
     const stu = (item.studentAnswer || '').trim();
@@ -1111,25 +1165,77 @@ export async function evaluateOpenExamAnswersWithAI(
       results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
       continue;
     }
-    const alternatives = mod.split(/\s*[|/]\s*/).filter(Boolean);
-    const normStu = stu.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+    const alternatives = mod.split(/\s*\|\s*/).filter(Boolean);
+    const normStuCompact = normalizeText(stu).replace(/\s+/g, '');
     const exactAlt = alternatives.some(alt => {
-      const normAlt = alt.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-      return normAlt.length > 0 && (normStu === normAlt || normStu.includes(normAlt) || (normStu.length >= 3 && normAlt.includes(normStu)));
+      const normAltCompact = normalizeText(alt).replace(/\s+/g, '');
+      return (
+        normAltCompact.length > 0 &&
+        (normStuCompact === normAltCompact ||
+          normStuCompact.includes(normAltCompact) ||
+          (normStuCompact.length >= 3 && normAltCompact.includes(normStuCompact) && normStuCompact.length >= normAltCompact.length * 0.6))
+      );
     });
     if (exactAlt) {
-      results[item.questionId] = { questionId: item.questionId, isCorrect: true, marksEarned: item.maxMarks };
+      results[item.questionId] = {
+        questionId: item.questionId,
+        isCorrect: true,
+        marksEarned: item.maxMarks,
+        feedback: 'إجابة صحيحة ومطابقة للكلمات المفتاحية (Answer Keys) ✅'
+      };
       continue;
     }
-    const modTokens = tokenize(mod);
+
+    // Check explicit Answer Keys (keywords) first — ignores grammar/phrasing completely!
+    const kwList = Array.isArray(item.keywords) && item.keywords.length > 0
+      ? item.keywords.map(k => String(k).trim()).filter(Boolean)
+      : [];
+
+    if (kwList.length > 0) {
+      const matched = kwList.filter(kw => matchKeywordSpec(stu, kw));
+      const missing = kwList.filter(kw => !matched.includes(kw));
+      const kwRatio = matched.length / kwList.length;
+
+      if (kwRatio >= 0.6 || (kwList.length >= 4 && matched.length >= 3)) {
+        results[item.questionId] = {
+          questionId: item.questionId,
+          isCorrect: true,
+          marksEarned: item.maxMarks,
+          feedback: `تم اعتماد الإجابة بوجود الكلمات المفتاحية (${matched.length}/${kwList.length}) بغض النظر عن صياغة الجملة ✅`
+        };
+        continue;
+      }
+
+      if (kwRatio >= 0.34 && matched.length >= 1) {
+        results[item.questionId] = {
+          questionId: item.questionId,
+          isCorrect: false,
+          marksEarned: Math.max(1, Math.round(item.maxMarks * kwRatio)),
+          feedback: `تطابق جزئي مع Answer Keys: ذكرت (${matched.join(', ')}) — ينقص (${missing.join(', ')})`
+        };
+        continue;
+      }
+    }
+
+    const modTokens = tokenize(mod.split('|')[0] || mod);
     const stuTokens = new Set(tokenize(stu));
     if (modTokens.length > 0) {
       const matched = modTokens.filter(t => stuTokens.has(t)).length;
       const ratio = matched / modTokens.length;
-      if (ratio >= 0.65) {
-        results[item.questionId] = { questionId: item.questionId, isCorrect: true, marksEarned: item.maxMarks };
-      } else if (ratio >= 0.35 && item.questionType === 'short_answer') {
-        results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: Math.round(item.maxMarks * 0.5) };
+      if (ratio >= 0.6) {
+        results[item.questionId] = {
+          questionId: item.questionId,
+          isCorrect: true,
+          marksEarned: item.maxMarks,
+          feedback: 'إجابة صحيحة وفق المفاهيم الأساسية (Answer Keys) ✅'
+        };
+      } else if (ratio >= 0.34 && item.questionType === 'short_answer') {
+        results[item.questionId] = {
+          questionId: item.questionId,
+          isCorrect: false,
+          marksEarned: Math.max(1, Math.round(item.maxMarks * 0.5))
+        };
       } else {
         results[item.questionId] = { questionId: item.questionId, isCorrect: false, marksEarned: 0 };
       }
@@ -1138,7 +1244,7 @@ export async function evaluateOpenExamAnswersWithAI(
     }
   }
 
-  // Try semantic grading via Gemini when API key is configured for non-exact answers
+  // Try semantic grading via Gemini ONLY for remaining partial/unmatched non-empty answers
   const pendingForAI = items.filter(it => it.studentAnswer.trim().length > 0 && results[it.questionId]?.marksEarned < it.maxMarks);
   if (pendingForAI.length > 0 && process.env.GEMINI_API_KEY) {
     try {
@@ -1148,7 +1254,9 @@ export async function evaluateOpenExamAnswersWithAI(
             role: 'user',
             parts: [
               {
-                text: `Grade these student exam answers fairly based on meaning and correctness against the model answer. Accept minor spelling/grammar variations if the meaning is right.\nItems:\n${JSON.stringify(pendingForAI)}`
+                text: `Grade these student exam answers fairly using ONLY the presence of the required Answer Keys (keywords) and core scientific concept.
+CRITICAL RULE: DO NOT deduct marks for English grammar mistakes, broken sentence structure, short bullet notes, or minor spelling errors! If the student writes the core Answer Keys/concept clearly, award FULL marks (maxMarks).
+Items:\n${JSON.stringify(pendingForAI)}`
               }
             ]
           }
@@ -1177,18 +1285,22 @@ export async function evaluateOpenExamAnswersWithAI(
             const orig = pendingForAI.find(p => p.questionId === item.questionId);
             if (orig) {
               const clamped = Math.max(0, Math.min(orig.maxMarks, Math.round(Number(item.marksEarned) || 0)));
-              results[orig.questionId] = {
-                questionId: orig.questionId,
-                isCorrect: Boolean(item.isCorrect) || clamped >= orig.maxMarks * 0.7,
-                marksEarned: clamped,
-                feedback: item.feedback || ''
-              };
+              // Never downgrade a score already awarded by deterministic Answer Keys!
+              const existingMarks = results[orig.questionId]?.marksEarned || 0;
+              if (clamped >= existingMarks) {
+                results[orig.questionId] = {
+                  questionId: orig.questionId,
+                  isCorrect: Boolean(item.isCorrect) || clamped >= orig.maxMarks * 0.7,
+                  marksEarned: clamped,
+                  feedback: item.feedback || results[orig.questionId]?.feedback || ''
+                };
+              }
             }
           }
         }
       }
     } catch {
-      // Keep baseline scores cleanly
+      // Keep baseline Answer-Key scores cleanly
     }
   }
 
@@ -1301,17 +1413,18 @@ export async function gradeHomeworkOrExamFromImage(params: {
   const targetClean = cleanStr(lessonName);
   const matchedLesson = officialLessons.find(l => {
     const lClean = cleanStr(l.titleAr);
-    if (lClean.includes(targetClean) || targetClean.includes(lClean)) return true;
-    // Check lesson number match (e.g. الدرس 1, الدرس 2, Lesson 1)
-    const lNum = lClean.match(/الدرس\s*(\d+)/);
-    const targetNum = targetClean.match(/الدرس\s*(\d+)/);
+    const lEnClean = cleanStr(l.titleEn);
+    if (lClean.includes(targetClean) || targetClean.includes(lClean) || (lEnClean && (lEnClean.includes(targetClean) || targetClean.includes(lEnClean)))) return true;
+    // Check lesson number match (e.g. الدرس 1, الدرس 1-2, Lesson 1-2)
+    const lNum = lClean.match(/الدرس\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
+    const targetNum = targetClean.match(/الدرس\s*([\d\-]+)/) || targetClean.match(/lesson\s*([\d\-]+)/);
     if (lNum && targetNum && lNum[1] === targetNum[1]) return true;
-    // Check shared keywords
-    const lWords = lClean.split(/\s+/).filter(w => w.length > 3);
+    // Check shared keywords (Arabic or English)
+    const lWords = `${lClean} ${lEnClean}`.split(/\s+/).filter(w => w.length > 3);
     const targetWords = targetClean.split(/\s+/).filter(w => w.length > 3);
     const shared = lWords.filter(w => targetWords.includes(w));
     if (shared.length >= 2) return true;
-    if (l.concepts && l.concepts.some(c => targetClean.includes(cleanStr(c.nameAr).slice(0, 10)))) return true;
+    if (l.concepts && l.concepts.some(c => targetClean.includes(cleanStr(c.nameAr).slice(0, 10)) || targetClean.includes(cleanStr(c.nameEn).slice(0, 10)))) return true;
     return false;
   }) || officialLessons[0];
 
@@ -1319,21 +1432,25 @@ export async function gradeHomeworkOrExamFromImage(params: {
     ? lessonName
     : (matchedLesson?.titleAr || lessonName);
 
-  const lessonConcepts = matchedLesson?.concepts?.map(c => c.nameAr) || [
+  const isLanguagesTrack = detectedCurriculum.gradeKey === 'sec2' || /لغات|languages|baccalaureate/i.test(`${gradeLevel} ${courseName}`);
+  const lessonConcepts = matchedLesson?.concepts?.map(c => isLanguagesTrack ? `${c.nameEn} — (${c.nameAr})` : c.nameAr) || [
     `المفاهيم الأساسية المقررة في درس (${effectiveLessonTitle}) لـ (${gradeLevel})`,
     'التطبيق العملي والخطوات التنفيذية',
     'المصطلحات التقنية والبرمجية المقررة بالمنهج'
   ];
 
-  // Gather all images (single or multiple pages)
-  const imageList: string[] = [];
+  // Gather all images (single or multiple pages) — cap inline Vision batch to 8 clearest pages to keep request fast
+  const rawImageList: string[] = [];
   if (Array.isArray(params.imagesBase64) && params.imagesBase64.length > 0) {
-    imageList.push(...params.imagesBase64);
+    rawImageList.push(...params.imagesBase64);
   } else if (params.imageBase64 && params.imageBase64.length > 20) {
-    imageList.push(params.imageBase64);
+    rawImageList.push(params.imageBase64);
   }
 
-  // Push all image parts with clear page labeling
+  const totalPageCount = rawImageList.length;
+  const imageList = rawImageList.slice(0, 8);
+
+  // Push image parts with clear page labeling
   imageList.forEach((img, idx) => {
     const cleanBase64 = img.replace(/^data:[^;]+;base64,/, '').trim();
     if (cleanBase64.length > 0) {
@@ -1344,7 +1461,7 @@ export async function gradeHomeworkOrExamFromImage(params: {
         }
       });
       parts.push({
-        text: `[صورة الصفحة رقم ${idx + 1} من إجمالي ${imageList.length} صفحات مرفوعة من كشكول/ورقة الطالب]`
+        text: `[صورة الصفحة رقم ${idx + 1} من إجمالي ${totalPageCount} صفحات مرفوعة من كشكول/ورقة الطالب]`
       });
     }
   });
@@ -1353,15 +1470,19 @@ export async function gradeHomeworkOrExamFromImage(params: {
     ? `بيانات الطالب المسجل بالمركز للمطابقة:\n- كود: ${studentCode || 'غير محدد'} | الاسم: ${studentFullName}`
     : '';
 
+  const sec2LanguagesNote = detectedCurriculum.gradeKey === 'sec2'
+    ? `\n- **ملاحظة لغات (٢ بكالوريا ٢٠٢٦/٢٠٢٧)**: المنهج المعتمد لهذا الطالب هو كتاب وزارة التربية والتعليم للغات "Programming and Artificial Intelligence — Part One (pp. 4–101)" (الوحدات: 1. IT & Society / AI, 2. Cybersecurity, 3. Web Applications, 4. Web & Media Design). يكتب الطالب إجاباته ومصطلحاته بالإنجليزية أو بشكل ثنائي اللغة، قيّم بدقة وفق مفاهيم الكتاب (${matchedLesson?.pages || 'pp. 4–101'}).`
+    : '';
+
   const prompt = `أنت مصحح ومُقيّم تعليمي وتربوي ذكي فائق الدقة والإنصاف في "مركز النجاح للتدريب والاستشارات".
 مهمتك فحص وتصحيح صفحات الواجب المدرسي/الكشكول المرفقة للطالب (عدد الصفحات المرفوعة: ${imageList.length})، وقراءة إجابات وملاحظات الطالب.
 
 📋 **بيانات المنهج والطالب المعتمدة**:
 - **المرحلة والصف الدراسي**: ${gradeLevel}
 - **المادة والمنهج المعتمد**: ${courseName} (مطابق لكتاب وزارة التربية والتعليم المصرية 2026/2027)
-- **عنوان الدرس المعتمد**: ${matchedLesson?.titleAr || lessonName}
+- **عنوان الدرس المعتمد**: ${matchedLesson?.titleAr || lessonName}${matchedLesson?.pages ? ` [${matchedLesson.pages}]` : ''}
 - **عناصر ومفاهيم الدرس المقررة رسمياً لهذا الصف**:
-${lessonConcepts.map((c, i) => `  ${i + 1}. ${c}`).join('\n')}
+${lessonConcepts.map((c, i) => `  ${i + 1}. ${c}`).join('\n')}${sec2LanguagesNote}
 ${params.studentNotes ? `- نص أو ملاحظات الطالب المكتوبة: "${params.studentNotes}"` : ''}
 ${traineesListHint}
 
@@ -1397,103 +1518,109 @@ ${traineesListHint}
   if (process.env.GEMINI_API_KEY) {
     try {
       const ai = getAI();
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [
-          {
-            role: 'user',
-            parts
-          }
-        ],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              detectedStudentCode: { type: Type.STRING },
-              detectedStudentName: { type: Type.STRING },
-              detectedTitle: { type: Type.STRING },
-              detectedSubject: { type: Type.STRING },
-              score: { type: Type.NUMBER },
-              maxScore: { type: Type.NUMBER },
-              percentage: { type: Type.NUMBER },
-              rating: { type: Type.STRING, enum: ['ممتاز', 'جيد جداً', 'جيد', 'مقبول', 'يحتاج متابعة'] },
-              status: { type: Type.STRING, enum: ['passed', 'failed'] },
-              suggestedPoints: { type: Type.NUMBER },
-              strengths: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
-              },
-              weaknesses: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
-              },
-              difficultPointsExplained: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
-              },
-              badgeAwarded: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  icon: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  points: { type: Type.NUMBER }
-                }
-              },
-              lessonSummaryEvaluation: {
-                type: Type.OBJECT,
-                properties: {
-                  lessonName: { type: Type.STRING },
-                  conceptUnderstandingScore: { type: Type.NUMBER },
-                  coveredKeyPoints: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
-                  missingOrWeakPoints: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
-                  conceptualFeedback: { type: Type.STRING },
-                  completeness: { type: Type.STRING },
-                  coveredCoreConcepts: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
-                  missingConcepts: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
-                  overallVerdict: { type: Type.STRING }
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Gemini multi-page grading timeout (18s)')), 18000)
+      );
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: [
+            {
+              role: 'user',
+              parts
+            }
+          ],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                detectedStudentCode: { type: Type.STRING },
+                detectedStudentName: { type: Type.STRING },
+                detectedTitle: { type: Type.STRING },
+                detectedSubject: { type: Type.STRING },
+                score: { type: Type.NUMBER },
+                maxScore: { type: Type.NUMBER },
+                percentage: { type: Type.NUMBER },
+                rating: { type: Type.STRING, enum: ['ممتاز', 'جيد جداً', 'جيد', 'مقبول', 'يحتاج متابعة'] },
+                status: { type: Type.STRING, enum: ['passed', 'failed'] },
+                suggestedPoints: { type: Type.NUMBER },
+                strengths: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
                 },
-                required: ['lessonName', 'conceptUnderstandingScore', 'coveredKeyPoints', 'missingOrWeakPoints', 'conceptualFeedback']
-              },
-              mistakes: {
-                type: Type.ARRAY,
-                items: {
+                weaknesses: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
+                },
+                difficultPointsExplained: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
+                },
+                badgeAwarded: {
                   type: Type.OBJECT,
                   properties: {
-                    questionNumber: { type: Type.STRING },
-                    questionSummary: { type: Type.STRING },
-                    studentAnswer: { type: Type.STRING },
-                    correctAnswer: { type: Type.STRING },
-                    isCorrect: { type: Type.BOOLEAN },
-                    scoreAwarded: { type: Type.NUMBER },
-                    maxScore: { type: Type.NUMBER },
-                    explanation: { type: Type.STRING }
+                    title: { type: Type.STRING },
+                    icon: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    points: { type: Type.NUMBER }
+                  }
+                },
+                lessonSummaryEvaluation: {
+                  type: Type.OBJECT,
+                  properties: {
+                    lessonName: { type: Type.STRING },
+                    conceptUnderstandingScore: { type: Type.NUMBER },
+                    coveredKeyPoints: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING }
+                    },
+                    missingOrWeakPoints: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING }
+                    },
+                    conceptualFeedback: { type: Type.STRING },
+                    completeness: { type: Type.STRING },
+                    coveredCoreConcepts: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING }
+                    },
+                    missingConcepts: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING }
+                    },
+                    overallVerdict: { type: Type.STRING }
                   },
-                  required: ['questionNumber', 'questionSummary', 'studentAnswer', 'correctAnswer', 'isCorrect', 'scoreAwarded', 'maxScore', 'explanation']
-                }
+                  required: ['lessonName', 'conceptUnderstandingScore', 'coveredKeyPoints', 'missingOrWeakPoints', 'conceptualFeedback']
+                },
+                mistakes: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      questionNumber: { type: Type.STRING },
+                      questionSummary: { type: Type.STRING },
+                      studentAnswer: { type: Type.STRING },
+                      correctAnswer: { type: Type.STRING },
+                      isCorrect: { type: Type.BOOLEAN },
+                      scoreAwarded: { type: Type.NUMBER },
+                      maxScore: { type: Type.NUMBER },
+                      explanation: { type: Type.STRING }
+                    },
+                    required: ['questionNumber', 'questionSummary', 'studentAnswer', 'correctAnswer', 'isCorrect', 'scoreAwarded', 'maxScore', 'explanation']
+                  }
+                },
+                generalFeedback: { type: Type.STRING },
+                confidence: { type: Type.NUMBER }
               },
-              generalFeedback: { type: Type.STRING },
-              confidence: { type: Type.NUMBER }
-            },
-            required: ['score', 'maxScore', 'percentage', 'rating', 'status', 'suggestedPoints', 'strengths', 'mistakes', 'generalFeedback']
+              required: ['score', 'maxScore', 'percentage', 'rating', 'status', 'suggestedPoints', 'strengths', 'mistakes', 'generalFeedback']
+            }
           }
-        }
-      });
+        }),
+        timeoutPromise
+      ]);
 
-      const responseText = response.text;
+      const responseText = (response as any)?.text;
       if (responseText) {
         const cleanJson = responseText.replace(/```json\s*|\s*```/g, '').trim();
         const parsed = JSON.parse(cleanJson) as AIGradeScanResult;
@@ -1507,7 +1634,7 @@ ${traineesListHint}
   }
 
   // Dynamic, Curriculum-Aligned Intelligent Evaluator (Zero Hardcoding & Strict Grade Accuracy)
-  const pageCount = imageList.length || 1;
+  const pageCount = totalPageCount || imageList.length || 1;
   const notesLen = (params.studentNotes || '').trim().length;
 
   // Compute a deterministic, realistic score based on actual student code, lesson name, page count and notes
@@ -1988,9 +2115,9 @@ ${params.studentNotes ? `- ملاحظات إضافية من الطالب: ${para
   // Dynamic, Curriculum-Aligned fallback for Voice Summaries based on Grade
   const officialGradeLessons = getOfficialLessonsForGrade(gradeHint);
   const matchedVoiceLesson = officialGradeLessons.find(l => {
-    const lTitle = (l.titleAr || '').toLowerCase();
+    const lTitle = `${l.titleAr || ''} ${l.titleEn || ''}`.toLowerCase();
     const tHint = (topicHint || '').toLowerCase();
-    return lTitle.includes(tHint) || tHint.includes(lTitle) || (l.concepts && l.concepts.some(c => tHint.includes((c.nameAr || '').toLowerCase().slice(0, 10))));
+    return lTitle.includes(tHint) || tHint.includes((l.titleAr || '').toLowerCase()) || tHint.includes((l.titleEn || '').toLowerCase()) || (l.concepts && l.concepts.some(c => tHint.includes((c.nameAr || '').toLowerCase().slice(0, 10)) || tHint.includes((c.nameEn || '').toLowerCase().slice(0, 10))));
   }) || officialGradeLessons[0];
 
   const matchedConcepts = matchedVoiceLesson?.concepts?.map(c => c.nameAr) || [
@@ -2594,10 +2721,16 @@ export async function generateTrainerAdvancedExam(params: {
     }
   }
 
+  const officialGradeLessons = getOfficialLessonsForGrade(`${params.grade} ${params.courseName}`);
+  const curriculumContextLines = officialGradeLessons.slice(0, 6).map(l =>
+    `- ${l.titleEn} (${l.pages || 'official'}): ${l.concepts.map(c => c.nameEn).join('; ')}`
+  ).join('\n');
+
   const prompt = `أنت مصمم امتحانات وقياس تقييمي متقدم بالذكاء الاصطناعي في "مركز النجاح للتدريب والاستشارات".
 ${hasUploadedDoc ? `📄 تم إرفاق ملف كتاب مدرسي / ورقة أسئلة / مستند (PDF أو صورة). قم بقراءة وفحص كافة النصوص والفقرات والأسئلة والتمارين الواردة في المستند المرفق بدقة فائقة، وقم بصياغة واستخراج أسئلة الاختبار بناءً على المحتوى الحقيقي في الملف المرفق دون أي اختلاق.` : ''}
 ${pdfExtractedText ? `\n--- نص PDF المستخرج ---\n${pdfExtractedText.slice(0, 18000)}\n--- نهاية النص ---` : ''}
 قم بإنشاء اختبار ذكي متكامل لطلاب ${params.grade} في مادة ${params.courseName} حول الموضوع: "${params.topic}".
+${curriculumContextLines ? `\nمرجع المنهج الوزاري المعتمد 2026/2027 لهذا الصف:\n${curriculumContextLines}\n` : ''}
 الصعوبة: ${params.difficulty}.
 عدد الأسئلة: ${numQuestions}.
 أنواع الأسئلة المطلوبة: ${params.questionTypes.join(', ')}.
@@ -2771,13 +2904,19 @@ export async function generateKahootQuiz(params: GenerateKahootParams) {
 3. استخرج بالضبط ${count} سؤالاً شاملاً يعكس أسئلة وتمارين تقييمات الوزارة المكتوبة في هذه الصفحات بدقة.`
     : '';
 
+  const detectedCurr = detectCurriculum({ grade: `${grade} ${subject} ${topic}`, courseName: subject });
+  const officialLessons = getOfficialLessonsForGrade(detectedCurr.gradeNameAr);
+  const curriculumContext = officialLessons.length > 0
+    ? `\n- المنهج المعتمد (${detectedCurr.gradeNameAr}):\n${officialLessons.slice(0, 6).map(l => `  * ${l.titleEn || l.titleAr}${l.pages ? ` [${l.pages}]` : ''}: ${l.concepts.map(c => c.nameEn).join(', ')}`).join('\n')}${detectedCurr.gradeKey === 'sec2' ? '\n- لغة الأسئلة: الإنجليزية الأكاديمية المطابقة لكتاب الوزارة للغات Programming & AI Part One 2026/2027 مع تفسير موجز ثنائي اللغة في explanation.' : ''}`
+    : '';
+
   const prompt = `أنت خبير تربوي متميز في وضع تقييمات وزارة التربية والتعليم وتصميم مسابقات كاهوت (Kahoot!) التفاعلية الممتعة للطلاب.
 قم بتحليل المستند / التقييم وتوليد حزمة مسابقة كاهوت كاملة تحتوي على بالضبط ${count} سؤالاً:
 - المادة: ${subject}
 - المرحلة الدراسية: ${grade}
 - الموضوع / العنوان: ${topic}
 - المستوى: ${difficulty}
-- عدد الأسئلة المطلوب بالضبط: ${count} سؤالاً (15 سؤال أو حسب المطلوب)
+- عدد الأسئلة المطلوب بالضبط: ${count} سؤالاً (15 سؤال أو حسب المطلوب)${curriculumContext}
 ${pageRangePrompt}
 ${params.specificInstructions ? `\nتعليمات إضافية من المعلم: ${params.specificInstructions}` : ''}
 

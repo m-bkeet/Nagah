@@ -48,7 +48,7 @@ export const GRADE_OPTIONS = [
 ];
 
 export const CoursesView: React.FC = () => {
-  const { branches, activeBranchId, showToast, refreshKey } = useCenter();
+  const { branches, activeBranchId, showToast, refreshKey, trainees: ctxTrainees = [] } = useCenter();
   const [courses, setCourses] = useState<Course[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -225,12 +225,11 @@ export const CoursesView: React.FC = () => {
     }
   };
 
-  // Facebook Marketing & Auto-Reply State
+  // Tracked Campaign Links & Ad Copy State
   const [isFbModalOpen, setIsFbModalOpen] = useState(false);
-  const [fbPageLink, setFbPageLink] = useState('https://facebook.com/NagahTrainingCenter');
+  const [campaignChannel, setCampaignChannel] = useState<'facebook' | 'whatsapp' | 'instagram'>('facebook');
   const [selectedCourseForFb, setSelectedCourseForFb] = useState('');
-  const [fbAutoReplyText, setFbAutoReplyText] = useState('أهلاً بحضرتك! 🌟 نشكر اهتمامك بدورة {course_name}. تم تسجيل طلبك تلقائياً، وسيتواصل معك فريق الاستقبال قريباً أو يمكنك إتمام الحجز عبر رسائل الصفحة.');
-  const [fbAutoCapture, setFbAutoCapture] = useState(true);
+  const [campaignPromoText, setCampaignPromoText] = useState('أهلاً بحضرتك! فتحنا باب الحجز في دورة {course_name} بمركز النجاح للتدريب. يمكنك التسجيل مباشرة واختيار مجموعتك عبر الرابط التالي:');
   const [isPostingToFb, setIsPostingToFb] = useState(false);
 
   // AI Course Curriculum & Syllabus Generator State
@@ -1275,128 +1274,165 @@ export const CoursesView: React.FC = () => {
         </div>
       )}
 
-      {/* Facebook Marketing & Auto-Reply Modal */}
-      {isFbModalOpen && (
+      {/* Tracked Campaign Links & Marketing Modal */}
+      {isFbModalOpen && (() => {
+        const selectedCourseObj = courses.find((c: any) => c.id === selectedCourseForFb);
+        const trackedRegLink = selectedCourseForFb
+          ? `${window.location.origin}/?view=register&course=${encodeURIComponent(selectedCourseForFb)}&source=${encodeURIComponent(campaignChannel)}`
+          : `${window.location.origin}/?view=register&source=${encodeURIComponent(campaignChannel)}`;
+        const resolvedAdText = campaignPromoText
+          .replace('{course_name}', selectedCourseObj?.name || 'الدورة التدريبية')
+          .trim();
+        const enrolledInCourse = selectedCourseForFb
+          ? ctxTrainees.filter((t: any) => t.courseId === selectedCourseForFb || (Array.isArray(t.courseIds) && t.courseIds.includes(selectedCourseForFb))).length
+          : ctxTrainees.length;
+        const fromChannelCount = ctxTrainees.filter((t: any) =>
+          (!selectedCourseForFb || t.courseId === selectedCourseForFb) &&
+          ((t as any).referralSource === campaignChannel || String(t.notes || '').includes(`المصدر: ${campaignChannel}`))
+        ).length;
+
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-slate-900 border border-blue-500/30 rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold">
-                  📘
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-blue-500/30 rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 dark:text-slate-100 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-500/30 flex items-center justify-center text-blue-600 dark:text-blue-400 font-bold">
+                  📢
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-100">النشر والرد الآلي وربط متقدمي فيسبوك</h3>
-                  <p className="text-xs text-slate-400">إدارة الإعلانات، الرد التلقائي على التعليقات، وتسجيل المتقدمين</p>
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">روابط الحملات الإعلانية والتسجيل المتتبع</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">إنشاء رابط تسجيل مباشر للدورة يحسب المتقدمين القادمين من كل قناة تلقائياً</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsFbModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">رابط صفحة فيسبوك أو معرف الحملة الإعلانية</label>
-                <input
-                  type="text"
-                  value={fbPageLink}
-                  onChange={(e) => setFbPageLink(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-blue-500"
-                  placeholder="https://facebook.com/YourPage"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الدورة المستهدفة</label>
+                  <select
+                    value={selectedCourseForFb}
+                    onChange={(e) => setSelectedCourseForFb(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="">-- جميع الدورات --</option>
+                    {courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.feeAmount} ج.م)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">قناة الإعلان (المصدر)</label>
+                  <select
+                    value={campaignChannel}
+                    onChange={(e) => setCampaignChannel(e.target.value as any)}
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="facebook">فيسبوك (Facebook)</option>
+                    <option value="whatsapp">واتساب (WhatsApp)</option>
+                    <option value="instagram">انستجرام (Instagram)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Live Metrics from Real Trainees */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">المسجلون حالياً بالدورة</span>
+                  <span className="text-lg font-black text-slate-900 dark:text-white tabular-nums">{enrolledInCourse} متدرب</span>
+                </div>
+                <div className="bg-blue-50/70 dark:bg-blue-950/30 p-3 rounded-xl border border-blue-200 dark:border-blue-800/50">
+                  <span className="text-[11px] text-blue-700 dark:text-blue-300 block">عبر رابط ({campaignChannel})</span>
+                  <span className="text-lg font-black text-blue-700 dark:text-blue-400 tabular-nums">{fromChannelCount} متدرب</span>
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">اختر الدورة المراد الإعلان عنها</label>
-                <select
-                  value={selectedCourseForFb}
-                  onChange={(e) => setSelectedCourseForFb(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">-- اختر الدورة التدريبية --</option>
-                  {courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.feeAmount} ج.م)
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رابط التسجيل المباشر المتتبع</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={trackedRegLink}
+                    className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-[11px] text-slate-800 dark:text-slate-200 font-mono"
+                    dir="ltr"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(trackedRegLink);
+                      showToast('تم نسخ رابط التسجيل المتتبع بنجاح', 'success');
+                    }}
+                    className="px-3 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white shrink-0 cursor-pointer"
+                  >
+                    نسخ الرابط
+                  </button>
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">رسالة الرد التلقائي على التعليقات/الرسائل</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">نص المنشور / رسالة الواتساب الجاهزة</label>
                 <textarea
                   rows={3}
-                  value={fbAutoReplyText}
-                  onChange={(e) => setFbAutoReplyText(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                  placeholder="اكتب ردك التلقائي للمهتمين..."
-                />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  سيقوم البوت بالرد على أي تعليق مثل (مهتم، التفاصيل، السعر) وإرسال الرسالة عبر الماسنجر تلقائياً.
-                </p>
-              </div>
-
-              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold text-slate-200 block">التسجيل التلقائي للمتقدمين (Lead Capture)</span>
-                  <span className="text-[10px] text-slate-400">تحويل كل من يتفاعل على الإعلان إلى قائمة المتدربين المسجلين بالموقع</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={fbAutoCapture}
-                  onChange={(e) => setFbAutoCapture(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-700 bg-slate-800 text-blue-600 cursor-pointer"
+                  value={campaignPromoText}
+                  onChange={(e) => setCampaignPromoText(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                  placeholder="اكتب نص الإعلان الترويجي..."
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setIsFbModalOpen(false)}
-                className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl hover:bg-slate-700 text-xs font-bold"
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold cursor-pointer"
               >
-                إلغاء
+                إغلاق
               </button>
               <button
                 type="button"
                 disabled={isPostingToFb}
                 onClick={async () => {
-                  if (!selectedCourseForFb) {
-                    showToast('يرجى اختيار الدورة المراد الإعلان عنها', 'warning');
-                    return;
-                  }
                   setIsPostingToFb(true);
                   try {
-                    const courseObj = courses.find((c: any) => c.id === selectedCourseForFb);
-                    const regLink = `${window.location.origin}/?view=register`;
                     const adCopy = [
-                      `📢 فتح باب الحجز في دورة: ${courseObj?.name || 'دورة تدريبية جديدة'}`,
-                      fbAutoReplyText?.trim() || '',
-                      `📝 رابط التسجيل المباشر: ${regLink}`
+                      `📢 فتح باب الحجز${selectedCourseObj ? ` في دورة: ${selectedCourseObj.name}` : ''}`,
+                      resolvedAdText,
+                      `📝 سجل بياناتك مباشرة من هنا: ${trackedRegLink}`
                     ].filter(Boolean).join('\n\n');
                     await navigator.clipboard.writeText(adCopy);
-                    const shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(regLink)}&quote=${encodeURIComponent(adCopy)}`;
-                    window.open(shareUrl, '_blank', 'noopener,noreferrer');
-                    showToast('📋 تم نسخ نص الإعلان وفتح نافذة المشاركة على فيسبوك!', 'success');
+                    if (campaignChannel === 'whatsapp') {
+                      window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(adCopy)}`, '_blank', 'noopener,noreferrer');
+                    } else if (campaignChannel === 'facebook') {
+                      window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(trackedRegLink)}&quote=${encodeURIComponent(adCopy)}`, '_blank', 'noopener,noreferrer');
+                    }
+                    showToast('تم نسخ نص الإعلان والرابط المتتبع بنجاح!', 'success');
                     setIsFbModalOpen(false);
                   } catch {
-                    showToast('تعذر نسخ النص تلقائياً، يرجى نسخه يدوياً', 'warning');
+                    showToast('تعذر نسخ النص تلقائياً، يمكنك نسخه من الصندوق أعلاه', 'warning');
                   } finally {
                     setIsPostingToFb(false);
                   }
                 }}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-600/30 flex items-center gap-1.5 disabled:opacity-50"
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-600/25 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <span>{isPostingToFb ? 'جاري التجهيز...' : '📋 نسخ الإعلان وفتح مشاركة فيسبوك'}</span>
+                <span>{isPostingToFb ? 'جاري التجهيز...' : 'نسخ نص الحملة ومشاركتها'}</span>
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* AI Syllabus Generator Modal */}
       {isAiSyllabusModalOpen && selectedCourseForAi && (

@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { SocialPublishingStudioModal } from '../components/SocialPublishingStudioModal';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import {
   Trophy,
   Award,
@@ -78,7 +79,7 @@ export const PointsView: React.FC = () => {
       traineeId: t.id,
       traineeName: t.fullName,
       traineeCode: t.code,
-      traineePhoto: t.photoUrl || (t as any).photo,
+      traineePhoto: getResolvedTraineePhoto(t),
       traineePhone: t.phone,
       courseId: crs?.id || t.courseId,
       courseName: crs?.name || (t as any).courseName || 'الدورة التدريبية',
@@ -578,7 +579,7 @@ export const PointsView: React.FC = () => {
                 {/* Trainee Details */}
                 <div className="flex items-center gap-4 my-2 relative z-10">
                   <div
-                    className={`w-14 h-14 rounded-2xl overflow-hidden shrink-0 border-2 shadow-xs flex items-center justify-center ${
+                    className={`relative w-14 h-14 rounded-2xl overflow-hidden shrink-0 border-2 shadow-xs flex items-center justify-center ${
                       isFirst
                         ? 'border-amber-400 bg-amber-100 dark:bg-amber-950'
                         : isSecond
@@ -586,14 +587,14 @@ export const PointsView: React.FC = () => {
                         : 'border-orange-400 bg-orange-100 dark:bg-amber-950'
                     }`}
                   >
-                    {t.photoUrl || (t as any).photo ? (
+                    <span className="text-xl font-black text-slate-800 dark:text-amber-300">{t.fullName.slice(0, 1)}</span>
+                    {getResolvedTraineePhoto(t) && (
                       <img
-                        src={t.photoUrl || (t as any).photo}
+                        src={getResolvedTraineePhoto(t)}
                         alt={t.fullName}
-                        className="w-full h-full object-cover"
+                        onError={handleTraineePhotoError}
+                        className="absolute inset-0 w-full h-full object-cover"
                       />
-                    ) : (
-                      <span className="text-xl font-black text-slate-800 dark:text-amber-300">{t.fullName.slice(0, 1)}</span>
                     )}
                   </div>
 
@@ -757,15 +758,15 @@ export const PointsView: React.FC = () => {
 
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-slate-800 dark:text-amber-300 text-xs shadow-xs">
-                            {t.photoUrl || (t as any).photo ? (
+                          <div className="relative w-9 h-9 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-slate-800 dark:text-amber-300 text-xs shadow-xs">
+                            <span>{t.fullName.slice(0, 1)}</span>
+                            {getResolvedTraineePhoto(t) && (
                               <img
-                                src={t.photoUrl || (t as any).photo}
+                                src={getResolvedTraineePhoto(t)}
                                 alt={t.fullName}
-                                className="w-full h-full object-cover"
+                                onError={handleTraineePhotoError}
+                                className="absolute inset-0 w-full h-full object-cover"
                               />
-                            ) : (
-                              t.fullName.slice(0, 1)
                             )}
                           </div>
                           <div>

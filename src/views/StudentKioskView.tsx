@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { isTrainerSessionActive } from '../utils/labSecurity';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import { 
   Award, 
   CheckCircle2, 
@@ -64,12 +65,12 @@ export const StudentKioskView: React.FC = () => {
   // Master Lab Lock & Access Control State (Defaults to open and available)
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
 
-  const activeStudentCode = currentTrainee?.studentCode || currentTrainee?.code || currentTrainee?.id || '';
+  const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
 
   const fetchKioskPulse = useCallback(async (studentCodeForSync?: string) => {
     try {
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
-      const codeKey = studentCodeForSync || currentTrainee?.studentCode || currentTrainee?.code || currentTrainee?.id || '';
+      const codeKey = studentCodeForSync || currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
       const qs = new URLSearchParams();
       if (devId) qs.set('deviceId', devId);
       if (codeKey) qs.set('studentCode', String(codeKey));
@@ -93,6 +94,14 @@ export const StudentKioskView: React.FC = () => {
         setSubmittedAnswer(null);
       }
 
+      if (json.sessionExpired) {
+        setCurrentTrainee(null);
+        setActiveStudentCode('');
+        setActiveQuestion(null);
+        setSubmittedAnswer(null);
+        return;
+      }
+
       if (json.externalActivity && (json.externalActivity.gamePin || json.externalActivity.examId || json.externalActivity.title)) {
         setActiveExternalActivity(json.externalActivity);
         if (json.externalActivity.gamePin) setKahootPin(json.externalActivity.gamePin);
@@ -114,11 +123,11 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Lightweight zero-quota in-memory pulse: every 6s while locked so unlock is responsive, 35s otherwise
+    // Zero-quota hourly pulse (3,600,000ms = 1 hour) + immediate refresh on focus/events
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchKioskPulse();
-    }, isLabLocked ? 6000 : 35000);
+    }, 3600000);
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
@@ -146,6 +155,11 @@ export const StudentKioskView: React.FC = () => {
         `/api/agent/student-refresh?code=${encodeURIComponent(activeStudentCode)}${devId ? `&deviceId=${encodeURIComponent(devId)}` : ''}`
       );
       const refJson = await refRes.json();
+      if (refJson.sessionExpired) {
+        setCurrentTrainee(null);
+        setActiveStudentCode('');
+        return;
+      }
       if (refJson.success && refJson.trainee) {
         setCurrentTrainee(refJson.trainee);
       }
@@ -183,16 +197,46 @@ export const StudentKioskView: React.FC = () => {
       handleRefreshStats();
     };
 
+    const handlePhotoEvent = (e: any) => {
+      const { traineeId, code, photoUrl } = e?.detail || {};
+      if (!photoUrl) return;
+      setCurrentTrainee(prev => {
+        if (!prev) return prev;
+        if (prev.id === traineeId || (code && prev.code === code) || prev.code === traineeId) {
+          return { ...prev, photoUrl, photo: photoUrl };
+        }
+        return prev;
+      });
+    };
+
+    let syncChannel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        syncChannel = new BroadcastChannel('nagah_sync');
+        syncChannel.onmessage = (ev: MessageEvent) => {
+          const msg = ev?.data;
+          if (msg?.type === 'photo_updated' && msg.photoUrl) {
+            handlePhotoEvent({ detail: msg });
+          } else if (msg?.type === 'trainee_mutated') {
+            handlePointEvent();
+          }
+        };
+      }
+    } catch {}
+
     window.addEventListener('storage', syncPoints);
     window.addEventListener('focus', handleFocusRefresh);
     window.addEventListener('nagah_points_mutated', handlePointEvent);
     window.addEventListener('nagah_trainee_mutated', handlePointEvent);
+    window.addEventListener('nagah_photo_updated', handlePhotoEvent);
 
     return () => {
+      try { syncChannel?.close(); } catch {}
       window.removeEventListener('storage', syncPoints);
       window.removeEventListener('focus', handleFocusRefresh);
       window.removeEventListener('nagah_points_mutated', handlePointEvent);
       window.removeEventListener('nagah_trainee_mutated', handlePointEvent);
+      window.removeEventListener('nagah_photo_updated', handlePhotoEvent);
     };
   }, [currentTrainee?.id, activeStudentCode, handleRefreshStats]);
 
@@ -255,7 +299,7 @@ export const StudentKioskView: React.FC = () => {
     setSubmittedAnswer(selectedOptionKey);
 
     try {
-      const studentCode = currentTrainee.studentCode || currentTrainee.code || currentTrainee.id;
+      const studentCode = currentTrainee.code || currentTrainee.studentCode || currentTrainee.id;
       const studentName = currentTrainee.fullName || currentTrainee.name || '';
 
       await fetch('/api/lab/quick-question/answer', {
@@ -401,7 +445,8 @@ export const StudentKioskView: React.FC = () => {
   // LOGGED-IN LAB SCREEN: Clean, Joyful, Highly Interactive
   const currentPoints = currentTrainee.totalPoints || currentTrainee.points || 120;
   const studentName = currentTrainee.name || currentTrainee.fullName || 'بطل المعمل';
-  const studentCode = currentTrainee.studentCode || currentTrainee.code || currentTrainee.id;
+  const studentCode = currentTrainee.code || currentTrainee.studentCode || currentTrainee.id;
+  const studentPhoto = getResolvedTraineePhoto(currentTrainee);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white p-4 sm:p-6 md:p-8 select-none flex flex-col justify-between font-sans" dir="rtl">
@@ -411,8 +456,16 @@ export const StudentKioskView: React.FC = () => {
         
         <header className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-sm dark:shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4 w-full sm:w-auto">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-blue-500/20 shrink-0">
-              {studentName[0] || 'ط'}
+            <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-blue-500/20 shrink-0 overflow-hidden border-2 border-white dark:border-slate-700">
+              <span>{studentName[0] || 'ط'}</span>
+              {studentPhoto && (
+                <img
+                  src={studentPhoto}
+                  alt={studentName}
+                  onError={handleTraineePhotoError}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">

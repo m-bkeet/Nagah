@@ -9,6 +9,7 @@ export interface AuthenticatedUser {
   id: string;
   username: string;
   role: 'super_admin' | 'admin' | 'branch_manager' | 'admin_staff' | 'accountant' | 'receptionist' | 'trainer' | 'student' | 'parent' | 'general_manager';
+  portalRole?: 'trainer' | 'collector';
   branchId?: string;
   trainerId?: string;
   traineeId?: string;
@@ -153,6 +154,7 @@ export function signSessionToken(user: {
   id: string;
   username?: string;
   role: string;
+  portalRole?: 'trainer' | 'collector';
   branchId?: string;
   trainerId?: string;
   traineeId?: string;
@@ -164,6 +166,7 @@ export function signSessionToken(user: {
     id: String(user.id || ''),
     username: String(user.username || user.id || ''),
     role: normalizeRole(user.role),
+    portalRole: user.portalRole === 'collector' ? 'collector' : (user.portalRole === 'trainer' ? 'trainer' : undefined),
     branchId: user.branchId || 'all',
     trainerId: user.trainerId || undefined,
     traineeId: user.traineeId || undefined,
@@ -206,6 +209,7 @@ export function verifySessionToken(token: string | undefined | null): Authentica
       id: String(parsed.id || ''),
       username: String(parsed.username || parsed.id || ''),
       role: normalizeRole(parsed.role),
+      portalRole: parsed.portalRole === 'collector' ? 'collector' : (parsed.portalRole === 'trainer' ? 'trainer' : undefined),
       branchId: parsed.branchId || 'all',
       trainerId: parsed.trainerId,
       traineeId: parsed.traineeId,
@@ -412,11 +416,113 @@ export function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1000) {
   };
 }
 
+export function normalizePortalDigits(str: string): string {
+  if (!str) return '';
+  const arabicNumbers = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  const persianNumbers = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+  return String(str)
+    .replace(/[٠-٩]/g, d => String(arabicNumbers.indexOf(d)))
+    .replace(/[۰-۹]/g, d => String(persianNumbers.indexOf(d)))
+    .trim();
+}
+
+export function cleanPortalPhoneDigits(phone: string): string {
+  if (!phone) return '';
+  let digits = normalizePortalDigits(phone).replace(/\D/g, '');
+  if (digits.startsWith('0020')) digits = digits.slice(4);
+  else if (digits.startsWith('20') && digits.length >= 11) digits = digits.slice(2);
+  return digits;
+}
+
+export function portalPhonesMatch(a: string, b: string): boolean {
+  const da = cleanPortalPhoneDigits(a);
+  const dbDigits = cleanPortalPhoneDigits(b);
+  if (da.length < 8 || dbDigits.length < 8) return false;
+  return (
+    da === dbDigits ||
+    da.slice(-10) === dbDigits.slice(-10) ||
+    da.endsWith(dbDigits) ||
+    dbDigits.endsWith(da)
+  );
+}
+
+export function hashPortalSecret(secret: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(secret).trim(), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPortalSecret(
+  provided: string,
+  storedHash?: string,
+  legacyPlain?: string
+): { valid: boolean; needsUpgrade: boolean } {
+  const candidate = normalizePortalDigits(String(provided || '')).trim();
+  const rawCandidate = String(provided || '').trim();
+  if (!rawCandidate) return { valid: false, needsUpgrade: false };
+
+  const hash = String(storedHash || '').trim();
+  if (hash) {
+    if (hash.startsWith('scrypt$')) {
+      const parts = hash.split('$');
+      if (parts.length === 3) {
+        const [, salt, expectedHex] = parts;
+        try {
+          const derived = crypto.scryptSync(rawCandidate, salt, 64);
+          const expected = Buffer.from(expectedHex, 'hex');
+          if (derived.length === expected.length && crypto.timingSafeEqual(derived, expected)) {
+            return { valid: true, needsUpgrade: false };
+          }
+          if (candidate !== rawCandidate) {
+            const derivedNorm = crypto.scryptSync(candidate, salt, 64);
+            if (derivedNorm.length === expected.length && crypto.timingSafeEqual(derivedNorm, expected)) {
+              return { valid: true, needsUpgrade: false };
+            }
+          }
+        } catch {}
+      }
+      return { valid: false, needsUpgrade: false };
+    }
+    const shaHash = crypto.createHash('sha256').update(rawCandidate + '_success_v7_salt').digest('hex');
+    if (constantTimeEqual(shaHash, hash)) {
+      return { valid: true, needsUpgrade: true };
+    }
+  }
+
+  const plain = String(legacyPlain || '').trim();
+  if (plain && (constantTimeEqual(rawCandidate, plain) || constantTimeEqual(candidate, normalizePortalDigits(plain)))) {
+    return { valid: true, needsUpgrade: true };
+  }
+
+  return { valid: false, needsUpgrade: false };
+}
+
 export function sanitizeTraineeDTO(trainee: any, role: string) {
   if (!trainee) return null;
-  const sanitized = { ...trainee };
+  const hasPassword = Boolean(
+    (trainee.portalPasswordHash && String(trainee.portalPasswordHash).trim()) ||
+    (trainee.portalPassword && String(trainee.portalPassword).trim())
+  );
+  const hasParentPassword = Boolean(
+    (trainee.parentPortalPasswordHash && String(trainee.parentPortalPasswordHash).trim()) ||
+    (trainee.parentPortalPassword && String(trainee.parentPortalPassword).trim())
+  );
+  const sanitized = {
+    ...trainee,
+    hasPassword,
+    hasParentPassword
+  };
 
-  if (role === 'student' || role === 'parent' || role === 'trainer') {
+  delete sanitized.portalPassword;
+  delete sanitized.portalPasswordHash;
+  delete sanitized.parentPortalPassword;
+  delete sanitized.parentPortalPasswordHash;
+  delete sanitized.portalResetOtpHash;
+  delete sanitized.portalResetOtpExpiresAt;
+  delete sanitized.parentResetOtpHash;
+  delete sanitized.parentResetOtpExpiresAt;
+
+  if (role === 'student' || role === 'parent' || role === 'trainer' || role === 'collector') {
     delete sanitized.nationalId;
     delete sanitized.parentNationalId;
     if (role === 'trainer') {

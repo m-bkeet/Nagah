@@ -6,16 +6,21 @@ import {
   X, Eye, BookOpen, User, Image as ImageIcon, MessageSquare, Star, Edit, Save,
   Plus, Sparkles, Clock, AlertTriangle, Download, Send, Mic, Play, Trash2,
   Award, TrendingUp, BarChart3, Filter, Code2, Link as LinkIcon, Paperclip, Check,
-  Share2, Printer, Upload, HelpCircle, Layers, Zap, Copy, Camera
+  Share2, Printer, Upload, HelpCircle, Layers, Zap, Copy, Camera, Trophy
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import confetti from 'canvas-confetti';
 import { KahootGameModal } from '../components/homeworks/KahootGameModal';
 import { PrintAssignmentModal } from '../components/homeworks/PrintAssignmentModal';
+import { SmartGroupDispatchModal } from '../components/homeworks/SmartGroupDispatchModal';
 import { KahootStudio } from '../components/kahoot/KahootStudio';
+import { NagahCupLeaderboardPanel } from '../components/kahoot/NagahCupLeaderboardPanel';
 import { AIHomeworkScannerModal } from '../components/AIHomeworkScannerModal';
+import { GRADE4_ICT_TERM1_BANK } from '../data/grade4IctTerm1';
+import { PREP1_ICT_TERM1_BANK } from '../data/prep1IctTerm1';
 import { getPublicBaseUrl } from '../utils/urlHelper';
 import { getStaffAuthHeaders } from '../utils/authHeaders';
+import { downloadSingleSheetExcel } from '../utils/excelHelper';
 
 export const HomeworksView: React.FC = () => {
   const { 
@@ -109,8 +114,16 @@ export const HomeworksView: React.FC = () => {
     description: '',
     courseId: '',
     groupId: '',
+    targetGroupIds: [] as string[],
+    isCupCompetition: false,
+    cupTitle: '',
+    cupDurationDays: 3,
+    gradeLevel: 'الصف الرابع الابتدائي',
     totalMarks: 100,
     dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+    scheduledAt: '',
+    gradingMode: 'ai' as 'ai' | 'answer_keys' | 'manual',
+    answerKeysInput: '',
     preventLateSubmission: true,
     evaluationSource: 'تقييم وزارة التربية والتعليم',
     codeTemplate: 'def solution():\n    # اكتب كود الحل هنا\n    pass',
@@ -118,6 +131,9 @@ export const HomeworksView: React.FC = () => {
     attachments: [] as { id: string; name: string; url: string; type: 'image' | 'pdf' | 'link' }[],
     testCases: [] as { input: string; expectedOutput: string; description: string; points: number }[]
   });
+
+  const [reportAssignment, setReportAssignment] = useState<AssignmentTask | null>(null);
+  const [reportStatusFilter, setReportStatusFilter] = useState<'all' | 'submitted' | 'pending'>('all');
 
   const [isGeneratingTestCases, setIsGeneratingTestCases] = useState(false);
   const [isCreatingTask, setIsCreatingTask] = useState(false);
@@ -127,9 +143,11 @@ export const HomeworksView: React.FC = () => {
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
 
-  // Active Modals for Kahoot Play, Print, and Studio
+  // Active Modals for Kahoot Play, Print, Dispatch, and Studio
   const [activeKahootModalAssignment, setActiveKahootModalAssignment] = useState<AssignmentTask | null>(null);
   const [activePrintModalAssignment, setActivePrintModalAssignment] = useState<AssignmentTask | null>(null);
+  const [dispatchAssignment, setDispatchAssignment] = useState<AssignmentTask | null>(null);
+  const [confirmDeleteAssignmentId, setConfirmDeleteAssignmentId] = useState<string | null>(null);
   const [isLiveKahootStudioOpen, setIsLiveKahootStudioOpen] = useState(false);
 
   useEffect(() => {
@@ -373,19 +391,51 @@ export const HomeworksView: React.FC = () => {
         };
       }
 
+      const parsedAnswerKeys = taskForm.answerKeysInput
+        .split(/[\n،,]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      const parsedTargetIds =
+        taskForm.targetGroupIds.length > 0
+          ? taskForm.targetGroupIds
+          : taskForm.groupId
+          ? [taskForm.groupId]
+          : [];
+      const parsedTargetNames = parsedTargetIds
+        .map((gid) => groups.find((g) => g.id === gid)?.name)
+        .filter((n): n is string => Boolean(n));
+
       const res = await api.createAssignment({
         ...taskForm,
         courseName: selectedCourse?.name,
-        groupName: selectedGroup?.name,
+        groupName: selectedGroup?.name || (parsedTargetNames.length > 0 ? parsedTargetNames.join(' · ') : undefined),
+        targetGroupIds: parsedTargetIds,
+        targetGroupNames: parsedTargetNames,
+        isCupCompetition: taskForm.isCupCompetition,
+        cupTitle: taskForm.isCupCompetition ? (taskForm.cupTitle || taskForm.title) : undefined,
+        cupDurationDays: taskForm.isCupCompetition ? taskForm.cupDurationDays : undefined,
+        gradeLevel: taskForm.gradeLevel,
         branchId: activeBranchId !== 'all' ? activeBranchId : 'branch-1',
         assignmentType: quizGame ? 'interactive_quiz' : creatorMode === 'code' ? 'code' : 'practical',
         quizGame,
         evaluationSource: taskForm.evaluationSource,
-        aiGenerated: interactiveQuestions.length > 0
+        aiGenerated: interactiveQuestions.length > 0,
+        scheduledAt: taskForm.scheduledAt ? new Date(taskForm.scheduledAt).toISOString() : undefined,
+        gradingMode: taskForm.gradingMode,
+        answerKeys: parsedAnswerKeys
       });
 
       if (res.success) {
-        showToast('تم نشر التكليف التفاعلي بنجاح وإتاحته للطلاب 🚀', 'success');
+        const isFutureSchedule = Boolean(taskForm.scheduledAt && new Date(taskForm.scheduledAt).getTime() > Date.now());
+        showToast(
+          isFutureSchedule
+            ? `تمت جدولة التكليف للنشر التلقائي في ${new Date(taskForm.scheduledAt).toLocaleString('ar-EG')}`
+            : taskForm.isCupCompetition
+            ? 'تم إطلاق بطولة كأس النجاح بين المجموعات المختارة بنجاح!'
+            : 'تم نشر التكليف التفاعلي بنجاح وإتاحته للطلاب 🚀',
+          'success'
+        );
         confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
         setAssignments(prev => [res.assignment, ...prev]);
 
@@ -395,8 +445,16 @@ export const HomeworksView: React.FC = () => {
           description: '',
           courseId: '',
           groupId: '',
+          targetGroupIds: [],
+          isCupCompetition: false,
+          cupTitle: '',
+          cupDurationDays: 3,
+          gradeLevel: 'الصف الرابع الابتدائي',
           totalMarks: 100,
           dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+          scheduledAt: '',
+          gradingMode: 'ai',
+          answerKeysInput: '',
           preventLateSubmission: true,
           evaluationSource: 'تقييم وزارة التربية والتعليم',
           codeTemplate: 'def solution():\n    # اكتب كود الحل هنا\n    pass',
@@ -473,34 +531,19 @@ export const HomeworksView: React.FC = () => {
   };
 
   const handleDeleteAssignment = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا الواجب والتكليف المنشور؟')) return;
     try {
       await api.deleteAssignment(id);
       setAssignments(prev => prev.filter(a => a.id !== id));
+      setConfirmDeleteAssignmentId(null);
       showToast('تم حذف الواجب بنجاح', 'success');
     } catch (err) {
       showToast('فشل حذف الواجب', 'error');
     }
   };
 
-  // Instant WhatsApp Sharing Generator
+  // Smart Linked Group & Parent Dispatch Modal
   const handleShareAssignmentOnWhatsApp = (assignment: AssignmentTask) => {
-    const qCount = assignment.quizGame?.questions?.length || 0;
-    const origin = getPublicBaseUrl();
-    const directLink = `${origin}/#student-portal?task=${assignment.id}`;
-
-    const text = `🌟 *واجب وتحدي تفاعلي جديد - مركز النجاح* 🌟\n\n` +
-      `📚 *المادة:* ${assignment.courseName || 'المنهج الدراسي'}\n` +
-      `📝 *عنوان التكليف:* ${assignment.title}\n` +
-      `${assignment.evaluationSource ? `🏛️ *المصدر:* ${assignment.evaluationSource}\n` : ''}` +
-      `${qCount > 0 ? `⚡ *النوع:* مسابقة كاهوت تفاعلية (${qCount} أسئلة بمؤقت ذكي)\n` : ''}` +
-      `🎯 *الدرجة:* ${assignment.totalMarks || 100} درجة\n` +
-      `⏱️ *آخر موعد للتسليم:* ${new Date(assignment.dueDate).toLocaleDateString('ar-EG')}\n\n` +
-      `🔗 *رابط الدخول للتحدي مباشرة للطالب:*\n${directLink}\n\n` +
-      `🏆 المتصدرون سيحصلون على أوسمة ونقاط تميز إضافية في لوحة الشرف! بالتوفيق لأبطالنا 🚀`;
-
-    const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    window.open(whatsappUrl, '_blank');
+    setDispatchAssignment(assignment);
   };
 
   // Copy Direct Link to Clipboard
@@ -674,6 +717,8 @@ export const HomeworksView: React.FC = () => {
               {assignments.map(a => {
                 const hasQuizGame = !!(a.quizGame && a.quizGame.questions?.length > 0);
                 const qCount = a.quizGame?.questions?.length || 0;
+                const scheduledAtStr = (a as any).scheduledAt;
+                const isScheduledFuture = Boolean(scheduledAtStr && new Date(scheduledAtStr).getTime() > Date.now());
 
                 return (
                   <div 
@@ -682,11 +727,16 @@ export const HomeworksView: React.FC = () => {
                   >
                     <div>
                       {/* Top Badges */}
-                      <div className="flex justify-between items-start mb-2.5">
+                      <div className="flex justify-between items-start mb-2.5 gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold px-2 py-0.5 rounded-md border border-amber-500/20">
                             {a.courseName || 'دورة تدريبية'}
                           </span>
+                          {a.groupName && (
+                            <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
+                              {a.groupName}
+                            </span>
+                          )}
                           {hasQuizGame ? (
                             <span className="text-[10px] bg-purple-500/10 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-md border border-purple-500/20 flex items-center gap-1">
                               <Play className="w-2.5 h-2.5 fill-purple-600 dark:fill-purple-300" />
@@ -697,9 +747,14 @@ export const HomeworksView: React.FC = () => {
                               واجب تطبيقي
                             </span>
                           )}
+                          {isScheduledFuture && (
+                            <span className="text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-black px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-500/30">
+                              مجدول للنشر: {new Date(scheduledAtStr).toLocaleString('ar-EG')}
+                            </span>
+                          )}
                         </div>
 
-                        <div className="bg-slate-100 dark:bg-slate-950 text-amber-700 dark:text-amber-400 text-xs font-black px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-800">
+                        <div className="bg-slate-100 dark:bg-slate-950 text-amber-700 dark:text-amber-400 text-xs font-black px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0 tabular-nums">
                           {a.totalMarks} درجة
                         </div>
                       </div>
@@ -730,6 +785,19 @@ export const HomeworksView: React.FC = () => {
                           <span>فتح تجربة التحدي (وضع كاهوت) 🎮</span>
                         </button>
                       )}
+
+                      {/* Group Grading & Completion Report Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportStatusFilter('all');
+                          setReportAssignment(a);
+                        }}
+                        className="w-full py-2 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-amber-300 font-bold rounded-xl text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        <span>📊 تقرير إنجاز المجموعة والدرجات</span>
+                      </button>
 
                       {/* Distribution Buttons: WhatsApp & Link & Print */}
                       <div className="grid grid-cols-3 gap-1.5">
@@ -762,19 +830,41 @@ export const HomeworksView: React.FC = () => {
                       </div>
 
                       {/* Footer Info & Delete */}
-                      <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500">
+                      <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
                         <div className="flex items-center gap-1">
                           <Clock className="w-3 h-3 text-amber-500 dark:text-amber-400" />
                           <span>التسليم: {new Date(a.dueDate).toLocaleDateString('ar-EG')}</span>
                         </div>
 
-                        <button
-                          onClick={() => handleDeleteAssignment(a.id)}
-                          className="text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 p-1.5 rounded-lg hover:bg-red-500/10 transition-colors"
-                          title="حذف الواجب"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {confirmDeleteAssignmentId === a.id ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAssignment(a.id)}
+                                className="px-2 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                تأكيد الحذف
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAssignmentId(null)}
+                                className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
+                              >
+                                إلغاء
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAssignmentId(a.id)}
+                              className="text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 p-1.5 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer"
+                              title="حذف الواجب"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1255,18 +1345,191 @@ export const HomeworksView: React.FC = () => {
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">المجموعة التدريبية (اختياري)</label>
-                <select
-                  value={taskForm.groupId}
-                  onChange={(e) => setTaskForm(prev => ({ ...prev, groupId: e.target.value }))}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                >
-                  <option value="">جميع مجموعات الدورة</option>
-                  {groups.filter(g => !taskForm.courseId || g.courseId === taskForm.courseId).map(g => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
+              <div className="md:col-span-2 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-black text-slate-900 dark:text-white">
+                    <input
+                      type="checkbox"
+                      checked={taskForm.isCupCompetition}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const cupDue = new Date(Date.now() + (taskForm.cupDurationDays || 3) * 86400000)
+                          .toISOString()
+                          .slice(0, 16);
+                        setTaskForm(prev => ({
+                          ...prev,
+                          isCupCompetition: checked,
+                          title: checked && !prev.title ? 'كأس النجاح — تحدي أبطال المجموعات' : prev.title,
+                          cupTitle: checked && !prev.cupTitle ? 'بطولة كأس النجاح' : prev.cupTitle,
+                          dueDate: checked ? cupDue : prev.dueDate
+                        }));
+                      }}
+                      className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                    />
+                    <Trophy className="w-4 h-4 text-amber-500" />
+                    <span>إطلاق كبطولة "كأس النجاح" للتنافس بين عدة مجموعات (نظام أساينمنت كاهوت)</span>
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const qs: KahootQuestion[] = GRADE4_ICT_TERM1_BANK
+                          .filter(q => q.questionType === 'mcq' || q.questionType === 'true_false')
+                          .slice(0, 15)
+                          .map((q, idx) => {
+                            const opts = q.questionType === 'true_false' ? ['True (✔)', 'False (✘)'] : (q.options || []);
+                            const cIdx = q.questionType === 'true_false'
+                              ? (/true/i.test(q.correctAnswer) ? 0 : 1)
+                              : Math.max(0, opts.findIndex(o => o.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()));
+                            return {
+                              id: `g4-cup-q-${idx + 1}`,
+                              type: q.questionType === 'true_false' ? 'true_false' : 'mcq',
+                              question: q.questionText,
+                              options: opts,
+                              correctIndex: cIdx,
+                              timeLimit: 20,
+                              explanation: q.explanation
+                            };
+                          });
+                        setInteractiveQuestions(qs);
+                        const g4Ids = groups.filter(g => /4|رابع|grade\s*4|ict\s*4/i.test(`${g.name} ${g.grade || ''}`)).map(g => g.id);
+                        setTaskForm(prev => ({
+                          ...prev,
+                          isCupCompetition: true,
+                          cupDurationDays: 3,
+                          dueDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 16),
+                          gradeLevel: 'الصف الرابع الابتدائي',
+                          title: prev.title || 'كأس النجاح — أبطال الصف الرابع الابتدائي (ICT Term 1)',
+                          cupTitle: prev.cupTitle || 'كأس النجاح — الصف الرابع ICT',
+                          targetGroupIds: g4Ids.length > 0 ? g4Ids : prev.targetGroupIds
+                        }));
+                        showToast(`تم تحميل ${qs.length} سؤال تفاعلي للصف الرابع وتحديد ${g4Ids.length} مجموعة`, 'success');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      تجهيز كأس الصف الرابع ICT (15 سؤال · 3 أيام)
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const qs: KahootQuestion[] = PREP1_ICT_TERM1_BANK
+                          .filter(q => q.questionType === 'mcq' || q.questionType === 'true_false')
+                          .slice(0, 15)
+                          .map((q, idx) => {
+                            const opts = q.questionType === 'true_false' ? ['True (✔)', 'False (✘)'] : (q.options || []);
+                            const cIdx = q.questionType === 'true_false'
+                              ? (/true/i.test(q.correctAnswer) ? 0 : 1)
+                              : Math.max(0, opts.findIndex(o => o.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()));
+                            return {
+                              id: `p1-cup-q-${idx + 1}`,
+                              type: q.questionType === 'true_false' ? 'true_false' : 'mcq',
+                              question: q.questionText,
+                              options: opts,
+                              correctIndex: cIdx,
+                              timeLimit: 20,
+                              explanation: q.explanation
+                            };
+                          });
+                        setInteractiveQuestions(qs);
+                        const p1Ids = groups.filter(g => /أولى إعدادي|اولى اعدادى|prep\s*1/i.test(`${g.name} ${g.grade || ''}`)).map(g => g.id);
+                        setTaskForm(prev => ({
+                          ...prev,
+                          isCupCompetition: true,
+                          cupDurationDays: 3,
+                          dueDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 16),
+                          gradeLevel: 'الصف الأول الإعدادي',
+                          title: prev.title || 'كأس النجاح — الصف الأول الإعدادي (ICT Term 1)',
+                          cupTitle: prev.cupTitle || 'كأس النجاح — أولى إعدادي ICT',
+                          targetGroupIds: p1Ids.length > 0 ? p1Ids : prev.targetGroupIds
+                        }));
+                        showToast(`تم تحميل ${qs.length} سؤال تفاعلي لأولى إعدادي وتحديد ${p1Ids.length} مجموعة`, 'success');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-500/20 text-indigo-900 dark:text-indigo-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      تجهيز كأس أولى إعدادي ICT (15 سؤال · 3 أيام)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                      المجموعة الأساسية (أو اختر عدة مجموعات للمسابقة)
+                    </label>
+                    <select
+                      value={taskForm.groupId}
+                      onChange={(e) => setTaskForm(prev => ({ ...prev, groupId: e.target.value }))}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">جميع مجموعات الدورة</option>
+                      {groups.filter(g => !taskForm.courseId || g.courseId === taskForm.courseId).map(g => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {taskForm.isCupCompetition && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        مدة البطولة بالأيام (تُحسب تلقائياً في الموعد النهائي)
+                      </label>
+                      <select
+                        value={taskForm.cupDurationDays}
+                        onChange={(e) => {
+                          const days = Number(e.target.value);
+                          setTaskForm(prev => ({
+                            ...prev,
+                            cupDurationDays: days,
+                            dueDate: new Date(Date.now() + days * 86400000).toISOString().slice(0, 16)
+                          }));
+                        }}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      >
+                        <option value={2}>يومان (48 ساعة)</option>
+                        <option value={3}>3 أيام (بطولة كاهوت قياسية)</option>
+                        <option value={5}>5 أيام</option>
+                        <option value={7}>أسبوع كامل (7 أيام)</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-group selection checkboxes */}
+                {groups.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                      تحديد المجموعات المشاركة في التحدي ({taskForm.targetGroupIds.length}):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                      {groups.filter(g => !taskForm.courseId || g.courseId === taskForm.courseId).map(g => {
+                        const active = taskForm.targetGroupIds.includes(g.id);
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() =>
+                              setTaskForm(prev => ({
+                                ...prev,
+                                targetGroupIds: active
+                                  ? prev.targetGroupIds.filter(id => id !== g.id)
+                                  : [...prev.targetGroupIds, g.id]
+                              }))
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-amber-500 text-slate-950 border-amber-500'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}{g.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1305,7 +1568,32 @@ export const HomeworksView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 pt-6">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
+                  موعد النشر التلقائي (اختياري — اتركه فارغاً للنشر الفوري)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={taskForm.scheduledAt}
+                  onChange={(e) => setTaskForm(prev => ({ ...prev, scheduledAt: e.target.value }))}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">نظام التصحيح والتقييم</label>
+                <select
+                  value={taskForm.gradingMode}
+                  onChange={(e) => setTaskForm(prev => ({ ...prev, gradingMode: e.target.value as any }))}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="ai">التصحيح الذكي الشامل (AI)</option>
+                  <option value="answer_keys">مطابقة الكلمات المفتاحية ونموذج الإجابة للأسئلة المقالية</option>
+                  <option value="manual">تصحيح ومراجعة يدوية للمدرب</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-3 pt-2 md:col-span-2">
                 <input
                   type="checkbox"
                   id="preventLate"
@@ -1318,6 +1606,21 @@ export const HomeworksView: React.FC = () => {
                 </label>
               </div>
             </div>
+
+            {taskForm.gradingMode === 'answer_keys' && (
+              <div>
+                <label className="block text-xs font-bold text-amber-700 dark:text-amber-300 mb-2">
+                  الكلمات المفتاحية / عناصر نموذج الإجابة (مفصولة بفاصلة أو سطر جديد):
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="مثال: الخوارزمية، المتغير، التكرار، Python، الشرط"
+                  value={taskForm.answerKeysInput}
+                  onChange={(e) => setTaskForm(prev => ({ ...prev, answerKeysInput: e.target.value }))}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-500/40 rounded-xl p-3 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">وصف التكليف والتعليمات للطلاب</label>
@@ -1667,6 +1970,14 @@ export const HomeworksView: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Nagah Cup Live Multi-Group Standings */}
+          <NagahCupLeaderboardPanel
+            groups={groups}
+            trainees={trainees}
+            canAward={true}
+            onShowToast={showToast}
+          />
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs dark:shadow-xl">
             <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-4 flex items-center gap-2">
@@ -2105,6 +2416,199 @@ export const HomeworksView: React.FC = () => {
             />
           </div>
         </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 6: GROUP ASSIGNMENT COMPLETION & GRADING REPORT    */}
+      {/* ======================================================== */}
+      {reportAssignment && (() => {
+        const targetTrainees = trainees.filter((t) => {
+          if (reportAssignment.groupId) return t.groupId === reportAssignment.groupId;
+          if (reportAssignment.courseId) return t.courseId === reportAssignment.courseId;
+          return true;
+        });
+        const normTitle = String(reportAssignment.title || '').trim().toLowerCase();
+        const rowsData = targetTrainees.map((t) => {
+          const sub = homeworks.find(
+            (h) =>
+              (h.traineeId === t.id || (t.code && h.traineeCode === t.code)) &&
+              (String(h.taskTitle || '').trim().toLowerCase() === normTitle ||
+                String(h.taskTitle || '').trim().toLowerCase().includes(normTitle))
+          );
+          return {
+            traineeId: t.id,
+            name: t.fullName,
+            code: t.code,
+            submitted: Boolean(sub),
+            grade: sub ? Number(sub.grade || 0) : null,
+            maxGrade: sub ? Number(sub.maxGrade || reportAssignment.totalMarks || 100) : (reportAssignment.totalMarks || 100),
+            submittedAt: sub?.submittedAt ? new Date(sub.submittedAt).toLocaleDateString('ar-EG') : '-',
+            statusLabel: sub ? (sub.status === 'late' ? 'تسليم متأخر' : 'تم التسليم') : 'لم يسلم بعد'
+          };
+        });
+        const submittedList = rowsData.filter(r => r.submitted);
+        const avgGrade = submittedList.length > 0
+          ? Math.round(submittedList.reduce((acc, r) => acc + (r.grade || 0), 0) / submittedList.length)
+          : 0;
+        const displayedRows = rowsData.filter(r => {
+          if (reportStatusFilter === 'submitted') return r.submitted;
+          if (reportStatusFilter === 'pending') return !r.submitted;
+          return true;
+        });
+        const handleExportReportExcel = async () => {
+          await downloadSingleSheetExcel(
+            displayedRows.map(r => ({
+              'كود الطالب': r.code,
+              'اسم الطالب': r.name,
+              'حالة التسليم': r.statusLabel,
+              'الدرجة': r.grade !== null ? r.grade : '-',
+              'الدرجة الكلية': r.maxGrade,
+              'تاريخ التسليم': r.submittedAt
+            })),
+            `تقرير_${reportAssignment.title || 'الواجب'}`,
+            'تقرير الإنجاز'
+          );
+          showToast('تم تصدير تقرير إنجاز المجموعة بصيغة Excel بنجاح', 'success');
+        };
+        return (
+          <div className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+            <div className="max-w-3xl w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                    <BarChart3 className="w-5 h-5 text-amber-500" />
+                    <span>تقرير إنجاز المجموعة — {reportAssignment.title}</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {reportAssignment.courseName || 'الدورة'} {reportAssignment.groupName ? `• ${reportAssignment.groupName}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportAssignment(null)}
+                  className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 block">إجمالي المجموعة</span>
+                  <span className="text-lg font-black text-slate-900 dark:text-white">{rowsData.length}</span>
+                </div>
+                <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30">
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-300 block">سلموا الواجب</span>
+                  <span className="text-lg font-black text-emerald-700 dark:text-emerald-300">{submittedList.length}</span>
+                </div>
+                <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30">
+                  <span className="text-[11px] text-rose-700 dark:text-rose-300 block">لم يسلموا</span>
+                  <span className="text-lg font-black text-rose-700 dark:text-rose-300">{rowsData.length - submittedList.length}</span>
+                </div>
+                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+                  <span className="text-[11px] text-amber-800 dark:text-amber-300 block">متوسط الدرجات</span>
+                  <span className="text-lg font-black text-amber-700 dark:text-amber-300">{avgGrade}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { id: 'all', label: `الكل (${rowsData.length})` },
+                    { id: 'submitted', label: `تم التسليم (${submittedList.length})` },
+                    { id: 'pending', label: `لم يسلم (${rowsData.length - submittedList.length})` }
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setReportStatusFilter(tab.id as any)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                        reportStatusFilter === tab.id
+                          ? 'bg-amber-500 text-slate-950 font-black'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportReportExcel}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>تصدير Excel</span>
+                </button>
+              </div>
+
+              <div className="overflow-y-auto flex-1 border border-slate-200 dark:border-slate-800 rounded-2xl">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-100 dark:bg-slate-950 font-black text-slate-700 dark:text-slate-200 sticky top-0">
+                    <tr>
+                      <th className="p-3">الكود</th>
+                      <th className="p-3">اسم الطالب</th>
+                      <th className="p-3">الحالة</th>
+                      <th className="p-3">الدرجة</th>
+                      <th className="p-3">تاريخ التسليم</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {displayedRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-8 text-center text-slate-500 font-bold">لا توجد نتائج مطابقة.</td>
+                      </tr>
+                    ) : (
+                      displayedRows.map(r => (
+                        <tr key={r.traineeId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="p-3 font-mono tabular-nums">{r.code}</td>
+                          <td className="p-3 font-bold text-slate-900 dark:text-white">{r.name}</td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                              r.submitted
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                : 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
+                            }`}>
+                              {r.statusLabel}
+                            </span>
+                          </td>
+                          <td className="p-3 font-mono tabular-nums font-bold">
+                            {r.grade !== null ? `${r.grade} / ${r.maxGrade}` : '-'}
+                          </td>
+                          <td className="p-3 font-mono tabular-nums text-slate-500">{r.submittedAt}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Smart Linked Group & Parent WhatsApp Dispatch Modal */}
+      {dispatchAssignment && (
+        <SmartGroupDispatchModal
+          isOpen={Boolean(dispatchAssignment)}
+          onClose={() => setDispatchAssignment(null)}
+          title={dispatchAssignment.title}
+          subtitle={`${dispatchAssignment.courseName || 'المنهج الدراسي'}${dispatchAssignment.groupName ? ` · ${dispatchAssignment.groupName}` : ''}`}
+          description={dispatchAssignment.description}
+          dueDate={dispatchAssignment.dueDate}
+          typeLabel={dispatchAssignment.isCupCompetition ? 'كأس النجاح' : 'تكليف وواجب'}
+          shareUrl={`${getPublicBaseUrl()}/#student-portal?task=${dispatchAssignment.id}`}
+          groups={groups}
+          trainees={trainees}
+          initialSelectedGroupIds={
+            Array.isArray(dispatchAssignment.targetGroupIds) && dispatchAssignment.targetGroupIds.length > 0
+              ? dispatchAssignment.targetGroupIds
+              : dispatchAssignment.groupId
+              ? [dispatchAssignment.groupId]
+              : []
+          }
+          onShowToast={showToast}
+        />
       )}
 
     </div>

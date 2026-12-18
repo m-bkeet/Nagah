@@ -6,6 +6,7 @@ import {
 import { LabScheduleSlot, Branch, Group, Trainer } from '../types';
 import { formatTimeAMPM, timeToMinutes } from '../utils/timeFormat';
 import { getStaffAuthHeaders } from '../utils/authHeaders';
+import { NightBeforeExamPlanner } from '../components/schedule/NightBeforeExamPlanner';
 
 export const LabScheduleView: React.FC = () => {
   const [schedules, setSchedules] = useState<LabScheduleSlot[]>([]);
@@ -19,9 +20,12 @@ export const LabScheduleView: React.FC = () => {
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
   const [isPosterModalOpen, setIsPosterModalOpen] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<{ lastSyncTime?: string; syncStatus?: string }>({});
-  const [viewMode, setViewMode] = useState<'cards' | 'timetable'>('cards');
+  const [viewMode, setViewMode] = useState<'cards' | 'timetable' | 'night_before'>('cards');
   const [editingGroup, setEditingGroup] = useState<Group | null>(null);
   const [viewingTraineesGroup, setViewingTraineesGroup] = useState<Group | null>(null);
+  const [trainees, setTrainees] = useState<any[]>([]);
+  const [statusNotice, setStatusNotice] = useState<{ text: string; tone?: 'success' | 'error' | 'info' } | null>(null);
+  const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
 
   // New slot form state
   const [newGroupname, setNewGroupname] = useState('');
@@ -60,8 +64,9 @@ export const LabScheduleView: React.FC = () => {
       if (Array.isArray(crsData)) setCourses(crsData);
       setSyncStatus(syncData);
 
-      // Store trainees on window to show them in modal easily without big refactor
-      (window as any).allTrainees = Array.isArray(trnData) ? trnData : [];
+      const listTrainees = Array.isArray(trnData) ? trnData : [];
+      setTrainees(listTrainees);
+      (window as any).allTrainees = listTrainees;
 
       // Auto-generate schedules from groups!
       if (Array.isArray(grpData)) {
@@ -119,7 +124,7 @@ export const LabScheduleView: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        alert(data.message);
+        setStatusNotice({ text: data.message || 'تم توليد المواعيد الافتراضية بنجاح', tone: 'success' });
         fetchSchedules();
       }
     } catch (e) {
@@ -165,21 +170,27 @@ export const LabScheduleView: React.FC = () => {
   };
 
   const handleDeleteSlot = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذا الموعد نهائياً من الجدول الزمني؟')) return;
+    if (confirmDeleteSlotId !== id) {
+      setConfirmDeleteSlotId(id);
+      setStatusNotice({ text: 'اضغط حذف مرة أخرى للتأكيد النهائي من إزالة الموعد من الجدول.', tone: 'info' });
+      return;
+    }
     try {
       const res = await fetch(`/api/lab-schedules/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: getStaffAuthHeaders(false)
       });
       const data = await res.json();
+      setConfirmDeleteSlotId(null);
       if (data.success) {
+        setStatusNotice({ text: 'تم حذف الموعد من الجدول بنجاح.', tone: 'success' });
         fetchSchedules();
       } else {
-        alert(data.message || 'حدث خطأ أثناء الحذف');
+        setStatusNotice({ text: data.message || 'حدث خطأ أثناء الحذف', tone: 'error' });
       }
     } catch (e) {
       console.error(e);
-      alert('فشل الاتصال بالسيرفر لحذف الموعد');
+      setStatusNotice({ text: 'فشل الاتصال بالسيرفر لحذف الموعد', tone: 'error' });
     }
   };
 
@@ -191,7 +202,7 @@ export const LabScheduleView: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        alert(data.message);
+        setStatusNotice({ text: data.message || 'تمت المزامنة السحابية بنجاح', tone: 'success' });
         fetchSchedules();
       }
     } catch (e) {
@@ -298,7 +309,7 @@ export const LabScheduleView: React.FC = () => {
             <Share2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>بوستر النشر الاحترافي (فيس بوك وعرض)</span>
           </button>
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+          <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
             <button
               onClick={() => setViewMode('cards')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${viewMode === 'cards' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'}`}
@@ -311,14 +322,40 @@ export const LabScheduleView: React.FC = () => {
             >
               جدول الحصص والتقويم (شبكة أسبوعية)
             </button>
+            <button
+              onClick={() => setViewMode('night_before')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${viewMode === 'night_before' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'}`}
+            >
+              جدول الامتحانات ومراجعة ليلة الامتحان
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
           <span>آخر مزامنة سحابية: {syncStatus.lastSyncTime ? new Date(syncStatus.lastSyncTime).toLocaleTimeString('ar-EG') : 'الآن'}</span>
         </div>
       </div>
+
+      {statusNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border flex items-center justify-between text-xs font-bold ${
+            statusNotice.tone === 'error'
+              ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-500/40 text-rose-800 dark:text-rose-200'
+              : statusNotice.tone === 'info'
+              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+              : 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+          }`}
+        >
+          <span>{statusNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            className="px-2 py-0.5 rounded-lg border border-current/20 cursor-pointer"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
 
       {/* Conflict Warning Banner if real overlaps exist */}
       {(() => {
@@ -503,7 +540,7 @@ export const LabScheduleView: React.FC = () => {
             );
           })}
         </div>
-      ) : (
+      ) : viewMode === 'timetable' ? (
         /* Timetable / Google Calendar Matrix View */
         <div className="bg-slate-900/90 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
           <div className="p-4 bg-slate-800/80 border-b border-slate-700 flex items-center justify-between">
@@ -624,6 +661,16 @@ export const LabScheduleView: React.FC = () => {
             </table>
           </div>
         </div>
+      ) : (
+        <NightBeforeExamPlanner
+          groups={groups}
+          courses={courses}
+          schedules={schedules}
+          trainees={trainees}
+          branchId={selectedBranchId !== 'all' ? selectedBranchId : undefined}
+          onScheduleApplied={fetchSchedules}
+          onShowToast={(msg, type) => setStatusNotice({ text: msg, tone: type })}
+        />
       )}
 
       {/* Add Modal */}
@@ -1023,9 +1070,10 @@ export const LabScheduleView: React.FC = () => {
                 
                 if (res.ok) {
                   setEditingGroup(null);
+                  setStatusNotice({ text: 'تم حفظ تعديلات المجموعة بنجاح.', tone: 'success' });
                   fetchSchedules(); // refresh
                 } else {
-                  alert('حدث خطأ أثناء الحفظ');
+                  setStatusNotice({ text: 'حدث خطأ أثناء الحفظ', tone: 'error' });
                 }
               } catch(err) {
                 console.error(err);

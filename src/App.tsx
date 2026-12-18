@@ -235,6 +235,19 @@ const AppContent: React.FC = () => {
     };
   }, []);
 
+  // Automatically transition out of login view into dashboard as soon as login succeeds (no manual refresh needed)
+  useEffect(() => {
+    if (isAuthenticated && (activeTab === 'login' || activeTab === 'signin' || activeTab === 'auth')) {
+      setActiveTab('dashboard');
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('view') || url.pathname === '/login' || url.pathname === '/admin') {
+          window.history.replaceState({}, '', '/');
+        }
+      } catch {}
+    }
+  }, [isAuthenticated, activeTab]);
+
   // Helper to render public/standalone views without duplicated wrappers
   const renderPublicView = () => {
     switch (activeTab) {
@@ -255,7 +268,7 @@ const AppContent: React.FC = () => {
       case 'login':
       case 'signin':
       case 'auth':
-        return <LoginView />;
+        return isAuthenticated ? null : <LoginView />;
       case 'register':
       case 'apply':
       case 'signup':

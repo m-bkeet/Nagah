@@ -16,16 +16,21 @@ interface PublicRegistrationViewProps {
 
 export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({ onBack }) => {
   const [step, setStep] = useState<1 | 2>(1);
-  const [formData, setFormData] = useState({
-    fullName: '',
-    phone: '',
-    parentPhone: '',
-    parentName: '',
-    branchId: '',
-    grade: 'الصف الرابع الابتدائي',
-    track: 'عربي',
-    customGrade: '',
-    photoUrl: ''
+  const [formData, setFormData] = useState(() => {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    return {
+      fullName: '',
+      phone: '',
+      parentPhone: '',
+      parentName: '',
+      branchId: '',
+      grade: 'الصف الرابع الابتدائي',
+      track: 'عربي',
+      customGrade: '',
+      photoUrl: '',
+      courseId: params?.get('course') || '',
+      source: params?.get('source') || ''
+    };
   });
   
   const [branches, setBranches] = useState<any[]>([

@@ -9,6 +9,8 @@ import {
   Users, 
   User, 
   Lock, 
+  Eye,
+  EyeOff,
   ArrowRight, 
   Sparkles, 
   Download, 
@@ -38,29 +40,24 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
 }) => {
   const { settings } = useCenter();
 
-  // Determine if already logged in to student or parent session
+  // Determine if already logged in to an authenticated student or parent session (NEVER auto-login from URL ?code=)
   const [activePortal, setActivePortal] = useState<'none' | 'student' | 'parent' | 'register'>(() => {
     if (typeof window === 'undefined') return 'none';
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get('view');
     const roleParam = params.get('role');
-    const urlCode = params.get('code') || params.get('studentCode') || params.get('c');
 
     if (viewParam === 'register') return 'register';
 
-    // If explicit URL code was provided, go straight to student portal
-    if (urlCode) {
-      return 'student';
-    }
+    const hasStudentToken = Boolean(sessionStorage.getItem('nagah_student_portal_token') || localStorage.getItem('nagah_student_portal_token'));
+    const hasParentToken = Boolean(sessionStorage.getItem('nagah_parent_portal_token') || localStorage.getItem('nagah_parent_portal_token'));
+    const hasStudentTabSession = Boolean(sessionStorage.getItem('nagah_student_tab_session')) && hasStudentToken;
+    const hasParentTabSession = Boolean(sessionStorage.getItem('nagah_parent_tab_session')) && hasParentToken;
 
-    // Only restore active session if active in current browser tab session
-    const hasStudentTabSession = Boolean(sessionStorage.getItem('nagah_student_tab_session'));
-    const hasParentTabSession = Boolean(sessionStorage.getItem('nagah_parent_tab_session'));
-
-    if (viewParam === 'parent_portal' || viewParam === 'parent' || roleParam === 'parent') {
+    if (viewParam === 'parent_portal' || viewParam === 'parent' || roleParam === 'parent' || initialMode === 'parent') {
       return hasParentTabSession ? 'parent' : 'none';
     }
-    if (viewParam === 'student_portal' || viewParam === 'student' || roleParam === 'student') {
+    if (viewParam === 'student_portal' || viewParam === 'student' || roleParam === 'student' || initialMode === 'student') {
       return hasStudentTabSession ? 'student' : 'none';
     }
     if (hasStudentTabSession) return 'student';
@@ -70,9 +67,12 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
 
   const [codeOrPhone, setCodeOrPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [targetAction, setTargetAction] = useState<'student' | 'parent' | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [forgotNotice, setForgotNotice] = useState<{ text: string; whatsappUrl?: string } | null>(null);
+  const [isRequestingReset, setIsRequestingReset] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState(false);
 
@@ -106,69 +106,69 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
     }
   };
 
-  // Unified login submission
+  // Unified two-factor login submission
   const handleLoginSubmit = async (portalType: 'student' | 'parent') => {
     if (!codeOrPhone.trim()) {
-      setErrorMessage('يرجى كتابة كود الطالب أو رقم الهاتف المسجل أولاً.');
+      setErrorMessage('يرجى كتابة كود الطالب أو رقم الهاتف المسجل في الخانة الأولى.');
+      return;
+    }
+    if (!password.trim()) {
+      setErrorMessage('🔐 لحماية حسابك: يرجى كتابة رقم الهاتف المسجل (في أول دخول) أو كلمة المرور الخاصة بك في الخانة الثانية.');
       return;
     }
 
     setErrorMessage('');
+    setForgotNotice(null);
     setIsLoading(true);
     setTargetAction(portalType);
 
     const cleanInput = codeOrPhone.trim();
+    const cleanSecret = password.trim();
 
     try {
       if (portalType === 'student') {
-        // Authenticate student endpoint
         const res = await fetch('/api/student/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ codeOrPhone: cleanInput, password: password.trim() })
+          body: JSON.stringify({ codeOrPhone: cleanInput, password: cleanSecret })
         });
         const data = await res.json();
 
         if (res.ok && data.success && data.student) {
           localStorage.setItem('student_session_code', cleanInput);
+          localStorage.removeItem('student_session_password');
           if (data.token) {
             sessionStorage.setItem('nagah_student_portal_token', data.token);
             localStorage.setItem('nagah_student_portal_token', data.token);
-          }
-          if (password.trim()) {
-            localStorage.setItem('student_session_password', password.trim());
           }
           sessionStorage.setItem('nagah_student_tab_session', JSON.stringify(data));
           localStorage.setItem('nagah_student_active_session', JSON.stringify(data));
           resilientOfflineService.saveToCache('student', data);
           setActivePortal('student');
         } else {
-          setErrorMessage(data.error || 'لم يتم العثور على حساب الطالب أو كلمة المرور غير مطابقة');
+          setErrorMessage(data.error || 'بيانات الدخول غير متطابقة. تأكد من الكود ورقم الهاتف أو كلمة المرور.');
         }
       } else {
-        // Authenticate parent endpoint
         const res = await fetch('/api/parent/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ codeOrPhone: cleanInput, password: password.trim() })
+          body: JSON.stringify({ codeOrPhone: cleanInput, password: cleanSecret })
         });
         const data = await res.json();
 
         if (res.ok && data.success && data.children && data.children.length > 0) {
           localStorage.setItem('parent_session_code', cleanInput);
+          localStorage.removeItem('parent_session_password');
           if (data.token) {
             sessionStorage.setItem('nagah_parent_portal_token', data.token);
             localStorage.setItem('nagah_parent_portal_token', data.token);
-          }
-          if (password.trim()) {
-            localStorage.setItem('parent_session_password', password.trim());
           }
           sessionStorage.setItem('nagah_parent_tab_session', JSON.stringify(data));
           localStorage.setItem('nagah_parent_cache', JSON.stringify(data));
           resilientOfflineService.saveToCache('parent', data);
           setActivePortal('parent');
         } else {
-          setErrorMessage(data.error || 'لم يتم العثور على سجلات الأبناء المسجلة بهذا الكود أو رقم الهاتف');
+          setErrorMessage(data.error || 'بيانات الدخول غير متطابقة. تأكد من الكود ورقم الهاتف أو كلمة المرور.');
         }
       }
     } catch (err: any) {
@@ -176,6 +176,32 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
     } finally {
       setIsLoading(false);
       setTargetAction(null);
+    }
+  };
+
+  const handleRequestRecoveryOtp = async (portalType: 'student' | 'parent' = 'student') => {
+    if (!codeOrPhone.trim()) {
+      setErrorMessage('اكتب كود الطالب أو رقم الهاتف في الخانة الأولى أولاً لطلب رمز أمان مؤقت.');
+      return;
+    }
+    setIsRequestingReset(true);
+    setErrorMessage('');
+    try {
+      const endpoint = portalType === 'parent' ? '/api/parent/forgot-password' : '/api/student/forgot-password';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codeOrPhone: codeOrPhone.trim(), portalType })
+      });
+      const data = await res.json();
+      setForgotNotice({
+        text: data.message || 'تم إرسال طلب رمز الأمان لإدارة المركز.',
+        whatsappUrl: data.whatsappSupportUrl
+      });
+    } catch {
+      setErrorMessage('تعذر إرسال طلب استعادة كلمة المرور، يرجى المحاولة مجدداً.');
+    } finally {
+      setIsRequestingReset(false);
     }
   };
 
@@ -236,8 +262,17 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
               بوابة المتدرب وولي الأمر
             </h1>
             <p className="text-[11px] sm:text-xs text-amber-800 font-bold mt-0.5">
-              مركز النجاح للتدريب والاستشارات — نحو مستقبل واعد
+              مركز النجاح للتدريب والاستشارات — دخول محمي بالتحقق الثنائي
             </p>
+          </div>
+        </div>
+
+        {/* First-time Two-Factor Guide */}
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed flex items-start gap-2">
+          <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-black">طريقة الدخول الآمن: </span>
+            في <strong>المرة الأولى</strong> اكتب <strong>كود الطالب</strong> بالأعلى و<strong>رقم الهاتف المسجل</strong> بالأسفل، ثم يمكنك تعيين كلمة مرور خاصة بك من داخل البوابة.
           </div>
         </div>
 
@@ -249,16 +284,35 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
           </div>
         )}
 
+        {/* Recovery Alert */}
+        {forgotNotice && (
+          <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-2">
+            <p className="font-bold">{forgotNotice.text}</p>
+            {forgotNotice.whatsappUrl && (
+              <a
+                href={forgotNotice.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] shadow-xs"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>طلب رمز الأمان عبر واتساب الإدارة 📲</span>
+              </a>
+            )}
+          </div>
+        )}
+
         {/* Unified Clean Form */}
         <div className="space-y-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
-              كود الطالب أو رقم الهاتف المسجل بالمركز
+              كود الطالب (أو رقم الهاتف لولي الأمر) *
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
               <input
                 type="text"
+                required
                 value={codeOrPhone}
                 onChange={(e) => setCodeOrPhone(e.target.value)}
                 placeholder="اكتب كود الطالب (مثال: A01) أو رقم الهاتف..."
@@ -270,19 +324,46 @@ export const UnifiedStudentParentPortalView: React.FC<UnifiedStudentParentPortal
 
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
-              <span>كلمة المرور / الرمز السري للبوابة</span>
-              <span className="text-[10px] text-slate-500 font-normal">(اختياري)</span>
+              <span>رقم الهاتف المسجل (لأول دخول) أو كلمة المرور *</span>
+              <span className="text-[10px] text-amber-700 font-bold">مطلوب للحماية</span>
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
+              <Lock className="w-4 h-4 text-amber-600 absolute right-3.5 top-3" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
+                required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="اتركها فارغة إذا لم تكن كلمة سر..."
+                placeholder="اكتب رقم الهاتف المسجل أو كلمة المرور الخاصة بك..."
                 autoComplete="off"
-                className="w-full bg-slate-50 border-2 border-slate-200 focus:border-amber-500 rounded-xl pr-10 pl-4 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/10 shadow-xs transition-all"
+                className="w-full bg-slate-50 border-2 border-slate-200 focus:border-amber-500 rounded-xl pr-10 pl-10 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/10 shadow-xs transition-all"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(p => !p)}
+                className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                title={showPassword ? 'إخفاء' : 'إظهار'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <div className="flex items-center justify-between mt-1.5">
+              <button
+                type="button"
+                disabled={isRequestingReset}
+                onClick={() => handleRequestRecoveryOtp('student')}
+                className="text-[11px] font-bold text-amber-700 hover:text-amber-800 hover:underline cursor-pointer"
+              >
+                {isRequestingReset ? 'جاري تسجيل الطلب...' : 'نسيت كلمة المرور؟ اطلب رمز أمان مؤقت 🔐'}
+              </button>
+              <button
+                type="button"
+                disabled={isRequestingReset}
+                onClick={() => handleRequestRecoveryOtp('parent')}
+                className="text-[11px] font-bold text-indigo-700 hover:text-indigo-800 hover:underline cursor-pointer"
+              >
+                استعادة كلمة مرور ولي الأمر
+              </button>
             </div>
           </div>
 

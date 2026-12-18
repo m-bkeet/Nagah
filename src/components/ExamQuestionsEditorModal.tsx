@@ -21,7 +21,13 @@ import {
 } from 'lucide-react';
 import { Exam, ExamQuestion } from '../types';
 import { api } from '../services/api';
-import { ICT_CURRICULUM_DATA, getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
+import {
+  ICT_CURRICULUM_DATA,
+  SEC2_LESSONS_META,
+  buildSec2QuickReviewQuiz,
+  getCurriculumExamQuestions,
+  getSec2LessonQuestions
+} from '../data/ictCurriculumQuestions';
 
 interface ExamQuestionsEditorModalProps {
   exam: Exam;
@@ -49,6 +55,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
   const [questionType, setQuestionType] = useState<'mcq' | 'true_false' | 'fill_blanks' | 'short_answer'>('mcq');
   const [options, setOptions] = useState<string[]>(['', '', '', '']);
   const [correctAnswer, setCorrectAnswer] = useState('');
+  const [keywordsInput, setKeywordsInput] = useState('');
   const [explanation, setExplanation] = useState('');
   const [marks, setMarks] = useState<number>(10);
   const [isAddingNew, setIsAddingNew] = useState(false);
@@ -64,9 +71,22 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
 
   // Curriculum Fast-Load State
   const [selectedCurriculumId, setSelectedCurriculumId] = useState<string>('ict-primary-6-ar');
+  const [selectedSec2Scope, setSelectedSec2Scope] = useState<string>('quick-10');
 
   useEffect(() => {
     if (isOpen && exam) {
+      const hint = `${exam.title || ''} ${exam.courseName || ''} ${exam.description || ''}`;
+      if (/بكالوريا|بكلوريا|sec2|s2|ثاني ثانوي|crs-796/i.test(hint)) {
+        setSelectedCurriculumId('ict-sec2-baccalaureate-en');
+      } else if (/أول إعدادي|اول اعدادي|prep1/i.test(hint)) {
+        setSelectedCurriculumId('ict-prep-1-ar');
+      } else if (/خامس|grade\s*5/i.test(hint)) {
+        setSelectedCurriculumId('ict-primary-5-ar');
+      } else if (/رابع|grade\s*4/i.test(hint)) {
+        setSelectedCurriculumId('ict-primary-4-ar');
+      } else {
+        setSelectedCurriculumId('ict-primary-6-ar');
+      }
       loadQuestions();
       setExamTitle(exam.title);
       setDurationMinutes(exam.durationMinutes || 30);
@@ -78,17 +98,19 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
 
   const loadQuestions = async () => {
     setIsLoading(true);
+    const examHint = `${exam.title || ''} ${exam.courseName || ''} ${exam.description || ''}`.trim() || 'سادس';
+    const isLang = /بكالوريا|بكلوريا|لغات|languages|sec2|s2/i.test(examHint);
     try {
       const fetched = await api.getExamQuestions(exam.id).catch(() => []);
       if (Array.isArray(fetched) && fetched.length > 0) {
         setQuestions(fetched);
       } else {
-        // Fallback to curriculum questions if empty
-        const initial = getCurriculumExamQuestions('سادس', 'ar', exam.id);
+        // Fallback to curriculum questions matched to exam grade
+        const initial = getCurriculumExamQuestions(examHint, isLang ? 'en' : 'ar', exam.id);
         setQuestions(initial);
       }
     } catch (e) {
-      setQuestions(getCurriculumExamQuestions('سادس', 'ar', exam.id));
+      setQuestions(getCurriculumExamQuestions(examHint, isLang ? 'en' : 'ar', exam.id));
     } finally {
       setIsLoading(false);
     }
@@ -100,6 +122,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
     setQuestionType('mcq');
     setOptions(['', '', '', '']);
     setCorrectAnswer('');
+    setKeywordsInput('');
     setExplanation('');
     setMarks(10);
     setIsAddingNew(false);
@@ -112,6 +135,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
     setQuestionType((q.questionType as any) || 'mcq');
     setOptions(q.options && q.options.length > 0 ? [...q.options] : ['', '', '', '']);
     setCorrectAnswer(q.correctAnswer || '');
+    setKeywordsInput(Array.isArray(q.keywords) ? q.keywords.join(', ') : '');
     setExplanation(q.explanation || '');
     setMarks(q.marks || 10);
   };
@@ -140,11 +164,17 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
     }
 
     try {
+      const parsedKeywords = keywordsInput
+        .split(/[،,|]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      const tfOptions = options.length >= 2 && options[0] === 'True' ? ['True', 'False'] : ['صح', 'خطأ'];
       const questionPayload: Partial<ExamQuestion> = {
         questionType,
         questionText: questionText.trim(),
-        options: questionType === 'mcq' ? options.filter(o => o.trim().length > 0) : (questionType === 'true_false' ? ['صح', 'خطأ'] : []),
+        options: questionType === 'mcq' ? options.filter(o => o.trim().length > 0) : (questionType === 'true_false' ? tfOptions : []),
         correctAnswer: correctAnswer.trim(),
+        keywords: (questionType === 'short_answer' || questionType === 'fill_blanks') && parsedKeywords.length > 0 ? parsedKeywords : undefined,
         explanation: explanation.trim(),
         marks: Number(marks) || 10
       };
@@ -187,12 +217,30 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
     const pkg = ICT_CURRICULUM_DATA.find(p => p.id === selectedCurriculumId);
     if (!pkg) return;
 
-    if (questions.length > 0 && !window.confirm(`هل ترغب في استيراد أسئلة منهج (${pkg.grade} - ${pkg.subjectName})؟ ستضاف الأسئلة للاختبار الحالي.`)) {
+    let sourceQuestions: Omit<ExamQuestion, 'examId'>[] = pkg.questions;
+    let scopeLabel = `${pkg.grade} - ${pkg.subjectName}`;
+
+    if (pkg.id === 'ict-sec2-baccalaureate-en') {
+      if (selectedSec2Scope === 'quick-10') {
+        sourceQuestions = buildSec2QuickReviewQuiz({ questionCount: 10, examId: exam.id });
+        scopeLabel = 'مراجعة سريعة شاملة (10 أسئلة - جميع الأنواع)';
+      } else if (selectedSec2Scope.startsWith('unit-')) {
+        const uNum = Number(selectedSec2Scope.replace('unit-', '')) || 1;
+        sourceQuestions = buildSec2QuickReviewQuiz({ unitNumber: uNum, questionCount: 10, examId: exam.id });
+        scopeLabel = `الوحدة ${uNum} (10 أسئلة متنوعة)`;
+      } else if (selectedSec2Scope !== 'all') {
+        sourceQuestions = getSec2LessonQuestions(selectedSec2Scope, exam.id);
+        const meta = SEC2_LESSONS_META.find(l => l.lessonId === selectedSec2Scope);
+        scopeLabel = meta ? meta.titleEn : selectedSec2Scope;
+      }
+    }
+
+    if (questions.length > 0 && !window.confirm(`هل ترغب في استيراد (${sourceQuestions.length} سؤالاً) من ${scopeLabel}؟ ستضاف الأسئلة للاختبار الحالي.`)) {
       return;
     }
 
     try {
-      const newItems: ExamQuestion[] = pkg.questions.map((q, idx) => ({
+      const newItems: ExamQuestion[] = sourceQuestions.map((q, idx) => ({
         ...q,
         id: `q-imp-${Date.now()}-${idx}`,
         examId: exam.id
@@ -203,7 +251,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
       }
 
       setQuestions(prev => [...prev, ...newItems]);
-      showToast(`تم استيراد ${newItems.length} سؤالاً بنجاح من منهج تكنولوجيا المعلومات الوزاري! 📚✨`, 'success');
+      showToast(`تم استيراد ${newItems.length} سؤالاً بنجاح من (${scopeLabel})! 📚✨`, 'success');
       onQuestionsUpdated();
     } catch (e) {
       showToast('خطأ أثناء استيراد الأسئلة', 'error');
@@ -309,9 +357,9 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
           </div>
 
           {/* Ministry Curriculum Quick Import */}
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <span className="text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">
-              استيراد من مناهج تكنولوجيا الوزارة:
+              استيراد من مناهج الوزارة:
             </span>
             <select
               value={selectedCurriculumId}
@@ -320,14 +368,33 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
             >
               {ICT_CURRICULUM_DATA.map(pkg => (
                 <option key={pkg.id} value={pkg.id}>
-                  {pkg.grade} ({pkg.questions.length} أسئلة)
+                  {pkg.grade} ({pkg.questions.length} سؤال)
                 </option>
               ))}
             </select>
+            {selectedCurriculumId === 'ict-sec2-baccalaureate-en' && (
+              <select
+                value={selectedSec2Scope}
+                onChange={e => setSelectedSec2Scope(e.target.value)}
+                className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-300 dark:border-indigo-700 text-indigo-900 dark:text-indigo-200 rounded-xl text-xs font-bold focus:outline-none max-w-[230px]"
+              >
+                <option value="quick-10">مراجعة سريعة متوازنة (10 أسئلة - 4 أنواع)</option>
+                <option value="unit-1">الوحدة 1 كاملة (10 أسئلة سريعة)</option>
+                <option value="unit-2">الوحدة 2 كاملة (10 أسئلة سريعة)</option>
+                <option value="unit-3">الوحدة 3 كاملة (10 أسئلة سريعة)</option>
+                <option value="unit-4">الوحدة 4 كاملة (10 أسئلة سريعة)</option>
+                {SEC2_LESSONS_META.map(l => (
+                  <option key={l.lessonId} value={l.lessonId}>
+                    {l.code}: {l.titleEn.replace(/^Lesson \d-\d:\s*/, '')} (8 أسئلة)
+                  </option>
+                ))}
+                <option value="all">كل دروس المنهج (112 سؤال كامل)</option>
+              </select>
+            )}
             <button
               onClick={handleImportCurriculumQuestions}
               className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
-              title="إضافة أسئلة هذا المنهج إلى الاختبار الحالي"
+              title="إضافة أسئلة هذا المنهج/الدرس إلى الاختبار الحالي"
             >
               <Sparkles className="w-3.5 h-3.5 inline mr-1" />
               <span>استيراد</span>
@@ -569,19 +636,37 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
               </div>
             )}
 
-            {/* Short Answer / Fill Blanks Exact Target */}
+            {/* Short Answer / Fill Blanks Exact Target + Answer Keys */}
             {(questionType === 'short_answer' || questionType === 'fill_blanks') && (
-              <div className="space-y-1 pt-1">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {questionType === 'fill_blanks' ? 'الكلمة الناقصة / الإجابة النموذجية (افصل البدائل بـ |):' : 'الإجابة النموذجية أو الكلمات المفتاحية:'}
-                </label>
-                <input
-                  type="text"
-                  placeholder={questionType === 'fill_blanks' ? 'مثال: Switch | المحول' : 'مثال: <p> أو إجابة نموذجية واضحة'}
-                  value={correctAnswer}
-                  onChange={e => setCorrectAnswer(e.target.value)}
-                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold"
-                />
+              <div className="space-y-2.5 pt-1">
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {questionType === 'fill_blanks' ? 'الكلمة الناقصة / الإجابة النموذجية (افصل البدائل بـ |):' : 'الإجابة النموذجية المختصرة:'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={questionType === 'fill_blanks' ? 'مثال: Cloud | Cloud computing' : 'مثال: Frontend shows UI, Backend handles server logic, Database stores data'}
+                    value={correctAnswer}
+                    onChange={e => setCorrectAnswer(e.target.value)}
+                    className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    🔑 الكلمات المفتاحية للتصحيح التلقائي (Answer Keys — افصل بفاصلة ، أو , وبدائل الكلمة بـ /):
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    placeholder="e.g. frontend/ui, backend/server, database/store"
+                    value={keywordsInput}
+                    onChange={e => setKeywordsInput(e.target.value)}
+                    className="w-full p-2.5 bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-300 dark:border-emerald-700/60 rounded-xl text-xs font-mono"
+                  />
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    يأخذ الطالب الدرجة عند كتابة هذه الكلمات المفتاحية بدون محاسبته على أخطاء الصياغة الإنجليزية أو الجرامر.
+                  </p>
+                </div>
               </div>
             )}
 
@@ -729,11 +814,23 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
 
                   {/* True/False or Short Answer Display */}
                   {q.questionType !== 'mcq' && q.correctAnswer && (
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-750 flex items-center gap-2 text-xs">
-                      <span className="text-slate-500 font-medium">الإجابة النموذجية:</span>
-                      <span className="font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
-                        {q.correctAnswer}
-                      </span>
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-750 space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-slate-500 font-medium">الإجابة النموذجية:</span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                          {q.correctAnswer}
+                        </span>
+                      </div>
+                      {Array.isArray(q.keywords) && q.keywords.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5" dir="ltr">
+                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-300">Answer Keys:</span>
+                          {q.keywords.map((kw, kIdx) => (
+                            <span key={kIdx} className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-800 dark:text-indigo-200 font-mono text-[10px] font-bold">
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

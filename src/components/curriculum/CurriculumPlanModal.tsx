@@ -70,8 +70,9 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
         const lessonObj = allTerm1Lessons[i - 1] || allTerm1Lessons[0];
         unitTitle = lessonObj?.unitTitleAr || 'الوحدة الأولى';
         lessonTitle = lessonObj?.titleAr || `الدرس ${i}`;
-        labTask = `تطبيق عملي خطوة بخطوة بالمعمل على أجهزة الطلاب (${lessonTitle.replace(/^الدرس \d+:\s*/, '')})`;
-        theoryOutcomes = `فهم الطالب للأهداف الأساسية، وتطبيق مهارات التفكير الرقمي وأفضل الممارسات`;
+        const pageSuffix = lessonObj?.pages ? ` (${lessonObj.pages})` : '';
+        labTask = `تطبيق عملي خطوة بخطوة بالمعمل على أجهزة الطلاب (${lessonTitle.replace(/^الدرس [\d\-]+:\s*/, '')})${pageSuffix}`;
+        theoryOutcomes = `فهم الطالب للأهداف الأساسية، وتطبيق مهارات التفكير الرقمي وأفضل الممارسات${pageSuffix}`;
         catchUpPlan = `تسجيل مرئي صوتي للمحاضرة + كبسولة ملخصة مطبوعة + جلسة دعم فردية 15 دقيقة قبل الحصة القادمة`;
       }
 
@@ -191,6 +192,7 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
               <option value="prep2">الصف الثاني الإعدادي (كود E) - تصميم الويب HTML</option>
               <option value="prep3">الصف الثالث الإعدادي (كود F) - الفيجوال بيسك والمنطق</option>
               <option value="sec1">الصف الأول الثانوي (كود G) - بايثون وذكاء اصطناعي</option>
+              <option value="sec2">الصف الثاني الثانوي - بكالوريا لغات (كود H) - البرمجة والذكاء الاصطناعي (Part 1)</option>
             </select>
           </div>
 
@@ -233,8 +235,8 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 printable-content">
           
           {/* Header Summary Badge */}
-          <div className="flex items-center justify-between p-3 bg-amber-50 dark:bg-slate-800/80 border border-amber-200 dark:border-slate-700 rounded-2xl text-xs font-bold">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-amber-50 dark:bg-slate-800/80 border border-amber-200 dark:border-slate-700 rounded-2xl text-xs font-bold">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
               <span>المادة: <strong className="text-amber-900 dark:text-amber-300">{currentGradeData?.subjectNameAr}</strong></span>
               <span>•</span>
@@ -244,6 +246,43 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
               إجمالي: 8 محاضرات شهرياً • 16 ساعة تدريبية (9.5 ساعة عملي بالمعمل)
             </div>
           </div>
+
+          {currentGradeData?.officialBookUrl && (
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50 to-emerald-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-emerald-950/40 border border-indigo-200 dark:border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-black text-indigo-950 dark:text-indigo-200">
+                    {currentGradeData.officialBookTitle || 'كتاب الوزارة الرسمي المعتمد PDF'}
+                  </div>
+                  <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                    {currentGradeData.officialBookTitleEn || 'Official Ministry of Education Textbook'} • الوحدات 1–4 (14 درساً • ص 4–101)
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={currentGradeData.officialBookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 shadow-xs"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>فتح الكتاب</span>
+                </a>
+                <a
+                  href={currentGradeData.officialBookUrl}
+                  download="Programming-and-AI-Part1-2nd-Year-Baccalaureate.pdf"
+                  className="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-[11px] font-bold rounded-xl flex items-center gap-1.5 shadow-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>تحميل PDF</span>
+                </a>
+              </div>
+            </div>
+          )}
 
           {/* Lecture Cards List */}
           <div className="space-y-3">

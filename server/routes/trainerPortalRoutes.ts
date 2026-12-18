@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { db, hashPassword } from '../db';
 import {
   TraineeRepo,
@@ -8,7 +8,8 @@ import {
   AttendanceRepo,
   ExamRepo,
   PaymentRepo,
-  SettingRepo
+  SettingRepo,
+  BranchRepo
 } from '../data/index.ts';
 import { syncAttendanceDeltaToFirestore, allocateNextTraineeCode } from '../firestoreStorage';
 import {
@@ -16,9 +17,20 @@ import {
   isTraineeOwnedByTrainer,
   isGroupOwnedByTrainer,
   requirePortalOrStaff,
-  sanitizeTraineeDTO
+  sanitizeTraineeDTO,
+  AuthenticatedRequest
 } from '../securityMiddleware';
-import { resolvePaymentNextDueDate } from '../utils/monthDueDate';
+import {
+  resolvePaymentNextDueDate,
+  getActiveBillingMonthKey,
+  formatYearMonthNameServer,
+  extractAllYearMonthKeys,
+  computeTraineeMonthlyLedgerServer
+} from '../utils/monthDueDate';
+import {
+  buildGroupSessionCountsByTrainer,
+  computePaymentTrainerAllocation
+} from '../../src/utils/trainerSplitUtils';
 
 export interface TrainerPortalRouterDeps {
   portalAuthRateLimiter: express.RequestHandler;
@@ -46,27 +58,27 @@ function normalizeTrainerDigits(v: string): string {
     .trim();
 }
 
-function buildTrainerFeeSnapshot(trainee: any, allCourses: any[]) {
-  const course = (allCourses || []).find(
-    (c: any) => c.id === trainee.courseId || (trainee.courseName && c.name === trainee.courseName)
-  );
-  const feeAmount = Number(trainee.feeAmount || course?.price || course?.feeAmount || 200);
-  const discountAmount = Number(trainee.discountAmount || 0);
-  const isExempt = Boolean(trainee.isExempt);
-  const netAmount = isExempt ? 0 : Math.max(0, Number(trainee.netAmount ?? (feeAmount - discountAmount)));
-  const paidAmount = Number(trainee.paidAmount || 0);
-  const remainingAmount = isExempt ? 0 : Math.max(0, Number(trainee.remainingAmount ?? (netAmount - paidAmount)));
+function buildTrainerFeeSnapshot(
+  trainee: any,
+  allCourses: any[],
+  allGroups: any[] = [],
+  traineePayments?: any[] | null
+) {
+  const ledger = computeTraineeMonthlyLedgerServer(trainee, allCourses, allGroups, traineePayments, new Date());
   return {
-    feeAmount,
-    discountAmount,
-    netAmount,
-    paidAmount,
-    remainingAmount,
-    isExempt,
-    paidMonths: Array.isArray(trainee.paidMonths) ? trainee.paidMonths : [],
+    feeAmount: ledger.monthlyFee,
+    discountAmount: ledger.discountAmount,
+    netAmount: ledger.monthlyNet,
+    paidAmount: ledger.totalApprovedPaid,
+    remainingAmount: ledger.totalDue,
+    isExempt: ledger.isExempt,
+    paidMonths: ledger.paidMonthNames.length > 0 ? ledger.paidMonthNames : (Array.isArray(trainee.paidMonths) ? trainee.paidMonths : []),
+    unpaidMonthKeys: ledger.unpaidMonthKeys,
+    unpaidMonthNames: ledger.unpaidMonthNames,
+    startBillingMonth: ledger.startMonthKey,
     lastPaymentDate: trainee.lastPaymentDate || '',
     lastReceiptNumber: trainee.lastReceiptNumber || '',
-    nextPaymentDueDate: trainee.nextPaymentDueDate || ''
+    nextPaymentDueDate: ledger.nextPaymentDueDate || trainee.nextPaymentDueDate || ''
   };
 }
 
@@ -76,8 +88,22 @@ function isPaymentCollectedByTrainer(p: any, trainerId: string): boolean {
   return (
     p.collectedByTrainerId === trainerId ||
     p.receivedByUserId === trainerId ||
-    (p.collectedVia === 'trainer_portal' && p.trainerId === trainerId)
+    ((p.collectedVia === 'trainer_portal' || p.collectedVia === 'collector_portal') && p.trainerId === trainerId)
   );
+}
+
+/**
+ * Blocks collector / finance-only accounts from accessing or modifying academic endpoints
+ * (attendance, homework review, adding/transferring students, schedules, student academic profiles).
+ */
+function requireTrainerAcademic(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  if (req.user?.portalRole === 'collector') {
+    return res.status(403).json({
+      success: false,
+      error: '403 Forbidden: هذا الحساب مخصص للتحصيل والتقارير المالية فقط ولا يملك صلاحية الإجراءات الأكاديمية'
+    });
+  }
+  return next();
 }
 
 export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): express.Router {
@@ -165,6 +191,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         id: trainer.id,
         username: trainer.code || trainer.phone || trainer.id,
         role: 'trainer',
+        portalRole: (trainer as any).portalRole === 'collector' ? 'collector' : 'trainer',
         branchId: (trainer as any).branchId || 'all',
         trainerId: trainer.id,
         fullName: trainer.name || 'مدرب معتمد'
@@ -254,67 +281,30 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         return res.status(404).json({ success: false, error: 'المدرب غير موجود بالنظام' });
       }
 
-      const [allGroups, allCourses, allTrainees, allAttendance, allExams, allPayments, settingsObj] = await Promise.all([
+      const [allGroups, allCourses, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches] = await Promise.all([
         GroupRepo.getAll().catch(() => []),
         CourseRepo.getAll().catch(() => []),
         TraineeRepo.getAll().catch(() => []),
         AttendanceRepo.getAll().catch(() => []),
         ExamRepo.getAll().catch(() => []),
         PaymentRepo.getAll().catch(() => []),
-        SettingRepo.get().catch(() => ({}))
+        SettingRepo.get().catch(() => ({})),
+        BranchRepo.getAll().catch(() => db.getData().branches || [])
       ]);
 
-      // Groups belonging strictly to this trainer
-      const trainerGroups = allGroups.filter(g => isGroupOwnedByTrainer(trainer.id, g));
-      const trainerGroupIds = new Set(trainerGroups.map(g => g.id));
+      const isCollector = (trainer as any).portalRole === 'collector';
+      const branchScope = trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : 'all';
 
-      // Courses for these groups or directly assigned to trainer
-      const trainerCourseIds = new Set([
-        ...trainerGroups.map(g => g.courseId),
-        ...allCourses.filter(c => c.trainerId === trainer.id).map(c => c.id)
-      ]);
-      const trainerCourses = allCourses.filter(c => trainerCourseIds.has(c.id));
-
-      // Strict Isolation: ONLY trainees assigned to this trainer or inside trainer's groups (unless reassigned elsewhere)
-      const trainerTrainees = allTrainees.filter(t => isTraineeOwnedByTrainer(trainer.id, t, allGroups));
-      const trainerTraineeIds = new Set(trainerTrainees.map(t => t.id));
-      const trainerTraineeCodes = new Set(trainerTrainees.map(t => (t.code || '').trim().toLowerCase()).filter(Boolean));
-
-      // Attendance records for trainer's groups OR trainer's direct trainees
-      const trainerAttendance = allAttendance.filter(a =>
-        (a.groupId && trainerGroupIds.has(a.groupId)) ||
-        trainerTraineeIds.has(a.traineeId) ||
-        trainerTraineeIds.has((a as any).studentId)
-      );
-
-      // Exams for trainer or trainer's courses
-      const trainerExams = allExams.filter(e => e.trainerId === trainer.id || trainerCourseIds.has(e.courseId));
-
-      // Exam results strictly for trainer's trainees
-      const allExamResults = db.getData().examResults || [];
-      const trainerExamResults = allExamResults.filter((er: any) =>
-        trainerTraineeIds.has(er.traineeId) ||
-        (er.traineeCode && trainerTraineeCodes.has(String(er.traineeCode).trim().toLowerCase()))
-      );
-
-      // Homework submissions strictly for trainer's trainees or groups (NEVER fallback to all students)
-      const allHW = db.getData().homeworkSubmissions || [];
-      const trainerHomeworks = allHW.filter((h: any) =>
-        (h.traineeId && trainerTraineeIds.has(h.traineeId)) ||
-        (h.studentId && trainerTraineeIds.has(h.studentId)) ||
-        (h.traineeCode && trainerTraineeCodes.has(String(h.traineeCode).trim().toLowerCase())) ||
-        (h.studentCode && trainerTraineeCodes.has(String(h.studentCode).trim().toLowerCase())) ||
-        (h.groupId && trainerGroupIds.has(h.groupId))
-      );
-
-      // Messages strictly for trainer's trainees or directed to this trainer
-      ensureDefaultPortalMessages(db.getData());
-      const allMsgs = db.getData().portalMessages || [];
-      const trainerMessages = allMsgs.filter((m: any) =>
-        (m.traineeId && trainerTraineeIds.has(m.traineeId)) ||
-        (m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase())) ||
-        m.recipientId === trainer.id
-      );
+      // Group valid payments by trainee for dynamic ledger computation
+      const validPayments = (allPayments || []).filter((p: any) => p && p.status !== 'rejected' && p.status !== 'pending');
+      const paymentsByTrainee = new Map<string, any[]>();
+      for (const p of validPayments) {
+        if (p.traineeId) {
+          const list = paymentsByTrainee.get(p.traineeId) || [];
+          list.push(p);
+          paymentsByTrainee.set(p.traineeId, list);
+        }
+      }
 
       const safeSettings: any = { ...(settingsObj || {}) };
       delete safeSettings.adminPasscode;
@@ -329,22 +319,140 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))
         );
 
+      const allSettlements = db.getData().trainerSettlements || [];
+
+      if (isCollector) {
+        const scopedGroups = branchScope === 'all' ? allGroups : allGroups.filter(g => g.branchId === branchScope);
+        const scopedGroupIds = new Set(scopedGroups.map(g => g.id));
+        const scopedCourses =
+          branchScope === 'all'
+            ? allCourses
+            : allCourses.filter(c => c.branchId === branchScope || scopedGroups.some(g => g.courseId === c.id));
+        const scopedTrainees =
+          branchScope === 'all'
+            ? allTrainees
+            : allTrainees.filter(t => t.branchId === branchScope || (t.groupId && scopedGroupIds.has(t.groupId)));
+
+        const scopedTraineeIds = new Set(scopedTrainees.map(t => t.id));
+        const scopedPayments = validPayments
+          .filter((p: any) => branchScope === 'all' || p.branchId === branchScope || scopedTraineeIds.has(p.traineeId))
+          .sort((a: any, b: any) =>
+            String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))
+          );
+        const scopedSettlements = allSettlements.filter(
+          (s: any) => branchScope === 'all' || s.branchId === branchScope
+        );
+        const sanitizedTrainers = trainers
+          .filter((t: any) => t.portalRole !== 'collector' && (branchScope === 'all' || t.branchId === branchScope || !t.branchId))
+          .map((t: any) => {
+            const st = stripTrainerSecrets(t);
+            return {
+              id: st.id,
+              name: st.name,
+              code: st.code,
+              title: st.title,
+              branchId: st.branchId,
+              percentage: st.percentage ?? st.commissionRate ?? st.commissionValue ?? 50,
+              commissionType: st.commissionType,
+              commissionValue: st.commissionValue,
+              totalEarned: st.totalEarned || 0,
+              totalPaid: st.totalPaid || 0,
+              balanceDue: st.balanceDue || 0
+            };
+          });
+
+        return res.json({
+          success: true,
+          trainer: { ...safeTrainer, portalRole: 'collector', mustChangePassword: !safeTrainer.hasPassword },
+          groups: scopedGroups,
+          courses: scopedCourses,
+          trainees: scopedTrainees.map(t => ({
+            ...sanitizeTraineeDTO(t, 'collector'),
+            ...buildTrainerFeeSnapshot(t, allCourses, allGroups, paymentsByTrainee.get(t.id) || [])
+          })),
+          trainers: sanitizedTrainers,
+          branches: allBranches,
+          attendance: [],
+          homeworkSubmissions: [],
+          exams: [],
+          examResults: [],
+          portalMessages: [],
+          collectedPayments: trainerCollectedPayments,
+          allBranchPayments: scopedPayments,
+          settlements: scopedSettlements,
+          settings: safeSettings
+        });
+      }
+
+      // Regular Teaching Trainer Isolation
+      const trainerGroups = allGroups.filter(g => isGroupOwnedByTrainer(trainer.id, g));
+      const trainerGroupIds = new Set(trainerGroups.map(g => g.id));
+
+      const trainerCourseIds = new Set([
+        ...trainerGroups.map(g => g.courseId),
+        ...allCourses.filter(c => c.trainerId === trainer.id).map(c => c.id)
+      ]);
+      const trainerCourses = allCourses.filter(c => trainerCourseIds.has(c.id));
+
+      const trainerTrainees = allTrainees.filter(t => isTraineeOwnedByTrainer(trainer.id, t, allGroups));
+      const trainerTraineeIds = new Set(trainerTrainees.map(t => t.id));
+      const trainerTraineeCodes = new Set(trainerTrainees.map(t => (t.code || '').trim().toLowerCase()).filter(Boolean));
+
+      const trainerAttendance = allAttendance.filter(a =>
+        (a.groupId && trainerGroupIds.has(a.groupId)) ||
+        trainerTraineeIds.has(a.traineeId) ||
+        trainerTraineeIds.has((a as any).studentId)
+      );
+
+      const trainerExams = allExams.filter(e => e.trainerId === trainer.id || trainerCourseIds.has(e.courseId));
+
+      const allExamResults = db.getData().examResults || [];
+      const trainerExamResults = allExamResults.filter((er: any) =>
+        trainerTraineeIds.has(er.traineeId) ||
+        (er.traineeCode && trainerTraineeCodes.has(String(er.traineeCode).trim().toLowerCase()))
+      );
+
+      const allHW = db.getData().homeworkSubmissions || [];
+      const trainerHomeworks = allHW.filter((h: any) =>
+        (h.traineeId && trainerTraineeIds.has(h.traineeId)) ||
+        (h.studentId && trainerTraineeIds.has(h.studentId)) ||
+        (h.traineeCode && trainerTraineeCodes.has(String(h.traineeCode).trim().toLowerCase())) ||
+        (h.studentCode && trainerTraineeCodes.has(String(h.studentCode).trim().toLowerCase())) ||
+        (h.groupId && trainerGroupIds.has(h.groupId))
+      );
+
+      ensureDefaultPortalMessages(db.getData());
+      const allMsgs = db.getData().portalMessages || [];
+      const trainerMessages = allMsgs.filter((m: any) =>
+        (m.traineeId && trainerTraineeIds.has(m.traineeId)) ||
+        (m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase())) ||
+        m.recipientId === trainer.id
+      );
+
+      const trainerGroupPayments = validPayments
+        .filter((p: any) => p.trainerId === trainer.id || (p.groupId && trainerGroupIds.has(p.groupId)) || trainerTraineeIds.has(p.traineeId))
+        .sort((a: any, b: any) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')));
+
+      const trainerSettlements = allSettlements.filter((s: any) => s.trainerId === trainer.id);
+
       res.json({
         success: true,
-        trainer: { ...safeTrainer, mustChangePassword: !safeTrainer.hasPassword },
+        trainer: { ...safeTrainer, portalRole: 'trainer', mustChangePassword: !safeTrainer.hasPassword },
         groups: trainerGroups,
         courses: trainerCourses,
         trainees: trainerTrainees.map(t => ({
           ...sanitizeTraineeDTO(t, 'trainer'),
-          ...buildTrainerFeeSnapshot(t, allCourses)
+          ...buildTrainerFeeSnapshot(t, allCourses, allGroups, paymentsByTrainee.get(t.id) || [])
         })),
+        branches: allBranches,
         attendance: trainerAttendance,
         homeworkSubmissions: trainerHomeworks,
         exams: trainerExams,
         examResults: trainerExamResults,
         portalMessages: trainerMessages,
         collectedPayments: trainerCollectedPayments,
-        settlements: [],
+        allBranchPayments: trainerGroupPayments,
+        settlements: trainerSettlements,
         settings: safeSettings
       });
     } catch (err: any) {
@@ -352,8 +460,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Isolated Student Academic Profile for Trainer (NO Financial / National ID Data)
-  router.get('/trainer-portal/student-profile/:trainerId/:traineeId', requirePortalOrStaff('trainer', req => req.params.trainerId), async (req: Request, res: Response) => {
+  // Isolated Student Academic Profile for Trainer (Blocked for Collector role)
+  router.get('/trainer-portal/student-profile/:trainerId/:traineeId', requirePortalOrStaff('trainer', req => req.params.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { trainerId, traineeId } = req.params;
       const allGroups = db.getData().groups || [];
@@ -423,8 +531,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Trainer-scoped Group Metadata Update (Room, WhatsApp, Notes ONLY)
-  router.post('/trainer-portal/update-group-info', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Trainer-scoped Group Metadata Update (Blocked for Collector role)
+  router.post('/trainer-portal/update-group-info', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { trainerId, groupId, roomName, hallName, whatsappGroupLink, notes } = req.body;
       if (!trainerId || !groupId) {
@@ -450,8 +558,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Trainer-scoped Student Transfer (Between Trainer's Own Groups ONLY)
-  router.post('/trainer-portal/transfer-student', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Trainer-scoped Student Transfer (Blocked for Collector role)
+  router.post('/trainer-portal/transfer-student', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { trainerId, traineeId, targetGroupId, reason } = req.body;
       if (!trainerId || !traineeId || !targetGroupId) {
@@ -481,8 +589,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Trainer-scoped Course Ministry Link Update
-  router.post('/trainer-portal/update-course-ministry-url', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Trainer-scoped Course Ministry Link Update (Blocked for Collector role)
+  router.post('/trainer-portal/update-course-ministry-url', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { trainerId, courseId, ministryAssessmentUrl } = req.body;
       if (!trainerId || !courseId) {
@@ -507,7 +615,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Update Trainer Credentials & Password (IDOR Protected)
+  // Update Trainer / Collector Credentials & Password (IDOR Protected)
   router.post('/trainer-portal/update-credentials', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
     try {
       const { trainerId, name, phone, email, portalPassword } = req.body;
@@ -535,8 +643,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Record Group Attendance (IDOR + Ownership Protected)
-  router.post('/trainer-portal/attendance', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Record Group Attendance (Blocked for Collector role)
+  router.post('/trainer-portal/attendance', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { trainerId, groupId, date, records } = req.body;
       if (!groupId || !date || !Array.isArray(records)) {
@@ -570,10 +678,28 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         data.attendance.unshift(entry as any);
         savedRecords.push(entry);
       }
-      await db.saveLocalOnly();
-      // Single compact batch delta sync (1 write for the whole group instead of N writes!)
+      const actingTrainer = (data.trainers || []).find((t: any) => t.id === trainerId);
       if (savedRecords.length > 0) {
-        await syncAttendanceDeltaToFirestore(savedRecords).catch(() => {});
+        if (!Array.isArray(data.notifications)) data.notifications = [];
+        data.notifications.unshift({
+          id: 'notif-tr-att-' + Date.now(),
+          type: 'attendance' as any,
+          title: `📋 تسجيل حضور مجموعة (${targetGroup?.name || groupId})`,
+          message: `قام المدرب ${actingTrainer?.name || 'المدرب'} بتسجيل حضور وغياب ${savedRecords.length} طالب لتاريخ ${date}.`,
+          linkView: 'groups',
+          branchId: targetGroup?.branchId || actingTrainer?.branchId || 'branch-1',
+          createdAt: new Date().toISOString(),
+          read: false,
+          metadata: { trainerId, groupId, date, count: savedRecords.length }
+        });
+      }
+
+      await db.saveLocalOnly();
+      if (savedRecords.length > 0) {
+        await Promise.all([
+          syncAttendanceDeltaToFirestore(savedRecords).catch(() => {}),
+          db.markCollectionsDirty(['notifications'], true).catch(() => {})
+        ]);
       }
 
       res.json({ success: true, count: savedRecords.length });
@@ -582,8 +708,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Review Homework Submission (IDOR + Ownership Protected)
-  router.post('/trainer-portal/review-homework', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Review Homework Submission (Blocked for Collector role)
+  router.post('/trainer-portal/review-homework', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { submissionId, trainerId, grade, trainerFeedback, pointsToAward, trainerNotes, stars } = req.body;
       const data = db.getData();
@@ -641,13 +767,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         title: `✨ تم مراجعة واجب المتدرب: ${sub.traineeName || sub.studentName || trainee?.fullName || 'طالب'}`,
         message: `قام المدرب بمراجعة واعتماد التقييم بدرجة ${sub.grade}/${sub.maxGrade || 100} وإضافة النقاط لسجله الأكاديمي.`,
         linkView: 'homeworks',
+        branchId: trainee?.branchId || 'branch-1',
         createdAt: new Date().toISOString(),
         read: false,
-        metadata: { traineeId: trainee?.id || sub.traineeId, submissionId: sub.id, grade: sub.grade }
+        metadata: { traineeId: trainee?.id || sub.traineeId, trainerId, groupId: trainee?.groupId || sub.groupId, submissionId: sub.id, grade: sub.grade }
       });
 
       await db.saveLocalOnly();
-      await db.markCollectionsDirty(['homeworkSubmissions'], true);
+      await db.markCollectionsDirty(['homeworkSubmissions', 'notifications'], true);
       res.json({ success: true, submission: sub, message: 'تم حفظ اعتماد الواجب ورصد النقاط والتقارير بنجاح' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -668,8 +795,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Add Student Assigned to Trainer & Existing Group (Auto-generates official student code)
-  router.post('/trainer-portal/add-student', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Add Student Assigned to Trainer & Existing Group (Blocked for Collector role)
+  router.post('/trainer-portal/add-student', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const {
         trainerId,
@@ -789,13 +916,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         title: `👤 أضاف المدرب ${trainer.name} طالباً جديداً`,
         message: `تم تسجيل الطالب "${cleanName}" بكود (${generatedCode}) في مجموعة "${targetGroup.name}" وتثبيته ضمن طلاب المدرب.`,
         linkView: 'trainees',
+        branchId: effectiveBranchId,
         createdAt: nowIso,
         read: false,
         metadata: { traineeId: newId, traineeCode: generatedCode, groupId: targetGroup.id, trainerId: trainer.id }
       });
 
       await db.saveLocalOnly();
-      await db.markCollectionsDirty(['trainees', 'groups'], true);
+      await db.markCollectionsDirty(['trainees', 'groups', 'notifications'], true);
 
       res.json({
         success: true,
@@ -808,8 +936,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Update Group Academic Calendar Overrides (Scoped strictly to Trainer's Assigned Groups)
-  router.post('/trainer-portal/update-group-schedule', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
+  // Update Group Academic Calendar Overrides (Blocked for Collector role)
+  router.post('/trainer-portal/update-group-schedule', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
     try {
       const { trainerId, groupId, monthlyScheduleOverrides } = req.body || {};
       if (!trainerId || !groupId || !monthlyScheduleOverrides) {
@@ -829,7 +957,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Collect Subscription from Trainer's Own Student & Issue Official Receipt
+  // Collect Subscription from Student (Trainer OR Branch Collector) & Issue Official Receipt
   router.post(
     '/trainer-portal/collect-subscription',
     requirePortalOrStaff('trainer', req => req.body?.trainerId),
@@ -841,30 +969,48 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           amount,
           paymentMethod,
           targetMonth,
+          selectedMonths,
           notes,
-          nextDueDate
+          nextDueDate,
+          expectedMonthAmount,
+          isPartialPayment,
+          remainderAction,
+          waivedAmount
         } = req.body || {};
 
         const payAmount = Number(amount);
         if (!trainerId || !traineeId || !Number.isFinite(payAmount) || payAmount <= 0) {
           return res.status(400).json({
             success: false,
-            error: 'بيانات المدرب والطالب والمبلغ (أكبر من صفر) مطلوبة لتسجيل التحصيل'
+            error: 'بيانات الحساب والطالب والمبلغ (أكبر من صفر) مطلوبة لتسجيل التحصيل'
           });
         }
 
         const data = db.getData();
         const trainer = await TrainerRepo.getById(trainerId);
         if (!trainer) {
-          return res.status(404).json({ success: false, error: 'بيانات المدرب غير موجودة' });
+          return res.status(404).json({ success: false, error: 'بيانات المدرب أو المحصل غير موجودة' });
         }
 
+        const isCollector = (trainer as any).portalRole === 'collector';
         const trainee = await TraineeRepo.getById(traineeId);
         if (!trainee) {
           return res.status(404).json({ success: false, error: 'بيانات الطالب غير موجودة' });
         }
 
-        if (!isTraineeOwnedByTrainer(trainer.id, trainee, data.groups || [])) {
+        const allGroups = await GroupRepo.getAll().catch(() => data.groups || []);
+        const allCourses = await CourseRepo.getAll().catch(() => data.courses || []);
+        const allTrainers = await TrainerRepo.getAll().catch(() => data.trainers || []);
+
+        if (isCollector) {
+          const branchScope = trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : 'all';
+          if (branchScope !== 'all' && trainee.branchId && trainee.branchId !== branchScope) {
+            return res.status(403).json({
+              success: false,
+              error: 'غير مصرح للمحصل بتحصيل اشتراك طالب من فرع خارج نطاق صلاحيته'
+            });
+          }
+        } else if (!isTraineeOwnedByTrainer(trainer.id, trainee, allGroups)) {
           return res.status(403).json({
             success: false,
             error: 'غير مصرح للمدرب بتحصيل اشتراك من طالب غير مسجل ضمن مجموعاته'
@@ -876,13 +1022,25 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           ? String(paymentMethod || 'cash')
           : 'cash';
 
-        const group = trainee.groupId ? await GroupRepo.getById(trainee.groupId).catch(() => null) : null;
-        const allCourses = await CourseRepo.getAll().catch(() => data.courses || []);
+        const group = trainee.groupId ? allGroups.find((g: any) => g.id === trainee.groupId) : null;
         const course = allCourses.find(
           (c: any) => c.id === (trainee.courseId || group?.courseId) || (trainee.courseName && c.name === trainee.courseName)
         );
 
-        let receiptNumber = `TR${Date.now().toString().slice(-7)}`;
+        // Determine teaching trainer so trainer % share ALWAYS goes to the teaching instructor (not collector!)
+        let actualTrainerId: string | undefined =
+          (trainee as any).trainerId || group?.trainerId || course?.trainerId || (!isCollector ? trainer.id : undefined);
+        if (actualTrainerId === trainer.id && isCollector) {
+          actualTrainerId = group?.trainerId || course?.trainerId || undefined;
+        }
+        const actualTrainer = actualTrainerId
+          ? allTrainers.find((x: any) => x.id === actualTrainerId && x.portalRole !== 'collector')
+          : undefined;
+        if (!actualTrainer && isCollector) {
+          actualTrainerId = undefined;
+        }
+
+        let receiptNumber = `${isCollector ? 'ACC' : 'TR'}${Date.now().toString().slice(-7)}`;
         try {
           const studentPayments = await PaymentRepo.getByTraineeId(trainee.id);
           const nextNum = studentPayments.length + 1;
@@ -892,7 +1050,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             receiptNumber = `REC${cleanGroupCode}${cleanTraineeCode}${nextNum}`;
           } else if (trainee.code) {
             const cleanTraineeCode = String(trainee.code).replace(/-/g, '');
-            receiptNumber = `RECTR${cleanTraineeCode}${nextNum}`;
+            receiptNumber = `REC${isCollector ? 'AC' : 'TR'}${cleanTraineeCode}${nextNum}`;
           }
         } catch {}
 
@@ -905,19 +1063,32 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           hour12: true
         });
 
-        const defaultArabicMonth = now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
-        const currentTargetMonth = String(targetMonth || defaultArabicMonth).trim();
+        const defaultBillingLabel = formatYearMonthNameServer(getActiveBillingMonthKey(now));
+        const rawMonths: string[] = Array.isArray(selectedMonths) && selectedMonths.length > 0
+          ? selectedMonths
+          : [targetMonth || defaultBillingLabel];
+        const requestedKeys = extractAllYearMonthKeys(rawMonths, now);
+        const paymentPaidMonths = requestedKeys.length > 0
+          ? requestedKeys.map(formatYearMonthNameServer)
+          : [String(targetMonth || defaultBillingLabel).trim()];
+        const currentTargetMonth = paymentPaidMonths.length > 1
+          ? paymentPaidMonths.join(' + ')
+          : String(targetMonth || paymentPaidMonths[0] || defaultBillingLabel).trim();
+
         const calculatedNextDueDate = resolvePaymentNextDueDate(
           currentTargetMonth,
-          [currentTargetMonth],
+          paymentPaidMonths,
           nextDueDate,
           now
         );
 
         const isStudentExempt = Boolean(trainee.isExempt);
-        const currentFee = isStudentExempt ? 0 : Number(trainee.netAmount || trainee.feeAmount || course?.price || course?.feeAmount || payAmount);
-        const newPaid = Number(trainee.paidAmount || 0) + payAmount;
-        const newRemaining = isStudentExempt ? 0 : Math.max(0, currentFee - newPaid);
+        const cleanRemainderAction: 'waive' | 'carry_debt' | undefined =
+          remainderAction === 'waive' || remainderAction === 'carry_debt' ? remainderAction : undefined;
+        const cleanIsPartial = Boolean(isPartialPayment || cleanRemainderAction);
+        const cleanWaivedAmount = cleanRemainderAction === 'waive' ? Math.max(0, Number(waivedAmount) || 0) : 0;
+        const cleanExpectedMonthAmount =
+          expectedMonthAmount !== undefined ? Math.max(0, Number(expectedMonthAmount) || 0) : undefined;
 
         const payment: any = {
           id: 'pay-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
@@ -927,30 +1098,36 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           traineeId: trainee.id,
           traineeName: trainee.fullName,
           traineeCode: trainee.code,
-          trainerId: trainer.id,
-          trainerName: trainer.name,
-          trainerCode: trainer.code,
+          trainerId: actualTrainer?.id || actualTrainerId || undefined,
+          trainerName: actualTrainer?.name || (trainee as any).trainerName || '',
+          trainerCode: actualTrainer?.code || (trainee as any).trainerCode || '',
           courseId: trainee.courseId || group?.courseId || '',
           courseName: course?.name || trainee.courseName || 'دورة تدريبية',
-          branchId: trainee.branchId || group?.branchId || trainer.branchId || 'branch-1',
+          branchId: trainee.branchId || group?.branchId || (trainer.branchId !== 'all' ? trainer.branchId : 'branch-1'),
           groupName: group?.name || trainee.groupName || '',
           groupId: trainee.groupId || group?.id || '',
           amount: payAmount,
           paymentMethod: cleanMethod,
           receivedByUserId: trainer.id,
-          receivedByUserName: `تحصيل المدرب: ${trainer.name}`,
-          collectedVia: 'trainer_portal',
+          receivedByUserName: isCollector ? `تحصيل مالي: ${trainer.name}` : `تحصيل المدرب: ${trainer.name}`,
+          collectedVia: isCollector ? 'collector_portal' : 'trainer_portal',
           collectedByTrainerId: trainer.id,
           collectedByTrainerName: trainer.name,
           targetMonth: currentTargetMonth,
           parentPhone: trainee.parentPhone || trainee.phone || '',
           traineePhone: trainee.phone || '',
-          previousDebt: newRemaining,
+          previousDebt: 0,
           discountAmount: Number(trainee.discountAmount || 0),
           isExempt: isStudentExempt,
           nextDueDate: calculatedNextDueDate,
-          paidMonths: [currentTargetMonth],
-          notes: notes ? String(notes).trim() : `تحصيل اشتراك ${currentTargetMonth} عبر بوابة المدرب`,
+          paidMonths: paymentPaidMonths,
+          ...(cleanExpectedMonthAmount !== undefined ? { expectedMonthAmount: cleanExpectedMonthAmount } : {}),
+          ...(cleanIsPartial ? { isPartialPayment: true } : {}),
+          ...(cleanRemainderAction ? { remainderAction: cleanRemainderAction } : {}),
+          ...(cleanWaivedAmount > 0 ? { waivedAmount: cleanWaivedAmount } : {}),
+          notes: notes
+            ? String(notes).trim()
+            : `تحصيل اشتراك ${currentTargetMonth} عبر ${isCollector ? 'بوابة المحصل المالي' : 'بوابة المدرب'}`,
           createdAt: now.toISOString(),
           status: 'approved',
           gdriveSyncStatus: 'synced'
@@ -958,60 +1135,85 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
 
         await PaymentRepo.create(payment.id, payment);
 
-        const existingMonths = Array.isArray(trainee.paidMonths) ? trainee.paidMonths : [];
-        const updatedPaidMonths = Array.from(new Set([...existingMonths, currentTargetMonth]));
+        const existingKeys = extractAllYearMonthKeys(trainee.paidMonths || [], now);
+        const isCarryDebtPartial =
+          cleanRemainderAction === 'carry_debt' || (cleanIsPartial && cleanRemainderAction !== 'waive');
+        const mergedKeys = isCarryDebtPartial
+          ? existingKeys
+          : Array.from(new Set([...existingKeys, ...requestedKeys])).sort();
+        const updatedPaidMonths = mergedKeys.length > 0
+          ? mergedKeys.map(formatYearMonthNameServer)
+          : isCarryDebtPartial
+          ? [...(trainee.paidMonths || [])]
+          : Array.from(new Set([...(trainee.paidMonths || []), ...paymentPaidMonths]));
+
+        const newPaid = Number(trainee.paidAmount || 0) + payAmount;
+        const studentAllPayments = await PaymentRepo.getByTraineeId(trainee.id).catch(() => [payment]);
+        const ledger = computeTraineeMonthlyLedgerServer(
+          { ...trainee, paidAmount: newPaid, paidMonths: updatedPaidMonths },
+          allCourses,
+          allGroups,
+          studentAllPayments,
+          now
+        );
+
         const traineeUpdates: any = {
           paidAmount: newPaid,
-          remainingAmount: newRemaining,
-          nextPaymentDueDate: calculatedNextDueDate,
+          remainingAmount: isStudentExempt ? 0 : ledger.totalDue,
+          nextPaymentDueDate: ledger.nextPaymentDueDate || calculatedNextDueDate,
           lastPaymentDate: currentDateStr,
           lastReceiptNumber: receiptNumber,
-          paidMonths: updatedPaidMonths
+          paidMonths: ledger.paidMonthNames
         };
         if (!trainee.feeAmount && course?.feeAmount) {
           traineeUpdates.feeAmount = Number(course.feeAmount);
         }
 
         const updatedTrainee = await TraineeRepo.update(trainee.id, traineeUpdates);
+        db.recalculateTrainerFinances();
 
         if (!Array.isArray(data.notifications)) data.notifications = [];
         data.notifications.unshift({
           id: 'notif-tr-pay-' + Date.now(),
           type: 'system',
-          title: `💰 تحصيل اشتراك جديد عبر بوابة المدرب (${trainer.name})`,
-          message: `قام المدرب ${trainer.name} بتحصيل مبلغ ${payAmount} ج.م من الطالب "${trainee.fullName}" (${trainee.code || '-'}) عن ${currentTargetMonth} - إيصال رقم (${receiptNumber}).`,
+          title: `💰 ${isCollector ? 'تحصيل مالي جديد' : 'تحصيل اشتراك عبر بوابة المدرب'} (${trainer.name})`,
+          message: `قام ${isCollector ? 'المحصل' : 'المدرب'} ${trainer.name} بتحصيل مبلغ ${payAmount} ج.م من الطالب "${trainee.fullName}" (${trainee.code || '-'}) عن ${currentTargetMonth} - إيصال رقم (${receiptNumber}).`,
           linkView: 'finance',
+          branchId: payment.branchId,
           createdAt: now.toISOString(),
           read: false,
           metadata: {
             paymentId: payment.id,
             receiptNumber,
             traineeId: trainee.id,
-            trainerId: trainer.id,
+            groupId: trainee.groupId,
+            trainerId: payment.trainerId || trainer.id,
+            collectedByTrainerId: trainer.id,
             amount: payAmount
           }
         });
 
         await db.saveLocalOnly();
+        await db.markCollectionsDirty(['notifications'], true).catch(() => {});
 
         db.logAudit({
           userId: trainer.id,
-          userName: `المدرب: ${trainer.name}`,
-          action: 'تحصيل اشتراك طالب وإصدار إيصال (بوابة المدرب)',
+          userName: isCollector ? `المحصل: ${trainer.name}` : `المدرب: ${trainer.name}`,
+          action: isCollector ? 'تحصيل اشتراك طالب وإصدار إيصال (حساب التحصيل)' : 'تحصيل اشتراك طالب وإصدار إيصال (بوابة المدرب)',
           entity: 'الخزينة',
           entityId: payment.id,
           branchId: payment.branchId,
-          details: `حصل المدرب ${trainer.name} مبلغ ${payAmount} ج.م من الطالب ${trainee.fullName} (${trainee.code}) عن ${currentTargetMonth} بسند ${receiptNumber}`
+          details: `حصل ${trainer.name} مبلغ ${payAmount} ج.م من الطالب ${trainee.fullName} (${trainee.code}) عن ${currentTargetMonth} بسند ${receiptNumber}`
         });
 
         res.json({
           success: true,
           payment,
           trainee: {
-            ...sanitizeTraineeDTO(updatedTrainee || { ...trainee, ...traineeUpdates }, 'trainer'),
-            ...buildTrainerFeeSnapshot(updatedTrainee || { ...trainee, ...traineeUpdates }, allCourses)
+            ...sanitizeTraineeDTO(updatedTrainee || { ...trainee, ...traineeUpdates }, isCollector ? 'collector' : 'trainer'),
+            ...buildTrainerFeeSnapshot(updatedTrainee || { ...trainee, ...traineeUpdates }, allCourses, allGroups, studentAllPayments)
           },
-          message: `تم تسجيل تحصيل ${payAmount} ج.م وإصدار الإيصال رقم (${receiptNumber}) بنجاح ✅`
+          message: `تم تسجيل تحصيل ${payAmount} ج.م عن (${currentTargetMonth}) وإصدار الإيصال رقم (${receiptNumber}) بنجاح ✅`
         });
       } catch (err: any) {
         res.status(500).json({ success: false, error: err.message });
@@ -1019,7 +1221,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   );
 
-  // Trainer Collection Report Endpoint (Today / Yesterday / Week / Month / Custom Date Range)
+  // Trainer & Collector Collection Report Endpoint (Today / Yesterday / Week / Month / Custom Date Range + Share Split)
   router.get(
     '/trainer-portal/collections-report/:trainerId',
     requirePortalOrStaff('trainer', req => req.params.trainerId),
@@ -1031,12 +1233,17 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           (t: any) => t.id === trainerId || (t.code && t.code.toLowerCase() === trainerId.toLowerCase())
         );
         if (!trainer) {
-          return res.status(404).json({ success: false, error: 'المدرب غير موجود' });
+          return res.status(404).json({ success: false, error: 'الحساب غير موجود' });
         }
+
+        const isCollector = (trainer as any).portalRole === 'collector';
+        const branchScope = trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : 'all';
+        const scopeMode = String(req.query.scope || (isCollector ? 'all' : 'mine'));
 
         const period = String(req.query.period || 'today');
         const groupId = String(req.query.groupId || 'all');
         const paymentMethod = String(req.query.paymentMethod || 'all');
+        const filterTrainerId = String(req.query.filterTrainerId || 'all');
         let fromDate = String(req.query.fromDate || '');
         let toDate = String(req.query.toDate || '');
 
@@ -1064,14 +1271,41 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           toDate = '';
         }
 
-        const allPayments = await PaymentRepo.getAll().catch(() => []);
-        let filtered = (allPayments || []).filter((p: any) => isPaymentCollectedByTrainer(p, trainer.id));
+        const [allPayments, allGroups, allCourses, allAttendance, allTrainees] = await Promise.all([
+          PaymentRepo.getAll().catch(() => []),
+          GroupRepo.getAll().catch(() => db.getData().groups || []),
+          CourseRepo.getAll().catch(() => db.getData().courses || []),
+          AttendanceRepo.getAll().catch(() => db.getData().attendance || []),
+          TraineeRepo.getAll().catch(() => db.getData().trainees || [])
+        ]);
+        const sessionCountsByGroup = buildGroupSessionCountsByTrainer(allAttendance);
+
+        let filtered = (allPayments || []).filter((p: any) => {
+          if (!p || p.status === 'rejected' || p.status === 'pending') return false;
+          if (isCollector && scopeMode === 'all') {
+            return branchScope === 'all' || p.branchId === branchScope;
+          }
+          return isPaymentCollectedByTrainer(p, trainer.id);
+        });
 
         if (fromDate) filtered = filtered.filter((p: any) => String(p.date || '') >= fromDate);
         if (toDate) filtered = filtered.filter((p: any) => String(p.date || '') <= toDate);
         if (groupId && groupId !== 'all') filtered = filtered.filter((p: any) => p.groupId === groupId);
         if (paymentMethod && paymentMethod !== 'all') {
           filtered = filtered.filter((p: any) => p.paymentMethod === paymentMethod);
+        }
+        if (filterTrainerId && filterTrainerId !== 'all') {
+          filtered = filtered.filter((p: any) => {
+            if (p.trainerId === filterTrainerId) return true;
+            const alloc = computePaymentTrainerAllocation(p, {
+              groups: allGroups,
+              courses: allCourses,
+              trainers,
+              trainees: allTrainees,
+              sessionCountsByGroup
+            });
+            return alloc.shares.some((s) => s.trainerId === filterTrainerId);
+          });
         }
 
         filtered.sort((a: any, b: any) =>
@@ -1086,6 +1320,16 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           visa: 0
         };
         const byGroupMap: Record<string, { groupName: string; count: number; total: number }> = {};
+        const byTrainerMap: Record<string, {
+          trainerId: string;
+          trainerName: string;
+          trainerCode: string;
+          percentage: number;
+          collectedTotal: number;
+          trainerShare: number;
+          centerShare: number;
+          count: number;
+        }> = {};
         let totalAmount = 0;
 
         for (const p of filtered) {
@@ -1103,19 +1347,79 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           }
           byGroupMap[gKey].count += 1;
           byGroupMap[gKey].total += amt;
+
+          const alloc = computePaymentTrainerAllocation(p, {
+            groups: allGroups,
+            courses: allCourses,
+            trainers,
+            trainees: allTrainees,
+            sessionCountsByGroup
+          });
+
+          if (alloc.shares.length === 0) {
+            const unKey = 'unassigned';
+            if (!byTrainerMap[unKey]) {
+              byTrainerMap[unKey] = {
+                trainerId: unKey,
+                trainerName: p.trainerName || 'إيراد مباشر للمركز',
+                trainerCode: p.trainerCode || '—',
+                percentage: 0,
+                collectedTotal: 0,
+                trainerShare: 0,
+                centerShare: 0,
+                count: 0
+              };
+            }
+            byTrainerMap[unKey].collectedTotal += amt;
+            byTrainerMap[unKey].centerShare += amt;
+            byTrainerMap[unKey].count += 1;
+          } else {
+            const totalPoolPct = alloc.shares.reduce((s, x) => s + x.pct, 0) || 1;
+            let runningCollected = 0;
+            let runningCenter = 0;
+            alloc.shares.forEach((share, idx) => {
+              const resolvedTr = trainers.find((t: any) => t.id === share.trainerId);
+              if (!byTrainerMap[share.trainerId]) {
+                byTrainerMap[share.trainerId] = {
+                  trainerId: share.trainerId,
+                  trainerName: share.trainerName,
+                  trainerCode: share.trainerCode || resolvedTr?.code || '—',
+                  percentage: share.pct,
+                  collectedTotal: 0,
+                  trainerShare: 0,
+                  centerShare: 0,
+                  count: 0
+                };
+              }
+              const isLast = idx === alloc.shares.length - 1;
+              const ratio = alloc.shares.length === 1 ? 1 : share.pct / totalPoolPct;
+              const partCollected = isLast ? Math.max(0, amt - runningCollected) : Math.round(amt * ratio);
+              const partCenter = isLast ? Math.max(0, alloc.centerShare - runningCenter) : Math.round(alloc.centerShare * ratio);
+              runningCollected += partCollected;
+              runningCenter += partCenter;
+
+              byTrainerMap[share.trainerId].collectedTotal += partCollected;
+              byTrainerMap[share.trainerId].trainerShare += share.amount;
+              byTrainerMap[share.trainerId].centerShare += partCenter;
+              byTrainerMap[share.trainerId].count += 1;
+            });
+          }
         }
 
         res.json({
           success: true,
           trainerId: trainer.id,
           trainerName: trainer.name,
+          portalRole: isCollector ? 'collector' : 'trainer',
+          scope: scopeMode,
           period,
           dateRange: { fromDate, toDate },
           summary: {
             totalAmount,
             count: filtered.length,
             byMethod,
-            byGroup: Object.values(byGroupMap)
+            byGroup: Object.values(byGroupMap),
+            byTrainer: Object.values(byTrainerMap)
           },
           payments: filtered
         });

@@ -21,10 +21,18 @@ import {
   TrendingUp,
   Check
 } from 'lucide-react';
-import { Trainer, Group, Course, Trainee, Payment, PaymentMethod } from '../../types';
+import { Trainer, Group, Course, Trainee, Payment, PaymentMethod, Branch } from '../../types';
 import { captureElementToCanvas } from '../../utils/captureUtils';
 import { getPublicBaseUrl } from '../../utils/urlHelper';
-import { getEndOfTargetMonthIso } from '../../utils/paymentUtils';
+import {
+  getEndOfTargetMonthIso,
+  getActiveBillingMonthLabel,
+  getDynamicMonthOptions,
+  getTraineeMonthlyLedger,
+  formatShortArabicMonthName,
+  parseYearMonthKey
+} from '../../utils/paymentUtils';
+import { computePaymentTrainerAllocation } from '../../utils/trainerSplitUtils';
 
 const getTrainerAuthHeaders = (withJson = true): Record<string, string> => {
   const token =
@@ -86,6 +94,7 @@ interface TrainerCollectModalProps {
   groups: Group[];
   courses: Course[];
   trainees: Trainee[];
+  payments?: Payment[];
   preselectedTrainee?: Trainee | null;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onCollected: (payment: Payment, updatedTrainee?: Trainee, openReceipt?: boolean) => void;
@@ -98,25 +107,34 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
   groups,
   courses,
   trainees,
+  payments = [],
   preselectedTrainee,
   onShowToast,
   onCollected
 }) => {
+  const isCollector = trainer?.portalRole === 'collector';
   const [studentSearch, setStudentSearch] = useState('');
   const [groupFilterId, setGroupFilterId] = useState<string>('all');
   const [selectedTraineeId, setSelectedTraineeId] = useState<string>(preselectedTrainee?.id || '');
   const [amount, setAmount] = useState<number>(200);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
-  const [targetMonth, setTargetMonth] = useState<string>(() => {
-    const now = new Date();
-    return `${ARABIC_MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
-  });
+  const [targetMonth, setTargetMonth] = useState<string>(() => getActiveBillingMonthLabel());
+  const [selectedMonths, setSelectedMonths] = useState<string[]>(() => [getActiveBillingMonthLabel()]);
   const [notes, setNotes] = useState<string>('');
   const [autoOpenReceipt, setAutoOpenReceipt] = useState<boolean>(true);
+  const [partialRemainderAction, setPartialRemainderAction] = useState<'waive' | 'carry_debt'>('carry_debt');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const monthPresets = useMemo(() => getArabicMonthOptions(), []);
-  const computedDueIso = useMemo(() => getEndOfTargetMonthIso(targetMonth), [targetMonth]);
+  const monthOptions = useMemo(() => getDynamicMonthOptions('2026-09', 5), []);
+  const monthPresets = useMemo(() => monthOptions.map((m) => m.label), [monthOptions]);
+  const computedDueIso = useMemo(
+    () =>
+      getEndOfTargetMonthIso(
+        selectedMonths.length > 0 ? selectedMonths[selectedMonths.length - 1] : targetMonth,
+        selectedMonths.length > 0 ? selectedMonths : undefined
+      ),
+    [targetMonth, selectedMonths]
+  );
   const computedDueReadable = useMemo(() => {
     const parts = computedDueIso.split('-');
     if (parts.length !== 3) return computedDueIso;
@@ -130,15 +148,38 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
     return net > 0 ? net : 200;
   };
 
+  const getExpectedMonthFee = (mLabel: string, ledger: any, st?: Trainee | null): number => {
+    const monthlyFee = ledger?.monthlyNet > 0 ? ledger.monthlyNet : resolveSuggestedFee(st);
+    const mKey = parseYearMonthKey(mLabel);
+    if (mKey && ledger?.partialBalancesByMonth?.[mKey] && !(ledger?.paidMonthKeys || []).includes(mKey)) {
+      return ledger.partialBalancesByMonth[mKey].remaining;
+    }
+    if (mKey && ledger?.startMonthKey && mKey === ledger.startMonthKey && ledger.firstMonthAmount > 0) {
+      return ledger.firstMonthAmount;
+    }
+    return monthlyFee;
+  };
+
+  const applyStudentSelection = (st?: Trainee | null) => {
+    if (!st) return;
+    setSelectedTraineeId(st.id);
+    setPartialRemainderAction('carry_debt');
+    const ledger = getTraineeMonthlyLedger(st, { courses, groups, payments });
+    const defaults =
+      ledger.arrearsMonthNames.length > 0 ? ledger.arrearsMonthNames : [getActiveBillingMonthLabel()];
+    setSelectedMonths(defaults);
+    setTargetMonth(defaults.join(' + '));
+    const expected = defaults.reduce((sum, lbl) => sum + getExpectedMonthFee(lbl, ledger, st), 0);
+    setAmount(expected);
+  };
+
   React.useEffect(() => {
     if (!isOpen) return;
     if (preselectedTrainee) {
-      setSelectedTraineeId(preselectedTrainee.id);
-      setAmount(resolveSuggestedFee(preselectedTrainee));
+      applyStudentSelection(preselectedTrainee);
       setGroupFilterId(preselectedTrainee.groupId || 'all');
     } else if (!selectedTraineeId && trainees.length > 0) {
-      setSelectedTraineeId(trainees[0].id);
-      setAmount(resolveSuggestedFee(trainees[0]));
+      applyStudentSelection(trainees[0]);
     }
   }, [isOpen, preselectedTrainee]);
 
@@ -160,11 +201,35 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
     [trainees, selectedTraineeId]
   );
 
+  const selectedTraineeLedger = useMemo(
+    () => (selectedTrainee ? getTraineeMonthlyLedger(selectedTrainee, { courses, groups, payments }) : null),
+    [selectedTrainee, courses, groups, payments]
+  );
+
+  const expectedSelectedTotal = useMemo(() => {
+    const monthsList = selectedMonths.length > 0 ? selectedMonths : [targetMonth.trim()];
+    return monthsList.reduce((sum, lbl) => sum + getExpectedMonthFee(lbl, selectedTraineeLedger, selectedTrainee), 0);
+  }, [selectedMonths, targetMonth, selectedTraineeLedger, selectedTrainee]);
+
+  const partialDiff = Math.max(0, expectedSelectedTotal - Number(amount || 0));
+  const isPartialInput = Number(amount || 0) > 0 && partialDiff > 0;
+
   if (!isOpen) return null;
 
   const handleSelectStudent = (st: Trainee) => {
-    setSelectedTraineeId(st.id);
-    setAmount(resolveSuggestedFee(st));
+    applyStudentSelection(st);
+  };
+
+  const toggleMonthChip = (mLabel: string) => {
+    let next = selectedMonths.includes(mLabel)
+      ? selectedMonths.filter((m) => m !== mLabel)
+      : [...selectedMonths, mLabel];
+    if (next.length === 0) next = [mLabel];
+    next.sort((a, b) => (parseYearMonthKey(a) || '').localeCompare(parseYearMonthKey(b) || ''));
+    setSelectedMonths(next);
+    setTargetMonth(next.join(' + '));
+    const expected = next.reduce((sum, lbl) => sum + getExpectedMonthFee(lbl, selectedTraineeLedger, selectedTrainee), 0);
+    setAmount(expected);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -180,6 +245,7 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
 
     setIsSubmitting(true);
     try {
+      const effectivePaidMonths = selectedMonths.length > 0 ? selectedMonths : [targetMonth.trim()];
       const res = await fetch('/api/trainer-portal/collect-subscription', {
         method: 'POST',
         headers: getTrainerAuthHeaders(true),
@@ -189,7 +255,13 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
           amount: Number(amount),
           paymentMethod,
           targetMonth: targetMonth.trim(),
+          selectedMonths: effectivePaidMonths,
+          paidMonths: effectivePaidMonths,
           nextDueDate: computedDueIso,
+          expectedMonthAmount: expectedSelectedTotal,
+          isPartialPayment: isPartialInput,
+          remainderAction: isPartialInput ? partialRemainderAction : undefined,
+          waivedAmount: isPartialInput && partialRemainderAction === 'waive' ? partialDiff : 0,
           notes: notes.trim()
         })
       });
@@ -218,8 +290,14 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
               <Wallet className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-black text-sm sm:text-base">تحصيل اشتراك طالب وإصدار إيصال رسمي</h3>
-              <p className="text-[11px] text-emerald-100">يتم تسجيل الدفعة بالخزينة المركزية وإصدار وصل معتمد برقم تحقق</p>
+              <h3 className="font-black text-sm sm:text-base">
+                {isCollector ? 'تحصيل مركزي لاشتراك طالب وإصدار إيصال' : 'تحصيل اشتراك طالب وإصدار إيصال رسمي'}
+              </h3>
+              <p className="text-[11px] text-emerald-100">
+                {isCollector
+                  ? 'يُسجل السند بالخزينة وتُحسب العمولة تلقائياً للمدرب المسؤول عن المجموعة'
+                  : 'يتم تسجيل الدفعة بالخزينة المركزية وإصدار وصل معتمد برقم تحقق'}
+              </p>
             </div>
           </div>
           <button
@@ -278,23 +356,33 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
               </select>
             </div>
 
-            {selectedTrainee && (
+            {selectedTrainee && selectedTraineeLedger && (
               <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="font-black text-slate-900 dark:text-white block">{selectedTrainee.fullName}</span>
                   <span className="text-[11px] text-slate-600 dark:text-slate-400">
                     الكود: <strong className="font-mono text-amber-700 dark:text-amber-300">{selectedTrainee.code || '-'}</strong>
                     {' • '}المجموعة: <strong>{selectedTrainee.groupName || '-'}</strong>
+                    {' • '}القسط الشهري: <strong className="font-mono">{selectedTraineeLedger.monthlyNet} ج.م</strong>
                   </span>
                 </div>
-                <div className="text-left">
-                  {Array.isArray(selectedTrainee.paidMonths) && selectedTrainee.paidMonths.length > 0 ? (
-                    <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300">
-                      أشهر مسددة: {selectedTrainee.paidMonths.slice(-2).join('، ')}
-                    </span>
+                <div className="text-left flex flex-wrap items-center gap-1.5">
+                  {selectedTraineeLedger.arrearsMonthNames.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const list = selectedTraineeLedger.arrearsMonthNames;
+                        setSelectedMonths(list);
+                        setTargetMonth(list.join(' + '));
+                        setAmount(selectedTraineeLedger.totalArrears);
+                      }}
+                      className="text-[10px] font-black px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-700/60 cursor-pointer"
+                    >
+                      متأخر ({selectedTraineeLedger.arrearsMonthKeys.map(formatShortArabicMonthName).join(' + ')}) — {selectedTraineeLedger.totalArrears} ج.م ⚡
+                    </button>
                   ) : (
-                    <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
-                      لم تُسجل أشهر مسددة بعد
+                    <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                      لا توجد متأخرات مستحقة ✅
                     </span>
                   )}
                 </div>
@@ -318,25 +406,25 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">عن شهر / فترة *</label>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">عن شهر / شهور (اضغط لتحديد أكثر من شهر) *</label>
               <div className="flex gap-1.5">
                 <input
                   type="text"
                   required
                   value={targetMonth}
                   onChange={(e) => setTargetMonth(e.target.value)}
-                  placeholder="مثال: فبراير 2026 أو نوفمبر 2026"
+                  placeholder="مثال: نوفمبر 2026 أو ديسمبر 2026 + يناير 2027"
                   className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                 />
                 <select
                   aria-label="اختيار شهر سريع"
                   value=""
                   onChange={(e) => {
-                    if (e.target.value) setTargetMonth(e.target.value);
+                    if (e.target.value) toggleMonthChip(e.target.value);
                   }}
                   className="bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-2 text-[11px] font-bold text-slate-800 dark:text-slate-200 focus:outline-none"
                 >
-                  <option value="">كل الشهور</option>
+                  <option value="">+ إضافة شهر</option>
                   {[new Date().getFullYear(), new Date().getFullYear() + 1].map((yr) =>
                     ARABIC_MONTH_NAMES.map((mName) => (
                       <option key={`${mName}-${yr}`} value={`${mName} ${yr}`}>
@@ -347,26 +435,80 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
                 </select>
               </div>
               <div className="flex flex-wrap gap-1 mt-1.5">
-                {monthPresets.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setTargetMonth(m)}
-                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
-                      targetMonth === m
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
+                {monthOptions.map((opt) => {
+                  const isPaid = selectedTraineeLedger?.paidMonthKeys.includes(opt.key);
+                  const isUnpaid = selectedTraineeLedger?.unpaidMonthKeys.includes(opt.key);
+                  const isSelected = selectedMonths.includes(opt.label);
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => toggleMonthChip(opt.label)}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : isPaid
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
+                          : isUnpaid
+                          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {isSelected ? '✓ ' : isPaid ? '✅ ' : isUnpaid ? '⚠️ ' : ''}
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
               <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/50 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                🟢 سيُسجل في الوصل: مسدد حتى {computedDueReadable} (آخر يوم في الشهر المختار)
+                🟢 سيُسجل في الوصل ({selectedMonths.length} شهر):{' '}
+                {isPartialInput && partialRemainderAction === 'carry_debt'
+                  ? `دفعة جزئية (متبقي ${partialDiff} ج.م كدين)`
+                  : `مسدد حتى ${computedDueReadable}`}
               </div>
             </div>
           </div>
+
+          {/* Partial Payment Choice when paid amount < expected total */}
+          {isPartialInput && (
+            <div className="p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/40 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-black text-amber-900 dark:text-amber-200">
+                  ⚖️ المبلغ المدفوع ({amount} ج.م) أقل من المطلوب ({expectedSelectedTotal} ج.م) — المتبقي {partialDiff} ج.م:
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPartialRemainderAction('waive')}
+                  className={`p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                    partialRemainderAction === 'waive'
+                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="font-black text-[11px]">خصم وتجاوز عن المتبقي ({partialDiff} ج.م) ✅</div>
+                  <div className={`text-[10px] mt-0.5 ${partialRemainderAction === 'waive' ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                    يُعتبر الشهر مسدداً بالكامل ولا يظهر كدين على الطالب
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPartialRemainderAction('carry_debt')}
+                  className={`p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                    partialRemainderAction === 'carry_debt'
+                      ? 'bg-rose-600 text-white border-rose-500 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="font-black text-[11px]">ترحيل المتبقي كدين ({partialDiff} ج.م) 📌</div>
+                  <div className={`text-[10px] mt-0.5 ${partialRemainderAction === 'carry_debt' ? 'text-rose-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                    يظل المبلغ المتبقي مستحقاً في حساب الطالب حتى سداده
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Payment Method Pills */}
           <div>
@@ -453,6 +595,10 @@ interface TrainerCollectionCenterProps {
   courses: Course[];
   trainees: Trainee[];
   collectedPayments: Payment[];
+  isCollector?: boolean;
+  allBranchPayments?: Payment[];
+  trainers?: Trainer[];
+  branches?: Branch[];
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onRefreshData: () => void;
   onOpenReceipt: (payment: Payment) => void;
@@ -462,8 +608,13 @@ interface TrainerCollectionCenterProps {
 export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = ({
   trainer,
   groups,
+  courses,
   trainees,
   collectedPayments,
+  isCollector = false,
+  allBranchPayments = [],
+  trainers = [],
+  branches = [],
   onShowToast,
   onRefreshData,
   onOpenReceipt,
@@ -480,6 +631,16 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
   const [reportSearch, setReportSearch] = useState<string>('');
   const [isExportingPng, setIsExportingPng] = useState<boolean>(false);
   const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
+  const [collectionScope, setCollectionScope] = useState<'all' | 'mine'>(isCollector ? 'all' : 'mine');
+  const [reportView, setReportView] = useState<'receipts' | 'shares'>('receipts');
+  const [quickListFilter, setQuickListFilter] = useState<'all' | 'unpaid'>('all');
+
+  const activeSourcePayments = useMemo(() => {
+    if (isCollector && collectionScope === 'all' && allBranchPayments.length > 0) {
+      return allBranchPayments;
+    }
+    return collectedPayments || [];
+  }, [isCollector, collectionScope, allBranchPayments, collectedPayments]);
 
   const dateBounds = useMemo(() => {
     const now = new Date();
@@ -509,7 +670,8 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
 
   const filteredPayments = useMemo(() => {
     const q = reportSearch.trim().toLowerCase();
-    return (collectedPayments || []).filter((p) => {
+    return (activeSourcePayments || []).filter((p) => {
+      if (p.status === 'rejected' || p.status === 'pending') return false;
       if (dateBounds.from && String(p.date || '') < dateBounds.from) return false;
       if (dateBounds.to && String(p.date || '') > dateBounds.to) return false;
       if (selectedGroupFilter !== 'all' && p.groupId !== selectedGroupFilter) return false;
@@ -524,10 +686,10 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
       }
       return true;
     });
-  }, [collectedPayments, dateBounds, selectedGroupFilter, selectedMethodFilter, reportSearch]);
+  }, [activeSourcePayments, dateBounds, selectedGroupFilter, selectedMethodFilter, reportSearch]);
 
   const stats = useMemo(() => {
-    const todayItems = (collectedPayments || []).filter(p => p.date === todayStr);
+    const todayItems = (activeSourcePayments || []).filter(p => p.date === todayStr && p.status !== 'rejected' && p.status !== 'pending');
     const todayTotal = todayItems.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     const periodTotal = filteredPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
@@ -544,7 +706,75 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
       cashTotal,
       electronicTotal
     };
-  }, [collectedPayments, filteredPayments, todayStr]);
+  }, [activeSourcePayments, filteredPayments, todayStr]);
+
+  const trainerShareRows = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        trainer: Trainer;
+        pct: number;
+        count: number;
+        totalCollected: number;
+        trainerShare: number;
+        centerShare: number;
+      }
+    > = {};
+
+    const trainersById = new Map<string, Trainer>();
+    for (const tr of trainers || []) {
+      if (tr?.id) trainersById.set(tr.id, tr);
+    }
+
+    for (const p of filteredPayments) {
+      const amt = Number(p.amount) || 0;
+      if (amt <= 0) continue;
+      const alloc = computePaymentTrainerAllocation(p, {
+        groups,
+        courses,
+        trainers,
+        trainees
+      });
+      if (alloc.shares.length === 0) continue;
+
+      const totalPoolPct = alloc.shares.reduce((s, x) => s + x.pct, 0) || 1;
+      let runningCollected = 0;
+      let runningCenter = 0;
+      alloc.shares.forEach((share, idx) => {
+        const trObj = trainersById.get(share.trainerId) || ({
+          id: share.trainerId,
+          name: share.trainerName,
+          code: share.trainerCode,
+          percentage: share.pct
+        } as Trainer);
+        if (!map[share.trainerId]) {
+          map[share.trainerId] = {
+            trainer: trObj,
+            pct: share.pct,
+            count: 0,
+            totalCollected: 0,
+            trainerShare: 0,
+            centerShare: 0
+          };
+        }
+        const isLast = idx === alloc.shares.length - 1;
+        const ratio = alloc.shares.length === 1 ? 1 : share.pct / totalPoolPct;
+        const partCollected = isLast ? Math.max(0, amt - runningCollected) : Math.round(amt * ratio);
+        const partCenter = isLast ? Math.max(0, alloc.centerShare - runningCenter) : Math.round(alloc.centerShare * ratio);
+        runningCollected += partCollected;
+        runningCenter += partCenter;
+
+        map[share.trainerId].count += 1;
+        map[share.trainerId].totalCollected += partCollected;
+        map[share.trainerId].trainerShare += share.amount;
+        map[share.trainerId].centerShare += partCenter;
+      });
+    }
+
+    return Object.values(map)
+      .filter((r) => r.count > 0 || r.totalCollected > 0)
+      .sort((a, b) => b.trainerShare - a.trainerShare);
+  }, [trainers, groups, courses, trainees, filteredPayments]);
 
   const buildReportShareText = () => {
     const lines = [
@@ -746,6 +976,52 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
 
       {/* Filters & Export Toolbar */}
       <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+        {isCollector && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setCollectionScope('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  collectionScope === 'all' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                كل تحصيلات النطاق ({allBranchPayments.length || collectedPayments.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCollectionScope('mine')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  collectionScope === 'mine' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                تحصيلاتي أنا فقط ({collectedPayments.length})
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setReportView('receipts')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  reportView === 'receipts' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                🧾 كشف الإيصالات
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportView('shares')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  reportView === 'shares' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                ⚖️ توزيع النسب (المدرب % والمركز %)
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1 ml-1">
@@ -903,7 +1179,40 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
             </div>
           </div>
 
-          {filteredPayments.length === 0 ? (
+          {isCollector && reportView === 'shares' ? (
+            trainerShareRows.length === 0 ? (
+              <div className="py-10 text-center text-slate-500 dark:text-slate-400 text-xs font-bold">
+                لا توجد تحصيلات في هذه الفترة لحساب توزيع النسب.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5">المدرب المسؤول</th>
+                      <th className="p-2.5">عدد الإيصالات</th>
+                      <th className="p-2.5">نسبة المدرب</th>
+                      <th className="p-2.5">إجمالي التحصيل</th>
+                      <th className="p-2.5">حصة المدرب 💰</th>
+                      <th className="p-2.5">حصة المركز 🏛️</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
+                    {trainerShareRows.map((row) => (
+                      <tr key={row.trainer.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-900/60">
+                        <td className="p-2.5 font-bold">{row.trainer.name} <span className="text-[10px] font-mono text-slate-400">({row.trainer.code || '-'})</span></td>
+                        <td className="p-2.5 font-mono">{row.count}</td>
+                        <td className="p-2.5 font-mono font-bold text-indigo-600 dark:text-indigo-400">{row.pct}%</td>
+                        <td className="p-2.5 font-mono font-black text-slate-900 dark:text-white">{row.totalCollected.toLocaleString('ar-EG')} ج.م</td>
+                        <td className="p-2.5 font-mono font-black text-emerald-700 dark:text-emerald-400">{row.trainerShare.toLocaleString('ar-EG')} ج.م</td>
+                        <td className="p-2.5 font-mono font-black text-amber-700 dark:text-amber-400">{row.centerShare.toLocaleString('ar-EG')} ج.م</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : filteredPayments.length === 0 ? (
             <div className="py-10 text-center text-slate-500 dark:text-slate-400 space-y-2">
               <Receipt className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
               <p className="text-xs font-bold">لا توجد تحصيلات مسجلة في هذه الفترة حتى الآن.</p>
@@ -992,45 +1301,72 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>تحصيل سريع من طلاب مجموعاتك ({trainees.length} طالب)</span>
+            <span>{isCollector ? `طلاب نطاق الفرع للتحصيل السريع (${trainees.length} طالب)` : `تحصيل سريع من طلاب مجموعاتك (${trainees.length} طالب)`}</span>
           </h4>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">اضغط "تحصيل" بجانب اسم الطالب لإصدار الوصل فوراً</span>
+          <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setQuickListFilter('all')}
+              className={`px-2.5 py-1 rounded-lg cursor-pointer ${quickListFilter === 'all' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+            >
+              الكل ({trainees.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickListFilter('unpaid')}
+              className={`px-2.5 py-1 rounded-lg cursor-pointer ${quickListFilter === 'unpaid' ? 'bg-rose-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+            >
+              المتأخرون فقط
+            </button>
+          </div>
         </div>
 
         {trainees.length === 0 ? (
-          <p className="text-xs text-slate-500 text-center py-6">لا يوجد طلاب مسجلون في مجموعاتك حالياً.</p>
+          <p className="text-xs text-slate-500 text-center py-6">لا يوجد طلاب مسجلون في النطاق حالياً.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto custom-scrollbar pl-1">
-            {trainees.map((st) => {
-              const paidMonths = Array.isArray(st.paidMonths) ? st.paidMonths : [];
-              return (
-                <div
-                  key={st.id}
-                  className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-xs text-slate-900 dark:text-white truncate">{st.fullName}</div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
-                      <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{st.code || '-'}</span>
-                      <span>•</span>
-                      <span className="truncate">{st.groupName || '-'}</span>
-                    </div>
-                    {st.lastPaymentDate && (
-                      <div className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5">
-                        آخر سداد: {st.lastPaymentDate} {paidMonths.length > 0 ? `(${paidMonths[paidMonths.length - 1]})` : ''}
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenCollectModal(st)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black shrink-0 shadow-xs cursor-pointer"
+            {trainees
+              .map((st) => ({
+                st,
+                ledger: getTraineeMonthlyLedger(st, { courses, groups, payments: allBranchPayments.length > 0 ? allBranchPayments : collectedPayments })
+              }))
+              .filter(({ ledger }) => (quickListFilter === 'unpaid' ? ledger.totalArrears > 0 : true))
+              .map(({ st, ledger }) => {
+                const unpaidShort = ledger.arrearsMonthKeys.map(formatShortArabicMonthName).join(' + ');
+                return (
+                  <div
+                    key={st.id}
+                    className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
                   >
-                    تحصيل 💰
-                  </button>
-                </div>
-              );
-            })}
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs text-slate-900 dark:text-white truncate">{st.fullName}</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+                        <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{st.code || '-'}</span>
+                        <span>•</span>
+                        <span className="truncate">{st.groupName || '-'}</span>
+                      </div>
+                      {ledger.isExempt ? (
+                        <div className="text-[10px] text-purple-700 dark:text-purple-400 mt-0.5 font-bold">معفى 🎓</div>
+                      ) : ledger.totalArrears > 0 ? (
+                        <div className="text-[10px] text-rose-700 dark:text-rose-400 mt-0.5 font-bold">
+                          متأخر ({unpaidShort}) — {ledger.totalArrears} ج.م ⚠️
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5 font-bold">
+                          مسدد حتى {ledger.nextPaymentDueDate || '-'} ✅
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCollectModal(st)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black shrink-0 shadow-xs cursor-pointer"
+                    >
+                      تحصيل 💰
+                    </button>
+                  </div>
+                );
+              })}
           </div>
         )}
       </div>

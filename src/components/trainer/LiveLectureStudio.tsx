@@ -21,6 +21,7 @@ import {
   Palette
 } from 'lucide-react';
 import { Group, Trainer } from '../../types';
+import { api } from '../../services/api';
 import { ProjectorAudioControlBar } from './ProjectorAudioControlBar';
 
 interface LiveLectureStudioProps {
@@ -42,6 +43,9 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
   const [isAudioEnabled, setIsAudioEnabled] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [activeTool, setActiveTool] = useState<'video' | 'whiteboard'>('video');
+  const [meetingUrl, setMeetingUrl] = useState('');
+  const [whiteboardNotes, setWhiteboardNotes] = useState('');
+  const [isSavingLiveState, setIsSavingLiveState] = useState(false);
 
   // Whiteboard drawing state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -51,8 +55,14 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
   const [isEraser, setIsEraser] = useState(false);
 
   // Live Chat
+  const defaultSystemMessage = {
+    sender: 'إدارة القاعة',
+    text: 'تم تجهيز قاعة البث المباشر. عند بدء البث سيظهر إشعار الانضمام والدردشة في بوابة طلاب المجموعة فوراً.',
+    time: 'جاهز',
+    isTrainer: false
+  };
   const [chatMessages, setChatMessages] = useState<Array<{ sender: string; text: string; time: string; isTrainer: boolean }>>([
-    { sender: 'نظام المعمل الذكي', text: 'تم فتح قاعة البث المباشر لمعمل النجاح بنجاح. الطلاب جاهزون للانضمام.', time: 'الآن', isTrainer: false }
+    defaultSystemMessage
   ]);
   const [chatInput, setChatInput] = useState('');
 
@@ -64,6 +74,36 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const studentJoinLink = `${window.location.origin}/?view=public_student_portal&group=${selectedGroup?.id || 'live'}&joinLecture=true`;
+
+  const broadcastSync = (groupId: string) => {
+    try {
+      const ch = new BroadcastChannel('nagah_sync');
+      ch.postMessage({ type: 'live_lecture_update', groupId, timestamp: Date.now() });
+      ch.close();
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!selectedGroup?.id) return;
+    let cancelled = false;
+    api.getLiveLecture(selectedGroup.id)
+      .then((res) => {
+        if (cancelled || !res?.liveLecture) return;
+        const ll = res.liveLecture;
+        setIsLiveActive(!!ll.isLive);
+        setMeetingUrl(ll.meetingUrl || '');
+        setWhiteboardNotes(ll.whiteboardNotes || '');
+        setChatMessages(
+          Array.isArray(ll.chatMessages) && ll.chatMessages.length > 0
+            ? ll.chatMessages
+            : [defaultSystemMessage]
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGroup?.id]);
 
   const startMediaStream = async () => {
     try {
@@ -93,16 +133,70 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
   };
 
   const handleStartLive = async () => {
+    if (!selectedGroup?.id) {
+      onShowToast('يرجى اختيار المجموعة أولاً', 'error');
+      return;
+    }
+    setIsSavingLiveState(true);
     setIsLiveActive(true);
     await startMediaStream();
-    onShowToast('تم بدء بث المحاضرة المباشرة للمعمل بنجاح! 🔴', 'success');
+    try {
+      const res = await api.updateLiveLecture(selectedGroup.id, {
+        isLive: true,
+        title: `محاضرة مباشرة — ${selectedGroup.name}`,
+        trainerName: trainer.name || 'المدرب',
+        groupName: selectedGroup.name,
+        meetingUrl: meetingUrl.trim(),
+        whiteboardNotes: whiteboardNotes.trim()
+      });
+      if (res?.liveLecture?.chatMessages?.length) {
+        setChatMessages(res.liveLecture.chatMessages);
+      }
+      broadcastSync(selectedGroup.id);
+      onShowToast('تم فتح البث المباشر وحفظه في بوابات طلاب المجموعة!', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'تعذر حفظ حالة البث على الخادم', 'error');
+    } finally {
+      setIsSavingLiveState(false);
+    }
   };
 
-  const handleEndLive = () => {
+  const handleEndLive = async () => {
     stopMediaStream();
     setIsLiveActive(false);
     setIsScreenSharing(false);
-    onShowToast('تم إنهاء البث المباشر وحفظ جلسة المحاضرة.', 'info');
+    if (selectedGroup?.id) {
+      try {
+        await api.updateLiveLecture(selectedGroup.id, {
+          isLive: false,
+          meetingUrl: meetingUrl.trim(),
+          whiteboardNotes: whiteboardNotes.trim()
+        });
+        broadcastSync(selectedGroup.id);
+      } catch {}
+    }
+    onShowToast('تم إنهاء البث المباشر وحفظ سجل الجلسة.', 'info');
+  };
+
+  const handleSaveRoomDetails = async () => {
+    if (!selectedGroup?.id) return;
+    setIsSavingLiveState(true);
+    try {
+      await api.updateLiveLecture(selectedGroup.id, {
+        isLive: isLiveActive,
+        title: `محاضرة مباشرة — ${selectedGroup.name}`,
+        trainerName: trainer.name || 'المدرب',
+        groupName: selectedGroup.name,
+        meetingUrl: meetingUrl.trim(),
+        whiteboardNotes: whiteboardNotes.trim()
+      });
+      broadcastSync(selectedGroup.id);
+      onShowToast('تم تحديث رابط الاجتماع وملخص السبورة للطلاب', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'تعذر حفظ تفاصيل القاعة', 'error');
+    } finally {
+      setIsSavingLiveState(false);
+    }
   };
 
   const handleToggleVideo = () => {
@@ -147,31 +241,45 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
   };
 
   const handleCopyJoinLink = () => {
-    navigator.clipboard.writeText(studentJoinLink);
+    navigator.clipboard.writeText(meetingUrl.trim() || studentJoinLink);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
     onShowToast('تم نسخ رابط انضمام الطلاب لقاعة المحاضرة!', 'success');
   };
 
   const handleShareWhatsApp = () => {
-    const text = `السلام عليكم، رابط انضمام محاضرة اليوم (${selectedGroup?.name || 'المجموعة'}) بمركز النجاح للتدريب والاستشارات: ${studentJoinLink}`;
+    const linkToShare = meetingUrl.trim() || studentJoinLink;
+    const text = `السلام عليكم، رابط انضمام محاضرة اليوم (${selectedGroup?.name || 'المجموعة'}) بمركز النجاح للتدريب والاستشارات: ${linkToShare}`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
+    const cleanText = chatInput.trim();
+    if (!cleanText || !selectedGroup?.id) return;
 
-    setChatMessages(prev => [
-      ...prev,
-      {
-        sender: trainer.name || 'المدرب',
-        text: chatInput.trim(),
-        time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-        isTrainer: true
-      }
-    ]);
     setChatInput('');
+    try {
+      const res = await api.sendLiveLectureChat(selectedGroup.id, {
+        sender: trainer.name || 'المدرب',
+        text: cleanText,
+        isTrainer: true
+      });
+      if (res?.liveLecture?.chatMessages) {
+        setChatMessages(res.liveLecture.chatMessages);
+      }
+      broadcastSync(selectedGroup.id);
+    } catch {
+      setChatMessages(prev => [
+        ...prev,
+        {
+          sender: trainer.name || 'المدرب',
+          text: cleanText,
+          time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+          isTrainer: true
+        }
+      ]);
+    }
   };
 
   // Canvas Whiteboard Event Handlers
@@ -227,19 +335,19 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
       <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-red-500/20 border border-red-500/30 flex items-center justify-center text-red-400">
-            <Radio className="w-6 h-6 animate-pulse" />
+            <Radio className="w-6 h-6" />
           </div>
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
-              قاعة البث المباشر والمحاضرات الرقمية (Live & Zoom Classroom)
+              قاعة البث المباشر والمحاضرات الرقمية
               {isLiveActive && (
-                <span className="text-xs bg-red-500 text-white px-2 py-0.5 rounded-full font-black animate-pulse">
+                <span className="text-xs bg-red-600 text-white px-2.5 py-0.5 rounded-md font-black">
                   LIVE ON AIR
                 </span>
               )}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              بث حي عالي الجودة للطلاب مع مشاركة شاشة المعمل، سبورة ذكية للشرح، وغرفة دردشة تفاعلية
+              تفعيل البث لطلاب المجموعة مع رابط الاجتماع، ملاحظات السبورة، والدردشة المحفوظة في بوابة الطالب
             </p>
           </div>
         </div>
@@ -262,10 +370,11 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
           {!isLiveActive ? (
             <button
               onClick={handleStartLive}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs shadow-lg shadow-red-600/30 transition-all active:scale-95"
+              disabled={isSavingLiveState}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs shadow-lg shadow-red-600/30 transition-all active:scale-95 disabled:opacity-60"
             >
               <Radio className="w-4 h-4" />
-              <span>بدء البث الحي</span>
+              <span>{isSavingLiveState ? 'جاري التفعيل...' : 'بدء البث الحي'}</span>
             </button>
           ) : (
             <button
@@ -282,13 +391,14 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
       {/* Direct HDMI & Screen Microphone Audio Projection */}
       <ProjectorAudioControlBar />
 
-      {/* Shareable Student Link Box */}
-      <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-slate-300 truncate w-full sm:w-auto">
-          <Share2 className="w-4 h-4 text-amber-400 shrink-0" />
-          <span className="font-bold text-white shrink-0">رابط انضمام الطلاب:</span>
-          <span className="text-slate-400 font-mono text-[11px] truncate">{studentJoinLink}</span>
-        </div>
+      {/* Shareable Student Link + External Meeting & Whiteboard Notes Box */}
+      <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl space-y-3">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-slate-300 truncate w-full sm:w-auto">
+            <Share2 className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-bold text-white shrink-0">رابط انضمام الطلاب:</span>
+            <span className="text-slate-400 font-mono text-[11px] truncate">{meetingUrl.trim() || studentJoinLink}</span>
+          </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -305,6 +415,38 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
           >
             <span>إرسال واتساب 💬</span>
           </button>
+        </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2 border-t border-slate-800/80">
+          <div className="md:col-span-5">
+            <input
+              type="url"
+              value={meetingUrl}
+              onChange={(e) => setMeetingUrl(e.target.value)}
+              placeholder="رابط Zoom / Google Meet اختياري (يظهر للطلاب عند التفعيل)"
+              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+          <div className="md:col-span-5">
+            <input
+              type="text"
+              value={whiteboardNotes}
+              onChange={(e) => setWhiteboardNotes(e.target.value)}
+              placeholder="ملاحظات السبورة أو موضوع المحاضرة المباشر..."
+              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              onClick={handleSaveRoomDetails}
+              disabled={isSavingLiveState}
+              className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-all cursor-pointer disabled:opacity-60"
+            >
+              حفظ للطلاب
+            </button>
+          </div>
         </div>
       </div>
 
@@ -479,8 +621,8 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
                 <MessageSquare className="w-4 h-4 text-amber-400" />
                 دردشة القاعة التفاعلية
               </h3>
-              <span className="text-xs font-mono text-emerald-400 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span className="text-xs font-mono text-emerald-400 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
                 متصل
               </span>
             </div>

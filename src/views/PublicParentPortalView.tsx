@@ -9,7 +9,7 @@ import {
   Search, Star, AlertCircle, LogOut, TrendingUp, Sparkles, Building, Download, 
   QrCode, ArrowRight, Calendar, DollarSign, Edit3, Camera, Send, MessageSquare, 
   Heart, Printer, X, Check, Mail, UserCheck, Receipt, Share2, Smartphone, FileText, Bell, Lock,
-  ChevronDown, User, Shield, CreditCard, HelpCircle
+  ChevronDown, User, Shield, CreditCard, HelpCircle, Eye, EyeOff, ShieldAlert
 } from 'lucide-react';
 import { NextLectureWidget } from '../components/NextLectureWidget';
 import { ElectronicPaymentWidget } from '../components/ElectronicPaymentWidget';
@@ -22,6 +22,11 @@ import { AudioAutoplayUnlockBanner } from '../components/AudioAutoplayUnlockBann
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { audioService } from '../services/audioService';
 import { LatestSessionSummaryCard, TraineeSessionSummary } from '../components/LatestSessionSummaryCard';
+import { getTraineeMonthlyLedger, formatShortArabicMonthName } from '../utils/paymentUtils';
+import { getResolvedTraineePhoto } from '../utils/centerLogo';
+import { PlatformGuideModal } from '../components/PlatformGuideModal';
+import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
+import { buildRevisionBookletHtml, printHtmlAsA4Iframe } from '../utils/bookletPrintHelper';
 
 interface ChildRecord extends Trainee {
   courseName: string;
@@ -58,7 +63,14 @@ interface PublicParentPortalViewProps {
 export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ onBack }) => {
   const [codeOrPhone, setCodeOrPhone] = useState('');
   const [parentPasswordInput, setParentPasswordInput] = useState('');
-  const [requiresPassword, setRequiresPassword] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [requiresPassword, setRequiresPassword] = useState(true);
+  const [forgotSupportInfo, setForgotSupportInfo] = useState<{ text: string; whatsappUrl?: string } | null>(null);
+  const [mustChangePasswordFlag, setMustChangePasswordFlag] = useState(false);
+  const [mustChangePasswordOpen, setMustChangePasswordOpen] = useState(false);
+  const [pwdSecurityError, setPwdSecurityError] = useState('');
+  const [isSavingForcedPwd, setIsSavingForcedPwd] = useState(false);
+  const [pwdWhatsappNotifyUrl, setPwdWhatsappNotifyUrl] = useState('');
 
   // Main Parent Info State
   const [parentName, setParentName] = useState('');
@@ -105,6 +117,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isProfileSettingsOpen, setIsProfileSettingsOpen] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
 
   // Parent Profile Edit Form State
   const [editParentName, setEditParentName] = useState('');
@@ -112,7 +125,9 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   const [editParentNationalId, setEditParentNationalId] = useState('');
   const [editParentEmail, setEditParentEmail] = useState('');
   const [editParentAddress, setEditParentAddress] = useState('');
+  const [editCurrentParentPassword, setEditCurrentParentPassword] = useState('');
   const [editParentPassword, setEditParentPassword] = useState('');
+  const [editConfirmParentPassword, setEditConfirmParentPassword] = useState('');
   const [editParentPhoto, setEditParentPhoto] = useState('');
   const [isSavingParentProfile, setIsSavingParentProfile] = useState(false);
   const [parentProfileSaveMsg, setParentProfileSaveMsg] = useState('');
@@ -202,7 +217,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           setProofImageBase64('');
           setProofNotes('');
           setProofNoticeMsg('');
-          if (codeOrPhone) autoLoginParent(codeOrPhone);
+          autoLoginParent();
         }, 1800);
       }
     } catch (err: any) {
@@ -216,12 +231,15 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
 
   useEffect(() => {
-    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const urlCode = urlParams?.get('code') || urlParams?.get('c') || urlParams?.get('phone') || urlParams?.get('studentCode');
-    const targetCode = urlCode || localStorage.getItem('parent_session_code');
-    if (targetCode) {
-      setCodeOrPhone(targetCode);
-      autoLoginParent(targetCode);
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem('parent_session_password');
+    const token =
+      sessionStorage.getItem('nagah_parent_portal_token') ||
+      localStorage.getItem('nagah_parent_portal_token');
+    const savedCode = localStorage.getItem('parent_session_code');
+    if (token) {
+      if (savedCode) setCodeOrPhone(savedCode);
+      autoLoginParent();
     }
   }, []);
 
@@ -234,12 +252,15 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  const autoLoginParent = async (phoneOrCode: string) => {
-    if (!phoneOrCode) return;
+  const autoLoginParent = async () => {
+    if (typeof window === 'undefined') return;
+    const token =
+      sessionStorage.getItem('nagah_parent_portal_token') ||
+      localStorage.getItem('nagah_parent_portal_token');
+    if (!token) return;
     setError('');
 
     const isActuallyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-    const savedPassword = localStorage.getItem('parent_session_password') || '';
 
     // 1. INSTANT 0MS LOAD: Render cached parent data from local memory immediately
     try {
@@ -254,16 +275,15 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       setIsLoading(true);
     }
 
-    // 2. SILENT BACKGROUND REVALIDATION: Re-check server without showing blocking loading spinner
+    // 2. SILENT TOKEN-AUTHENTICATED BACKGROUND REFRESH
     if (isActuallyOnline) {
       try {
-        const res = await fetch('/api/parent/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ codeOrPhone: phoneOrCode, password: savedPassword })
+        const res = await fetch('/api/parent/session-refresh', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` }
         });
-        const data = await res.json();
-        if (res.ok && data.success) {
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success) {
           if (data.token) {
             sessionStorage.setItem('nagah_parent_portal_token', data.token);
             localStorage.setItem('nagah_parent_portal_token', data.token);
@@ -271,17 +291,16 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           populateParentData(data);
           resilientOfflineService.saveToCache('parent', data);
           setIsOfflineFallback(false);
-        } else {
-          if (res.status === 404 || res.status === 401 || (data.error && data.error.includes('لم يتم العثور'))) {
-            localStorage.removeItem('parent_session_code');
-            localStorage.removeItem('parent_session_password');
-            localStorage.removeItem('nagah_parent_portal_token');
-            sessionStorage.removeItem('nagah_parent_portal_token');
-            setChildren([]);
-          }
+        } else if (res.status === 401 || res.status === 403 || res.status === 404) {
+          localStorage.removeItem('parent_session_code');
+          localStorage.removeItem('parent_session_password');
+          localStorage.removeItem('nagah_parent_portal_token');
+          sessionStorage.removeItem('nagah_parent_portal_token');
+          sessionStorage.removeItem('nagah_parent_tab_session');
+          setChildren([]);
         }
       } catch (err) {
-        console.warn('[Parent Auto-Login] Background revalidation failed:', err);
+        console.warn('[Parent Session Refresh] Background revalidation failed:', err);
       } finally {
         setIsLoading(false);
       }
@@ -295,6 +314,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     setParentName(pName);
     setParentPhotoUrl(data.parentPhotoUrl || '');
     setChildren(data.children || []);
+    setMustChangePasswordFlag(Boolean(data.mustChangePassword));
     if (data.paymentAccounts) {
       setPaymentAccounts(data.paymentAccounts);
     }
@@ -371,16 +391,15 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   };
 
   const refreshParentData = async () => {
-    if (!codeOrPhone) return;
     try {
-      const savedPassword = localStorage.getItem('parent_session_password') || parentPasswordInput || '';
-      const res = await fetch('/api/parent/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codeOrPhone, password: savedPassword })
+      const headers = getParentAuthHeaders(false);
+      if (!headers.Authorization) return;
+      const res = await fetch('/api/parent/session-refresh', {
+        method: 'GET',
+        headers
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         if (data.token) {
           sessionStorage.setItem('nagah_parent_portal_token', data.token);
           localStorage.setItem('nagah_parent_portal_token', data.token);
@@ -424,13 +443,24 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!codeOrPhone.trim()) return;
+    if (!codeOrPhone.trim()) {
+      setError('يرجى إدخال كود الطالب أو رقم الهاتف المسجل في الخانة الأولى.');
+      return;
+    }
+    if (!parentPasswordInput.trim()) {
+      setRequiresPassword(true);
+      setError('🔐 لحماية حساب ولي الأمر: يرجى كتابة رقم الهاتف / كود الطالب (لأول دخول) أو كلمة المرور الخاصة بكم في الخانة الثانية.');
+      return;
+    }
     setIsLoading(true);
     setError('');
+    setForgotSupportInfo(null);
 
     const rawInput = codeOrPhone.trim();
+    const rawSecret = parentPasswordInput.trim();
     const normalizedInput = normalizeDigits(rawInput).toLowerCase();
     const inputDigits = cleanPhoneDigits(rawInput);
+    const secretDigits = cleanPhoneDigits(rawSecret);
     const isPhone = inputDigits.length >= 8;
 
     // --- Layer 1: Authenticated Express Server API ---
@@ -441,7 +471,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       const res = await fetch('/api/parent/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codeOrPhone: rawInput, password: parentPasswordInput }),
+        body: JSON.stringify({ codeOrPhone: rawInput, password: rawSecret }),
         signal: controller.signal
       });
       clearTimeout(timeoutId);
@@ -449,31 +479,30 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         localStorage.setItem('parent_session_code', rawInput);
+        localStorage.removeItem('parent_session_password');
         if (data.token) {
           sessionStorage.setItem('nagah_parent_portal_token', data.token);
           localStorage.setItem('nagah_parent_portal_token', data.token);
         }
-        if (parentPasswordInput) {
-          localStorage.setItem('parent_session_password', parentPasswordInput);
-        } else {
-          localStorage.removeItem('parent_session_password');
-        }
         populateParentData(data);
         resilientOfflineService.saveToCache('parent', data);
         setIsOfflineFallback(false);
+        if (data.mustChangePassword) {
+          setMustChangePasswordOpen(true);
+        }
         setIsLoading(false);
         return;
       }
 
       if (data?.requiresPassword || data?.needsPassword) {
         setRequiresPassword(true);
-        setError(data.error || 'هذا الحساب محمي بكلمة مرور. يرجى إدخال كلمة المرور.');
+        setError(data.error || 'حساب ولي الأمر محمي. يرجى إدخال رقم التحقق أو كلمة المرور.');
         setIsLoading(false);
         return;
       }
 
       if (res.status === 404 || res.status === 401 || res.status === 429) {
-        setError(data?.error || `لم يتم العثور على حساب مسجل برقم الهاتف أو الكود (${rawInput}).`);
+        setError(data?.error || 'بيانات التحقق غير متطابقة. يرجى التأكد وإعادة المحاولة.');
         setIsLoading(false);
         return;
       }
@@ -481,14 +510,17 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       console.warn('[Parent Portal] Server unreachable, checking device-local offline cache...', apiErr);
     }
 
-    // --- Layer 2: Local Offline Cache (device-local only, zero full DB download) ---
+    // --- Layer 2: Device-local offline fallback ONLY when offline & two-factor pair matches ---
     const cached = resilientOfflineService.getFromCache('parent');
-    if (cached && Array.isArray(cached.children) && cached.children.length > 0) {
+    if (cached && Array.isArray(cached.children) && cached.children.length > 0 && typeof navigator !== 'undefined' && !navigator.onLine) {
       const matches = cached.children.some((c: any) => {
         const cCode = normalizeDigits(c.code || '').trim().toLowerCase();
         const cPhone = cleanPhoneDigits(c.phone || '');
         const pPhone = cleanPhoneDigits(c.parentPhone || '');
-        return cCode === normalizedInput || (isPhone && (cPhone === inputDigits || pPhone === inputDigits));
+        if (!isPhone) {
+          return cCode === normalizedInput && secretDigits.length >= 8 && (cPhone === secretDigits || pPhone === secretDigits);
+        }
+        return (cPhone === inputDigits || pPhone === inputDigits) && normalizeDigits(rawSecret).toLowerCase() === cCode;
       });
       if (matches) {
         localStorage.setItem('parent_session_code', rawInput);
@@ -499,7 +531,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       }
     }
 
-    setError(`لم يتم العثور على حساب مسجل برقم الهاتف أو الكود (${rawInput}). يرجى التأكد وإعادة المحاولة.`);
+    setError('بيانات الدخول غير صحيحة أو تعذر التحقق مع الخادم. تأكد من الكود ورقم الهاتف أو كلمة المرور.');
     setIsLoading(false);
   };
 
@@ -619,14 +651,80 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     setEditParentNationalId(parentNationalId || (selectedChild as any)?.parentNationalId || '');
     setEditParentEmail(parentEmail || (selectedChild as any)?.parentEmail || (selectedChild as any)?.email || '');
     setEditParentAddress(parentAddress || selectedChild?.address || '');
-    setEditParentPassword(selectedChild?.parentPortalPassword || '');
+    setEditCurrentParentPassword('');
+    setEditParentPassword('');
+    setEditConfirmParentPassword('');
     setEditParentPhoto(parentPhotoUrl);
     setParentProfileSaveMsg('');
     setIsProfileSettingsOpen(true);
   };
 
+  const handleForcedParentPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedChild) return;
+    setPwdSecurityError('');
+    const newPwd = editParentPassword.trim();
+    if (newPwd.length < 4) {
+      setPwdSecurityError('يجب أن تتكون كلمة مرور ولي الأمر من 4 أحرف أو أرقام على الأقل.');
+      return;
+    }
+    if (newPwd !== editConfirmParentPassword.trim()) {
+      setPwdSecurityError('كلمة المرور وتأكيدها غير متطابقين.');
+      return;
+    }
+    if (selectedChild.hasParentPassword && !editCurrentParentPassword.trim()) {
+      setPwdSecurityError('يرجى كتابة كلمة المرور الحالية أو رمز الأمان المؤقت.');
+      return;
+    }
+    setIsSavingForcedPwd(true);
+    try {
+      const res = await fetch('/api/parent/change-password', {
+        method: 'POST',
+        headers: getParentAuthHeaders(true),
+        body: JSON.stringify({
+          traineeId: selectedChild.id,
+          currentPassword: editCurrentParentPassword.trim() || selectedChild.parentPhone || selectedChild.phone || selectedChild.code || '',
+          newPassword: newPwd
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setMustChangePasswordFlag(false);
+        setMustChangePasswordOpen(false);
+        setEditCurrentParentPassword('');
+        setEditParentPassword('');
+        setEditConfirmParentPassword('');
+        setPwdWhatsappNotifyUrl(data.whatsappNotifyUrl || '');
+        setChildren(prev => prev.map(c => ({ ...c, hasParentPassword: true })));
+        showParentToast(data.message || '🔐 تم تأمين حساب ولي الأمر وإرسال إشعار الأمان للإدارة!', 'success');
+      } else {
+        setPwdSecurityError(data.error || 'تعذر حفظ كلمة المرور');
+      }
+    } catch {
+      setPwdSecurityError('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setIsSavingForcedPwd(false);
+    }
+  };
+
   const handleSaveParentProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const newPwd = editParentPassword.trim();
+    if (newPwd) {
+      if (newPwd.length < 4) {
+        showParentToast('يجب أن تتكون كلمة مرور ولي الأمر من 4 أحرف أو أرقام على الأقل.', 'warning');
+        return;
+      }
+      if (newPwd !== editConfirmParentPassword.trim()) {
+        showParentToast('كلمة المرور وتأكيدها غير متطابقين.', 'warning');
+        return;
+      }
+      if (selectedChild?.hasParentPassword && !editCurrentParentPassword.trim()) {
+        showParentToast('يرجى إدخال كلمة المرور الحالية قبل تعيين كلمة مرور جديدة.', 'warning');
+        return;
+      }
+    }
+
     setIsSavingParentProfile(true);
     setParentProfileSaveMsg('');
     try {
@@ -640,21 +738,29 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           parentNationalId: editParentNationalId,
           parentEmail: editParentEmail,
           address: editParentAddress,
-          parentPortalPassword: editParentPassword,
+          currentPassword: editCurrentParentPassword.trim() || undefined,
+          parentPortalPassword: newPwd || undefined,
           parentPhotoUrl: editParentPhoto
         })
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setParentProfileSaveMsg('تم حفظ وتحديث بيانات ملف ولي الأمر بنجاح! ✓');
+        setParentProfileSaveMsg(data.alertNotice || data.message || 'تم حفظ وتحديث بيانات ملف ولي الأمر بنجاح! ✓');
         setParentName(editParentName);
         setParentPhone(editParentPhone);
         setParentNationalId(editParentNationalId);
         setParentEmail(editParentEmail);
         setParentAddress(editParentAddress);
         setParentPhotoUrl(editParentPhoto);
-        if (editParentPassword) {
-          localStorage.setItem('parent_session_password', editParentPassword);
+        setEditCurrentParentPassword('');
+        setEditParentPassword('');
+        setEditConfirmParentPassword('');
+        if (newPwd) {
+          setMustChangePasswordFlag(false);
+          setChildren(prev => prev.map(c => ({ ...c, hasParentPassword: true })));
+        }
+        if (data.whatsappNotifyUrl) {
+          setPwdWhatsappNotifyUrl(data.whatsappNotifyUrl);
         }
 
         setTimeout(() => {
@@ -676,7 +782,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     if (!selectedChild) return;
     setEditStudentNationalId(selectedChild.nationalId || '');
     setEditStudentPhone(selectedChild.phone || '');
-    setEditStudentPhotoUrl(selectedChild.photoUrl || (selectedChild as any).photo || '');
+    setEditStudentPhotoUrl(getResolvedTraineePhoto(selectedChild));
     setStudentUpdateMsg('');
     setIsEditStudentModalOpen(true);
   };
@@ -722,9 +828,17 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     setIsSendingChatMessage(true);
     setChatSuccessNotice('');
     try {
+      const parentToken =
+        sessionStorage.getItem('nagah_parent_portal_token') ||
+        localStorage.getItem('nagah_parent_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token');
       const res = await fetch('/api/parent/send-message', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(parentToken ? { Authorization: `Bearer ${parentToken}` } : {})
+        },
         body: JSON.stringify({
           traineeId: selectedChild.id,
           senderName: parentName || selectedChild.parentName,
@@ -845,6 +959,15 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           <div className="flex items-center gap-2">
             <ThemeQuickSwitcher />
             <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="px-2 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 transition-colors flex items-center gap-1 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              title="كتيب تعليمات ولي الأمر PDF"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">التعليمات PDF</span>
+            </button>
+            <button
               onClick={handleShareApp}
               className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-700 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-amber-800 dark:hover:text-amber-300 transition-colors flex items-center gap-1 text-[10px] font-bold border border-slate-200 dark:border-transparent"
               title="مشاركة تطبيق الطالب"
@@ -916,13 +1039,32 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               <div className="w-16 h-16 rounded-3xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center shadow-xs">
                 <Users className="w-8 h-8" />
               </div>
-              <h2 className="text-xl font-black text-slate-900 dark:text-white">تسجيل دخول بوابة ولي الأمر</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400">أدخل كود الطالب أو رقم هاتف ولي الأمر المسجل للوصول لتقارير الأبناء مباشرة</p>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">تسجيل دخول بوابة ولي الأمر المحمية</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                للدخول <strong>أول مرة</strong>: أدخل كود الطالب فوق ورقم الهاتف المسجل تحت (أو رقم الهاتف فوق وكود الطالب تحت).
+              </p>
             </div>
+
+            {forgotSupportInfo && (
+              <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-xs space-y-2">
+                <p className="font-bold">{forgotSupportInfo.text}</p>
+                {forgotSupportInfo.whatsappUrl && (
+                  <a
+                    href={forgotSupportInfo.whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>مراسلة الإدارة لطلب رمز الأمان 📲</span>
+                  </a>
+                )}
+              </div>
+            )}
 
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">كود الطالب أو رقم الهاتف المسجل</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">كود الطالب أو رقم الهاتف المسجل *</label>
                 <input
                   type="text"
                   required
@@ -933,19 +1075,56 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 />
               </div>
 
-              {requiresPassword && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">كلمة مرور البوابة</label>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
+                  <span>رقم الهاتف / كود الطالب (لأول دخول) أو كلمة المرور *</span>
+                  <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold">🔒 مطلوب</span>
+                </label>
+                <div className="relative">
                   <input
-                    type="password"
+                    type={showLoginPassword ? 'text' : 'password'}
                     required
                     value={parentPasswordInput}
                     onChange={(e) => setParentPasswordInput(e.target.value)}
-                    placeholder="أدخل كلمة المرور..."
-                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm font-mono text-center shadow-xs"
+                    placeholder="أدخل رمز التحقق أو كلمة مرور ولي الأمر..."
+                    className="w-full px-10 py-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-indigo-400/70 dark:border-indigo-500/50 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm font-mono text-center shadow-xs"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword(p => !p)}
+                    className="absolute left-3 top-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    title={showLoginPassword ? 'إخفاء' : 'إظهار'}
+                  >
+                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
-              )}
+                <div className="text-left mt-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!codeOrPhone.trim()) return showParentToast('الرجاء كتابة كود الطالب أو رقم الهاتف أولاً.', 'warning');
+                      try {
+                        const res = await fetch('/api/parent/forgot-password', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ codeOrPhone: codeOrPhone.trim(), portalType: 'parent' })
+                        });
+                        const data = await res.json();
+                        setForgotSupportInfo({
+                          text: data.message || data.error || 'تم تسجيل طلب المساعدة.',
+                          whatsappUrl: data.whatsappSupportUrl
+                        });
+                        showParentToast('تم إشعار الإدارة بطلب رمز الأمان المؤقت', data.success ? 'success' : 'info');
+                      } catch {
+                        showParentToast('تعذر طلب رمز الأمان المؤقت', 'error');
+                      }
+                    }}
+                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  >
+                    نسيت كلمة مرور ولي الأمر؟ اطلب رمز أمان مؤقت 🔐
+                  </button>
+                </div>
+              </div>
 
               {error && (
                 <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
@@ -954,18 +1133,12 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 </div>
               )}
 
-              {/* Keep login persistent notice */}
-              <div className="flex items-center gap-2 py-2 px-3 bg-slate-50 dark:bg-slate-950/40 rounded-xl border border-slate-200 dark:border-slate-800/60">
-                <input
-                  type="checkbox"
-                  id="remember_parent_login"
-                  defaultChecked
-                  disabled
-                  className="rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-500 focus:ring-emerald-500/30 w-4.5 h-4.5 cursor-not-allowed"
-                />
-                <label htmlFor="remember_parent_login" className="text-[10px] text-slate-600 dark:text-slate-300 font-bold cursor-not-allowed select-none">
-                  حفظ بيانات تسجيل الدخول تلقائياً على هذا الجهاز
-                </label>
+              {/* Security guarantee notice */}
+              <div className="flex items-center gap-2 py-2 px-3 bg-indigo-50/70 dark:bg-indigo-950/30 rounded-xl border border-indigo-200 dark:border-indigo-800/60">
+                <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span className="text-[10px] text-indigo-900 dark:text-indigo-200 font-bold">
+                  جلستك مؤمنة بتشفير خاص ولا يتم تخزين كلمة المرور على الجهاز
+                </span>
               </div>
 
               <button
@@ -977,7 +1150,15 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               </button>
             </form>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-center space-y-2">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-center space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setShowGuideModal(true)}
+                className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>عرض وتحميل كتيب تعليمات ولي الأمر PDF</span>
+              </button>
               <button
                 type="button"
                 onClick={handleInstallPwa}
@@ -991,6 +1172,57 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         ) : (
           /* LOGGED IN DASHBOARD */
           <div className="space-y-3.5 sm:space-y-5">
+
+            {/* First-time security reminder banner */}
+            {mustChangePasswordFlag && (
+              <div className="rounded-2xl sm:rounded-3xl bg-gradient-to-r from-indigo-600/15 via-amber-500/10 to-rose-500/10 border-2 border-indigo-400/70 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <ShieldAlert className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                      حساب ولي الأمر يعمل بالتحقق المبدئي — عيّن كلمة مرور خاصة بك
+                    </h4>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      نوصي بتعيين كلمة مرور سرية لحماية متابعة أبنائك والمدفوعات وإيصالات السداد.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMustChangePasswordOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-md cursor-pointer"
+                >
+                  تعيين كلمة المرور الآن 🔐
+                </button>
+              </div>
+            )}
+
+            {pwdWhatsappNotifyUrl && (
+              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                  ✅ تم تحديث كلمة مرور ولي الأمر وتوثيق إشعار الأمان بنجاح.
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={pwdWhatsappNotifyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
+                  >
+                    حفظ إشعار التغيير عبر واتساب 📲
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPwdWhatsappNotifyUrl('')}
+                    className="text-slate-500 hover:text-slate-700 px-2 py-1"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 2.5 DEDICATED 1-TAP FAMILY CHILDREN SWITCHER STRIP */}
             <div className="bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-900/60 rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 shadow-md space-y-2">
@@ -1074,17 +1306,20 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               {/* Selected Child Info Badge */}
               <div className="flex items-center gap-3 w-full sm:w-auto">
                 <div className="relative shrink-0">
-                  {selectedChild?.photoUrl || (selectedChild as any)?.photo ? (
-                    <img 
-                      src={selectedChild?.photoUrl || (selectedChild as any)?.photo} 
-                      alt={selectedChild?.fullName} 
-                      className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-200 dark:border-amber-400 shadow-md bg-white dark:bg-purple-950"
-                    />
-                  ) : (
-                    <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-400 text-slate-950 font-black text-lg sm:text-xl flex items-center justify-center border-2 border-amber-100 shadow-md">
-                      {selectedChild?.fullName?.charAt(0) || 'ط'}
-                    </div>
-                  )}
+                  {(() => {
+                    const childPhoto = getResolvedTraineePhoto(selectedChild);
+                    return childPhoto ? (
+                      <img
+                        src={childPhoto}
+                        alt={selectedChild?.fullName}
+                        className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-200 dark:border-amber-400 shadow-md bg-white dark:bg-purple-950"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-400 text-slate-950 font-black text-lg sm:text-xl flex items-center justify-center border-2 border-amber-100 shadow-md">
+                        {selectedChild?.fullName?.charAt(0) || 'ط'}
+                      </div>
+                    );
+                  })()}
                   <button
                     onClick={handleOpenStudentEdit}
                     title="تعديل صورة وبيانات الطالب"
@@ -1206,6 +1441,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
             {/* TAB 1: OVERVIEW & QUICK STATS */}
             {activeTab === 'overview' && selectedChild && (() => {
               const isSuspended = selectedChild.status === 'suspended' || selectedChild.status === 'stopped' || selectedChild.status === 'withdrawn' || selectedChild.status === 'inactive' || (selectedChild as any).isSuspended;
+              const childLedger = getTraineeMonthlyLedger(selectedChild, { payments: selectedChild.payments });
 
               return (
                 <div className="space-y-3.5 sm:space-y-5">
@@ -1249,13 +1485,56 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                         <span className="text-[10px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full">المتبقي</span>
                       </div>
                       <p className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                        {isSuspended ? '0 ج.م' : `${selectedChild.remainingAmount || 0} ج.م`}
+                        {isSuspended ? '0 ج.م' : `${childLedger.totalDue || 0} ج.م`}
                       </p>
                       <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                        {isSuspended ? 'حساب متوقف / معفي من السداد 🛑' : 'رسوم متبقية للدورة'}
+                        {isSuspended
+                          ? 'حساب متوقف / معفي من السداد 🛑'
+                          : childLedger.unpaidMonthKeys.length > 0
+                          ? `عن: ${childLedger.unpaidMonthKeys.slice(0, 2).map(formatShortArabicMonthName).join(' + ')}`
+                          : 'الاشتراك مسدد بالكامل ✅'}
                       </p>
                     </div>
                   </div>
+
+                  {/* Learning Journey Progress Strip */}
+                  {!isSuspended && (() => {
+                    const attPct = selectedChild.totalAttendance > 0
+                      ? Math.min(100, Math.round((selectedChild.attendanceCount / selectedChild.totalAttendance) * 100))
+                      : 100;
+                    const assignedCnt = (selectedChild.assignments || []).length;
+                    const recapsCnt = (selectedChild.recaps || []).length;
+                    const avgScore = (selectedChild as any).latestSessionSummary?.examScore
+                      ? Math.round((selectedChild as any).latestSessionSummary.examScore)
+                      : attPct;
+                    const journeyPct = Math.min(100, Math.round((attPct * 0.6) + (avgScore * 0.4)));
+                    return (
+                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <TrendingUp className="w-4 h-4 text-indigo-500" />
+                            <span>تقدم رحلة التعلم والإنجاز الدراسي</span>
+                          </span>
+                          <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
+                            <span className="text-slate-600 dark:text-slate-300">الحضور: {attPct}%</span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-600 dark:text-slate-300">ملخصات: {recapsCnt}</span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-amber-600 dark:text-amber-400">تكليفات نشطة: {assignedCnt}</span>
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-black">
+                              {journeyPct}%
+                            </span>
+                          </div>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-indigo-600 to-emerald-500 rounded-full transition-all"
+                            style={{ width: `${Math.max(5, journeyPct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Next Lecture Widget (Only for Active Enrolled Students) */}
                   {!isSuspended && selectedChild.groupDetails && (
@@ -1323,11 +1602,16 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 {selectedChild.trainer && (
                   <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shadow-sm">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
-                        {selectedChild.trainer.photoUrl ? (
-                          <img src={selectedChild.trainer.photoUrl} alt={selectedChild.trainer.name} className="w-full h-full rounded-2xl object-cover" />
-                        ) : (
-                          <UserCheck className="w-6 h-6" />
+                      <div className="relative w-12 h-12 rounded-2xl overflow-hidden bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
+                        <UserCheck className="w-6 h-6" />
+                        {selectedChild.trainer.photoUrl && (
+                          <img
+                            src={selectedChild.trainer.photoUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
                         )}
                       </div>
                       <div>
@@ -1493,9 +1777,16 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                             }`}
                           >
                             <div className="flex items-start justify-between gap-3 mb-2">
-                              <div className="flex items-center gap-2">
-                                <span className="text-lg">{isDone ? '✅' : '📌'}</span>
-                                <h4 className="font-black text-xs text-slate-900 dark:text-white line-clamp-1">{asg.title}</h4>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-lg shrink-0">{asg.isCupCompetition ? '🏆' : isDone ? '✅' : '📌'}</span>
+                                <div className="min-w-0">
+                                  <h4 className="font-black text-xs text-slate-900 dark:text-white line-clamp-1">{asg.title}</h4>
+                                  {asg.isCupCompetition && (
+                                    <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                                      بطولة كأس النجاح{asg.targetGroupNames?.length ? ` · ${asg.targetGroupNames.join('، ')}` : ''}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                               <span
                                 className={`text-[10px] font-black px-2.5 py-0.5 rounded-full shrink-0 ${
@@ -1587,6 +1878,89 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                   )}
                 </div>
 
+                {/* 1.5 Printable A4 Model Exams & Illustrated Revision Booklets */}
+                <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                    <div>
+                      <h3 className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                        <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        <span>نماذج الامتحانات الموحدة ومذكرات المراجعة (A4 للطباعة مع الطالب)</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                        طباعة فورية بمقاس A4 شامل الخرائط الذهنية ونموذج الإجابة للتدريب المنزلي.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const data = buildFourSectionPresetData('model1', '16q_15m', {
+                          includeAnswerKey: true,
+                          studentName: selectedChild.fullName
+                        });
+                        printStandardizedPaperExam(data);
+                      }}
+                      className="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50 dark:bg-slate-950 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-right transition-colors cursor-pointer"
+                    >
+                      <div className="font-black text-indigo-700 dark:text-indigo-300 flex items-center justify-between gap-2">
+                        <span>نموذج 1 — الصف الرابع</span>
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">16 سؤال موحد · 4 أقسام · A4</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const data = buildFourSectionPresetData('model2', '15q_10m', {
+                          includeAnswerKey: true,
+                          studentName: selectedChild.fullName
+                        });
+                        printStandardizedPaperExam(data);
+                      }}
+                      className="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50 dark:bg-slate-950 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-right transition-colors cursor-pointer"
+                    >
+                      <div className="font-black text-indigo-700 dark:text-indigo-300 flex items-center justify-between gap-2">
+                        <span>نموذج 2 — الصف الرابع</span>
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">15 سؤال موحد · 4 أقسام · A4</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const html = buildRevisionBookletHtml({ packId: 'grade4_full', includeAnswerKey: true });
+                        printHtmlAsA4Iframe(html);
+                      }}
+                      className="p-3 rounded-xl bg-slate-50 hover:bg-emerald-50 dark:bg-slate-950 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-right transition-colors cursor-pointer"
+                    >
+                      <div className="font-black text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+                        <span>مذكرة الصف الرابع كاملة</span>
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">الوحدتين + خرائط ذهنية · A4</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const html = buildRevisionBookletHtml({ packId: 'prep1_full', includeAnswerKey: true });
+                        printHtmlAsA4Iframe(html);
+                      }}
+                      className="p-3 rounded-xl bg-slate-50 hover:bg-emerald-50 dark:bg-slate-950 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-right transition-colors cursor-pointer"
+                    >
+                      <div className="font-black text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+                        <span>مذكرة أولى إعدادي كاملة</span>
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">10 دروس + نموذجين · A4</div>
+                    </button>
+                  </div>
+                </div>
+
                 {/* 2. Structured Lecture Recap & Learning Highlights */}
                 <LectureRecapManager
                   mode="parent_view"
@@ -1651,6 +2025,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
             {/* TAB 3: FINANCIALS & RECEIPTS */}
             {activeTab === 'finance' && selectedChild && (() => {
               const isSuspended = selectedChild.status === 'suspended' || selectedChild.status === 'stopped' || selectedChild.status === 'withdrawn' || selectedChild.status === 'inactive' || (selectedChild as any).isSuspended;
+              const childLedger = getTraineeMonthlyLedger(selectedChild, { payments: selectedChild.payments });
               
               return (
                 <div className="space-y-5">
@@ -1658,20 +2033,25 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                   {/* Financial Summary Cards (Bright Light Theme) */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">إجمالي رسوم الدورة</span>
+                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">الاشتراك الشهري المعتمد</span>
                       <p className="text-lg font-black text-slate-900 dark:text-white">
-                        {isSuspended ? '0 ج.م (حساب متوقف)' : `${(selectedChild as any).coursePrice || (selectedChild as any).totalAmount || selectedChild.feeAmount || 0} ج.م`}
+                        {isSuspended ? '0 ج.م (حساب متوقف)' : `${childLedger.monthlyNet || (selectedChild as any).coursePrice || (selectedChild as any).totalAmount || selectedChild.feeAmount || 0} ج.م`}
                       </p>
                     </div>
                     <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
                       <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">المبلغ المدفوع</span>
-                      <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{selectedChild.paidAmount || 0} ج.م</p>
+                      <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{childLedger.totalApprovedPaid || selectedChild.paidAmount || 0} ج.م</p>
                     </div>
                     <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">المبلغ المتبقي</span>
+                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">المستحق حتى الشهر الحالي</span>
                       <p className="text-lg font-black text-rose-600 dark:text-rose-400">
-                        {isSuspended ? '0 ج.م (معفي من السداد 🛑)' : `${selectedChild.remainingAmount || 0} ج.م`}
+                        {isSuspended ? '0 ج.م (معفي من السداد 🛑)' : `${childLedger.totalDue || 0} ج.م`}
                       </p>
+                      {!isSuspended && childLedger.unpaidMonthKeys.length > 0 && (
+                        <p className="text-[10px] font-bold text-rose-500">
+                          الشهور المستحقة: {childLedger.unpaidMonthKeys.map(formatShortArabicMonthName).join('، ')}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1700,7 +2080,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                       </div>
                       <button
                         onClick={() => {
-                          setProofAmount(selectedChild.remainingAmount || 0);
+                          setProofAmount(childLedger.totalDue || childLedger.monthlyNet || 0);
                           setIsUploadProofModalOpen(true);
                         }}
                         className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
@@ -1821,7 +2201,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                     vodafoneCashNumber={paymentAccounts.vodafoneCash}
                     instapayAddress={paymentAccounts.instapay}
                     studentName={selectedChild.fullName}
-                    defaultAmount={selectedChild.remainingAmount || 0}
+                    defaultAmount={childLedger.totalDue || 0}
                     adminPhone={paymentAccounts.vodafoneCash}
                     showTitle={true}
                   />
@@ -2083,14 +2463,96 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         </div>
       )}
 
+      {/* 5B. FIRST-LOGIN PARENT PASSWORD SETUP MODAL */}
+      {mustChangePasswordOpen && selectedChild && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-slate-900 border-2 border-indigo-500/60 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Lock className="w-4 h-4 text-indigo-400" />
+                <span>تعيين كلمة مرور خاصة بولي الأمر</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMustChangePasswordOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              تحية طيبة <strong>{parentName}</strong>! اختر كلمة مرور سرية خاصة بولي الأمر (غير رقم الهاتف وغير كود الابن) لحماية بيانات وسدادات أبنائك. عند التغيير يتم إشعار إدارة المركز تلقائياً.
+            </p>
+            {pwdSecurityError && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold">
+                {pwdSecurityError}
+              </div>
+            )}
+            <form onSubmit={handleForcedParentPasswordChange} className="space-y-3 text-xs">
+              {selectedChild.hasParentPassword && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">كلمة المرور الحالية أو رمز الأمان *</label>
+                  <input
+                    type="password"
+                    required
+                    value={editCurrentParentPassword}
+                    onChange={(e) => setEditCurrentParentPassword(e.target.value)}
+                    placeholder="أدخل كلمة المرور الحالية..."
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
+                <input
+                  type="password"
+                  required
+                  value={editParentPassword}
+                  onChange={(e) => setEditParentPassword(e.target.value)}
+                  placeholder="أدخل كلمة مرور سرية جديدة..."
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">تأكيد كلمة المرور الجديدة *</label>
+                <input
+                  type="password"
+                  required
+                  value={editConfirmParentPassword}
+                  onChange={(e) => setEditConfirmParentPassword(e.target.value)}
+                  placeholder="أعد كتابة كلمة المرور الجديدة..."
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={isSavingForcedPwd}
+                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow-md"
+                >
+                  {isSavingForcedPwd ? 'جاري التشفير والحفظ...' : 'حفظ وتأمين الحساب 🔐'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMustChangePasswordOpen(false)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
+                >
+                  لاحقاً
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* 6. PARENT ACCOUNT PROFILE & SETTINGS MODAL */}
       {isProfileSettingsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl my-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-sm font-black text-white flex items-center gap-2">
                 <User className="w-4 h-4 text-indigo-400" />
-                <span>إعدادات ملف ولي الأمر الشخصي</span>
+                <span>إعدادات ملف ولي الأمر وتغيير كلمة المرور</span>
               </h3>
               <button
                 onClick={() => setIsProfileSettingsOpen(false)}
@@ -2156,15 +2618,37 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">كلمة مرور دخول البوابة</label>
+              <div className="p-3 rounded-2xl bg-slate-950 border border-indigo-500/30 space-y-2.5">
+                <p className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>تغيير كلمة مرور بوابة ولي الأمر (اختياري)</span>
+                </p>
+                {selectedChild?.hasParentPassword && (
+                  <input
+                    type="password"
+                    value={editCurrentParentPassword}
+                    onChange={(e) => setEditCurrentParentPassword(e.target.value)}
+                    placeholder="كلمة المرور الحالية..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-center"
+                  />
+                )}
                 <input
                   type="password"
                   value={editParentPassword}
                   onChange={(e) => setEditParentPassword(e.target.value)}
-                  placeholder="أدخل كلمة مرور جديدة أو اتركها كما هي..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  placeholder="كلمة المرور الجديدة (اتركها فارغة للإبقاء)..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-center"
                 />
+                {editParentPassword.trim().length > 0 && (
+                  <input
+                    type="password"
+                    value={editConfirmParentPassword}
+                    onChange={(e) => setEditConfirmParentPassword(e.target.value)}
+                    placeholder="تأكيد كلمة المرور الجديدة..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-center"
+                  />
+                )}
+                <p className="text-[10px] text-slate-400">عند تغيير كلمة المرور يتم إشعار إدارة المركز وتوثيق التغيير.</p>
               </div>
 
               {parentProfileSaveMsg && (
@@ -2503,6 +2987,13 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           ))}
         </div>
       )}
+
+      <PlatformGuideModal
+        isOpen={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+        initialRole="parent"
+        allowedRoles={['parent', 'student']}
+      />
 
     </div>
   );

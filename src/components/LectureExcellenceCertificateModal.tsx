@@ -818,7 +818,8 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
   const buildShareMessage = () => {
     const publicBase = getPublicBaseUrl();
     const verifyUrl = `${publicBase}/?verify=${serialNumber}&code=${currentTrainee?.code || ''}`;
-    const studentPortalUrl = `${publicBase}/?view=student_portal&code=${currentTrainee?.code || ''}`;
+    const studentPortalUrl = `${publicBase}/?view=student_portal`;
+    const studentCodeText = currentTrainee?.code ? `🪪 كود الدخول للبوابة: *${currentTrainee.code}*\n` : '';
     return `🌟🏆 تهانينا الحارة من مركز النجاح للتدريب والاستشارات! 🏆🌟\n\n` +
       `نهنئ المتدرب المتميز البطل: *${currentTrainee?.fullName || 'المتدرب'}* 🎓\n` +
       `بمناسبة تفوقه وحصوله على استحقاق:\n✨ *${awardTitle}* ✨\n\n` +
@@ -828,7 +829,9 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
       `⭐ التقييم: ${starsCount} نجوم (+${pointsEarned} نقطة تميز إضافية ⚡)\n` +
       `🔒 الرقم المرجعي المعتمد: ${serialNumber}\n\n` +
       `🔍 رابط فحص واعتماد الشهادة رسمياً:\n${verifyUrl}\n\n` +
-      `🎓 بوابة المتدرب الشخصية لمتابعة الإنجازات:\n${studentPortalUrl}\n\n` +
+      `🎓 بوابة المتدرب الشخصية لمتابعة الإنجازات:\n${studentPortalUrl}\n` +
+      studentCodeText +
+      `🔐 (للدخول أول مرة: أدخل الكود ثم رقم الهاتف المسجل، ثم عيّن كلمة مرور خاصة بك)\n\n` +
       `نتمنى لك دوام التألق والريادة دائماً! 🚀👏\n` +
       `${settings?.centerName || 'مركز النجاح للتدريب والاستشارات'}`;
   };

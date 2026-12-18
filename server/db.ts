@@ -5,6 +5,10 @@ import os from 'os';
 import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat } from './firestoreStorage';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
 import {
+  buildGroupSessionCountsByTrainer,
+  computePaymentTrainerAllocation
+} from '../src/utils/trainerSplitUtils';
+import {
   User,
   Branch,
   Trainee,
@@ -104,6 +108,10 @@ export interface DatabaseSchema {
     status?: string;
     updatedAt?: string;
   };
+  liveLectures?: Record<string, any>;
+  termArchives?: any[];
+  examTimetable?: any[];
+  revisionOverrides?: any[];
 }
 
 const isServerless = Boolean(
@@ -573,6 +581,7 @@ const initialData: DatabaseSchema = {
         "id": "crs-1787428009076",
         "code": "CRS-796",
         "name": "ICT-S2",
+        "grade": "الصف الثاني الثانوي",
         "branchId": "branch-1",
         "hoursCount": 8,
         "lecturesCount": 64,
@@ -583,7 +592,8 @@ const initialData: DatabaseSchema = {
         "endDate": "",
         "maxTrainees": 20,
         "status": "active",
-        "description": "دورة منهج الحاسب الالي الصف الثاني الثانوي",
+        "description": "منهج البرمجة والذكاء الاصطناعي - الصف الثاني الثانوي بكالوريا لغات (الجزء الأول ٢٠٢٦/٢٠٢٧)",
+        "languagesMaterial": "/assets/aistudio/Programming-ArtificialIntelligence-En-EB-part1_f77de121.pdf",
         "category": "دورة منهج ICT",
         "billingType": "monthly",
         "trainerSharePercentage": 50,
@@ -4445,9 +4455,9 @@ class DatabaseManager {
       return;
     }
 
-    // Fast 1-doc sync_meta heartbeat (10s on Vercel serverless, 20s on Cloud Run/Dev):
-    // costs only 1 tiny read when unchanged, keeping all devices (Mobile/PC/Vercel/Cloud) synchronized in near real-time!
-    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 1000 : 20 * 1000;
+    // Quota-safe 1-doc sync_meta heartbeat (60s on Vercel serverless, 120s on Cloud Run/Dev):
+    // cuts Firestore heartbeat reads by 6x while local mutations already update immediately!
+    const CACHE_TTL_MS = isServerlessRuntime ? 60 * 1000 : 120 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
@@ -4890,6 +4900,7 @@ class DatabaseManager {
             );
           }
 
+          reconcileTraineeIntegrity(merged);
           this.data = merged;
           this.isFirestoreHydrated = true;
           this.hasSyncedDeltasSinceBoot = true;
@@ -5050,7 +5061,7 @@ class DatabaseManager {
         });
 
         // Merge with defaults in case of missing or empty keys
-        return {
+        const loadedDb: DatabaseSchema = {
           ...initialData,
           ...parsed,
           branches: (parsed.branches && parsed.branches.length > 0) ? parsed.branches : initialData.branches,
@@ -5097,6 +5108,24 @@ class DatabaseManager {
           },
           pointRules: parsed.pointRules?.length ? parsed.pointRules : defaultPointRules
         };
+
+        const integrityReport = reconcileTraineeIntegrity(loadedDb);
+        if ((integrityReport.fixedTrainees + integrityReport.fixedExamResults + integrityReport.fixedOther) > 0 && !isServerless) {
+          try {
+            this.ensureDataDir();
+            const repairedJson = JSON.stringify(loadedDb);
+            const tmpDb = `${DB_FILE}.${process.pid}.repair.tmp`;
+            fs.writeFileSync(tmpDb, repairedJson, 'utf-8');
+            fs.renameSync(tmpDb, DB_FILE);
+            if (Array.isArray(loadedDb.trainees) && loadedDb.trainees.length > 0) {
+              const tmpVault = `${VAULT_FILE}.${process.pid}.repair.tmp`;
+              fs.writeFileSync(tmpVault, JSON.stringify(loadedDb.trainees), 'utf-8');
+              fs.renameSync(tmpVault, VAULT_FILE);
+            }
+            console.log('[DB] Auto-repaired trainee code integrity on load:', integrityReport);
+          } catch {}
+        }
+        return loadedDb;
       }
     } catch (err) {
       console.warn('[DB] Error loading database, falling back to initialData:', err);
@@ -5184,21 +5213,26 @@ class DatabaseManager {
       fs.writeFileSync(tempFile, jsonStr, 'utf-8');
       fs.renameSync(tempFile, DB_FILE);
 
-      // Save immediate secondary backup (skip redundant write in serverless /tmp)
+      // Save secondary backup cleanly (throttled every 30s unless immediate or missing to avoid doubling synchronous disk I/O)
       if (!isServerless) {
         try {
-          const tempBackup = `${BACKUP_FILE}.${uniqueSuffix}`;
-          fs.writeFileSync(tempBackup, jsonStr, 'utf-8');
-          fs.renameSync(tempBackup, BACKUP_FILE);
+          const nowBackupMs = Date.now();
+          const lastBackupMs = (this as any)._lastSecondaryBackupWriteMs || 0;
+          if (immediate || !fs.existsSync(BACKUP_FILE) || nowBackupMs - lastBackupMs > 30000) {
+            const tempBackup = `${BACKUP_FILE}.${uniqueSuffix}`;
+            fs.writeFileSync(tempBackup, jsonStr, 'utf-8');
+            fs.renameSync(tempBackup, BACKUP_FILE);
+            (this as any)._lastSecondaryBackupWriteMs = nowBackupMs;
+          }
         } catch (err) {
           console.warn('[DB] Non-critical BACKUP_FILE write notice:', err);
         }
 
-        // Save permanent trainees vault only when count changes or >5 mins since last vault snapshot
+        // Save permanent trainees vault when immediate save, count changes, or >5 mins since last vault snapshot
         try {
           const nowMs = Date.now();
           const tLen = Array.isArray(data.trainees) ? data.trainees.length : 0;
-          if (tLen > 0 && (tLen !== this.lastVaultTraineesCount || nowMs - this.lastVaultWriteTime > 5 * 60 * 1000 || !fs.existsSync(VAULT_FILE))) {
+          if (tLen > 0 && (immediate || tLen !== this.lastVaultTraineesCount || nowMs - this.lastVaultWriteTime > 5 * 60 * 1000 || !fs.existsSync(VAULT_FILE))) {
             const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
             fs.writeFileSync(tempVault, JSON.stringify(data.trainees), 'utf-8');
             fs.renameSync(tempVault, VAULT_FILE);
@@ -5425,44 +5459,47 @@ class DatabaseManager {
         : this.data.trainers.filter(t => Boolean(t && t.id));
 
       const coursesList = Array.isArray(this.data.courses) ? this.data.courses : [];
+      const groupsList = Array.isArray(this.data.groups) ? this.data.groups : [];
+      const allTrainersList = Array.isArray(this.data.trainers) ? this.data.trainers : [];
       const traineesList = Array.isArray(this.data.trainees) ? this.data.trainees : [];
       const paymentsList = Array.isArray(this.data.payments) ? this.data.payments : [];
       const settlementsList = Array.isArray(this.data.trainerSettlements) ? this.data.trainerSettlements : [];
+      const attendanceList = Array.isArray(this.data.attendance) ? this.data.attendance : [];
+
+      const sessionCountsByGroup = buildGroupSessionCountsByTrainer(attendanceList);
+      const validPayments = paymentsList.filter((p) => p && p.status !== 'rejected' && p.status !== 'pending');
+
+      const earnedByTrainerId: Record<string, number> = {};
+      for (const p of validPayments) {
+        const alloc = computePaymentTrainerAllocation(p, {
+          groups: groupsList,
+          courses: coursesList,
+          trainers: allTrainersList,
+          trainees: traineesList,
+          sessionCountsByGroup
+        });
+        for (const share of alloc.shares) {
+          earnedByTrainerId[share.trainerId] = (earnedByTrainerId[share.trainerId] || 0) + share.amount;
+        }
+      }
 
       for (const trainer of trainersToUpdate) {
         if (!trainer || !trainer.id) continue;
-        
-        // Find groups taught by trainer
-        const groupsList = Array.isArray(this.data.groups) ? this.data.groups : [];
-        const trainerGroups = groupsList.filter(
-          g => g && (g.trainerId === trainer.id || (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id)))
-        );
-        const trainerGroupIds = new Set(trainerGroups.map(g => g.id));
-        const trainerGroupCourseIds = new Set(trainerGroups.map(g => g.courseId).filter(Boolean));
 
-        // Find courses taught by trainer
-        const trainerCourses = coursesList.filter(c => c && (c.trainerId === trainer.id || (Array.isArray(trainer.courseIds) && trainer.courseIds.includes(c.id)) || trainerGroupCourseIds.has(c.id)));
-        const courseIds = new Set([...trainerCourses.map(c => c.id), ...Array.from(trainerGroupCourseIds)]);
-
-        // Find direct trainer payments or payments via trainer groups
-        const directTrainerPayments = paymentsList.filter(p => {
-          if (!p) return false;
-          if (p.trainerId === trainer.id) return true;
-          if (p.groupId && trainerGroupIds.has(p.groupId)) return true;
-          if (p.courseId && courseIds.has(p.courseId)) return true;
-          const trainee = traineesList.find(t => t && t.id === p.traineeId);
-          if (trainee && trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
-          return false;
-        });
-
-        const totalPaymentsCollected = directTrainerPayments.reduce((sum, p) => sum + (Number(p?.amount) || 0), 0);
-        const rate = trainer.percentage !== undefined ? Number(trainer.percentage) : (trainer.commissionRate !== undefined ? Number(trainer.commissionRate) : (trainer.commissionValue !== undefined ? Number(trainer.commissionValue) : (trainerCourses[0]?.trainerPercentage || 50)));
+        // Collectors / accountants do not earn instructor course percentage commissions
+        if ((trainer as any).portalRole === 'collector') {
+          trainer.totalEarned = 0;
+          trainer.totalPaid = 0;
+          trainer.balanceDue = 0;
+          trainer.remainingDues = 0;
+          continue;
+        }
 
         let totalEarned = 0;
         if (trainer.commissionType === 'fixed') {
           totalEarned = Number(trainer.commissionValue || 0);
         } else {
-          totalEarned = Math.round((totalPaymentsCollected * rate) / 100);
+          totalEarned = Math.round(earnedByTrainerId[trainer.id] || 0);
         }
 
         // Settlements paid to trainer
@@ -5631,4 +5668,208 @@ class DatabaseManager {
   }
 }
 
+export function cascadeTraineeCodeInMemory(
+  data: any,
+  traineeId: string,
+  oldCode: string,
+  newCode: string
+): { updatedCount: number; updatedExamResults: any[] } {
+  if (!data || !newCode) return { updatedCount: 0, updatedExamResults: [] };
+  const cleanNew = String(newCode).trim().toUpperCase();
+  const cleanOld = String(oldCode || '').trim().toUpperCase();
+  let updatedCount = 0;
+  const updatedExamResults: any[] = [];
+
+  let traineeObj: any = null;
+  if (Array.isArray(data.trainees)) {
+    traineeObj = data.trainees.find((t: any) => t && t.id === traineeId);
+    if (traineeObj) {
+      traineeObj.code = cleanNew;
+      traineeObj.studentCode = cleanNew;
+      traineeObj.traineeCode = cleanNew;
+      updatedCount++;
+    }
+  }
+
+  if (Array.isArray(data.devices)) {
+    for (const d of data.devices) {
+      if (!d) continue;
+      const dCode = String(d.currentTraineeCode || '').trim().toUpperCase();
+      if (d.currentTraineeId === traineeId || (cleanOld && dCode === cleanOld)) {
+        d.currentTraineeId = traineeId;
+        d.currentTraineeCode = cleanNew;
+        if (traineeObj?.fullName) {
+          d.currentTraineeName = traineeObj.fullName;
+          d.assignedUser = traineeObj.fullName;
+        }
+        if (traineeObj?.photoUrl || traineeObj?.photo) {
+          d.currentTraineePhoto = traineeObj.photoUrl || traineeObj.photo;
+        }
+        updatedCount++;
+      }
+    }
+  }
+
+  const childCollections = [
+    'payments',
+    'attendance',
+    'examResults',
+    'homeworkSubmissions',
+    'homeworkArchiveNotes',
+    'certificates',
+    'badges',
+    'traineeBadges',
+    'portalMessages',
+    'pointTransactions',
+    'sessionGrades',
+    'languageSubmissions',
+    'studentPosts',
+    'assignments'
+  ];
+
+  for (const col of childCollections) {
+    const list = data[col];
+    if (!Array.isArray(list)) continue;
+    for (const r of list) {
+      if (!r || typeof r !== 'object') continue;
+      const matchesId = r.traineeId === traineeId || r.studentId === traineeId;
+      const rTraineeCode = String(r.traineeCode || '').trim().toUpperCase();
+      const rStudentCode = String(r.studentCode || '').trim().toUpperCase();
+      const matchesOldCode = cleanOld && (rTraineeCode === cleanOld || rStudentCode === cleanOld) && (!r.traineeId && !r.studentId || matchesId);
+      if (matchesId || matchesOldCode) {
+        let touched = false;
+        if (('traineeCode' in r || col === 'examResults' || col === 'certificates' || col === 'payments') && rTraineeCode !== cleanNew) {
+          r.traineeCode = cleanNew;
+          touched = true;
+        }
+        if ('studentCode' in r && rStudentCode !== cleanNew) {
+          r.studentCode = cleanNew;
+          touched = true;
+        }
+        if ('code' in r && col === 'certificates' && String(r.code || '').trim().toUpperCase() === cleanOld && cleanOld) {
+          r.code = cleanNew;
+          touched = true;
+        }
+        if (touched) {
+          updatedCount++;
+          if (col === 'examResults') updatedExamResults.push(r);
+        }
+      }
+    }
+  }
+
+  if (data.languageProfiles && typeof data.languageProfiles === 'object') {
+    const profile = data.languageProfiles[traineeId] || (cleanOld ? data.languageProfiles[cleanOld] : undefined);
+    if (profile && typeof profile === 'object') {
+      profile.traineeCode = cleanNew;
+      profile.studentCode = cleanNew;
+      if (!data.languageProfiles[traineeId]) {
+        data.languageProfiles[traineeId] = profile;
+      }
+      updatedCount++;
+    }
+  }
+
+  if (Array.isArray(data.freedTraineeCodes)) {
+    data.freedTraineeCodes = data.freedTraineeCodes.filter(
+      (fc: any) => fc && String(fc.code || '').trim().toUpperCase() !== cleanNew
+    );
+  }
+
+  return { updatedCount, updatedExamResults };
+}
+
+export function reconcileTraineeIntegrity(data: any): {
+  fixedTrainees: number;
+  fixedExamResults: number;
+  fixedOther: number;
+} {
+  let fixedTrainees = 0;
+  let fixedExamResults = 0;
+  let fixedOther = 0;
+  if (!data || !Array.isArray(data.trainees)) {
+    return { fixedTrainees, fixedExamResults, fixedOther };
+  }
+
+  const traineeById = new Map<string, any>();
+  for (const t of data.trainees) {
+    if (!t || !t.id) continue;
+    const canonical = String(t.code || t.studentCode || t.traineeCode || '').trim().toUpperCase();
+    if (canonical) {
+      if (
+        String(t.code || '').trim().toUpperCase() !== canonical ||
+        String(t.studentCode || '').trim().toUpperCase() !== canonical ||
+        String(t.traineeCode || '').trim().toUpperCase() !== canonical
+      ) {
+        t.code = canonical;
+        t.studentCode = canonical;
+        t.traineeCode = canonical;
+        fixedTrainees++;
+      }
+    }
+    traineeById.set(t.id, t);
+  }
+
+  if (Array.isArray(data.devices)) {
+    for (const d of data.devices) {
+      if (!d || !d.currentTraineeId) continue;
+      const t = traineeById.get(d.currentTraineeId);
+      if (!t) continue;
+      if (t.code && String(d.currentTraineeCode || '').trim().toUpperCase() !== t.code) {
+        d.currentTraineeCode = t.code;
+        fixedOther++;
+      }
+      if (t.fullName && d.currentTraineeName !== t.fullName) {
+        d.currentTraineeName = t.fullName;
+        d.assignedUser = t.fullName;
+        fixedOther++;
+      }
+      const livePhoto = t.photoUrl || t.photo || '';
+      if (livePhoto && d.currentTraineePhoto !== livePhoto) {
+        d.currentTraineePhoto = livePhoto;
+        fixedOther++;
+      }
+    }
+  }
+
+  const childCollections = [
+    'examResults',
+    'payments',
+    'attendance',
+    'certificates',
+    'homeworkSubmissions',
+    'homeworkArchiveNotes',
+    'traineeBadges',
+    'portalMessages',
+    'pointTransactions',
+    'sessionGrades'
+  ];
+
+  for (const col of childCollections) {
+    const list = data[col];
+    if (!Array.isArray(list)) continue;
+    for (const r of list) {
+      if (!r || typeof r !== 'object') continue;
+      const tid = r.traineeId || r.studentId;
+      if (!tid) continue;
+      const t = traineeById.get(tid);
+      if (!t || !t.code) continue;
+
+      if ('traineeCode' in r && String(r.traineeCode || '').trim().toUpperCase() !== t.code) {
+        r.traineeCode = t.code;
+        if (col === 'examResults') fixedExamResults++;
+        else fixedOther++;
+      }
+      if ('studentCode' in r && String(r.studentCode || '').trim().toUpperCase() !== t.code) {
+        r.studentCode = t.code;
+        if (col === 'examResults') fixedExamResults++;
+        else fixedOther++;
+      }
+    }
+  }
+
+  return { fixedTrainees, fixedExamResults, fixedOther };
+}
+
 export const db = new DatabaseManager();
+

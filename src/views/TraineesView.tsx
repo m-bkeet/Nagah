@@ -17,7 +17,13 @@ import {
   isTraineeUnpaid,
   parseYearMonthKey,
   formatYearMonthName,
-  formatArabicDateWithDay
+  enumerateYearMonthKeys,
+  formatArabicDateWithDay,
+  getTraineeMonthlyLedger,
+  getActiveBillingMonthKey,
+  getEndOfTargetMonthIso,
+  calculateProratedFirstMonthFee,
+  getTraineeStopCutoffMonthKey
 } from '../utils/paymentUtils';
 
 const GRADE_OPTIONS = [
@@ -89,7 +95,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
-  ChevronsRight
+  ChevronsRight,
+  Lock,
+  KeyRound
  } from 'lucide-react';
 import { Trainee, Course, Group, Trainer, Branch, PaymentMethod } from '../types';
 import { StudentPhotoCropperModal } from '../components/StudentPhotoCropperModal';
@@ -103,6 +111,7 @@ import { GoogleSheetsService } from '../services/googleSheets';
 import { GoogleFormsImportModal } from '../components/GoogleFormsImportModal';
 import { GoogleDriveService } from '../services/googleDrive';
 import { resolveTraineePhotoUrl } from '../utils/googleDriveHelper';
+import { collectBrowserCachedTraineePhotos } from '../utils/centerLogo';
 
 const getTraineePhoto = (t: any): string => {
   if (!t) return '';
@@ -380,6 +389,8 @@ export const TraineesView: React.FC = () => {
   const [selectedDigitalCardTrainee, setSelectedDigitalCardTrainee] = useState<Trainee | null>(null);
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [codeRegenNotice, setCodeRegenNotice] = useState<string | null>(null);
+  const [isGeneratingPortalOtp, setIsGeneratingPortalOtp] = useState<'student' | 'parent' | null>(null);
+  const [portalOtpResult, setPortalOtpResult] = useState<{ otp: string; expiresInMinutes: number; portalType: 'student' | 'parent'; whatsappUrl: string } | null>(null);
 
 
 
@@ -474,6 +485,7 @@ export const TraineesView: React.FC = () => {
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentNotes, setPaymentNotes] = useState('');
+  const [selectedPaymentMonths, setSelectedPaymentMonths] = useState<string[]>([]);
 
   // WhatsApp Message State
   const [waMessage, setWaMessage] = useState('');
@@ -511,6 +523,38 @@ export const TraineesView: React.FC = () => {
       refreshCoreData(false);
     }
   }, [refreshKey]);
+
+  // Silent automatic background student photo sync & browser-cache recovery once per session
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      if (sessionStorage.getItem('nagah_auto_photo_sync_done') === '1') return;
+      sessionStorage.setItem('nagah_auto_photo_sync_done', '1');
+    } catch {}
+
+    const runSilentPhotoSync = async () => {
+      try {
+        const browserCandidates = collectBrowserCachedTraineePhotos();
+        let changed = false;
+        if (browserCandidates.length > 0) {
+          const recRes = await api.recoverBrowserStudentPhotos(browserCandidates).catch(() => null);
+          if (recRes && recRes.recovered > 0) changed = true;
+        }
+        const syncRes = await api.syncAllStudentPhotos().catch(() => null);
+        if (syncRes && (syncRes.recoveredCount > 0 || syncRes.restoredFromCloud > 0 || syncRes.extractedBase64 > 0)) {
+          changed = true;
+        }
+        if (changed && !cancelled) {
+          await refreshCoreData(true).catch(() => {});
+        }
+      } catch {}
+    };
+
+    runSilentPhotoSync();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshCoreData]);
 
   const loadData = useCallback(async (force = true) => {
     await refreshCoreData(force);
@@ -740,7 +784,7 @@ export const TraineesView: React.FC = () => {
     setActiveTrainee(null);
     const initialBranch = activeBranchId && activeBranchId !== 'all' ? activeBranchId : (branches[0]?.id || '');
     const todayStr = new Date().toISOString().split('T')[0];
-    const initialStartMonth = 'سبتمبر 2026';
+    const initialStartMonth = formatYearMonthName(todayStr.slice(0, 7)) || 'سبتمبر 2026';
     setFormData({
       fullName: '',
       code: '',
@@ -758,6 +802,8 @@ export const TraineesView: React.FC = () => {
       subscriptionStartDate: todayStr,
       startBillingMonth: initialStartMonth,
       registrationDate: todayStr,
+      stoppedDate: '',
+      stoppedReason: '',
       feeAmount: 0,
       discountAmount: 0,
       initialPayment: 0,
@@ -799,6 +845,8 @@ export const TraineesView: React.FC = () => {
       subscriptionStartDate: subStartDate,
       startBillingMonth: startMonth,
       registrationDate: t.registrationDate || subStartDate,
+      stoppedDate: t.stoppedDate || '',
+      stoppedReason: t.stoppedReason || '',
       feeAmount: t.feeAmount || 0,
       discountAmount: t.discountAmount || (isExempt ? (t.feeAmount || 0) : 0),
       isExempt: isExempt,
@@ -808,10 +856,11 @@ export const TraineesView: React.FC = () => {
       photoUrl: t.photoUrl || '',
       status: t.status || 'active',
       notes: t.notes || '',
-      portalPassword: t.portalPassword || '',
-      parentPortalPassword: t.parentPortalPassword || ''
+      portalPassword: '',
+      parentPortalPassword: ''
     });
     setCodeRegenNotice(null);
+    setPortalOtpResult(null);
     setIsEditModalOpen(true);
   };
 
@@ -838,7 +887,10 @@ export const TraineesView: React.FC = () => {
       const remainingAmt = (isSuspendedOrDropped || isUnassigned || isExempt) ? 0 : Math.max(0, netAmt - paidAmt);
 
       const subStart = formData.subscriptionStartDate || formData.registrationDate || new Date().toISOString().split('T')[0];
-      const startMonth = formData.startBillingMonth || 'سبتمبر 2026';
+      const startMonth =
+        formData.startBillingMonth ||
+        formatYearMonthName(parseYearMonthKey(subStart)) ||
+        formatYearMonthName(new Date().toISOString().slice(0, 7));
 
       const payload = {
         ...formData,
@@ -1177,8 +1229,13 @@ export const TraineesView: React.FC = () => {
   };
 
   const handleOpenPaymentModal = (t: Trainee) => {
+    const ledger = getTraineeMonthlyLedger(t, { courses, groups });
+    const defaultMonths = ledger.unpaidMonthKeys.length > 0
+      ? [ledger.unpaidMonthKeys[0]]
+      : [getActiveBillingMonthKey()];
     setActiveTrainee(t);
-    setPaymentAmount(t.remainingAmount > 0 ? t.remainingAmount : 500);
+    setSelectedPaymentMonths(defaultMonths);
+    setPaymentAmount(ledger.monthlyNet > 0 ? ledger.monthlyNet : (t.remainingAmount > 0 ? t.remainingAmount : 200));
     setPaymentMethod('cash');
     setPaymentNotes('');
     setIsPaymentModalOpen(true);
@@ -1188,6 +1245,10 @@ export const TraineesView: React.FC = () => {
     e.preventDefault();
     if (!activeTrainee || paymentAmount <= 0 || isSubmittingPayment) return;
 
+    const monthLabels = (selectedPaymentMonths.length > 0 ? selectedPaymentMonths : [getActiveBillingMonthKey()]).map(formatYearMonthName);
+    const targetMonthStr = monthLabels.join(' + ');
+    const computedNextDueDate = getEndOfTargetMonthIso(monthLabels[monthLabels.length - 1], monthLabels);
+
     setIsSubmittingPayment(true);
     try {
       const res = await api.createPayment({
@@ -1196,6 +1257,10 @@ export const TraineesView: React.FC = () => {
         branchId: activeTrainee.branchId,
         amount: paymentAmount,
         paymentMethod,
+        targetMonth: targetMonthStr,
+        paidMonths: monthLabels,
+        selectedMonths: monthLabels,
+        nextDueDate: computedNextDueDate,
         notes: paymentNotes,
         receivedByUserId: user?.id,
         receivedByUserName: user?.fullName
@@ -2545,9 +2610,14 @@ export const TraineesView: React.FC = () => {
                         <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium truncate mt-0.5">
                           {course?.name || 'دورة تدريبية'} {group?.name ? `• ${group.name}` : ''}
                         </p>
-                        <div className="flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-400 font-bold mt-0.5" title="تاريخ التحاق وتسجيل المتدرب">
+                        <div className="flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-400 font-bold mt-0.5 flex-wrap" title="تاريخ التحاق وتسجيل المتدرب">
                           <Calendar className="w-3 h-3 shrink-0 text-indigo-500" />
                           <span>الالتحاق: {formatArabicDateWithDay(t.registrationDate || t.enrollmentDate || t.subscriptionStartDate || t.createdAt)}</span>
+                          {t.stoppedDate && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/50">
+                              ⏸️ متوقف من {t.stoppedDate}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[10px] text-slate-500 dark:text-slate-500 font-mono mt-0.5">
                           {t.phone} {t.parentPhone ? `| و.أ: ${t.parentPhone}` : ''}
@@ -3331,23 +3401,23 @@ export const TraineesView: React.FC = () => {
                   <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">كلمة مرور الطالب (اختياري)</label>
                   <input
                     type="text"
-                    placeholder="لإعادة تعيين المرور أو التعديل"
+                    placeholder="تعيين كلمة مرور مبدئية (وإلا يدخل بالهاتف المسجل)"
                     value={formData.portalPassword || ''}
                     onChange={(e) => setFormData({ ...formData, portalPassword: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors shadow-xs placeholder-slate-400 dark:placeholder-slate-500"
                   />
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">يستخدمها الطالب لدخول البوابة مع رقم هاتفه</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">إن تركته فارغاً يدخل الطالب أول مرة بالكود + الهاتف ثم يعيّن كلمته بنفسه</p>
                 </div>
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">كلمة مرور ولي الأمر (اختياري)</label>
                   <input
                     type="text"
-                    placeholder="لإعادة تعيين المرور أو التعديل"
+                    placeholder="تعيين كلمة مرور مبدئية لولي الأمر"
                     value={formData.parentPortalPassword || ''}
                     onChange={(e) => setFormData({ ...formData, parentPortalPassword: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors shadow-xs placeholder-slate-400 dark:placeholder-slate-500"
                   />
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">يستخدمها ولي الأمر لدخول بوابته مع رقم هاتفه</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">إن تركته فارغاً يدخل ولي الأمر أول مرة بالتحقق الثنائي (الهاتف + الكود)</p>
                 </div>
               </div>
 
@@ -3588,139 +3658,125 @@ export const TraineesView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Row 4.5: Subscription Start & Billing Date (تاريخ الاشتراك وحساب المصروفات) */}
-              <div className="bg-gradient-to-r from-blue-50/80 via-indigo-50/60 to-purple-50/80 dark:from-slate-800/80 dark:via-indigo-950/30 dark:to-slate-800/80 p-3.5 rounded-2xl border-2 border-indigo-200 dark:border-indigo-500/40 space-y-2.5 shadow-xs">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs">
-                      <Calendar className="w-4 h-4" />
+              {/* Row 4.5: Unified Start Date + Auto Registration Date + Live Lecture Proration */}
+              {(() => {
+                const todayIso = new Date().toISOString().split('T')[0];
+                const todayMonthKey = todayIso.slice(0, 7);
+                const currentDateVal = formData.subscriptionStartDate || formData.registrationDate || todayIso;
+                const selectedMonthKey =
+                  parseYearMonthKey(currentDateVal) ||
+                  parseYearMonthKey(formData.startBillingMonth) ||
+                  todayMonthKey;
+                const isStartingToday = currentDateVal === todayIso;
+
+                const matchedGrp = groups.find((g) => g.id === formData.groupId);
+                const grpSessions = Array.isArray(matchedGrp?.days) && matchedGrp.days.length > 0 ? matchedGrp.days.length : 1;
+                const previewNet = formData.isExempt
+                  ? 0
+                  : Math.max(0, (Number(formData.feeAmount) || Number(matchedGrp?.feeAmount) || 0) - (Number(formData.discountAmount) || 0));
+                const proration = calculateProratedFirstMonthFee({
+                  startDate: currentDateVal,
+                  monthlyNet: previewNet,
+                  sessionsPerWeek: grpSessions
+                });
+
+                return (
+                  <div className="bg-gradient-to-r from-blue-50/80 via-indigo-50/60 to-purple-50/80 dark:from-slate-800/80 dark:via-indigo-950/30 dark:to-slate-800/80 p-3.5 rounded-2xl border-2 border-indigo-200 dark:border-indigo-500/40 space-y-2.5 shadow-xs">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs">
+                          <Calendar className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <label className="block text-indigo-950 dark:text-indigo-200 font-black text-xs">
+                            📅 تاريخ بداية الاشتراك والاحتساب *
+                          </label>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            اختر تاريخ البداية الموحد فقط — يُسجَّل تاريخ اليوم أوتوماتيكياً وتُحسب المحاضرات تلقائياً
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData({
+                            ...formData,
+                            subscriptionStartDate: todayIso,
+                            registrationDate: formData.registrationDate || todayIso,
+                            startBillingMonth: formatYearMonthName(todayMonthKey)
+                          });
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                          isStartingToday
+                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                            : 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-600/40 hover:bg-emerald-50'
+                        }`}
+                      >
+                        يبدأ من اليوم ({formatYearMonthName(todayMonthKey)}) ✓
+                      </button>
                     </div>
-                    <div>
-                      <label className="block text-indigo-950 dark:text-indigo-200 font-black text-xs">
-                        📅 تاريخ بدء الاشتراك وحساب المصروفات (تاريخ الحضور والتسجيل) *
-                      </label>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                        يحدد هذا التاريخ الشهر الأكاديمي الذي تبدأ منه استحقاقات ومصروفات الطالب
-                      </span>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-[11px]">
+                          تاريخ بداية الاشتراك / الاستحقاق (باليوم والشهر) *
+                        </label>
+                        <input
+                          type="date"
+                          value={currentDateVal}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const mKey = parseYearMonthKey(val);
+                            const monthName = formatYearMonthName(mKey);
+                            setFormData({
+                              ...formData,
+                              subscriptionStartDate: val,
+                              registrationDate: formData.registrationDate || todayIso,
+                              startBillingMonth: monthName || formData.startBillingMonth
+                            });
+                          }}
+                          className="w-full bg-white dark:bg-slate-800 border-2 border-indigo-300 dark:border-indigo-500/50 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold text-xs focus:outline-none focus:border-indigo-500 shadow-xs"
+                        />
+                      </div>
+
+                      <div className="flex flex-col justify-center bg-white/85 dark:bg-slate-900/70 border border-indigo-200 dark:border-indigo-700/40 rounded-xl px-3 py-2 space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-500 dark:text-slate-400 font-bold">تاريخ التسجيل بالنظام:</span>
+                          <span className="font-mono font-black text-slate-800 dark:text-slate-200">
+                            {formData.registrationDate || todayIso} (تلقائي)
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-500 dark:text-slate-400 font-bold">أول شهر حساب:</span>
+                          <span className="font-black text-indigo-700 dark:text-indigo-300">
+                            {formatYearMonthName(selectedMonthKey)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className={`p-2.5 rounded-xl border text-[11px] flex items-center justify-between gap-2 flex-wrap ${
+                      proration.isProrated
+                        ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200'
+                        : 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-100 dark:border-indigo-900/50 text-indigo-900 dark:text-indigo-300'
+                    }`}>
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        {proration.isProrated ? (
+                          <span>
+                            انضمام خلال الشهر: يُحسب أول شهر نسبياً = <strong>{proration.chargedAmount} ج.م</strong> ({proration.attendedLectures} من {proration.totalLectures} محاضرات × {proration.lecturePrice} ج.م) بدلاً من {proration.fullMonthlyNet} ج.م.
+                          </span>
+                        ) : (
+                          <span>
+                            سيبدأ حساب المصروفات من <strong>{formatYearMonthName(selectedMonthKey)}</strong> ({proration.labelAr}) — مع إعفاء أي شهور قبل البداية.
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
-
-                  {/* Quick Month Shortcuts */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">تحديد سريع:</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: '2026-09-01',
-                          registrationDate: '2026-09-01',
-                          startBillingMonth: 'سبتمبر 2026'
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
-                        (formData.subscriptionStartDate?.startsWith('2026-09') || formData.startBillingMonth?.includes('سبتمبر'))
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-indigo-900 dark:text-indigo-300 border-indigo-200 hover:bg-indigo-50'
-                      }`}
-                    >
-                      ✨ سبتمبر 2026 (شهر 9)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: '2026-10-01',
-                          registrationDate: '2026-10-01',
-                          startBillingMonth: 'أكتوبر 2026'
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
-                        (formData.subscriptionStartDate?.startsWith('2026-10') || formData.startBillingMonth?.includes('أكتوبر'))
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-indigo-900 dark:text-indigo-300 border-indigo-200 hover:bg-indigo-50'
-                      }`}
-                    >
-                      ✨ أكتوبر 2026 (شهر 10)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: '2026-11-01',
-                          registrationDate: '2026-11-01',
-                          startBillingMonth: 'نوفمبر 2026'
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
-                        (formData.subscriptionStartDate?.startsWith('2026-11') || formData.startBillingMonth?.includes('نوفمبر'))
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-indigo-900 dark:text-indigo-300 border-indigo-200 hover:bg-indigo-50'
-                      }`}
-                    >
-                      ✨ نوفمبر 2026 (شهر 11)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-[11px]">
-                      تاريخ الاشتراك / بدء الحضور الفعلي
-                    </label>
-                    <input
-                      type="date"
-                      value={formData.subscriptionStartDate || formData.registrationDate || new Date().toISOString().split('T')[0]}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const monthName = formatYearMonthName(parseYearMonthKey(val));
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: val,
-                          registrationDate: val,
-                          startBillingMonth: monthName
-                        });
-                      }}
-                      className="w-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-500/40 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold text-xs focus:outline-none focus:border-indigo-500 shadow-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-[11px]">
-                      شهر بدء استحقاق المصروفات
-                    </label>
-                    <select
-                      value={formData.startBillingMonth || formatYearMonthName(parseYearMonthKey(formData.subscriptionStartDate)) || 'أكتوبر 2026'}
-                      onChange={(e) => {
-                        const mName = e.target.value;
-                        const mKey = parseYearMonthKey(mName) || '2026-10';
-                        const newDate = `${mKey}-01`;
-                        setFormData({
-                          ...formData,
-                          startBillingMonth: mName,
-                          subscriptionStartDate: newDate,
-                          registrationDate: newDate
-                        });
-                      }}
-                      className="w-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-500/40 rounded-xl px-3 py-2 text-indigo-950 dark:text-indigo-200 font-bold text-xs focus:outline-none focus:border-indigo-500 shadow-xs"
-                    >
-                      <option value="سبتمبر 2026">📅 سبتمبر 2026 (شهر 9)</option>
-                      <option value="أكتوبر 2026">📅 أكتوبر 2026 (شهر 10)</option>
-                      <option value="نوفمبر 2026">📅 نوفمبر 2026 (شهر 11)</option>
-                      <option value="ديسمبر 2026">📅 ديسمبر 2026 (شهر 12)</option>
-                      <option value="يناير 2027">📅 يناير 2027 (شهر 1)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="p-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-[10px] text-indigo-900 dark:text-indigo-300 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                  <span>
-                    💡 <strong>تنبيه ذكي:</strong> إذا بدأ الطالب في شهر أكتوبر، فلن تظهر عليه أي مستحقات لشهر سبتمبر في الكشوفات أو الكوكبيت، ويبدأ حسابه من أكتوبر.
-                  </span>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Row 5: Financials (Fee, Discount, Initial Payment) */}
               <div className="bg-amber-50 dark:bg-amber-500/10 p-3 rounded-xl border border-amber-200 dark:border-amber-500/30 space-y-3">
@@ -4245,139 +4301,141 @@ export const TraineesView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Row 4.5: Subscription Start & Billing Date (تعديل تاريخ الاشتراك وحساب المصروفات) */}
-              <div className="bg-gradient-to-r from-blue-50/80 via-indigo-50/60 to-purple-50/80 dark:from-slate-800/80 dark:via-indigo-950/30 dark:to-slate-800/80 p-3.5 rounded-2xl border-2 border-indigo-200 dark:border-indigo-500/40 space-y-2.5 shadow-xs">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs">
-                      <Calendar className="w-4 h-4" />
+              {/* Row 4.5: Unified Start Date + Stopped Date + Auto Registration Date + Live Proration */}
+              {(() => {
+                const todayIso = new Date().toISOString().split('T')[0];
+                const todayMonthKey = todayIso.slice(0, 7);
+                const currentDateVal = formData.subscriptionStartDate || formData.registrationDate || todayIso;
+                const selectedMonthKey =
+                  parseYearMonthKey(currentDateVal) ||
+                  parseYearMonthKey(formData.startBillingMonth) ||
+                  todayMonthKey;
+                const isStartingToday = currentDateVal === todayIso;
+
+                const matchedGrp = groups.find((g) => g.id === formData.groupId);
+                const grpSessions = Array.isArray(matchedGrp?.days) && matchedGrp.days.length > 0 ? matchedGrp.days.length : 1;
+                const previewNet = formData.isExempt
+                  ? 0
+                  : Math.max(0, (Number(formData.feeAmount) || Number(matchedGrp?.feeAmount) || 0) - (Number(formData.discountAmount) || 0));
+                const proration = calculateProratedFirstMonthFee({
+                  startDate: currentDateVal,
+                  monthlyNet: previewNet,
+                  sessionsPerWeek: grpSessions
+                });
+                const stopCutoffKey = formData.stoppedDate
+                  ? getTraineeStopCutoffMonthKey({ stoppedDate: formData.stoppedDate })
+                  : null;
+
+                return (
+                  <div className="bg-gradient-to-r from-blue-50/80 via-indigo-50/60 to-purple-50/80 dark:from-slate-800/80 dark:via-indigo-950/30 dark:to-slate-800/80 p-3.5 rounded-2xl border-2 border-indigo-200 dark:border-indigo-500/40 space-y-2.5 shadow-xs">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs">
+                          <Calendar className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <label className="block text-indigo-950 dark:text-indigo-200 font-black text-xs">
+                            📅 تواريخ الاشتراك والتوقف والاحتساب المالي *
+                          </label>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            تاريخ التسجيل بالنظام: <strong className="font-mono">{formData.registrationDate || todayIso}</strong> · اختر بداية الاشتراك أو تاريخ التوقف (إن وجد)
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData({
+                            ...formData,
+                            subscriptionStartDate: todayIso,
+                            startBillingMonth: formatYearMonthName(todayMonthKey)
+                          });
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                          isStartingToday
+                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                            : 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-600/40 hover:bg-emerald-50'
+                        }`}
+                      >
+                        يبدأ من اليوم ({formatYearMonthName(todayMonthKey)}) ✓
+                      </button>
                     </div>
-                    <div>
-                      <label className="block text-indigo-950 dark:text-indigo-200 font-black text-xs">
-                        📅 تاريخ بدء الاشتراك وحساب المصروفات (تاريخ الحضور والتسجيل) *
-                      </label>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                        يحدد هذا التاريخ الشهر الأكاديمي الذي تبدأ منه استحقاقات ومصروفات الطالب
-                      </span>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-[11px]">
+                          تاريخ بداية الاشتراك / الاستحقاق (اختيار موحد) *
+                        </label>
+                        <input
+                          type="date"
+                          value={currentDateVal}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const mKey = parseYearMonthKey(val);
+                            const monthName = formatYearMonthName(mKey);
+                            setFormData({
+                              ...formData,
+                              subscriptionStartDate: val,
+                              startBillingMonth: monthName || formData.startBillingMonth
+                            });
+                          }}
+                          className="w-full bg-white dark:bg-slate-800 border-2 border-indigo-300 dark:border-indigo-500/50 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold text-xs focus:outline-none focus:border-indigo-500 shadow-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block text-rose-700 dark:text-rose-300 font-bold text-[11px]">
+                            ⏸️ تاريخ التوقف عن الحضور (توقف من إمتى - اختياري)
+                          </label>
+                          {formData.stoppedDate && (
+                            <button
+                              type="button"
+                              onClick={() => setFormData({ ...formData, stoppedDate: '', stoppedReason: '' })}
+                              className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                            >
+                              مسح التوقف
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="date"
+                          value={formData.stoppedDate || ''}
+                          onChange={(e) => setFormData({ ...formData, stoppedDate: e.target.value })}
+                          className="w-full bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-500/40 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold text-xs focus:outline-none focus:border-rose-500 shadow-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className={`p-2.5 rounded-xl border text-[11px] flex flex-col gap-1 ${
+                      stopCutoffKey
+                        ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-200 dark:border-rose-700/50 text-rose-900 dark:text-rose-200'
+                        : proration.isProrated
+                        ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200'
+                        : 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-100 dark:border-indigo-900/50 text-indigo-900 dark:text-indigo-300'
+                    }`}>
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        {proration.isProrated ? (
+                          <span>
+                            بداية في منتصف {formatYearMonthName(selectedMonthKey)}: أول شهر يُحسب = <strong>{proration.chargedAmount} ج.م</strong> ({proration.attendedLectures}/{proration.totalLectures} محاضرات).
+                          </span>
+                        ) : (
+                          <span>
+                            أول شهر استحقاق: <strong>{formatYearMonthName(selectedMonthKey)}</strong> ({proration.labelAr}).
+                          </span>
+                        )}
+                      </div>
+                      {stopCutoffKey && (
+                        <div className="font-bold text-[10px]">
+                          ⏸️ تم تحديد توقف من <strong>{formData.stoppedDate}</strong> — آخر شهر مُحتسب للطالب هو <strong>{formatYearMonthName(stopCutoffKey)}</strong> وتتوقف المطالبات بعده تماماً.
+                        </div>
+                      )}
                     </div>
                   </div>
-
-                  {/* Quick Month Shortcuts */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">تحديد سريع:</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: '2026-09-01',
-                          registrationDate: '2026-09-01',
-                          startBillingMonth: 'سبتمبر 2026'
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
-                        (formData.subscriptionStartDate?.startsWith('2026-09') || formData.startBillingMonth?.includes('سبتمبر'))
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-indigo-900 dark:text-indigo-300 border-indigo-200 hover:bg-indigo-50'
-                      }`}
-                    >
-                      ✨ سبتمبر 2026 (شهر 9)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: '2026-10-01',
-                          registrationDate: '2026-10-01',
-                          startBillingMonth: 'أكتوبر 2026'
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
-                        (formData.subscriptionStartDate?.startsWith('2026-10') || formData.startBillingMonth?.includes('أكتوبر'))
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-indigo-900 dark:text-indigo-300 border-indigo-200 hover:bg-indigo-50'
-                      }`}
-                    >
-                      ✨ أكتوبر 2026 (شهر 10)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: '2026-11-01',
-                          registrationDate: '2026-11-01',
-                          startBillingMonth: 'نوفمبر 2026'
-                        });
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
-                        (formData.subscriptionStartDate?.startsWith('2026-11') || formData.startBillingMonth?.includes('نوفمبر'))
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-indigo-900 dark:text-indigo-300 border-indigo-200 hover:bg-indigo-50'
-                      }`}
-                    >
-                      ✨ نوفمبر 2026 (شهر 11)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-[11px]">
-                      تاريخ الاشتراك / بدء الحضور الفعلي
-                    </label>
-                    <input
-                      type="date"
-                      value={formData.subscriptionStartDate || formData.registrationDate || '2026-09-01'}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const monthName = formatYearMonthName(parseYearMonthKey(val));
-                        setFormData({
-                          ...formData,
-                          subscriptionStartDate: val,
-                          registrationDate: val,
-                          startBillingMonth: monthName
-                        });
-                      }}
-                      className="w-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-500/40 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold text-xs focus:outline-none focus:border-indigo-500 shadow-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-[11px]">
-                      شهر بدء استحقاق المصروفات
-                    </label>
-                    <select
-                      value={formData.startBillingMonth || formatYearMonthName(parseYearMonthKey(formData.subscriptionStartDate)) || 'سبتمبر 2026'}
-                      onChange={(e) => {
-                        const mName = e.target.value;
-                        const mKey = parseYearMonthKey(mName) || '2026-09';
-                        const newDate = `${mKey}-01`;
-                        setFormData({
-                          ...formData,
-                          startBillingMonth: mName,
-                          subscriptionStartDate: newDate,
-                          registrationDate: newDate
-                        });
-                      }}
-                      className="w-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-500/40 rounded-xl px-3 py-2 text-indigo-950 dark:text-indigo-200 font-bold text-xs focus:outline-none focus:border-indigo-500 shadow-xs"
-                    >
-                      <option value="سبتمبر 2026">📅 سبتمبر 2026 (شهر 9)</option>
-                      <option value="أكتوبر 2026">📅 أكتوبر 2026 (شهر 10)</option>
-                      <option value="نوفمبر 2026">📅 نوفمبر 2026 (شهر 11)</option>
-                      <option value="ديسمبر 2026">📅 ديسمبر 2026 (شهر 12)</option>
-                      <option value="يناير 2027">📅 يناير 2027 (شهر 1)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="p-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-[10px] text-indigo-900 dark:text-indigo-300 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                  <span>
-                    💡 <strong>تنبيه ذكي:</strong> تحديد الشهر هنا يعفي الطالب تلقائياً من أي شهور سابقة لتاريخ التحاقه (مثال: إذا بدأ الطالب في شهر 10 فلن يُطالب بمصروفات شهر 9).
-                  </span>
-                </div>
-              </div>
+                );
+              })()}
 
               <div className="bg-amber-50/70 dark:bg-amber-500/10 p-3 rounded-xl border border-amber-200 dark:border-amber-500/30 space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -4462,6 +4520,117 @@ export const TraineesView: React.FC = () => {
                 </div>
               </div>
 
+              {/* Portal Security & One-Time Recovery OTP Section */}
+              <div className="bg-gradient-to-br from-slate-50 to-amber-50/40 dark:from-slate-950/60 dark:to-slate-900/60 p-3.5 rounded-2xl border border-amber-200 dark:border-amber-500/30 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span className="font-black text-xs text-slate-800 dark:text-slate-100">أمان البوابات وتعيين/استعادة كلمة المرور</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[10px] font-bold">
+                    <span className={`px-2 py-0.5 rounded-full border ${activeTrainee.hasPassword ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700' : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'}`}>
+                      {activeTrainee.hasPassword ? '🔒 بوابة الطالب: محمية بكلمة مرور' : '📱 بوابة الطالب: دخول مبدئي بالهاتف'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full border ${activeTrainee.hasParentPassword ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-700' : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'}`}>
+                      {activeTrainee.hasParentPassword ? '🔒 ولي الأمر: محمية بكلمة مرور' : '📱 ولي الأمر: دخول مبدئي ثنائي'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">تعيين كلمة مرور جديدة للطالب</label>
+                    <input
+                      type="text"
+                      placeholder="اتركه فارغاً للإبقاء على كلمة المرور الحالية..."
+                      value={formData.portalPassword || ''}
+                      onChange={(e) => setFormData({ ...formData, portalPassword: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 text-xs font-mono focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">تعيين كلمة مرور جديدة لولي الأمر</label>
+                    <input
+                      type="text"
+                      placeholder="اتركه فارغاً للإبقاء على كلمة المرور الحالية..."
+                      value={formData.parentPortalPassword || ''}
+                      onChange={(e) => setFormData({ ...formData, parentPortalPassword: e.target.value })}
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 text-xs font-mono focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isGeneratingPortalOtp !== null}
+                    onClick={async () => {
+                      if (!activeTrainee?.id) return;
+                      setIsGeneratingPortalOtp('student');
+                      try {
+                        const res = await api.generatePortalResetOtp(activeTrainee.id, 'student');
+                        if (res.success) {
+                          setPortalOtpResult(res);
+                          showToast(res.message, 'success');
+                        }
+                      } catch (err: any) {
+                        showToast(err.message || 'تعذر توليد الرمز المؤقت', 'error');
+                      } finally {
+                        setIsGeneratingPortalOtp(null);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-900 dark:text-amber-300 font-black text-[11px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{isGeneratingPortalOtp === 'student' ? 'جاري التوليد...' : 'توليد رمز مؤقت (OTP) لبوابة الطالب'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isGeneratingPortalOtp !== null}
+                    onClick={async () => {
+                      if (!activeTrainee?.id) return;
+                      setIsGeneratingPortalOtp('parent');
+                      try {
+                        const res = await api.generatePortalResetOtp(activeTrainee.id, 'parent');
+                        if (res.success) {
+                          setPortalOtpResult(res);
+                          showToast(res.message, 'success');
+                        }
+                      } catch (err: any) {
+                        showToast(err.message || 'تعذر توليد الرمز المؤقت', 'error');
+                      } finally {
+                        setIsGeneratingPortalOtp(null);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/50 text-indigo-900 dark:text-indigo-300 font-black text-[11px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{isGeneratingPortalOtp === 'parent' ? 'جاري التوليد...' : 'توليد رمز مؤقت (OTP) لولي الأمر'}</span>
+                  </button>
+                </div>
+
+                {portalOtpResult && (
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-emerald-950 dark:text-emerald-200">
+                      <span className="font-bold">رمز الدخول المؤقت ({portalOtpResult.portalType === 'parent' ? 'ولي الأمر' : 'الطالب'}): </span>
+                      <span className="font-mono font-black text-sm px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-300 select-all">
+                        {portalOtpResult.otp}
+                      </span>
+                      <span className="text-[10px] mr-2 text-emerald-700 dark:text-emerald-300">صالح لمدة {portalOtpResult.expiresInMinutes} دقيقة لمرة واحدة</span>
+                    </div>
+                    <a
+                      href={portalOtpResult.whatsappUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] flex items-center gap-1 shadow-xs"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>إرسال لولي الأمر عبر واتساب 📲</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3">
                 <button
                   type="button"
@@ -4502,6 +4671,8 @@ export const TraineesView: React.FC = () => {
         setPaymentMethod={setPaymentMethod}
         paymentNotes={paymentNotes}
         setPaymentNotes={setPaymentNotes}
+        selectedMonthKeys={selectedPaymentMonths}
+        setSelectedMonthKeys={setSelectedPaymentMonths}
         isSubmitting={isSubmittingPayment}
         settings={settings}
         onClose={() => setIsPaymentModalOpen(false)}

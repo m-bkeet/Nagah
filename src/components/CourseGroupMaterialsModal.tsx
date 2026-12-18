@@ -23,6 +23,8 @@ import { extractGoogleDriveId, getGoogleDrivePreviewUrl, getGoogleDriveViewUrl }
 import { GoogleDriveService } from '../services/googleDrive';
 import { api } from '../services/api';
 import { useCenter } from '../context/CenterContext';
+import { detectCurriculum } from '../domain/curriculumRegistry';
+import { GoogleDriveBookImporterModal } from './curriculum/GoogleDriveBookImporterModal';
 
 interface CourseGroupMaterialsModalProps {
   isOpen: boolean;
@@ -66,6 +68,7 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadStatusText, setUploadStatusText] = useState('');
+  const [isDrivePickerOpen, setIsDrivePickerOpen] = useState(false);
 
   // In-app embedded document/drive previewer state
   const [previewMaterial, setPreviewMaterial] = useState<{
@@ -476,6 +479,55 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
               </div>
             )}
 
+            {(() => {
+              const matchedCurr = detectCurriculum({
+                courseName: courseObj?.name || (currentTarget as any)?.name,
+                grade: (currentTarget as any)?.grade || (courseObj as any)?.grade || (courseObj as any)?.description,
+                groupName: groupObj?.name
+              });
+              if (!matchedCurr.officialBookUrl) return null;
+              return (
+                <div className="p-3.5 bg-gradient-to-r from-indigo-50 via-blue-50 to-emerald-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-emerald-950/40 border border-indigo-200 dark:border-indigo-500/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <BookOpen className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-black text-indigo-950 dark:text-indigo-200 block">
+                        {matchedCurr.officialBookTitle || 'كتاب الوزارة الرسمي المعتمد (PDF)'}
+                      </span>
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                        {matchedCurr.officialBookTitleEn} • الوحدات 1–4 (14 درساً • ص 4–101)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMaterial({
+                        title: matchedCurr.officialBookTitle || 'كتاب الوزارة الرسمي',
+                        previewUrl: matchedCurr.officialBookUrl!,
+                        isDrive: false,
+                        directDownloadUrl: matchedCurr.officialBookUrl!
+                      })}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>معاينة الكتاب</span>
+                    </button>
+                    <a
+                      href={matchedCurr.officialBookUrl}
+                      download="Programming-and-AI-Part1-2nd-Year-Baccalaureate.pdf"
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-xs font-bold flex items-center gap-1.5 shadow-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>تحميل</span>
+                    </a>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Active Track Status Card */}
             {(activeTab === 'arabic' || activeTab === 'languages') && (
               <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 space-y-3">
@@ -605,6 +657,14 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
                     >
                       <FileUp className="w-3 h-3" />
                       <span>رفع ملف من الجهاز</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsDrivePickerOpen(true)}
+                      className="px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
+                    >
+                      <BookOpen className="w-3 h-3" />
+                      <span>تصفح من Google Drive</span>
                     </button>
                   </div>
                 </div>
@@ -871,6 +931,18 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
           </div>
         </div>
       )}
+      <GoogleDriveBookImporterModal
+        isOpen={isDrivePickerOpen}
+        onClose={() => setIsDrivePickerOpen(false)}
+        defaultQuery={courseObj?.name || (currentTarget as any)?.name || 'ICT'}
+        mode="material"
+        onSelectForMaterial={({ fileId, fileName, driveUrl }) => {
+          setInputMode('link');
+          setDriveUrlOrId(driveUrl || fileId);
+          setMaterialTitle(fileName.replace(/\.pdf$/i, ''));
+          showToast(`تم اختيار "${fileName}" من Google Drive — اضغط حفظ لربطه فوراً`, 'success');
+        }}
+      />
     </>
   );
 };

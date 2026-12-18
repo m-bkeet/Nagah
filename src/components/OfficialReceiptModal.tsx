@@ -83,11 +83,13 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
     if (!dateStr) return 'مسدد لنهاية الشهر';
     if (dateStr.startsWith('مسدد حتى')) return dateStr;
     try {
-      const parts = dateStr.split('-');
+      const clean = dateStr.split('T')[0];
+      const parts = clean.split('-');
       if (parts.length === 3) {
+        const y = parseInt(parts[0], 10);
         const m = parseInt(parts[1], 10);
         const d = parseInt(parts[2], 10);
-        return `مسدد حتى ${d}/${m}`;
+        return `مسدد حتى ${d}/${m}/${y}`;
       }
     } catch {}
     return `مسدد حتى ${dateStr}`;
@@ -171,7 +173,7 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
         `💰 *المبلغ المقبوض:* ${payment.amount} ج.م (${amountWords})\n` +
         `📅 *عن فترة/شهر:* ${targetMonthStr}\n` +
         (displayDiscount && displayDiscount > 0 ? `🏷️ *الخصم المطبق:* ${displayDiscount} ج.م\n` : '') +
-        (displayNextDueDate ? `🟢 *مسدد حتى تاريخ:* ${displayNextDueDate}\n` : '') +
+        (displayNextDueDate ? `🟢 *${formatNextDueString(displayNextDueDate)}* (${displayNextDueDate})\n` : '') +
         (displayPreviousDebt && displayPreviousDebt > 0 ? `⚠️ *المديونية المتبقية:* ${displayPreviousDebt} ج.م\n` : `✅ *حالة المديونية:* لا توجد مديونية سابقة\n`) +
         `💳 *طريقة السداد:* ${getMethodLabel(payment.paymentMethod)}\n` +
         `📆 *تاريخ ووقت التحصيل:* ${payment.date} - ${displayTime}\n` +
@@ -221,7 +223,7 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
       `💰 *المبلغ المقبوض:* ${payment.amount} ج.م (${amountWords})\n` +
       `📅 *عن فترة/شهر:* ${targetMonthStr}\n` +
       (displayDiscount && displayDiscount > 0 ? `🏷️ *الخصم المطبق:* ${displayDiscount} ج.م\n` : '') +
-      (displayNextDueDate ? `🟢 *مسدد حتى تاريخ:* ${displayNextDueDate}\n` : '') +
+      (displayNextDueDate ? `🟢 *${formatNextDueString(displayNextDueDate)}* (${displayNextDueDate})\n` : '') +
       (displayPreviousDebt && displayPreviousDebt > 0 ? `⚠️ *المديونية المتبقية:* ${displayPreviousDebt} ج.م\n` : `✅ *حالة المديونية:* لا توجد مديونية سابقة\n`) +
         `💳 *طريقة السداد:* ${getMethodLabel(payment.paymentMethod)}\n` +
         (payment.receivedByUserName ? `✍️ *المحصل / المستلم:* ${payment.receivedByUserName}\n` : '') +

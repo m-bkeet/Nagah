@@ -9,6 +9,7 @@ import { AiAssistantsModal } from './AiAssistantsModal';
 import { PortalsQuickMenu } from './PortalsQuickMenu';
 import { ThemeQuickSwitcher } from './ThemeQuickSwitcher';
 import { CloudQuotaMonitorModal } from './CloudQuotaMonitorModal';
+import { PlatformGuideModal } from './PlatformGuideModal';
 import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
 import {
   Search,
@@ -35,7 +36,8 @@ import {
   MessageCircle,
   GraduationCap,
   Pin,
-  PinOff
+  PinOff,
+  BookOpen
 } from 'lucide-react';
 import { UserRole } from '../types';
 
@@ -46,13 +48,14 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => {
   const { user, logout, switchDemoUser } = useAuth();
-  const { branches, activeBranchId, setActiveBranchId, settings, notifications, unreadNotifsCount, setIsSearchOpen, serverIp, showToast, isAiModalOpen, setIsAiModalOpen, aiModalTab, setAiModalTab, openAiModal, isTrainerLabActive, labAttendanceCount, toggleTrainerLabSession, setShowDateStatsModal } = useCenter();
+  const { branches, courses, trainers, trainees, activeBranchId, setActiveBranchId, settings, notifications, unreadNotifsCount, markNotificationsRead, markNotificationRead, refreshNotifications, setIsSearchOpen, serverIp, showToast, isAiModalOpen, setIsAiModalOpen, aiModalTab, setAiModalTab, openAiModal, isTrainerLabActive, labAttendanceCount, toggleTrainerLabSession, setShowDateStatsModal } = useCenter();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [isUserMenuPinned, setIsUserMenuPinned] = useState(false);
   const [isNotifMenuPinned, setIsNotifMenuPinned] = useState(false);
   const [showPortalsMenu, setShowPortalsMenu] = useState(false);
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
+  const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
 
   const userMenuRef = React.useRef<HTMLDivElement>(null);
   const notifMenuRef = React.useRef<HTMLDivElement>(null);
@@ -99,15 +102,19 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     };
   }, [showUserMenu, showNotifMenu, isUserMenuPinned, isNotifMenuPinned]);
 
-  // Notify user when new notifications arrive
+  // Notify admin immediately when new unread notifications arrive
+  const lastSeenNotifRef = React.useRef<string | null>(
+    typeof window !== 'undefined' ? localStorage.getItem('last_seen_notification_id') : null
+  );
   useEffect(() => {
     if (notifications.length > 0) {
       const latest = notifications[0];
-      const lastSeenId = localStorage.getItem('last_seen_notification_id');
-      if (latest.id !== lastSeenId && !latest.read) {
-        // Show toast for new significant notifications
-        showToast(latest.title, 'info');
-        localStorage.setItem('last_seen_notification_id', latest.id);
+      if (latest.id !== lastSeenNotifRef.current && !latest.read) {
+        if (lastSeenNotifRef.current !== null) {
+          showToast(`${latest.title}${latest.message ? `: ${latest.message}` : ''}`, 'info');
+        }
+        lastSeenNotifRef.current = latest.id;
+        try { localStorage.setItem('last_seen_notification_id', latest.id); } catch {}
       }
     }
   }, [notifications, showToast]);
@@ -410,6 +417,17 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         {/* Global Themes & Color Switcher */}
         <ThemeQuickSwitcher />
 
+        {/* Global Platform Guide & Live Catalog PDF Button */}
+        <button
+          type="button"
+          onClick={() => setIsGuideModalOpen(true)}
+          className="p-1.5 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+          title="دليل الاستخدام وكتالوج المنصة الشامل (PDF)"
+        >
+          <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+          <span className="hidden xl:inline font-bold text-xs">الدليل والكتالوج</span>
+        </button>
+
         {/* Cloud & Quota Monitor Button */}
         <button
           type="button"
@@ -429,13 +447,17 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           onMouseLeave={() => handleMouseLeave(setShowNotifMenu, isNotifMenuPinned)}
         >
           <button
-            onClick={() => setShowNotifMenu(!showNotifMenu)}
+            onClick={() => {
+              const next = !showNotifMenu;
+              setShowNotifMenu(next);
+              if (next) refreshNotifications(true);
+            }}
             className="p-1.5 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-300 relative transition-all hover:scale-110 cursor-pointer"
             title="التنبيهات"
           >
             <Bell className="w-5 h-5 filter drop-shadow-[0_0_6px_rgba(0,0,0,0.1)] dark:drop-shadow-[0_0_6px_rgba(255,255,255,0.4)]" />
             {unreadNotifsCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white font-bold text-[9px] rounded-full flex items-center justify-center animate-bounce">
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-rose-500 text-white font-bold text-[9px] rounded-full flex items-center justify-center">
                 {unreadNotifsCount}
               </span>
             )}
@@ -443,29 +465,65 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
 
           {showNotifMenu && (
             <div
-              className="absolute left-0 top-full mt-1.5 w-64 max-w-[85vw] bg-white dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-[999] p-2.5 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto backdrop-blur-xl"
+              className="absolute left-0 top-full mt-1.5 w-80 max-w-[90vw] bg-white dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-[999] p-3 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto backdrop-blur-xl"
             >
-              <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-slate-700 mb-1.5">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">الإشعارات والتنبيهات</span>
-                <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded-full font-bold">
-                  {(notifications || []).length}
-                </span>
-              </div>
-              <div className="max-h-48 overflow-y-auto space-y-1.5">
-                {(!notifications || notifications.length === 0) ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-3">لا توجد إشعارات حالياً</p>
-                ) : (
-                  (notifications || []).map((n) => (
-                    <div
-                      key={n.id}
-                      className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700/60 hover:border-amber-500/40 transition-all text-right"
+              <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700 mb-2 gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-black text-slate-800 dark:text-slate-200">الإشعارات والتنبيهات</span>
+                  <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded-full font-bold">
+                    {unreadNotifsCount > 0 ? `${unreadNotifsCount} جديد` : (notifications || []).length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshNotifications(true)}
+                    className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                    title="تحديث الإشعارات الآن"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                  </button>
+                  {unreadNotifsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => markNotificationsRead()}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                     >
-                      <p className="text-xs font-bold text-amber-700 dark:text-amber-300">{n.title}</p>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{n.message}</p>
-                      <span className="text-[9px] text-slate-400 dark:text-slate-500 mt-0.5 block font-mono">
-                        {new Date(n.createdAt).toLocaleTimeString('ar-EG')}
+                      تحديد الكل كمقروء ✓
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="max-h-72 overflow-y-auto space-y-1.5">
+                {(!notifications || notifications.length === 0) ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">لا توجد إشعارات حالياً</p>
+                ) : (
+                  (notifications || []).slice(0, 30).map((n) => (
+                    <button
+                      type="button"
+                      key={n.id}
+                      onClick={() => {
+                        if (!n.read) markNotificationRead(n.id);
+                        if (n.linkView && onNavigate) {
+                          onNavigate(n.linkView);
+                          setShowNotifMenu(false);
+                        }
+                      }}
+                      className={`w-full p-2.5 rounded-xl border transition-all text-right cursor-pointer ${
+                        n.read
+                          ? 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800 opacity-80'
+                          : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-600/40 shadow-xs'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-bold text-amber-800 dark:text-amber-300">{n.title}</p>
+                        {!n.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 mt-1" />}
+                      </div>
+                      <p className="text-[11px] text-slate-700 dark:text-slate-300 mt-0.5 leading-relaxed">{n.message}</p>
+                      <span className="text-[9px] text-slate-400 dark:text-slate-500 mt-1 block font-mono">
+                        {new Date(n.createdAt).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })}
                       </span>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
@@ -597,6 +655,44 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         isOpen={isQuotaModalOpen}
         onClose={() => setIsQuotaModalOpen(false)}
         showToast={showToast}
+      />
+
+      {/* Platform Guide & Auto-Updating PDF Catalog Modal */}
+      <PlatformGuideModal
+        isOpen={isGuideModalOpen}
+        onClose={() => setIsGuideModalOpen(false)}
+        initialRole={
+          user?.role === 'trainer'
+            ? 'trainer'
+            : user?.role === 'trainee_device'
+            ? 'student'
+            : 'catalog'
+        }
+        allowedRoles={
+          user?.role === 'trainer'
+            ? ['trainer', 'student', 'parent', 'collector']
+            : user?.role === 'trainee_device'
+            ? ['student', 'parent']
+            : ['catalog', 'trainer', 'collector', 'parent', 'student']
+        }
+        liveSnapshot={{
+          centerName: settings?.centerName,
+          centerSubtitle: settings?.centerSubtitle,
+          phone: settings?.phone,
+          vodafoneCash: settings?.vodafoneCash,
+          instapay: settings?.instapay,
+          logoUrl: settings?.logoUrl,
+          branchesCount: branches?.length || 0,
+          coursesCount: courses?.length || 0,
+          programsCount: courses?.length || 0,
+          trainersCount: (trainers || []).filter(
+            (t) => t.portalRole !== 'collector' && !String(t.code || '').toUpperCase().startsWith('ACC')
+          ).length,
+          collectorsCount: (trainers || []).filter(
+            (t) => t.portalRole === 'collector' || String(t.code || '').toUpperCase().startsWith('ACC')
+          ).length,
+          traineesCount: trainees?.length || 0
+        }}
       />
     </header>
   );

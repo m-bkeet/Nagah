@@ -42,18 +42,15 @@ export function getPublicTrainerPortalUrl(trainerId?: string): string {
     : `${base}/?view=trainer_portal`;
 }
 
-export function getPublicStudentPortalUrl(studentCode?: string): string {
+export function getPublicStudentPortalUrl(_studentCode?: string): string {
   const base = getPublicBaseUrl();
-  return studentCode
-    ? `${base}/?view=student_portal&code=${studentCode}`
-    : `${base}/?view=student_portal`;
+  return `${base}/?view=student_portal`;
 }
 
-export function getPublicParentPortalUrl(studentCode?: string): string {
+export function getPublicParentPortalUrl(_studentCode?: string): string {
   const base = getPublicBaseUrl();
-  return studentCode
-    ? `${base}/?view=parent_portal&code=${studentCode}`
-    : `${base}/?view=parent_portal`;
+  return `${base}/?view=parent_portal`;
 }
+
 
 

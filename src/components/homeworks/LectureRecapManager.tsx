@@ -25,6 +25,7 @@ export const GRADE_OPTIONS = [
   'الصف الأول الإعدادي (Prep 1) - دورة ICT & AI',
   'الصف الثاني الإعدادي (Prep 2)',
   'الصف الثالث الإعدادي (Prep 3)',
+  'الصف الثاني الثانوي (٢ بكالوريا - لغات ٢٠٢٧) - ICT-S2',
   'المرحلة الثانوية (Secondary Stage)',
   'دورة بايثون والذكاء الاصطناعي (Python & AI)',
   'دورة الروبوتكس والإلكترونيات (Robotics & IoT)',
@@ -37,6 +38,7 @@ export const SUBJECT_OPTIONS = [
   'تكنولوجيا المعلومات والاتصالات ICT 5 & Computer',
   'تكنولوجيا المعلومات والاتصالات ICT 4 & Computer',
   'تكنولوجيا المعلومات والاتصالات والذكاء الاصطناعي Prep 1',
+  'البرمجة والذكاء الاصطناعي (٢ بكالوريا لغات ٢٠٢٧ - Part 1)',
   'برمجة بايثون وتطبيقات الذكاء الاصطناعي Python & AI',
   'الروبوتكس وتطبيقات الذكاء الاصطناعي Robotics',
   'اللغة الإنجليزية والمحادثة English Languages',
@@ -51,6 +53,7 @@ export const GROUP_OPTIONS = [
   'جروب الصف الرابع لغات (ICT 4) - مركز بدر والنجاح',
   'جروب الصف الرابع عربي (ICT 4) - الأحد 2م',
   'جروب الأول الإعدادي لغات (Prep 1) - الاثنين 3م',
+  'جروب الثاني الثانوي بكالوريا لغات (ICT-S2) - مجموعة H',
   'جروب بايثون والذكاء الاصطناعي - الخميس 4م',
   'جروب الروبوتكس والإلكترونيات - الجمعة 10ص',
   'كل مجموعات المرحلة (All Grade Groups)',
@@ -191,6 +194,102 @@ export const getGradeCurriculumTemplate = (grade: string, groupName?: string): P
         teaserNotes: 'المحاضرة القادمة سنتعلم كيفية حفظ ملفاتنا سحابياً وإدارتها والعمل الجماعي عبر الإنترنت!'
       },
       closingMessage: 'أبطال الصف الأول الإعدادي، بداية استثنائية ونضج تكنولوجي رائع في استيعاب مفاهيم التكنولوجيا الخضراء والتحول الرقمي! 🌿🚀⭐',
+      isPublished: true
+    };
+  }
+
+  // Prep 3 Template (Official 2026/2027 Languages Curriculum: AI & Python)
+  if (
+    g.includes('ثالث اعدادي') ||
+    g.includes('ثالثه اعدادي') ||
+    g.includes('تالته اعدادي') ||
+    g.includes('الثالث الاعدادي') ||
+    g.includes('3 اعدادي') ||
+    g.includes('prep 3') ||
+    g.includes('prep3') ||
+    g.includes('ict-p3') ||
+    g.includes('p3')
+  ) {
+    return {
+      title: 'المحاضرة 1: التفكير الحاسوبي وخوارزميات الذكاء الاصطناعي ولغة بايثون (منهج 2027) 🧠🐍',
+      gradeLevel: grade,
+      groupName: groupName || 'جروب الثالث الإعدادي لغات (ICT - p3 - 1)',
+      subject: 'ICT Prep 3 — AI & Python Programming (2026/2027)',
+      trainerName: 'المهندس / المدرب المعتمد',
+      recapSummary: {
+        points: [
+          '1. الركائز الأربع للتفكير الحاسوبي: Decomposition (تقسيم المشكلة)، Pattern Recognition (تمييز الأنماط)، Abstraction (التجريد)، Algorithms (الخوارزميات).',
+          '2. الفرق بين البرمجة التقليدية (قواعد صريحة) وخوارزميات تعلم الآلة (ML) ومجموعات البيانات الثلاث: Training و Validation و Testing.',
+          '3. التعامل مع النصوص (Strings) والفهرسة word[0] والقوائم (Lists: append, len) في لغة بايثون.',
+          '4. كتابة الدوال بالمعاملات (Functions with def & return) ومعالجة أخطاء الإدخال عبر try / except (ValueError).'
+        ],
+        detailedNotes: 'تم تغطية أساسيات منهج 2026/2027 المحدث للصف الثالث الإعدادي لغات مع تطبيق عملي حي لكتابة دوال بايثون والتعامل الآمن مع مدخلات المستخدم.'
+      },
+      homeworkTasks: {
+        tasks: [
+          '1. Write a Python function def calc_avg(scores) using sum() and len() that returns the student average.',
+          '2. Protect integer age input using try / except ValueError and print a friendly error message if invalid.',
+          '3. Compare Classification vs Regression in Unit 2 with one real-life example for each, then upload a clear photo.'
+        ],
+        bonusChallenge: '🌟 بونص المحترفين: تصميم قائمة (List) من 4 أسماء طلاب وإضافة اسم جديد بـ append() وطباعة أول حرف من كل اسم.',
+        allowMultiPageUpload: true
+      },
+      nextLecturePrep: {
+        prepPoints: [
+          'مراجعة Unit 2 Lesson 1 (Prediction using AI Models) و Lesson 2 (AI Ethics, Copyright & Deepfakes).',
+          'الاستعداد لمسابقة كاهوت شاملة على بايثون وتعلم الآلة.'
+        ],
+        teaserNotes: 'المحاضرة القادمة سنتعلم كيفية التنبؤ باستخدام نماذج الذكاء الاصطناعي وحماية الملكية الفكرية!'
+      },
+      closingMessage: 'أبطال الصف الثالث الإعدادي، إتقانكم للبايثون والتفكير الحاسوبي يضعكم على أعتاب التميز العالمي! 🧠🐍🚀',
+      isPublished: true
+    };
+  }
+
+  // 2nd Secondary Baccalaureate (Languages - 2026/2027 Part One)
+  if (
+    g.includes('ثاني ثانوي') ||
+    g.includes('تاني ثانوي') ||
+    g.includes('الثاني الثانوي') ||
+    g.includes('بكالوريا') ||
+    g.includes('بكلوريا') ||
+    g.includes('sec2') ||
+    g.includes('sec 2') ||
+    g.includes('ict-s2') ||
+    g.includes('s2')
+  ) {
+    return {
+      title: 'Lesson 1-1: Development of IT & Social Transformation (pp. 4–11) — ٢ بكالوريا لغات 🚀',
+      gradeLevel: grade,
+      groupName: groupName || 'جروب الثاني الثانوي بكالوريا لغات (ICT-S2) - مجموعة H',
+      subject: 'البرمجة والذكاء الاصطناعي (٢ بكالوريا لغات ٢٠٢٧ - Part 1)',
+      trainerName: 'المهندس / المدرب المعتمد',
+      recapSummary: {
+        points: [
+          '1. Evolution of IT Timeline (1940s ENIAC & Vacuum Tubes -> 1970s PCs -> 1990s Internet -> 2000s Smartphones -> 2010s+ Cloud Computing "IT as a service").',
+          '2. Moore\'s Law & Physical Limits: Quantum Tunneling Effect (leakage current & heat) solved by Multicore Parallel Processing and Quantum Computing (Qubits & Superposition).',
+          '3. Five Major Social Transformations: SNS, E-Commerce (EC), Remote Work, Online Learning, and Cashless Payment.',
+          '4. Emerging Technologies: Autonomous Driving with Edge Computing (ultra-low latency), Augmented Reality (AR) vs Virtual Reality (VR).'
+        ],
+        detailedNotes: 'تم تغطية الدرس الأول من الوحدة الأولى (pp. 4–11) من كتاب الوزارة الرسمي Programming & AI - Part One مع تطبيق عملي وحل تدريبات Try و Exam-Style Questions.'
+      },
+      homeworkTasks: {
+        tasks: [
+          '1. Solve "Try" & Exam-Style Questions on IT Timeline, Moore\'s Law & Quantum Tunneling (Book pp. 4–11).',
+          '2. Compare Cloud Computing vs Edge Computing and AR vs VR in your English notebook.',
+          '3. Upload clear photos of your notebook answers on the student portal.'
+        ],
+        bonusChallenge: '🌟 Bonus: Explain why autonomous vehicles cannot wait for Cloud round-trips and must use Edge Computing.',
+        allowMultiPageUpload: true
+      },
+      nextLecturePrep: {
+        prepPoints: [
+          'Read Lesson 1-2: How AI Works (Book pp. 12–18) — AI > Machine Learning > Deep Learning > Generative AI.',
+          'Review the difference between Narrow AI and Generative AI hallucination risks.'
+        ],
+        teaserNotes: 'المحاضرة القادمة: كيف يعمل الذكاء الاصطناعي والشبكات العصبية مع تطبيقات عملية ومسابقات تفاعلية!'
+      },
+      closingMessage: 'أبطال ٢ ثانوي بكالوريا لغات، بداية قوية ومنهجية متميزة في كتاب البرمجة والذكاء الاصطناعي ٢٠٢٧! 💻🚀⭐',
       isPublished: true
     };
   }
@@ -471,6 +570,11 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   const countPrep2 = useMemo(() => recaps.filter(r => {
     const rg = (r.gradeLevel || '').toLowerCase();
     return rg.includes('ثاني إعدادي') || rg.includes('ثاني اعدادي') || rg.includes('prep 2');
+  }).length, [recaps]);
+
+  const countSec2 = useMemo(() => recaps.filter(r => {
+    const rg = `${r.gradeLevel || ''} ${r.groupName || ''} ${r.subject || ''}`.toLowerCase();
+    return rg.includes('ثاني ثانوي') || rg.includes('تاني ثانوي') || rg.includes('بكالوريا') || rg.includes('بكلوريا') || rg.includes('sec2') || rg.includes('ict-s2');
   }).length, [recaps]);
 
   const countCoding = useMemo(() => recaps.filter(r => {
@@ -787,15 +891,20 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     const isTargetPrep3 = currKey === 'prep3' || target.includes('ثالث إعدادي') || target.includes('ثالث اعدادي') || target.includes('prep 3');
     const isRecapPrep3 = recapGrade.includes('ثالث إعدادي') || recapGrade.includes('prep 3');
 
+    // STRICT Sec 2 (2nd Year Baccalaureate Languages) Check:
+    const isTargetSec2 = currKey === 'sec2' || target.includes('ثاني ثانوي') || target.includes('تاني ثانوي') || target.includes('الثاني الثانوي') || target.includes('بكالوريا') || target.includes('بكلوريا') || target.includes('sec2') || target.includes('sec 2') || target.includes('ict-s2');
+    const isRecapSec2 = recapGrade.includes('ثاني ثانوي') || recapGrade.includes('تاني ثانوي') || recapGrade.includes('بكالوريا') || recapGrade.includes('بكلوريا') || recapGroup.includes('ict-s2') || recapGroup.includes('بكالوريا') || recapCourse.includes('بكالوريا') || recapCourse.includes('ict-s2');
+
     // Python & AI Check:
-    const isTargetPython = target.includes('بايثون') || target.includes('python') || target.includes('ذكاء');
-    const isRecapPython = recapGrade.includes('بايثون') || recapGrade.includes('python') || recapGroup.includes('بايثون');
+    const isTargetPython = !isTargetSec2 && (target.includes('بايثون') || target.includes('python') || target.includes('ذكاء'));
+    const isRecapPython = !isRecapSec2 && (recapGrade.includes('بايثون') || recapGrade.includes('python') || recapGroup.includes('بايثون'));
 
     // Robotics Check:
     const isTargetRobotics = target.includes('روبوت') || target.includes('robot') || target.includes('إلكترونيات');
     const isRecapRobotics = recapGrade.includes('روبوت') || recapGrade.includes('robot');
 
     // If target belongs to any specific grade/program, strictly prevent cross-grade leakage:
+    if (currKey === 'sec2' || isTargetSec2) return isRecapSec2;
     if (currKey === 'prep1' || isTargetPrep1) return isRecapPrep1;
     if (currKey === 'prep2' || isTargetPrep2) return isRecapPrep2;
     if (currKey === 'prep3' || isTargetPrep3) return isRecapPrep3;
@@ -1189,6 +1298,7 @@ ${getPublicBaseUrl()}/?view=student_portal
             { id: 'سادس', label: '📕 الصف السادس (ICT 6)', count: countG6 },
             { id: 'أول إعدادي', label: '🎓 الأول الإعدادي (ICT & AI)', count: countPrep1 },
             { id: 'ثاني إعدادي', label: '💻 الثاني الإعدادي (Prep 2)', count: countPrep2 },
+            { id: 'بكالوريا', label: '🏛️ ٢ ثانوي بكالوريا لغات', count: countSec2 },
             { id: 'بايثون', label: '🚀 بايثون وروبوتكس', count: countCoding }
           ].map(tab => (
             <button
@@ -1250,6 +1360,18 @@ ${getPublicBaseUrl()}/?view=student_portal
           </div>
 
           <div className="flex items-center gap-2 self-stretch md:self-auto justify-end flex-wrap">
+            {detectedCurriculum?.officialBookUrl && (
+              <a
+                href={detectedCurriculum.officialBookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                title={detectedCurriculum.officialBookTitle || 'فتح كتاب الوزارة الرسمي PDF'}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>كتاب الوزارة الرسمي PDF 📖</span>
+              </a>
+            )}
             {activeRecap && (
               <button
                 type="button"

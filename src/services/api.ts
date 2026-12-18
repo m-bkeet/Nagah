@@ -70,9 +70,33 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
       searchLower.includes('trainer=true') ||
       pathLower.includes('/trainer') ||
       hashLower.includes('trainer');
+    const isStudentView =
+      searchLower.includes('view=student_portal') ||
+      searchLower.includes('view=student-portal') ||
+      searchLower.includes('view=student') ||
+      pathLower.includes('/student') ||
+      hashLower.includes('student');
+    const isParentView =
+      searchLower.includes('view=parent_portal') ||
+      searchLower.includes('view=parent-portal') ||
+      searchLower.includes('view=parent') ||
+      pathLower.includes('/parent') ||
+      hashLower.includes('parent');
+
     const trainerToken = sessionStorage.getItem('nagah_trainer_portal_token') || localStorage.getItem('nagah_trainer_portal_token');
+    const studentToken = sessionStorage.getItem('nagah_student_portal_token') || localStorage.getItem('nagah_student_portal_token');
+    const parentToken = sessionStorage.getItem('nagah_parent_portal_token') || localStorage.getItem('nagah_parent_portal_token');
     const staffToken = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token') || localStorage.getItem('token');
-    token = isTrainerView && trainerToken ? trainerToken : (staffToken || trainerToken);
+
+    if (isTrainerView && trainerToken) {
+      token = trainerToken;
+    } else if (isStudentView && studentToken) {
+      token = studentToken;
+    } else if (isParentView && parentToken) {
+      token = parentToken;
+    } else {
+      token = staffToken || trainerToken || studentToken || parentToken;
+    }
     const userStr = sessionStorage.getItem('success_v7_user') || localStorage.getItem('success_v7_user');
     if (userStr) {
       try {
@@ -651,6 +675,8 @@ export const api = {
       branchId?: string;
       courseId?: string;
       trainerId?: string;
+      conductedByTrainerId?: string;
+      conductedByTrainerName?: string;
     },
     options?: { keepalive?: boolean }
   ) =>
@@ -1108,6 +1134,125 @@ export const api = {
       body: JSON.stringify(data)
     }),
 
+  // Multi-Group Nagah Cup ("كأس النجاح")
+  getNagahCup: (assignmentId?: string, grade?: string) => {
+    const params = new URLSearchParams();
+    if (assignmentId) params.set('assignmentId', assignmentId);
+    if (grade) params.set('grade', grade);
+    const qs = params.toString();
+    return request<{
+      success: boolean;
+      activeCup: {
+        id: string;
+        title: string;
+        description?: string;
+        courseName?: string;
+        gradeLevel?: string;
+        totalMarks?: number;
+        dueDate?: string;
+        cupDurationDays?: number;
+        targetGroupIds?: string[];
+        targetGroupNames?: string[];
+      } | null;
+      cupsList: Array<{ id: string; title: string; gradeLevel?: string; dueDate?: string }>;
+      groupStandings: Array<{
+        rank: number;
+        groupId: string;
+        groupName: string;
+        enrolledCount: number;
+        participantsCount: number;
+        participationRate: number;
+        avgScore: number;
+        avgPercentage: number;
+        totalScore: number;
+        cupPoints: number;
+      }>;
+      studentLeaderboard: Array<{
+        rank: number;
+        submissionId: string;
+        traineeId: string;
+        traineeName: string;
+        traineeCode: string;
+        groupId: string;
+        groupName: string;
+        score: number;
+        maxScore: number;
+        percentage: number;
+        pointsAwarded: number;
+        submittedAt: string;
+      }>;
+    }>(`/public/nagah-cup${qs ? `?${qs}` : ''}`);
+  },
+  awardNagahCupWinners: (data: {
+    assignmentId: string;
+    topStudentIds: string[];
+    winningGroupId?: string;
+    bonusFirst?: number;
+    bonusSecond?: number;
+    bonusThird?: number;
+    groupBonus?: number;
+  }) =>
+    request<{ success: boolean; awardedCount: number; message: string }>('/nagah-cup/award-winners', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  // Official Exam Timetable & Night-Before-Exam Revision Scheduler
+  getExamTimetable: () =>
+    request<{
+      success: boolean;
+      entries: Array<{
+        id: string;
+        gradeKey: string;
+        gradeNameAr: string;
+        subject: string;
+        examDate: string;
+        period: 'morning' | 'afternoon';
+        examTimeLabel?: string;
+        notes?: string;
+        createdAt?: string;
+      }>;
+      revisionOverrides: any[];
+    }>('/exam-timetable'),
+  upsertExamTimetableEntry: (data: {
+    id?: string;
+    gradeKey?: string;
+    gradeNameAr: string;
+    subject: string;
+    examDate: string;
+    period: 'morning' | 'afternoon';
+    examTimeLabel?: string;
+    notes?: string;
+  }) =>
+    request<{ success: boolean; entry: any }>('/exam-timetable', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  deleteExamTimetableEntry: (id: string) =>
+    request<{ success: boolean }>(`/exam-timetable/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+  applyNightBeforePlan: (data: {
+    examEntryId: string;
+    gradeNameAr: string;
+    revisionDate: string;
+    dayOfWeekAr: string;
+    slots: Array<{
+      groupId: string;
+      groupName: string;
+      branchId?: string;
+      courseName?: string;
+      trainerName?: string;
+      roomName?: string;
+      startTime: string;
+      endTime: string;
+    }>;
+  }) =>
+    request<{ success: boolean; override: any; message: string }>('/exam-timetable/apply-night-before', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
   // Interactive Sessions
   getInteractiveSessions: () => request<InteractiveSession[]>('/interactive-sessions'),
   getNagahQuizzes: () => request<any[]>('/interactive/quizzes'),
@@ -1465,6 +1610,8 @@ export const api = {
       '/notifications'
     ),
   markNotificationsRead: () => request<{ success: boolean }>('/notifications/read-all', { method: 'POST' }),
+  markSingleNotificationRead: (id: string) =>
+    request<{ success: boolean }>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PUT' }),
   getAuditLogs: () => request<AuditLog[]>('/audit-logs'),
 
   // Settings & Backup
@@ -1620,10 +1767,16 @@ export const api = {
     }),
 
   // Student Profiles & Password Updates
-  updateStudentProfile: (id: string, payload: { portalPassword?: string; socialLinks?: any }) =>
-    request<{ success: boolean; trainee: Trainee }>(`/student/profile/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload)
+  updateStudentProfile: (id: string, payload: { portalPassword?: string; currentPassword?: string; socialLinks?: any }) =>
+    request<{ success: boolean; student?: Trainee; trainee?: Trainee; alertNotice?: string; whatsappNotifyUrl?: string }>('/student/update-profile', {
+      method: 'POST',
+      body: JSON.stringify({ traineeId: id, ...payload })
+    }),
+
+  generatePortalResetOtp: (traineeId: string, portalType: 'student' | 'parent') =>
+    request<{ success: boolean; otp: string; expiresInMinutes: number; portalType: 'student' | 'parent'; whatsappUrl: string; message: string }>('/portal/generate-reset-otp', {
+      method: 'POST',
+      body: JSON.stringify({ traineeId, portalType })
     }),
 
   // Student Community Hub (Facebook-like)
@@ -1969,6 +2122,8 @@ export const api = {
       maxScore?: number;
       records: Array<{ traineeId: string; score: number | string; maxScore?: number; note?: string }>;
       updatedBy?: string;
+      conductedByTrainerId?: string;
+      conductedByTrainerName?: string;
     },
     options?: { keepalive?: boolean }
   ) =>
@@ -1983,6 +2138,55 @@ export const api = {
       method: 'POST',
       body: '{}',
       ...(keepalive ? { keepalive: true } : {})
+    }),
+
+  syncAllStudentPhotos: () =>
+    request<{
+      success: boolean;
+      totalTrainees: number;
+      withValidPhoto: number;
+      extractedBase64: number;
+      recoveredCount: number;
+      restoredFromCloud: number;
+      mirroredToCloud: number;
+      syncedDevices: number;
+      diskMediaCount: number;
+      missingMediaStudents: Array<{ id: string; code: string; fullName: string; brokenUrl: string }>;
+      message: string;
+    }>('/system/sync-all-photos', {
+      method: 'POST',
+      body: '{}'
+    }),
+
+  recoverBrowserStudentPhotos: (items: Array<{ traineeId?: string; code?: string; photoData: string }>) =>
+    request<{ success: boolean; recovered: number; message?: string }>('/trainees/recover-browser-photos', {
+      method: 'POST',
+      body: JSON.stringify({ items })
+    }),
+
+  // Persistent Live Lectures & Term Rollover Archives
+  getLiveLecture: (groupId: string) =>
+    request<{ success: boolean; liveLecture: any }>(`/live-lectures/${encodeURIComponent(groupId)}`),
+
+  updateLiveLecture: (groupId: string, data: { isLive?: boolean; title?: string; trainerName?: string; groupName?: string; meetingUrl?: string; whiteboardNotes?: string }) =>
+    request<{ success: boolean; liveLecture: any }>(`/live-lectures/${encodeURIComponent(groupId)}`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  sendLiveLectureChat: (groupId: string, data: { sender: string; text: string; isTrainer?: boolean }) =>
+    request<{ success: boolean; liveLecture: any }>(`/live-lectures/${encodeURIComponent(groupId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  getTermArchives: () =>
+    request<{ success: boolean; archives: any[] }>('/system/term-archives'),
+
+  archiveTerm: (data: { termTitle: string; clearExams?: boolean; clearAttendance?: boolean; clearHomeworkSubmissions?: boolean }) =>
+    request<{ success: boolean; archive: any; message: string }>('/system/archive-term', {
+      method: 'POST',
+      body: JSON.stringify(data)
     })
 };
 

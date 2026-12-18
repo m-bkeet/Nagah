@@ -18,6 +18,9 @@ import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { captureA4HtmlStringToCanvas } from '../utils/captureUtils';
 import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml } from '../utils/certificatePrintHelper';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
+import { PlatformGuideModal } from '../components/PlatformGuideModal';
+import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
+import { buildRevisionBookletHtml, printHtmlAsA4Iframe } from '../utils/bookletPrintHelper';
 import {
   BookOpen,
   Award,
@@ -74,7 +77,9 @@ import {
   ShieldAlert,
   Layers,
   Copy,
-  Gamepad2
+  Gamepad2,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { HomeworkSubmission, TraineeBadge } from '../types';
 import { StudentPhotoCropperModal } from '../components/StudentPhotoCropperModal';
@@ -100,6 +105,9 @@ interface StudentData {
   groupId?: string;
   branchId?: string;
   portalPassword?: string;
+  hasPassword?: boolean;
+  mustChangePassword?: boolean;
+  passwordChangedAt?: string;
   groupDetails?: any;
   socialLinks?: {
     facebook?: string;
@@ -126,6 +134,7 @@ interface PublicStudentPortalViewProps {
 export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = ({ onBack, directTaskId }) => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const [chatMessage, setChatMessage] = useState('');
 
   // Extract challenge taskId from prop or URL (supporting #student-portal?task=... and ?task=...)
@@ -149,41 +158,38 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   const [bypassChallengeLanding, setBypassChallengeLanding] = useState(false);
 
-  // Helper to load session synchronously so camera switches / tab reloads NEVER kick student to login
+  // Helper to load authenticated session synchronously (NEVER auto-login from URL ?code=)
   const getInitialStudentSession = () => {
     try {
       if (typeof window === 'undefined') return null;
-      const urlParams = new URLSearchParams(window.location.search);
-      const urlCode = urlParams.get('code') || urlParams.get('studentCode') || urlParams.get('c');
+      const hasToken = Boolean(
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token')
+      );
+      if (!hasToken) return null;
 
       // 1. Check tab session storage (current tab)
       const tabSession = sessionStorage.getItem('nagah_student_tab_session');
       if (tabSession) {
         const parsed = JSON.parse(tabSession);
         if (parsed && parsed.student) {
-          if (!urlCode || parsed.student.code === urlCode || parsed.student.id === urlCode) {
-            return parsed;
-          }
+          return parsed;
         }
       }
 
-      // 2. Check localStorage persistent active session (if matching urlCode or no explicit urlCode specified)
+      // 2. Check localStorage persistent active session
       const activeStr = localStorage.getItem('nagah_student_active_session');
       if (activeStr) {
         const parsed = JSON.parse(activeStr);
         if (parsed && parsed.student) {
-          if (!urlCode || parsed.student.code === urlCode || parsed.student.id === urlCode) {
-            return parsed;
-          }
+          return parsed;
         }
       }
 
       // 3. Check resilient offline cache
       const cached = resilientOfflineService.getFromCache('student');
       if (cached && cached.student) {
-        if (!urlCode || cached.student.code === urlCode || cached.student.id === urlCode) {
-          return cached;
-        }
+        return cached;
       }
     } catch (e) {
       console.warn('Initial session parse error:', e);
@@ -193,14 +199,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   const initialSession = getInitialStudentSession();
 
-  // Login State - start with empty input unless a specific URL code was provided
-  const [studentCodeInput, setStudentCodeInput] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const p = new URLSearchParams(window.location.search);
-      return p.get('code') || p.get('studentCode') || p.get('c') || '';
-    }
-    return '';
-  });
+  // Login State - always start clean unless manually entered
+  const [studentCodeInput, setStudentCodeInput] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!initialSession?.student);
@@ -228,6 +228,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       resilientOfflineService.saveToCache('student', null);
     } catch (e) {}
     setIsOfflineFallbackData(false);
+    setLiveLecture(null);
   };
 
   // Loaded Student Data
@@ -251,6 +252,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [certificates, setCertificates] = useState<any[]>(() => initialSession?.certificates || []);
   const [portalMessages, setPortalMessages] = useState<any[]>(() => initialSession?.portalMessages || []);
   const [latestSessionSummary, setLatestSessionSummary] = useState<TraineeSessionSummary | null>(() => initialSession?.latestSessionSummary || null);
+  const [liveLecture, setLiveLecture] = useState<any>(() => initialSession?.liveLecture || null);
+  const [liveChatInput, setLiveChatInput] = useState('');
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [isSendingLiveChat, setIsSendingLiveChat] = useState(false);
   const [activeMessageModal, setActiveMessageModal] = useState<any | null>(null);
   const [isPhotoStudioOpen, setIsPhotoStudioOpen] = useState(false);
   const [isVoiceSummaryModalOpen, setIsVoiceSummaryModalOpen] = useState(false);
@@ -310,7 +315,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       ? setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchBroadcast();
-        }, 30000)
+        }, 3600000)
       : null;
 
     const handleFocus = () => {
@@ -381,29 +386,86 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     return () => unsub();
   }, [isLoggedIn, student]);
 
-  // Auto-Login and background SWR revalidation from local cache or URL code on device mount
-  useEffect(() => {
-    const runAutoLogin = async () => {
-      // Check for code in URL query params
-      const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-      const urlCode = urlParams?.get('code') || urlParams?.get('c') || urlParams?.get('studentCode');
-      if (urlCode) {
-        setStudentCodeInput(urlCode);
+  const handleRefreshLiveLecture = async () => {
+    const gId = student?.groupDetails?.id || (student as any)?.groupId;
+    if (!gId) return;
+    setIsRefreshingLive(true);
+    try {
+      const res = await fetch(`/api/public/live-lecture/${encodeURIComponent(gId)}`);
+      const json = await res.json().catch(() => null);
+      if (json?.success) {
+        setLiveLecture(json.liveLecture || null);
       }
+    } catch {
+    } finally {
+      setIsRefreshingLive(false);
+    }
+  };
 
-      // Only perform auto-login if URL code exists, or active session/credentials are saved
-      const savedCode = urlCode || localStorage.getItem('student_session_code');
-      const tabSessionStr = typeof window !== 'undefined' ? sessionStorage.getItem('nagah_student_tab_session') : null;
-      const activeSessionStr = typeof window !== 'undefined' ? localStorage.getItem('nagah_student_active_session') : null;
-      if (!urlCode && !tabSessionStr && !activeSessionStr && !savedCode) {
-        // Stay on login page cleanly with empty code input
+  const handleSendStudentLiveChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const gId = student?.groupDetails?.id || (student as any)?.groupId;
+    const text = liveChatInput.trim();
+    if (!gId || !text || !student) return;
+    setIsSendingLiveChat(true);
+    setLiveChatInput('');
+    try {
+      const res = await fetch(`/api/live-lectures/${encodeURIComponent(gId)}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender: student.fullName || 'طالب',
+          text,
+          isTrainer: false
+        })
+      });
+      const json = await res.json().catch(() => null);
+      if (json?.liveLecture) {
+        setLiveLecture(json.liveLecture);
+        try {
+          const ch = new BroadcastChannel('nagah_sync');
+          ch.postMessage({ type: 'live_lecture_update', groupId: gId, timestamp: Date.now() });
+          ch.close();
+        } catch {}
+      }
+    } catch {
+      showPortalToast('تعذر إرسال رسالة الدردشة حالياً', 'error');
+    } finally {
+      setIsSendingLiveChat(false);
+    }
+  };
+
+  useEffect(() => {
+    const gId = student?.groupDetails?.id || (student as any)?.groupId;
+    if (!isLoggedIn || !gId || typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('nagah_sync');
+    ch.onmessage = (ev) => {
+      if (ev.data?.type === 'live_lecture_update' && (!ev.data.groupId || ev.data.groupId === gId)) {
+        handleRefreshLiveLecture();
+      }
+    };
+    return () => {
+      ch.close();
+    };
+  }, [isLoggedIn, student?.groupDetails?.id, (student as any)?.groupId]);
+
+  // Token-authenticated SWR revalidation on mount (NEVER auto-login from URL ?code=)
+  useEffect(() => {
+    const runSessionRestore = async () => {
+      if (typeof window === 'undefined') return;
+      localStorage.removeItem('student_session_password');
+
+      const portalToken =
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token');
+      if (!portalToken) {
         return;
       }
 
       // 1. Instantly load from local offline-first cache
       try {
         const cachedData = getInitialStudentSession();
-        if (cachedData && cachedData.student && (!urlCode || cachedData.student.code === urlCode)) {
+        if (cachedData && cachedData.student) {
           const s = cachedData.student;
           const cachedPhoto = localStorage.getItem('student_session_photo_' + s.id) || localStorage.getItem('student_session_photo_' + s.code);
           const studentObj = { ...s, photoUrl: s.photoUrl || cachedPhoto || '' };
@@ -419,22 +481,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           setIsLoggedIn(true);
         }
       } catch (e) {
-        console.warn('[Auto-Login] Error reading from cache:', e);
+        console.warn('[Session Restore] Error reading from cache:', e);
       }
 
-      // 2. Perform background revalidation if online
-      const targetCode = urlCode || (tabSessionStr ? JSON.parse(tabSessionStr)?.student?.code : null) || (activeSessionStr ? JSON.parse(activeSessionStr)?.student?.code : null) || savedCode;
-      const savedPassword = localStorage.getItem('student_session_password') || '';
-      if (targetCode && typeof navigator !== 'undefined' && navigator.onLine) {
+      // 2. Perform authenticated background refresh via Bearer token
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
         try {
-          const data = await request<any>('/student/login', {
-            method: 'POST',
-            body: JSON.stringify({ 
-              codeOrPhone: targetCode,
-              password: savedPassword
-            })
+          const res = await fetch('/api/student/session-refresh', {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${portalToken}` }
           });
-          if (data && data.success) {
+          const data = await res.json().catch(() => null);
+          if (res.ok && data && data.success && data.student) {
             const s = data.student;
             const cachedPhoto = localStorage.getItem('student_session_photo_' + s.id) || localStorage.getItem('student_session_photo_' + s.code);
             const studentObj = { ...s, photoUrl: s.photoUrl || cachedPhoto || '' };
@@ -451,6 +509,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             if (data.latestSessionSummary) {
               setLatestSessionSummary(data.latestSessionSummary);
             }
+            if (data.liveLecture !== undefined) {
+              setLiveLecture(data.liveLecture);
+            }
             if (data.token) {
               sessionStorage.setItem('nagah_student_portal_token', data.token);
               localStorage.setItem('nagah_student_portal_token', data.token);
@@ -460,8 +521,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             localStorage.setItem('nagah_student_active_session', JSON.stringify(data));
             resilientOfflineService.saveToCache('student', data);
             setIsOfflineFallbackData(false);
-          } else if (data && !data.success) {
-            // Invalid or deleted session - clear stale session
+          } else if (res.status === 401 || res.status === 403 || res.status === 404) {
             localStorage.removeItem('student_session_code');
             localStorage.removeItem('student_session_password');
             localStorage.removeItem('nagah_student_active_session');
@@ -472,12 +532,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             setStudent(null);
           }
         } catch (err) {
-          console.warn('[Auto-Login] Background revalidation failed, using offline cache:', err);
+          console.warn('[Session Restore] Background refresh failed, using offline cache:', err);
         }
       }
     };
 
-    runAutoLogin();
+    runSessionRestore();
   }, []);
 
   // Auto-scroll chat to latest message on open or new message
@@ -700,10 +760,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   // Security and Password configuration states
   const [studentPasswordInput, setStudentPasswordInput] = useState('');
-  const [requiresPassword, setRequiresPassword] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [requiresPassword, setRequiresPassword] = useState(true);
+  const [forgotSupportInfo, setForgotSupportInfo] = useState<{ text: string; whatsappUrl?: string } | null>(null);
   const [isProfileSettingsOpen, setIsProfileSettingsOpen] = useState(false);
+  const [currentPasswordForm, setCurrentPasswordForm] = useState('');
   const [portalPasswordForm, setPortalPasswordForm] = useState('');
-  
+  const [confirmPasswordForm, setConfirmPasswordForm] = useState('');
+  const [mustChangePasswordOpen, setMustChangePasswordOpen] = useState(false);
+  const [pwdSecuritySaving, setPwdSecuritySaving] = useState(false);
+  const [pwdSecurityError, setPwdSecurityError] = useState('');
+  const [pwdWhatsappNotifyUrl, setPwdWhatsappNotifyUrl] = useState('');
+
   // Social Link Connection States
   const [facebookUrl, setFacebookUrl] = useState('');
   const [twitterUrl, setTwitterUrl] = useState('');
@@ -721,25 +789,28 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       setInstagramUrl(student.socialLinks?.instagram || '');
       setGithubUrl(student.socialLinks?.github || '');
       setYoutubeUrl(student.socialLinks?.youtube || '');
-      setPortalPasswordForm(student.portalPassword || '');
+      setPortalPasswordForm('');
+      setCurrentPasswordForm('');
+      setConfirmPasswordForm('');
     }
   }, [student]);
 
-  // Student live synchronization on mount or explicit action only
+  // Student live synchronization via authenticated token
   useEffect(() => {
     if (!isLoggedIn || !student?.code) return;
 
     const syncOnce = async () => {
       try {
-        const savedPassword = localStorage.getItem('student_session_password') || '';
-        const data = await request<any>('/student/login', {
-          method: 'POST',
-          body: JSON.stringify({
-            codeOrPhone: student.code,
-            password: savedPassword
-          })
-        }).catch(() => null);
-        if (!data || !data.success) return;
+        const portalToken =
+          sessionStorage.getItem('nagah_student_portal_token') ||
+          localStorage.getItem('nagah_student_portal_token');
+        if (!portalToken) return;
+        const res = await fetch('/api/student/session-refresh', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${portalToken}` }
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.success) return;
         if (data.success && data.student) {
           setStudent(prev => {
             if (!prev) return data.student;
@@ -763,6 +834,87 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     syncOnce();
   }, [isLoggedIn, student?.code]);
 
+  // Silent Auto-Healing: if student's server photoUrl is missing or returns 404, recover from browser cache automatically
+  useEffect(() => {
+    if (!isLoggedIn || !student?.id) return;
+    let cancelled = false;
+
+    const healPhotoIfNeeded = async () => {
+      try {
+        const portalToken =
+          sessionStorage.getItem('nagah_student_portal_token') ||
+          localStorage.getItem('nagah_student_portal_token');
+        if (!portalToken) return;
+
+        const cacheCandidates = [
+          student.id ? localStorage.getItem('student_session_photo_' + student.id) : null,
+          student.code ? localStorage.getItem('student_session_photo_' + student.code) : null
+        ].filter((v): v is string => typeof v === 'string' && v.trim().length > 20);
+
+        // Also inspect saved session snapshot if needed
+        if (cacheCandidates.length === 0) {
+          try {
+            const saved = JSON.parse(localStorage.getItem('nagah_student_active_session') || 'null');
+            const savedPhoto = saved?.student?.photoUrl || saved?.student?.photo;
+            if (typeof savedPhoto === 'string' && savedPhoto.startsWith('data:image/')) {
+              cacheCandidates.push(savedPhoto);
+            }
+          } catch {}
+        }
+
+        const cachedDataOrDrive = cacheCandidates.find(
+          (c) => c.startsWith('data:image/') || c.includes('lh3.googleusercontent.com/d/')
+        );
+        if (!cachedDataOrDrive) return;
+
+        const currentUrl = String(student.photoUrl || '').trim();
+        let needsHeal = !currentUrl;
+        if (currentUrl.startsWith('/api/media/')) {
+          try {
+            const headRes = await fetch(currentUrl, { method: 'HEAD' });
+            if (!headRes.ok) needsHeal = true;
+          } catch {
+            needsHeal = true;
+          }
+        }
+
+        if (!needsHeal || cancelled) return;
+
+        const res = await fetch('/api/student/update-photo', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${portalToken}`
+          },
+          body: JSON.stringify({
+            studentId: student.id,
+            photoData: cachedDataOrDrive
+          })
+        });
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && data?.success && data.photoUrl) {
+          setStudent((prev) => (prev ? { ...prev, photoUrl: data.photoUrl } : prev));
+          try {
+            localStorage.setItem('student_session_photo_' + student.id, data.photoUrl);
+            if (student.code) localStorage.setItem('student_session_photo_' + student.code, data.photoUrl);
+            window.dispatchEvent(
+              new CustomEvent('nagah_photo_updated', {
+                detail: { traineeId: student.id, photoUrl: data.photoUrl }
+              })
+            );
+          } catch {}
+        }
+      } catch {
+        // Silent background self-heal
+      }
+    };
+
+    healPhotoIfNeeded();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, student?.id, student?.code, student?.photoUrl]);
+
   // Helper for normalizing Arabic numerals and phone numbers
   const normalizeDigits = (str: string): string => {
     if (!str) return '';
@@ -785,16 +937,24 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const handleStudentLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentCodeInput.trim()) {
-      setLoginError('يرجى كتابة كود الطالب أو رقم الهاتف');
+      setLoginError('يرجى كتابة كود الطالب أو رقم الهاتف في الخانة الأولى.');
+      return;
+    }
+    if (!studentPasswordInput.trim()) {
+      setRequiresPassword(true);
+      setLoginError('🔐 لحماية حسابك: يرجى كتابة رقم الهاتف المسجل (في أول دخول) أو كلمة المرور الخاصة بك في الخانة الثانية.');
       return;
     }
 
     setIsLoggingIn(true);
     setLoginError('');
+    setForgotSupportInfo(null);
 
     const rawInput = studentCodeInput.trim();
+    const rawSecret = studentPasswordInput.trim();
     const normalizedInput = normalizeDigits(rawInput).toLowerCase();
     const inputDigits = cleanPhoneDigits(rawInput);
+    const secretDigits = cleanPhoneDigits(rawSecret);
     const isPhone = inputDigits.length >= 8;
 
     // --- Layer 1: Authenticated Backend Express API ---
@@ -804,7 +964,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           codeOrPhone: rawInput,
-          password: studentPasswordInput.trim()
+          password: rawSecret
         })
       });
       const data = await res.json().catch(() => null);
@@ -825,6 +985,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setCertificates(data.certificates || []);
         setPortalMessages(data.portalMessages || []);
         setLatestSessionSummary(data.latestSessionSummary || null);
+        setLiveLecture(data.liveLecture || null);
 
         if (data.token) {
           sessionStorage.setItem('nagah_student_portal_token', data.token);
@@ -837,9 +998,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setIsOfflineFallbackData(false);
 
         localStorage.setItem('student_session_code', rawInput);
-        localStorage.setItem('student_session_password', studentPasswordInput.trim());
+        localStorage.removeItem('student_session_password');
 
-        if (data.portalMessages && data.portalMessages.length > 0) {
+        if (data.mustChangePassword) {
+          setMustChangePasswordOpen(true);
+        } else if (data.portalMessages && data.portalMessages.length > 0) {
           setActiveMessageModal(data.portalMessages[0]);
         }
 
@@ -850,26 +1013,29 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
       if (data?.requiresPassword) {
         setRequiresPassword(true);
-        setLoginError(data.error || 'هذا الحساب محمي بكلمة مرور. يرجى إدخال كلمة المرور.');
+        setLoginError(data.error || 'هذا الحساب محمي. يرجى إدخال رقم الهاتف (لأول دخول) أو كلمة المرور.');
         setIsLoggingIn(false);
         return;
       }
 
       if (res.status === 404 || res.status === 401 || res.status === 429) {
-        setLoginError(data?.error || 'لم يتم العثور على طالب مسجل بهذا الكود أو رقم الهاتف.');
+        setLoginError(data?.error || 'بيانات الدخول غير متطابقة. يرجى التأكد والمحاولة مجدداً.');
         setIsLoggingIn(false);
         return;
       }
     } catch (apiErr) {
-      console.warn('[Student Portal] Server unreachable, checking local offline cache...', apiErr);
+      console.warn('[Student Portal] Server unreachable, checking device-local offline cache...', apiErr);
     }
 
-    // --- Layer 2: Local Offline-First Cache Fallback (device-local only, zero DB dump) ---
+    // --- Layer 2: Device-local offline fallback ONLY if two-factor matches cached phone+code ---
     const cachedData = resilientOfflineService.getFromCache('student');
-    if (cachedData && cachedData.student) {
+    if (cachedData && cachedData.student && typeof navigator !== 'undefined' && !navigator.onLine) {
       const cCode = normalizeDigits(cachedData.student.code || '').toLowerCase();
       const cPhoneDigits = cleanPhoneDigits(cachedData.student.phone || '');
-      if (cCode === normalizedInput || (isPhone && cPhoneDigits === inputDigits)) {
+      const twoFactorOfflineOk =
+        (cCode === normalizedInput && secretDigits.length >= 8 && cPhoneDigits === secretDigits) ||
+        (isPhone && cPhoneDigits === inputDigits && normalizeDigits(rawSecret).toLowerCase() === cCode);
+      if (twoFactorOfflineOk) {
         setStudent(cachedData.student);
         setTrainer(cachedData.trainer || null);
         setBadges(cachedData.badges || []);
@@ -879,7 +1045,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setCertificates(cachedData.certificates || []);
         setPortalMessages(cachedData.portalMessages || []);
         setLatestSessionSummary(cachedData.latestSessionSummary || null);
-        
+
         setIsOfflineFallbackData(true);
         setIsLoggedIn(true);
         setIsLoggingIn(false);
@@ -887,8 +1053,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       }
     }
 
-    // --- Unregistered Student Authorization Error ---
-    setLoginError('لم يتم العثور على طالب مسجل بهذا الكود أو رقم الهاتف. يرجى مراجعة إدارة المركز للتسجيل والاشتراك.');
+    setLoginError('بيانات الدخول غير صحيحة أو تعذر التحقق مع الخادم. تأكد من الكود ورقم الهاتف أو كلمة المرور.');
     setIsLoggingIn(false);
     return;
   };
@@ -924,9 +1089,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     } catch {}
 
     try {
+      const portalToken =
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token');
       const res = await fetch('/api/student/send-message', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(portalToken ? { Authorization: `Bearer ${portalToken}` } : {})
+        },
         body: JSON.stringify({
           traineeId: student.id,
           message: msg.trim(),
@@ -964,9 +1137,87 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
   };
 
+  const handleChangePortalPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!student) return;
+    setPwdSecurityError('');
+    const newPwd = portalPasswordForm.trim();
+    if (newPwd.length < 4) {
+      setPwdSecurityError('يجب أن تتكون كلمة المرور الجديدة من 4 أحرف أو أرقام على الأقل.');
+      return;
+    }
+    if (newPwd !== confirmPasswordForm.trim()) {
+      setPwdSecurityError('كلمة المرور وتأكيدها غير متطابقين.');
+      return;
+    }
+    if (student.hasPassword && !currentPasswordForm.trim()) {
+      setPwdSecurityError('يرجى إدخال كلمة المرور الحالية أو رمز الأمان المؤقت.');
+      return;
+    }
+
+    setPwdSecuritySaving(true);
+    try {
+      const portalToken =
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token');
+      const res = await fetch('/api/student/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(portalToken ? { Authorization: `Bearer ${portalToken}` } : {})
+        },
+        body: JSON.stringify({
+          traineeId: student.id,
+          currentPassword: currentPasswordForm.trim() || student.phone || '',
+          newPassword: newPwd
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const updatedStudent = {
+          ...student,
+          ...(data.student || {}),
+          hasPassword: true,
+          mustChangePassword: false
+        };
+        setStudent(updatedStudent);
+        setCurrentPasswordForm('');
+        setPortalPasswordForm('');
+        setConfirmPasswordForm('');
+        setPwdWhatsappNotifyUrl(data.whatsappNotifyUrl || '');
+        setMustChangePasswordOpen(false);
+        showPortalToast(data.message || '🔐 تم تأمين حسابك وإرسال إشعار الأمان لولي الأمر والإدارة!', 'success');
+      } else {
+        setPwdSecurityError(data.error || 'تعذر تحديث كلمة المرور');
+      }
+    } catch {
+      setPwdSecurityError('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setPwdSecuritySaving(false);
+    }
+  };
+
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!student) return;
+
+    const newPwd = portalPasswordForm.trim();
+    if (newPwd) {
+      if (newPwd.length < 4) {
+        showPortalToast('يجب أن تتكون كلمة المرور الجديدة من 4 أحرف أو أرقام على الأقل.', 'warning');
+        return;
+      }
+      if (newPwd !== confirmPasswordForm.trim()) {
+        showPortalToast('كلمة المرور وتأكيدها غير متطابقين.', 'warning');
+        return;
+      }
+      if (student.hasPassword && !currentPasswordForm.trim()) {
+        showPortalToast('يرجى كتابة كلمة المرور الحالية قبل تعيين كلمة مرور جديدة.', 'warning');
+        return;
+      }
+    }
 
     setSaveProfileLoading(true);
     try {
@@ -983,7 +1234,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         },
         body: JSON.stringify({
           traineeId: student.id,
-          portalPassword: portalPasswordForm,
+          currentPassword: currentPasswordForm.trim() || undefined,
+          portalPassword: newPwd || undefined,
           socialLinks: {
             facebook: facebookUrl,
             twitter: twitterUrl,
@@ -996,11 +1248,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setStudent(data.student);
+        setStudent(prev => (prev ? { ...prev, ...(data.student || {}) } : data.student));
+        setCurrentPasswordForm('');
+        setPortalPasswordForm('');
+        setConfirmPasswordForm('');
+        if (data.whatsappNotifyUrl) {
+          setPwdWhatsappNotifyUrl(data.whatsappNotifyUrl);
+        }
         setIsProfileSettingsOpen(false);
-        showPortalToast('🎉 تم تحديث بيانات الحساب الشخصي وتأمين البوابة بنجاح!', 'success');
+        showPortalToast(data.alertNotice || '🎉 تم تحديث بيانات الحساب الشخصي وتأمين البوابة بنجاح!', 'success');
       } else {
-        showPortalToast(data.error || 'تعذر حفظ الملف الشخصي، يرجى تسجيل الدخول مجدداً', 'error');
+        showPortalToast(data.error || 'تعذر حفظ الملف الشخصي، يرجى التحقق من كلمة المرور الحالية', 'error');
       }
     } catch (err) {
       console.error("Error updating profile:", err);
@@ -1037,17 +1295,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     setSelectedVideoName(null);
 
     const newPages: { id: string; base64: string; name?: string }[] = [];
+    const totalExpectedCount = selectedPages.length + fileList.length;
+    const targetMaxDim = totalExpectedCount >= 4 ? 960 : 1200;
+    const targetQuality = totalExpectedCount >= 4 ? 0.66 : 0.8;
 
     for (let i = 0; i < fileList.length; i++) {
       const file = fileList[i];
       const base64 = await new Promise<string>((resolve) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
         reader.readAsDataURL(file);
       });
+      if (!base64) continue;
 
       try {
-        const compressed = await compressImage(base64, 1200, 1200, 0.82);
+        const compressed = await compressImage(base64, targetMaxDim, targetMaxDim, targetQuality);
         newPages.push({ id: `page-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 4)}`, base64: compressed, name: file.name });
       } catch {
         newPages.push({ id: `page-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 4)}`, base64, name: file.name });
@@ -1135,8 +1398,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     if (!student) return;
 
     const taskTitle = customTaskTitle.trim() || selectedTaskTitle;
-    const pagesList = selectedPages.length > 0 
-      ? selectedPages.map(p => p.base64) 
+    let pagesList = selectedPages.length > 0
+      ? selectedPages.map(p => p.base64)
       : (selectedImageBase64 ? [selectedImageBase64] : []);
 
     if (pagesList.length === 0 && !studentNotes.trim()) {
@@ -1149,9 +1412,41 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     setSpeedBadgeWonAlert(false);
 
     try {
+      // Adaptive multi-page payload optimization so even 7-12 pages upload swiftly on slow mobile connections
+      if (pagesList.length > 1) {
+        const totalChars = pagesList.reduce((acc, p) => acc + (p?.length || 0), 0);
+        if (totalChars > 1_200_000 || pagesList.length >= 4) {
+          const perPageDim = pagesList.length >= 6 ? 800 : 960;
+          const perPageQ = pagesList.length >= 6 ? 0.52 : 0.64;
+          pagesList = await Promise.all(
+            pagesList.map(async (pg) => {
+              if (!pg || !pg.startsWith('data:image')) return pg;
+              try {
+                return await compressImage(pg, perPageDim, perPageDim, perPageQ);
+              } catch {
+                return pg;
+              }
+            })
+          );
+        }
+      }
+
+      const portalToken =
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token');
+
+      const controller = new AbortController();
+      const uploadTimeoutId = setTimeout(() => controller.abort(), 90000);
+
       const res = await fetch('/api/student/submit-homework', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(portalToken ? { Authorization: `Bearer ${portalToken}` } : {})
+        },
+        signal: controller.signal,
         body: JSON.stringify({
           traineeId: student.id,
           taskTitle,
@@ -1166,10 +1461,27 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           groupId: student.groupId
         })
       });
+      clearTimeout(uploadTimeoutId);
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'تعذر معالجة الواجب بالذكاء الاصطناعي');
+        if (res.status === 413) {
+          showPortalToast('حجم الصور المرفوعة كبير جداً. يرجى تقليل عدد الصور أو التقاطها بدقة أقل والمحاولة مجدداً.', 'warning');
+          return;
+        }
+        if (res.status >= 400 && res.status < 500) {
+          const serverMsg = data?.error || (res.status === 401 ? 'انتهت جلسة الطالب، يرجى تسجيل الخروج والدخول مجدداً.' : 'تعذر إرسال الواجب، يرجى مراجعة البيانات.');
+          showPortalToast(serverMsg, data?.alreadySubmitted ? 'warning' : 'error');
+          return;
+        }
+        throw new Error(data?.error || `Server error (${res.status})`);
       }
 
       setLastSubmissionResult(data.submission);
@@ -1211,22 +1523,25 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       }, 200);
     } catch (err: any) {
       console.warn('Network issue during submit homework, storing offline action:', err);
-      // Enqueue for later background sync if network is genuinely down
+      // Only enqueue to offline storage if payload fits safely (<1.5MB) and failure was genuinely network/5xx
       try {
-        resilientOfflineService.enqueueAction({
-          url: '/student/submit-homework',
-          method: 'POST',
-          body: {
-            traineeId: student.id,
-            taskTitle,
-            lessonName: selectedLessonName,
-            pagesBase64: pagesList,
-            mediaBase64: pagesList[0] || selectedImageBase64,
-            mediaType: pagesList.length > 1 ? 'multi_image' : mediaType,
-            studentNotes
-          },
-          description: `تسليم واجب (${pagesList.length} ورقة/صفحة): ${taskTitle}`
-        });
+        const approxSize = pagesList.reduce((acc, p) => acc + (p?.length || 0), 0);
+        if (approxSize < 1_500_000) {
+          resilientOfflineService.enqueueAction({
+            url: '/student/submit-homework',
+            method: 'POST',
+            body: {
+              traineeId: student.id,
+              taskTitle,
+              lessonName: selectedLessonName,
+              pagesBase64: pagesList,
+              mediaBase64: pagesList[0] || selectedImageBase64,
+              mediaType: pagesList.length > 1 ? 'multi_image' : mediaType,
+              studentNotes
+            },
+            description: `تسليم واجب (${pagesList.length} ورقة/صفحة): ${taskTitle}`
+          });
+        }
       } catch (qErr) {
         console.warn('Queue enqueue warning:', qErr);
       }
@@ -1301,17 +1616,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                 {/* Student Avatar / Mini Profile */}
                 <div className="hidden md:flex items-center gap-2 bg-white/80 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 px-2.5 py-1 rounded-xl shadow-xs">
-                  {student?.photoUrl ? (
-                    <img
-                      src={student.photoUrl}
-                      alt={student.fullName}
-                      className="w-6 h-6 rounded-full object-cover border border-amber-500/50"
-                    />
-                  ) : (
-                    <div className="w-6 h-6 rounded-full bg-amber-500 text-slate-950 font-bold text-[10px] flex items-center justify-center">
-                      {student?.fullName?.charAt(0) || 'ط'}
-                    </div>
-                  )}
+                  <div className="relative w-6 h-6 rounded-full overflow-hidden bg-amber-500 text-slate-950 font-bold text-[10px] flex items-center justify-center shrink-0 border border-amber-500/50">
+                    <span>{student?.fullName?.charAt(0) || 'ط'}</span>
+                    {student?.photoUrl && (
+                      <img
+                        src={student.photoUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{student?.fullName}</span>
                 </div>
 
@@ -1330,6 +1646,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             {/* Theme Quick Switcher */}
             <ThemeQuickSwitcher />
+
+            {/* User Guide & PDF Booklet */}
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 font-bold text-xs flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="كتيب تعليمات المتدرب PDF"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">التعليمات PDF</span>
+            </button>
 
             {/* Share App Button */}
             <button
@@ -1399,14 +1726,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             />
           </div>
         ) : !isLoggedIn ? (
-          <div className="max-w-md mx-auto my-8 bg-white/80 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 shadow-2xl backdrop-blur-xl space-y-5">
+          <div className="max-w-md mx-auto my-8 bg-white/85 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 shadow-2xl backdrop-blur-xl space-y-5">
             <div className="text-center space-y-2">
               <div className="w-20 h-20 mx-auto rounded-3xl bg-white p-2 border border-amber-500/40 shadow-xl flex items-center justify-center">
                 <img src="/logo.png" alt="مركز النجاح للتدريب والاستشارات" className="w-full h-full object-contain" />
               </div>
-              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">تسجيل دخول الطالب</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                أدخل كود الطالب الخاص بك أو رقم الهاتف المسجل بالمركز
+              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">تسجيل دخول الطالب المحمي</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                للدخول <strong>أول مرة</strong>: اكتب كود الطالب في الأعلى ورقم الهاتف المسجل في الأسفل، ثم عيّن كلمة مرور خاصة بك.
               </p>
             </div>
 
@@ -1419,10 +1746,27 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
+            {forgotSupportInfo && (
+              <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-xs space-y-2">
+                <p className="font-bold">{forgotSupportInfo.text}</p>
+                {forgotSupportInfo.whatsappUrl && (
+                  <a
+                    href={forgotSupportInfo.whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>مراسلة الإدارة لطلب رمز الأمان 📲</span>
+                  </a>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleStudentLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  كود الطالب / رقم الهاتف
+                  كود الطالب (أو رقم الهاتف) *
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
@@ -1431,7 +1775,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     required
                     value={studentCodeInput}
                     onChange={(e) => setStudentCodeInput(e.target.value)}
-                    placeholder="أدخل كود الطالب أو رقم الهاتف..."
+                    placeholder="اكتب كود الطالب الخاص بك (مثال: A01)..."
                     className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-2xl pr-9 pl-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
                   />
                 </div>
@@ -1439,48 +1783,56 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex justify-between">
-                  <span>كلمة المرور للبوابة</span>
-                  <span className="text-[10px] text-amber-600 dark:text-amber-400 font-normal">
-                    {requiresPassword ? '⚠️ مطلوبة لحسابك المحمي' : 'اختياري - في حال تفعيل الحماية'}
+                  <span>رقم الهاتف المسجل (لأول دخول) أو كلمة المرور *</span>
+                  <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                    🔒 مطلوب للحماية
                   </span>
                 </label>
                 <div className="relative">
-                  <Lock className={`w-4 h-4 absolute right-3 top-3 ${requiresPassword ? 'text-amber-500' : 'text-slate-400'}`} />
+                  <Lock className="w-4 h-4 text-amber-500 absolute right-3 top-3" />
                   <input
-                    type="password"
+                    type={showLoginPassword ? 'text' : 'password'}
                     value={studentPasswordInput}
                     onChange={(e) => setStudentPasswordInput(e.target.value)}
-                    placeholder={requiresPassword ? 'أدخل كلمة المرور الخاصة بك...' : 'اتركها فارغة إذا لم تكن قد حميت حسابك...'}
-                    required={requiresPassword}
-                    className={`w-full bg-white dark:bg-slate-950 border rounded-2xl pr-9 pl-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs ${
-                      requiresPassword ? 'border-amber-500 ring-2 ring-amber-500/10' : 'border-slate-200 dark:border-slate-700'
-                    }`}
+                    placeholder="أدخل رقم الهاتف المسجل بالمركز أو كلمة المرور..."
+                    required
+                    className="w-full bg-white dark:bg-slate-950 border border-amber-500/70 ring-2 ring-amber-500/10 rounded-2xl pr-9 pl-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword(p => !p)}
+                    className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5"
+                    title={showLoginPassword ? 'إخفاء' : 'إظهار'}
+                  >
+                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
-                {requiresPassword && (
-                  <div className="text-left mt-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!studentCodeInput) return showPortalToast('الرجاء كتابة كود الطالب أو رقم الهاتف أولاً.', 'warning');
-                        try {
-                          const res = await fetch('/api/student/forgot-password', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ codeOrPhone: studentCodeInput })
-                          });
-                          const data = await res.json();
-                          showPortalToast(data.message || data.error || 'تمت العملية', data.success ? 'success' : 'info');
-                        } catch (err) {
-                          showPortalToast('تعذر طلب كلمة المرور', 'error');
-                        }
-                      }}
-                      className="text-[10px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
-                    >
-                      هل نسيت كلمة المرور؟ (استعادة عبر الهاتف)
-                    </button>
-                  </div>
-                )}
+                <div className="text-left mt-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!studentCodeInput.trim()) return showPortalToast('الرجاء كتابة كود الطالب أو رقم الهاتف أولاً.', 'warning');
+                      try {
+                        const res = await fetch('/api/student/forgot-password', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ codeOrPhone: studentCodeInput.trim(), portalType: 'student' })
+                        });
+                        const data = await res.json();
+                        setForgotSupportInfo({
+                          text: data.message || data.error || 'تم تسجيل طلب المساعدة.',
+                          whatsappUrl: data.whatsappSupportUrl
+                        });
+                        showPortalToast('تم إشعار الإدارة بطلب رمز الأمان المؤقت', data.success ? 'success' : 'info');
+                      } catch {
+                        showPortalToast('تعذر طلب رمز الأمان المؤقت', 'error');
+                      }
+                    }}
+                    className="text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400 hover:underline cursor-pointer"
+                  >
+                    نسيت كلمة المرور؟ اطلب رمز أمان مؤقت عبر الإدارة 🔐
+                  </button>
+                </div>
               </div>
 
               <button
@@ -1491,7 +1843,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 {isLoggingIn ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin text-slate-950" />
-                    <span>جاري التحقق من كود الطالب...</span>
+                    <span>جاري التحقق من بيانات الطالب...</span>
                   </>
                 ) : (
                   <>
@@ -1530,8 +1882,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 </a>
               </div>
 
-              <div className="pt-2 text-center text-[10px] text-slate-400">
-                مركز النجاح للتدريب — بوابة التعلم والواجبات المنزلية التفاعلية
+              <div className="pt-2 space-y-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setShowGuideModal(true)}
+                  className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>عرض وتحميل كتيب تعليمات المتدرب PDF</span>
+                </button>
+                <div className="text-[10px] text-slate-400">
+                  مركز النجاح للتدريب — بوابة التعلم والواجبات المنزلية التفاعلية
+                </div>
               </div>
             </div>
           </div>
@@ -1560,17 +1922,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   {/* Avatar & Name */}
                   <div className="flex flex-col md:flex-row items-center md:items-end gap-2.5 sm:gap-4 text-center md:text-right">
                     <div className="relative group shrink-0">
-                      <div className="w-20 h-20 sm:w-28 sm:h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-4 border-white dark:border-slate-900 shadow-2xl bg-white dark:bg-slate-950 relative">
-                        {student?.photoUrl ? (
+                      <div className="w-20 h-20 sm:w-28 sm:h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-4 border-white dark:border-slate-900 shadow-2xl bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-black flex items-center justify-center text-2xl sm:text-4xl relative">
+                        <span>{student?.fullName?.slice(0, 1) || 'ط'}</span>
+                        {student?.photoUrl && (
                           <img
                             src={student.photoUrl}
-                            alt={student.fullName}
-                            className="w-full h-full object-cover"
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="absolute inset-0 w-full h-full object-cover"
                           />
-                        ) : (
-                          <div className="w-full h-full bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-black flex items-center justify-center text-2xl sm:text-4xl">
-                            {student?.fullName?.slice(0, 1) || 'ط'}
-                          </div>
                         )}
                       </div>
                       <button
@@ -1726,6 +2087,140 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             </div>
 
+            {/* Security Prompt Banner when using default first-time phone login */}
+            {student && (student.mustChangePassword || student.hasPassword === false) && (
+              <div className="rounded-3xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-rose-500/10 border-2 border-amber-400/70 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
+                    <ShieldAlert className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                      حسابك يعمل بالدخول المبدئي فقط — قم بتعيين كلمة مرور خاصة بك
+                    </h4>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      لحماية نقاطك وواجباتك وشهاداتك، أنشئ كلمة مرور سرية الآن (سيصل إشعار أمان تلقائي لولي الأمر والإدارة).
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMustChangePasswordOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md cursor-pointer"
+                >
+                  تأمين الحساب الآن 🔐
+                </button>
+              </div>
+            )}
+
+            {/* Post-password change WhatsApp alert option for Parent */}
+            {pwdWhatsappNotifyUrl && (
+              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                  ✅ تم تأمين كلمة المرور الجديدة وتسجيل تنبيه الأمان في سجل ولي الأمر والإدارة.
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={pwdWhatsappNotifyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
+                  >
+                    إبلاغ ولي الأمر عبر واتساب 📲
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPwdWhatsappNotifyUrl('')}
+                    className="text-slate-500 hover:text-slate-700 dark:text-slate-400 px-2 py-1"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* First-Login Account Security Setup Modal */}
+            {mustChangePasswordOpen && student && (
+              <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 z-50">
+                <div className="bg-white dark:bg-slate-900 border-2 border-amber-500/60 rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+                      <Lock className="w-5 h-5" />
+                      <h3 className="font-black text-sm">تعيين كلمة مرور جديدة لحماية حسابك</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMustChangePasswordOpen(false)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    مرحباً <strong>{student.fullName}</strong>! اختر كلمة مرور خاصة بك (غير كود الطالب وغير رقم الهاتف) حتى لا يتمكن أي شخص من دخول حسابك أو التعديل فيه. عند الحفظ سيتم إشعار ولي الأمر وإدارة المركز.
+                  </p>
+                  {pwdSecurityError && (
+                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                      {pwdSecurityError}
+                    </div>
+                  )}
+                  <form onSubmit={handleChangePortalPassword} className="space-y-3 text-xs">
+                    {student.hasPassword && (
+                      <div>
+                        <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الحالية أو رمز الأمان *</label>
+                        <input
+                          type="password"
+                          required
+                          value={currentPasswordForm}
+                          onChange={(e) => setCurrentPasswordForm(e.target.value)}
+                          placeholder="أدخل كلمة المرور الحالية..."
+                          className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
+                      <input
+                        type="password"
+                        required
+                        value={portalPasswordForm}
+                        onChange={(e) => setPortalPasswordForm(e.target.value)}
+                        placeholder="أدخل كلمة المرور السرية الجديدة..."
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تأكيد كلمة المرور الجديدة *</label>
+                      <input
+                        type="password"
+                        required
+                        value={confirmPasswordForm}
+                        onChange={(e) => setConfirmPasswordForm(e.target.value)}
+                        placeholder="أعد كتابة كلمة المرور الجديدة..."
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 pt-2">
+                      <button
+                        type="submit"
+                        disabled={pwdSecuritySaving}
+                        className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg cursor-pointer"
+                      >
+                        {pwdSecuritySaving ? 'جاري التشفير والحفظ...' : 'حفظ كلمة المرور وتأمين الحساب 🔐'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMustChangePasswordOpen(false)}
+                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                      >
+                        لاحقاً
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
             {/* Live Interconnectivity Card: Latest Session Attendance, Local Grade & Encouraging Point Awards */}
             {student?.id && (
               <LatestSessionSummaryCard
@@ -1761,18 +2256,38 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="bg-amber-50/40 dark:bg-slate-950 p-4 rounded-2xl border border-amber-200/80 dark:border-slate-800 space-y-2.5">
                       <span className="text-[11px] font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1">
                         <Lock className="w-3.5 h-3.5" />
-                        تأمين الدخول (كلمة مرور خاصة بك):
+                        تغيير كلمة مرور الدخول (مشفر ومراقب أمنياً):
                       </span>
-                      <p className="text-[10px] text-slate-600 dark:text-slate-400">
-                        إذا قمت بكتابة كلمة مرور هنا، سيطلبها النظام منك في كل مرة تقوم فيها بتسجيل الدخول بدلاً من الدخول المفتوح، وذلك لحماية حسابك ونقاطك وإنجازاتك من الآخرين.
+                      <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {student?.hasPassword
+                          ? 'لتغيير كلمة المرور الحالية، أدخل كلمة المرور الحالية ثم الجديدة. عند التغيير يصل تنبيه أمان تلقائي لولي الأمر وإدارة المركز.'
+                          : 'أنشئ كلمة مرور خاصة بك الآن (غير كود الطالب وغير رقم الهاتف) لتأمين حسابك بالكامل.'}
                       </p>
+                      {student?.hasPassword && (
+                        <input
+                          type="password"
+                          placeholder="كلمة المرور الحالية..."
+                          value={currentPasswordForm}
+                          onChange={(e) => setCurrentPasswordForm(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
+                        />
+                      )}
                       <input
                         type="password"
-                        placeholder="أدخل كلمة مرور قوية لتأمين الحساب..."
+                        placeholder="كلمة المرور الجديدة (اتركها فارغة إذا لم ترد تغييرها)..."
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
                       />
+                      {portalPasswordForm.trim().length > 0 && (
+                        <input
+                          type="password"
+                          placeholder="تأكيد كلمة المرور الجديدة..."
+                          value={confirmPasswordForm}
+                          onChange={(e) => setConfirmPasswordForm(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
+                        />
+                      )}
                     </div>
 
                     {/* Social links */}
@@ -1974,6 +2489,147 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 </div>
               )
             )}
+
+            {/* LIVE CLASSROOM BANNER & STUDENT LEARNING JOURNEY PROGRESS STRIP */}
+            {liveLecture?.isLive && (
+              <div className="bg-slate-900 border border-emerald-500/50 rounded-3xl p-4 sm:p-5 text-white shadow-lg space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-md bg-emerald-500 text-slate-950 font-black text-[10px]">
+                        بث مباشر مفتوح الآن
+                      </span>
+                      <span className="text-xs font-bold text-slate-300">
+                        {liveLecture.trainerName || trainer?.name || 'المدرب'}
+                      </span>
+                    </div>
+                    <h3 className="text-sm sm:text-base font-black text-white">
+                      {liveLecture.title || `محاضرة مباشرة — ${student?.groupName || 'المجموعة'}`}
+                    </h3>
+                    {liveLecture.whiteboardNotes && (
+                      <p className="text-xs text-amber-200 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-1.5">
+                        📌 ملاحظة السبورة: {liveLecture.whiteboardNotes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleRefreshLiveLecture}
+                      disabled={isRefreshingLive}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {isRefreshingLive ? 'جاري التحديث...' : '🔄 تحديث البث'}
+                    </button>
+                    {liveLecture.meetingUrl && (
+                      <a
+                        href={liveLecture.meetingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>دخول قاعة الاجتماع</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Classroom Chat */}
+                <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 space-y-2">
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                    {Array.isArray(liveLecture.chatMessages) && liveLecture.chatMessages.length > 0 ? (
+                      liveLecture.chatMessages.slice(-8).map((msg: any, idx: number) => (
+                        <div key={idx} className="text-xs flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800/80">
+                          <div>
+                            <span className={`font-black ml-1.5 ${msg.isTrainer ? 'text-amber-400' : 'text-emerald-400'}`}>
+                              {msg.sender}:
+                            </span>
+                            <span className="text-slate-200">{msg.text}</span>
+                          </div>
+                          <span className="text-[10px] font-mono tabular-nums text-slate-500 shrink-0">{msg.time}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-[11px] text-slate-400 text-center py-2">لا توجد رسائل في دردشة القاعة بعد.</p>
+                    )}
+                  </div>
+                  <form onSubmit={handleSendStudentLiveChat} className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={liveChatInput}
+                      onChange={(e) => setLiveChatInput(e.target.value)}
+                      placeholder="اكتب سؤالاً أو تعليقاً للمدرب داخل القاعة..."
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSendingLiveChat || !liveChatInput.trim()}
+                      className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                    >
+                      إرسال
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {/* Student Learning Journey Progress Strip */}
+            {student && (() => {
+              const totalLessons = Math.max(studentLessonsList.length || 0, 1);
+              const uniqueCompletedLessons = new Set(
+                (homeworks || [])
+                  .map((h: any) => String(h.lessonName || h.taskTitle || '').trim())
+                  .filter(Boolean)
+              ).size;
+              const hwCompletionPct = groupTasks.length > 0
+                ? Math.min(100, Math.round((homeworks.length / groupTasks.length) * 100))
+                : homeworks.length > 0 ? 100 : 0;
+              const curriculumPct = Math.min(100, Math.round((uniqueCompletedLessons / totalLessons) * 100));
+              const attPct = (student.totalAttendance || 0) > 0
+                ? Math.min(100, Math.round(((student.attendanceCount || 0) / (student.totalAttendance || 1)) * 100))
+                : 100;
+              return (
+                <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex-1 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <TrendingUp className="w-4 h-4 text-amber-500" />
+                        <span>رحلة التعلم وإنجاز المنهج ({studentCurriculum.gradeNameAr})</span>
+                      </span>
+                      <span className="font-mono tabular-nums font-black text-indigo-600 dark:text-indigo-400">
+                        {curriculumPct}% ({uniqueCompletedLessons}/{totalLessons} درس)
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-indigo-600 to-amber-500 rounded-full transition-all"
+                        style={{ width: `${Math.max(4, curriculumPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 text-[11px] font-bold tabular-nums flex-wrap">
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                      الحضور: {attPct}%
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                      الواجبات المنجزة: {hwCompletionPct}%
+                    </span>
+                    {!liveLecture?.isLive && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshLiveLecture}
+                        disabled={isRefreshingLive}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                      >
+                        {isRefreshingLive ? 'جاري الفحص...' : '🔄 فحص البث المباشر'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Navigation Bar */}
             <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl shadow-xl shadow-indigo-950/5 backdrop-blur-2xl grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 sm:gap-2">
@@ -2282,7 +2938,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-amber-500 dark:text-amber-400" />
                       <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
-                        رفع الواجب أو تصويره للتصحيح بالذكاء الاصطناعي (Gemini 3.7 Flash)
+                        رفع الواجب أو تصويره للتصحيح الذكي بالذكاء الاصطناعي
                       </h3>
                     </div>
                     <span className="text-[11px] bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-xl border border-emerald-500/30">
@@ -2298,7 +2954,36 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       </label>
 
                       {(groupTasks || []).length > 0 && (
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mb-3">
+                        <div className="space-y-3 mb-3">
+                          {(groupTasks || []).some((t: any) => t.isCupCompetition) && (
+                            <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 dark:from-amber-950/40 dark:via-slate-900 dark:to-orange-950/30 border border-amber-300 dark:border-amber-600/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300 text-xs font-black">
+                                  <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                                  <span>بطولة كأس النجاح الجارية بين المجموعات</span>
+                                </div>
+                                <p className="text-[11px] text-slate-700 dark:text-slate-300">
+                                  منافسة مفتوحة لرفع ترتيب مجموعتك! أكمل التحدي قبل انتهاء المهلة المحددة واحصد نقاطاً مضاعفة للمركز الأول.
+                                </p>
+                              </div>
+                              {(() => {
+                                const activeCup = (groupTasks || []).find((t: any) => t.isCupCompetition);
+                                if (!activeCup) return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveKahootGameTask(activeCup)}
+                                    className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+                                  >
+                                    <Play className="w-3.5 h-3.5 fill-current" />
+                                    <span>ابدأ جولة الكأس الآن</span>
+                                  </button>
+                                );
+                              })()}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                           {(groupTasks || []).map((t, idx) => {
                             const isQuiz = !!(t.quizGame || t.assignmentType === 'interactive_quiz');
                             const isSelected = selectedTaskTitle === t.title && !customTaskTitle;
@@ -2314,14 +2999,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                 <div>
                                   <div className="flex items-center justify-between gap-1 mb-1">
                                     <p className="text-xs font-bold truncate">{t.title}</p>
-                                    {isQuiz && (
-                                      <span className="text-[9px] bg-purple-500/20 text-purple-700 dark:text-purple-300 font-black px-1.5 py-0.5 rounded-md border border-purple-500/30 shrink-0">
-                                        ⚡ كاهوت
+                                    {(t.isCupCompetition || isQuiz) && (
+                                      <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0 tabular-nums">
+                                        {t.isCupCompetition ? '🏆 كأس النجاح' : '⚡ تحدي'}
                                       </span>
                                     )}
                                   </div>
-                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                                    حد أقصى للنقاط: +{t.maxPoints}
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block tabular-nums">
+                                    الدرجة: {t.maxPoints} · التسليم حتى {t.dueDate ? new Date(t.dueDate).toLocaleDateString('ar-EG') : 'الموعد المحدد'}
                                   </span>
                                 </div>
 
@@ -2333,7 +3018,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                       className="w-full py-1.5 px-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:opacity-95 text-white text-[11px] font-black rounded-xl flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                                     >
                                       <Play className="w-3 h-3 fill-white" />
-                                      <span>بدء التحدي التفاعلي 🎮</span>
+                                      <span>بدء التحدي التفاعلي</span>
                                     </button>
                                   ) : (
                                     <button
@@ -2351,8 +3036,90 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               </div>
                             );
                           })}
+                          </div>
                         </div>
                       )}
+
+                      {/* Printable Standardized Paper Exams & A4 Revision Booklets */}
+                      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2.5 mb-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                              <span>نماذج الامتحانات الورقية ومذكرات المراجعة (A4 للطباعة والحل)</span>
+                            </h4>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              اطبع النموذج على ورق أو اقرأه على الجهاز، ثم صوّر حلك وارفعه هنا للتصحيح الفوري.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              printStandardizedPaperExam(
+                                buildFourSectionPresetData('model1', '16q_15m', {
+                                  studentName: student?.fullName,
+                                  includeAnswerKey: false
+                                })
+                              );
+                            }}
+                            className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>نموذج امتحان 1 — Grade 4 (16 سؤال · 30 درجة)</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              printStandardizedPaperExam(
+                                buildFourSectionPresetData('model2', '15q_10m', {
+                                  studentName: student?.fullName,
+                                  includeAnswerKey: false
+                                })
+                              );
+                            }}
+                            className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-amber-600" />
+                            <span>نموذج امتحان 2 — Grade 4 (15 سؤال · 10 دقائق)</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const gradeText = `${student?.grade || ''} ${student?.courseName || ''} ${student?.groupName || ''}`;
+                              const packId = /prep|إعدادي|اعدادي/i.test(gradeText) ? 'prep1_full' : 'grade4_full';
+                              printHtmlAsA4Iframe(
+                                buildRevisionBookletHtml({
+                                  packId,
+                                  includeAnswerKey: true,
+                                  authorName: trainer?.name || 'د. محمد رمضان'
+                                }),
+                                'مذكرة المراجعة النهائية'
+                              );
+                            }}
+                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span>طباعة مذكرة المراجعة المصورة + الإجابات</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTaskTitle('نموذج امتحان 4 أقسام (حل ورقي مصور)');
+                              setCustomTaskTitle('نموذج امتحان 4 أقسام (حل ورقي مصور)');
+                              showPortalToast('تم تحديد عنوان نموذج الامتحان الورقي — قم برفع صورة حلك بالأسفل', 'info');
+                            }}
+                            className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/50 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>رفع صورة حل النموذج للتصحيح</span>
+                          </button>
+                        </div>
+                      </div>
 
                       <div className="relative">
                         <input
@@ -2414,6 +3181,44 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           </div>
                         </div>
 
+                        {/* Official MOE Textbook PDF Card (when registered for student's grade, e.g. 2nd Year Baccalaureate Languages) */}
+                        {studentCurriculum.officialBookUrl && (
+                          <div className="p-3 rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50 to-emerald-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-emerald-950/40 border border-indigo-200 dark:border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                <BookOpen className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-black text-indigo-950 dark:text-indigo-200 truncate">
+                                  {studentCurriculum.officialBookTitle || 'كتاب الوزارة الرسمي المعتمد PDF'}
+                                </p>
+                                <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                                  {studentCurriculum.officialBookTitleEn || 'Official MOE Textbook 2026/2027'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={studentCurriculum.officialBookUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold flex items-center gap-1 shadow-xs"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>تصفح الكتاب</span>
+                              </a>
+                              <a
+                                href={studentCurriculum.officialBookUrl}
+                                download="Programming-and-AI-Part1-2nd-Year-Baccalaureate.pdf"
+                                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-[10px] font-bold flex items-center gap-1 shadow-xs"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>تحميل PDF</span>
+                              </a>
+                            </div>
+                          </div>
+                        )}
+
                         {/* Responsive Grid of Grade-Specific Lessons */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-56 overflow-y-auto pr-1">
                           {studentLessonsList.map((ls) => {
@@ -2433,9 +3238,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   <span className="line-clamp-2 leading-relaxed">{ls.label}</span>
                                   {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                                 </div>
-                                <div className="flex items-center justify-between text-[9px] opacity-80 border-t border-current/15 pt-1">
-                                  <span>{ls.unitTitle}</span>
-                                  <span className="font-mono">T{ls.term} • L{ls.lessonNumber}</span>
+                                <div className="flex items-center justify-between gap-1 text-[9px] opacity-80 border-t border-current/15 pt-1">
+                                  <span className="truncate">{ls.unitTitle}</span>
+                                  <span className="font-mono shrink-0">T{ls.term} • L{ls.lessonNumber}{ls.pages ? ` (${ls.pages})` : ''}</span>
                                 </div>
                               </button>
                             );
@@ -3514,27 +4319,57 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                 <form onSubmit={handleUpdateProfile} className="space-y-6">
                   {/* Account Password Section */}
-                  <div className="space-y-4 p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800/80">
+                  <div className="space-y-3 p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800/80">
                     <h4 className="text-xs font-black text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                       <Lock className="w-4 h-4 text-amber-500" />
                       <span>تأمين البوابة الإلكترونية وحماية حساب الطالب</span>
                     </h4>
                     <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                      افتراضياً، يمكنك تسجيل الدخول إلى بوابتك بكود الطالب أو رقم هاتفك. لتجنب دخول أي شخص آخر على ملفك ومتابعتك، ننصحك بتعيين كلمة مرور مخصصة هنا. بعد تفعيلها، سيطلب منك النظام كتابتها في كل مرة تسجل فيها الدخول.
+                      بوابة الطالب محمية دائماً بالتحقق الثنائي. يمكنك هنا تغيير كلمة المرور الخاصة بك (يتم تشفيرها فوراً وإرسال إشعار أمان تلقائي لولي الأمر والإدارة).
                     </p>
+
+                    {student?.hasPassword && (
+                      <div>
+                        <label className="block text-[11px] text-slate-700 dark:text-slate-300 font-bold mb-1.5">
+                          كلمة المرور الحالية:
+                        </label>
+                        <input
+                          type="password"
+                          value={currentPasswordForm}
+                          onChange={(e) => setCurrentPasswordForm(e.target.value)}
+                          placeholder="أدخل كلمة المرور الحالية قبل تغييرها..."
+                          className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-transparent shadow-xs"
+                        />
+                      </div>
+                    )}
 
                     <div>
                       <label className="block text-[11px] text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                        كلمة المرور الخاصة بك للبوابة الإلكترونية (أو اتركها فارغة للدخول المباشر):
+                        كلمة المرور الجديدة (اتركها فارغة إذا كنت تحدث روابط التواصل فقط):
                       </label>
                       <input
                         type="password"
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
-                        placeholder="اكتب كلمة مرور قوية وسهلة التذكر"
+                        placeholder="اكتب كلمة مرور قوية (4 أحرف أو أرقام على الأقل)"
                         className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-transparent shadow-xs"
                       />
                     </div>
+
+                    {portalPasswordForm.trim().length > 0 && (
+                      <div>
+                        <label className="block text-[11px] text-slate-700 dark:text-slate-300 font-bold mb-1.5">
+                          تأكيد كلمة المرور الجديدة:
+                        </label>
+                        <input
+                          type="password"
+                          value={confirmPasswordForm}
+                          onChange={(e) => setConfirmPasswordForm(e.target.value)}
+                          placeholder="أعد كتابة كلمة المرور الجديدة للتأكيد"
+                          className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-transparent shadow-xs"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Connected Social Profiles */}
@@ -3731,63 +4566,79 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           if (!student) return;
           let optimizedPhoto = finalPhoto;
           try {
-            optimizedPhoto = await compressImage(finalPhoto, 400, 400, 0.7);
+            optimizedPhoto = await compressImage(finalPhoto, 320, 320, 0.68);
           } catch (e) {
             console.warn('Photo compression fallback:', e);
           }
 
-          // 1. Update React state immediately
-          setStudent((prev: any) => prev ? ({ ...prev, photoUrl: optimizedPhoto }) : null);
+          const applyAndBroadcast = (resolvedUrl: string) => {
+            setStudent((prev: any) => prev ? ({ ...prev, photoUrl: resolvedUrl, photo: resolvedUrl }) : null);
+            try {
+              localStorage.setItem('student_session_photo_' + student.id, resolvedUrl);
+              if (student.code) localStorage.setItem('student_session_photo_' + student.code, resolvedUrl);
+              if ((student as any).studentCode) localStorage.setItem('student_session_photo_' + (student as any).studentCode, resolvedUrl);
+            } catch {}
 
-          // 2. Persist in local storage keys
-          localStorage.setItem('student_session_photo_' + student.id, optimizedPhoto);
-          if (student.code) {
-            localStorage.setItem('student_session_photo_' + student.code, optimizedPhoto);
-          }
-
-          // Broadcast photo update to all components and tabs
-          try {
-            window.dispatchEvent(new CustomEvent('nagah_photo_updated', {
-              detail: { traineeId: student.id, code: student.code, photoUrl: optimizedPhoto }
-            }));
-          } catch {}
-
-          // 3. Update active session & offline resilience cache
-          try {
-            const activeStr = localStorage.getItem('nagah_student_active_session');
-            if (activeStr) {
-              const parsed = JSON.parse(activeStr);
-              if (parsed && parsed.student) {
-                parsed.student.photoUrl = optimizedPhoto;
-                localStorage.setItem('nagah_student_active_session', JSON.stringify(parsed));
-                resilientOfflineService.saveToCache('student', parsed);
+            try {
+              const activeStr = localStorage.getItem('nagah_student_active_session');
+              if (activeStr) {
+                const parsed = JSON.parse(activeStr);
+                if (parsed && parsed.student) {
+                  parsed.student.photoUrl = resolvedUrl;
+                  localStorage.setItem('nagah_student_active_session', JSON.stringify(parsed));
+                  resilientOfflineService.saveToCache('student', parsed);
+                }
               }
-            }
-          } catch (e) {
-            console.warn('Cache photo save error:', e);
-          }
+            } catch {}
 
-          // 4. Update Cloud Firestore
-          try {
-            
-          } catch (e) {}
+            try {
+              window.dispatchEvent(new CustomEvent('nagah_photo_updated', {
+                detail: { traineeId: student.id, code: student.code, photoUrl: resolvedUrl }
+              }));
+              window.dispatchEvent(new CustomEvent('nagah_trainee_mutated', {
+                detail: { traineeId: student.id, updates: { photoUrl: resolvedUrl } }
+              }));
+              if (typeof BroadcastChannel !== 'undefined') {
+                const ch = new BroadcastChannel('nagah_sync');
+                ch.postMessage({ type: 'photo_updated', traineeId: student.id, code: student.code, photoUrl: resolvedUrl });
+                ch.close();
+              }
+            } catch {}
+          };
 
-          // 5. Update Backend Express API & Firestore
+          // Instant optimistic UI update
+          applyAndBroadcast(optimizedPhoto);
+
+          // Persist to Backend Express API + Cloud Media Firestore Sync & reconcile canonical server URL
           try {
-            await api.updateStudentPhoto({
+            const resp: any = await api.updateStudentPhoto({
               traineeId: student.id || student.code,
               photoUrl: optimizedPhoto
             });
+            if (resp?.photoUrl && resp.photoUrl !== optimizedPhoto) {
+              applyAndBroadcast(resp.photoUrl);
+            }
           } catch (err) {
             console.warn('Backend photo save warning:', err);
-            // Fallback direct request
             try {
-              await fetch('/api/student/update-photo', {
+              const portalToken =
+                sessionStorage.getItem('nagah_student_portal_token') ||
+                localStorage.getItem('nagah_student_portal_token') ||
+                sessionStorage.getItem('success_v7_token') ||
+                localStorage.getItem('success_v7_token');
+              const fallbackRes = await fetch('/api/student/update-photo', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(portalToken ? { Authorization: `Bearer ${portalToken}` } : {})
+                },
                 body: JSON.stringify({ traineeId: student.id || student.code, photoUrl: optimizedPhoto })
               });
-            } catch (e) {}
+              const fallbackJson = await fallbackRes.json().catch(() => null);
+              if (fallbackJson?.photoUrl && fallbackJson.photoUrl !== optimizedPhoto) {
+                applyAndBroadcast(fallbackJson.photoUrl);
+              }
+            } catch {}
           }
         }}
       />
@@ -3853,13 +4704,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             quizGame: activeKahootGameTask.quizGame
           } as any}
           currentStudentId={student?.id}
+          currentStudentName={student?.fullName}
           onClose={() => setActiveKahootGameTask(null)}
           onCompleted={(newSub) => {
             if (newSub) {
               setHomeworks(prev => [newSub, ...prev]);
             }
           }}
-          onShowToast={(msg) => alert(msg)}
+          onShowToast={(msg) => showPortalToast(msg, 'success')}
         />
       )}
 
@@ -4005,6 +4857,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           />
         </div>
       )}
+
+      <PlatformGuideModal
+        isOpen={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+        initialRole="student"
+        allowedRoles={['student', 'parent']}
+      />
 
     </div>
   );

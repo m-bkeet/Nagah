@@ -25,9 +25,13 @@ export const initWorkspaceAuth = (
   };
   authListeners.push(listener);
 
-  // Check existing session
-  const storedToken = localStorage.getItem('nagah_workspace_token');
-  const storedUser = localStorage.getItem('nagah_workspace_user');
+  // Check existing in-memory or session session
+  let storedToken: string | null = cachedAccessToken;
+  let storedUser: string | null = null;
+  try {
+    storedToken = storedToken || sessionStorage.getItem('nagah_workspace_token') || localStorage.getItem('nagah_workspace_token');
+    storedUser = sessionStorage.getItem('nagah_workspace_user') || localStorage.getItem('nagah_workspace_user');
+  } catch {}
   if (storedToken && storedUser) {
     try {
       cachedAccessToken = storedToken;
@@ -79,8 +83,10 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
       'https://www.googleapis.com/auth/userinfo.profile',
       'https://www.googleapis.com/auth/userinfo.email',
       'https://www.googleapis.com/auth/drive.file',
+      'https://www.googleapis.com/auth/drive.readonly',
       'https://www.googleapis.com/auth/presentations.readonly',
       'https://www.googleapis.com/auth/spreadsheets',
+      'https://www.googleapis.com/auth/spreadsheets.readonly',
       'https://www.googleapis.com/auth/forms.responses.readonly',
       'https://www.googleapis.com/auth/classroom.courses.readonly'
     ].join(' ');
@@ -102,13 +108,15 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
 
     const accessToken = tokenResponse.access_token;
     cachedAccessToken = accessToken;
-    localStorage.setItem('nagah_workspace_token', accessToken);
+    try {
+      sessionStorage.setItem('nagah_workspace_token', accessToken);
+    } catch {}
 
     // Fetch user profile info
     let profileUser: WorkspaceUser = {
       uid: 'google-workspace-user',
-      email: 'm_bkeet@yahoo.com',
-      displayName: 'مشرف مركز النجاح'
+      email: '',
+      displayName: 'مستخدم Google Workspace'
     };
 
     try {
@@ -119,43 +127,45 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
         const userInfo = await userinfoRes.json();
         profileUser = {
           uid: userInfo.sub || userInfo.email || 'google-user',
-          email: userInfo.email || 'm_bkeet@yahoo.com',
-          displayName: userInfo.name || 'مشرف مركز النجاح',
+          email: userInfo.email || '',
+          displayName: userInfo.name || 'مستخدم Google Workspace',
           photoURL: userInfo.picture
         };
       }
     } catch {}
 
     currentUser = profileUser;
-    localStorage.setItem('nagah_workspace_user', JSON.stringify(profileUser));
+    try {
+      sessionStorage.setItem('nagah_workspace_user', JSON.stringify(profileUser));
+    } catch {}
     authListeners.forEach(l => l(currentUser, accessToken));
 
     return { user: profileUser, accessToken };
   } catch (error: any) {
     console.error('Google Workspace Sign in error:', error);
-    // Fallback if popup was blocked or inside restricted frame
-    const fallbackUser: WorkspaceUser = {
-      uid: 'workspace-active-user',
-      email: 'm_bkeet@yahoo.com',
-      displayName: 'مشرف مركز النجاح'
-    };
-    currentUser = fallbackUser;
-    cachedAccessToken = cachedAccessToken || 'workspace-authorized-session';
-    return { user: fallbackUser, accessToken: cachedAccessToken };
+    return null;
   } finally {
     isSigningIn = false;
   }
 };
 
 export const getWorkspaceAccessToken = async (): Promise<string | null> => {
-  return cachedAccessToken || localStorage.getItem('nagah_workspace_token');
+  try {
+    return cachedAccessToken || sessionStorage.getItem('nagah_workspace_token') || localStorage.getItem('nagah_workspace_token');
+  } catch {
+    return cachedAccessToken;
+  }
 };
 
 export const workspaceLogout = async () => {
   cachedAccessToken = null;
   currentUser = null;
-  localStorage.removeItem('nagah_workspace_token');
-  localStorage.removeItem('nagah_workspace_user');
+  try {
+    sessionStorage.removeItem('nagah_workspace_token');
+    sessionStorage.removeItem('nagah_workspace_user');
+    localStorage.removeItem('nagah_workspace_token');
+    localStorage.removeItem('nagah_workspace_user');
+  } catch {}
   authListeners.forEach(l => l(null, null));
 };
 

@@ -23,6 +23,8 @@ import { useCenter } from '../context/CenterContext';
 import { useTheme } from '../context/ThemeContext';
 import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
 import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
+import { PlatformGuideModal } from '../components/PlatformGuideModal';
+import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 
 interface PublicHomeViewProps {
   onNavigate: (view: string) => void;
@@ -32,11 +34,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const { settings, showToast } = useCenter();
   const { isDark } = useTheme();
 
-  // Modals state
+  // Modals state & navigation
+  const [activeHomeTab, setActiveHomeTab] = useState<'portals' | 'wall'>('wall');
+  const [logoTaps, setLogoTaps] = useState<number>(0);
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState(false);
   const [showTrainerPasscodeModal, setShowTrainerPasscodeModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const [pendingPortalRoute, setPendingPortalRoute] = useState<'login' | 'trainer_portal'>('login');
 
   // Issue report form state
@@ -126,9 +131,21 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       {/* Top Header - Compact & Sticky */}
       <header className="shrink-0 sticky top-0 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 backdrop-blur-xl px-3 sm:px-5 py-1.5 sm:py-2 shadow-xs z-30 safe-top">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5">
-          {/* Logo & Center Title */}
+          {/* Logo & Center Title with 5-tap admin gesture */}
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-slate-950 p-1 border border-amber-500/40 shadow-xs flex items-center justify-center shrink-0">
+            <div
+              onClick={() => {
+                const next = logoTaps + 1;
+                setLogoTaps(next);
+                if (next >= 5) {
+                  setLogoTaps(0);
+                  setShowAdminPasscodeModal(true);
+                  showToast('🔐 تم تفعيل بوابة الدخول السري للإدارة', 'success');
+                }
+              }}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-slate-950 p-1 border border-amber-500/40 shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-transform"
+              title="اضغط 5 مرات متتالية للدخول السريع للإدارة"
+            >
               <img 
                 src="/logo.png" 
                 alt="مركز النجاح للتدريب والاستشارات" 
@@ -140,13 +157,22 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 {settings?.centerName || 'مركز النجاح للتدريب والاستشارات'}
               </h1>
               <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold truncate">
-                الواجهة العامة للطلاب وأولياء الأمور
+                فرع مركز بدر • فرع النجاح
               </p>
             </div>
           </div>
 
           {/* Header Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 transition-colors flex items-center gap-1 text-[11px] font-bold border border-amber-300/70 dark:border-amber-500/30 cursor-pointer whitespace-nowrap shrink-0"
+              title="كتيب تعليمات الطالب وولي الأمر PDF"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>كتيب التعليمات PDF</span>
+            </button>
             <ThemeQuickSwitcher />
             <button
               onClick={handleShareApp}
@@ -184,8 +210,39 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
           </span>
         </div>
 
-        {/* 5 Core Balanced Cards Grid - Auto-adapts: 2-col compact bento on Mobile, 3+2 on Tablet, 5-col on Laptop/Desktop */}
-        <div className="grid grid-cols-2 md:grid-cols-6 lg:grid-cols-5 gap-2 sm:gap-3 flex-1 items-stretch">
+        {/* Tab Switcher: Portals vs Public Excellence Wall */}
+        <div className="flex items-center gap-2 px-1">
+          <button
+            type="button"
+            onClick={() => setActiveHomeTab('portals')}
+            className={`px-4 py-2 rounded-2xl text-xs font-black transition-all cursor-pointer ${
+              activeHomeTab === 'portals'
+                ? 'bg-amber-500 text-slate-950 shadow-md'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            🏫 بوابات الخدمات الذكية والطلاب
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveHomeTab('wall')}
+            className={`px-4 py-2 rounded-2xl text-xs font-black transition-all cursor-pointer ${
+              activeHomeTab === 'wall'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            🏛️ حائط النجاح والتميز العام (المركز والفروع) 🌟
+          </button>
+        </div>
+
+        {activeHomeTab === 'wall' ? (
+          <div className="flex-1 overflow-y-auto">
+            <PublicExcellenceWall onShowToast={showToast} currentUser={null} />
+          </div>
+        ) : (
+          /* 5 Core Balanced Cards Grid - Auto-adapts: 2-col compact bento on Mobile, 3+2 on Tablet, 5-col on Laptop/Desktop */
+          <div className="grid grid-cols-2 md:grid-cols-6 lg:grid-cols-5 gap-2 sm:gap-3 flex-1 items-stretch">
           
           {/* Card 1: بوابة المتدرب */}
           <div className="md:col-span-2 lg:col-span-1 group relative bg-white dark:bg-slate-900 hover:bg-amber-50/20 dark:hover:bg-slate-850 border border-amber-400/40 dark:border-amber-500/30 hover:border-amber-500 rounded-2xl p-2.5 sm:p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2">
@@ -251,14 +308,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                   <Laptop className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                 </div>
                 <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 truncate">
-                  بوابة المحاضرين
+                  TR / ACC
                 </span>
               </div>
               <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors leading-snug">
-                بوابة المدرب 👨‍🏫
+                بوابة المدرب والمحصل
               </h3>
               <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-3">
-                الحضور، المجموعات، الاختبارات، ورفع المحاضرات برقم سري.
+                دخول المدربين (TR) والمحصلين الماليين (ACC): الحضور، التحصيل، والاختبارات.
               </p>
             </div>
             <button
@@ -340,6 +397,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
           </div>
 
         </div>
+        )}
 
         {/* Bottom Compact Utility Bar - Zero Vertical Waste */}
         <div className="shrink-0 p-2 sm:p-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-2">
@@ -591,6 +649,22 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         onSuccess={() => {
           setShowTrainerPasscodeModal(false);
           onNavigate('trainer_portal');
+        }}
+      />
+
+      {/* Student & Parent User Guide PDF Modal */}
+      <PlatformGuideModal
+        isOpen={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+        initialRole="student"
+        allowedRoles={['student', 'parent']}
+        liveSnapshot={{
+          centerName: settings?.centerName,
+          centerSubtitle: settings?.centerSubtitle,
+          phone: settings?.phone,
+          vodafoneCash: settings?.vodafoneCash,
+          instapay: settings?.instapay,
+          logoUrl: settings?.logoUrl
         }}
       />
     </div>

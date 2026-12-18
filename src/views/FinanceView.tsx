@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { buildGroupSessionCountsByTrainer, computePaymentTrainerAllocation } from '../utils/trainerSplitUtils';
 import {
   Wallet,
   Receipt,
@@ -49,7 +50,14 @@ import { ExpensesView } from './ExpensesView';
 import { GroupCashCollectionCockpit } from '../components/GroupCashCollectionCockpit';
 import { ClosingAccountReportModal } from '../components/ClosingAccountReportModal';
 import { TrainerPayoutModal } from '../components/TrainerPayoutModal';
-import { getTraineeStartMonthKey } from '../utils/paymentUtils';
+import {
+  getTraineeStartMonthKey,
+  getActiveBillingMonthKey,
+  getActiveBillingMonthLabel,
+  getTraineeMonthlyLedger,
+  extractAllYearMonthKeys,
+  parseYearMonthKey
+} from '../utils/paymentUtils';
 
 interface FinanceViewProps {
   initialTab?: 'financialLedger' | 'groupCollection' | 'payments' | 'expenses' | 'pendingProofs' | 'settlements' | 'trainerShares' | 'gradesBreakdown' | 'exemptions' | 'courseClosing' | 'ownerWithdrawals';
@@ -93,6 +101,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const [isUpdatingTrainerPct, setIsUpdatingTrainerPct] = useState(false);
   const [pendingProofs, setPendingProofs] = useState<Payment[]>([]);
   const [settlements, setSettlements] = useState<TrainerSettlement[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
   const [ownerWithdrawals, setOwnerWithdrawals] = useState<any[]>([]);
   const [isOwnerWithdrawalModalOpen, setIsOwnerWithdrawalModalOpen] = useState(false);
   const [ownerWithdrawForm, setOwnerWithdrawForm] = useState({
@@ -314,14 +323,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         withParam.branchId = selectedFinanceBranchId;
       }
 
-      const [sumRes, payRes, pendingRes, setRes, allPayRes, ownerWithRes, expRes] = await Promise.all([
+      const [sumRes, payRes, pendingRes, setRes, allPayRes, ownerWithRes, expRes, attRes] = await Promise.all([
         api.getFinanceSummary(sumParam),
         api.getPayments(branchParam),
         api.getPendingPaymentProofs(),
         api.getTrainerSettlements({ fresh: 'true' }),
         api.getPayments({ fresh: 'true' }),
         api.getOwnerWithdrawals(withParam).catch(() => []),
-        api.getExpenses({ fresh: 'true' }).catch(() => [])
+        api.getExpenses({ fresh: 'true' }).catch(() => []),
+        api.getAttendance().catch(() => [])
       ]);
       setSummary(sumRes);
       setPayments(payRes || []);
@@ -330,6 +340,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       setPendingProofs(pendingRes || []);
       setSettlements(setRes || []);
       setOwnerWithdrawals(Array.isArray(ownerWithRes) ? ownerWithRes : []);
+      setAttendanceRecords(Array.isArray(attRes) ? attRes : []);
     } catch (err: any) {
       showToast(err.message || 'فشل تحميل بيانات الخزينة', 'error');
     } finally {
@@ -843,50 +854,133 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   }, [ctxTrainees, trainees, selectedFinanceBranchId, todayPayments]);
 
   const trainerSharesBreakdown = useMemo(() => {
-    return (trainers || []).map(tr => {
-      const trainerCourses = courses.filter(c => c.trainerId === tr.id || (tr.courses && tr.courses.includes(c.id)));
-      const trainerCourseIds = new Set(trainerCourses.map(c => c.id));
-      const trainerPayments = payments.filter(p => p.trainerId === tr.id || (p.courseId && trainerCourseIds.has(p.courseId)));
-      const totalCollected = trainerPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const groupsList = ctxGroups || [];
+    const traineesList = ctxTrainees || trainees || [];
+    const validPayments = payments.filter((p) => p && p.status !== 'rejected' && p.status !== 'pending');
+    const sessionCountsByGroup = buildGroupSessionCountsByTrainer(attendanceRecords);
 
-      const defaultPct = tr.percentage !== undefined ? tr.percentage : (trainerCourses[0]?.trainerPercentage || trainerCourses[0]?.trainerSharePercentage || 50);
-      const trainerEarned = Math.round((totalCollected * defaultPct) / 100);
-      const centerShare = totalCollected - trainerEarned;
+    const aggByTrainer: Record<
+      string,
+      {
+        totalCollected: number;
+        trainerEarned: number;
+        centerShare: number;
+        paymentsCount: number;
+        weightedPctSum: number;
+      }
+    > = {};
 
-      const trainerSettlements = settlements.filter(s => s.trainerId === tr.id);
-      const totalSettled = trainerSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-      const netDue = Math.max(0, trainerEarned - totalSettled);
+    for (const p of validPayments) {
+      const alloc = computePaymentTrainerAllocation(p, {
+        groups: groupsList,
+        courses,
+        trainers,
+        trainees: traineesList,
+        sessionCountsByGroup
+      });
+      if (alloc.shares.length === 0) continue;
+      const shareCount = alloc.shares.length;
+      alloc.shares.forEach((sh, idx) => {
+        if (!aggByTrainer[sh.trainerId]) {
+          aggByTrainer[sh.trainerId] = {
+            totalCollected: 0,
+            trainerEarned: 0,
+            centerShare: 0,
+            paymentsCount: 0,
+            weightedPctSum: 0
+          };
+        }
+        // Attribute proportional slice of collected total so sum across co-trainers never double-counts
+        const poolTotal = alloc.totalTrainerShare || alloc.shares.reduce((s, x) => s + x.amount, 0);
+        const weight = poolTotal > 0 ? sh.amount / poolTotal : 1 / shareCount;
+        const collectedSlice = Math.round(alloc.paymentAmount * weight);
+        const centerSlice =
+          idx === shareCount - 1
+            ? Math.max(0, alloc.centerShare - Math.round(alloc.centerShare * (1 - weight)))
+            : Math.round(alloc.centerShare * weight);
 
-      return {
-        trainer: tr,
-        courses: trainerCourses,
-        percentage: defaultPct,
-        totalCollected,
-        trainerEarned,
-        centerShare,
-        totalSettled,
-        netDue,
-        paymentsCount: trainerPayments.length
-      };
-    });
-  }, [trainers, courses, payments, settlements]);
+        aggByTrainer[sh.trainerId].totalCollected += collectedSlice;
+        aggByTrainer[sh.trainerId].trainerEarned += sh.amount;
+        aggByTrainer[sh.trainerId].centerShare += centerSlice;
+        aggByTrainer[sh.trainerId].paymentsCount += 1;
+        aggByTrainer[sh.trainerId].weightedPctSum += sh.pct * alloc.paymentAmount;
+      });
+    }
+
+    return (trainers || [])
+      .filter((tr) => tr.portalRole !== 'collector')
+      .map((tr) => {
+        const trainerCourses = courses.filter((c) => c.trainerId === tr.id || (tr.courses && tr.courses.includes(c.id)));
+        const bucket = aggByTrainer[tr.id] || {
+          totalCollected: 0,
+          trainerEarned: 0,
+          centerShare: 0,
+          paymentsCount: 0,
+          weightedPctSum: 0
+        };
+        const totalPaymentBasis = validPayments.reduce((s, p) => {
+          const alloc = computePaymentTrainerAllocation(p, {
+            groups: groupsList,
+            courses,
+            trainers,
+            trainees: traineesList,
+            sessionCountsByGroup
+          });
+          return alloc.shares.some((sh) => sh.trainerId === tr.id) ? s + alloc.paymentAmount : s;
+        }, 0);
+
+        const effectivePct =
+          totalPaymentBasis > 0
+            ? Number((bucket.weightedPctSum / totalPaymentBasis).toFixed(1))
+            : tr.percentage !== undefined
+            ? tr.percentage
+            : trainerCourses[0]?.trainerPercentage || trainerCourses[0]?.trainerSharePercentage || 50;
+
+        const trainerSettlements = settlements.filter((s) => s.trainerId === tr.id);
+        const totalSettled = trainerSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+        const netDue = Math.max(0, bucket.trainerEarned - totalSettled);
+
+        return {
+          trainer: tr,
+          courses: trainerCourses,
+          percentage: effectivePct,
+          totalCollected: bucket.totalCollected,
+          trainerEarned: bucket.trainerEarned,
+          centerShare: bucket.centerShare,
+          totalSettled,
+          netDue,
+          paymentsCount: bucket.paymentsCount
+        };
+      });
+  }, [trainers, courses, ctxGroups, ctxTrainees, trainees, payments, settlements, attendanceRecords]);
 
   const courseGradeBreakdown = useMemo(() => {
-    return courses.map(course => {
-      const courseTrainees = trainees.filter(t => t.courseId === course.id || (t.courseIds && t.courseIds.includes(course.id)));
-      const activeCourseTrainees = courseTrainees.filter(t => 
-        t.status === 'active' && 
-        Boolean(t.groupId) && 
-        t.groupId.trim() !== '' && 
-        t.groupId !== 'unassigned' && 
-        !t.isExempt
+    const groupsList = ctxGroups || [];
+    const activePayments = (allPayments.length > 0 ? allPayments : payments).filter(
+      (p) => p && p.status !== 'rejected' && p.status !== 'pending'
+    );
+    return courses.map((course) => {
+      const courseTrainees = trainees.filter((t) => t.courseId === course.id || (t.courseIds && t.courseIds.includes(course.id)));
+      const activeCourseTrainees = courseTrainees.filter(
+        (t) =>
+          t.status === 'active' &&
+          Boolean(t.groupId) &&
+          t.groupId.trim() !== '' &&
+          t.groupId !== 'unassigned' &&
+          !t.isExempt
       );
-      const coursePayments = payments.filter(p => p.courseId === course.id);
+      const coursePayments = activePayments.filter((p) => p.courseId === course.id);
       const totalCollected = coursePayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-      const expectedRevenue = activeCourseTrainees.reduce((sum, t) => sum + (Number(t.netAmount) || Number(t.feeAmount) || 0), 0);
-      const remainingDebt = activeCourseTrainees.reduce((sum, t) => sum + (Number(t.remainingAmount) || 0), 0);
+      const expectedRevenue = activeCourseTrainees.reduce(
+        (sum, t) => sum + (Number(t.netAmount) || Number(t.feeAmount) || 0),
+        0
+      );
+      const remainingDebt = activeCourseTrainees.reduce(
+        (sum, t) => sum + getTraineeMonthlyLedger(t, { courses, groups: groupsList, payments: activePayments }).totalArrears,
+        0
+      );
       const collectionRate = expectedRevenue > 0 ? Math.round((totalCollected / expectedRevenue) * 100) : 0;
-      
+
       const trainerPct = course.trainerPercentage || course.trainerSharePercentage || 50;
       const trainerAmount = Math.round((totalCollected * trainerPct) / 100);
       const centerAmount = totalCollected - trainerAmount;
@@ -904,30 +998,18 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         centerAmount
       };
     });
-  }, [courses, trainees, payments]);
+  }, [courses, trainees, payments, allPayments, ctxGroups]);
 
   // Comprehensive Monthly, Historical & Ledger Metrics Calculations
   const currentMonthArabicName = useMemo(() => {
-    if (summary?.currentMonthName) return summary.currentMonthName;
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const d = now.getDate();
-    if (y === 2026 && (m === 9 || (m === 10 && d < 25))) return 'أكتوبر 2026';
-    try {
-      return new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric' }).format(now);
-    } catch {
-      return 'أكتوبر 2026';
-    }
+    return summary?.currentMonthName || getActiveBillingMonthLabel();
   }, [summary?.currentMonthName]);
 
   const currentMonthStr = useMemo(() => {
-    if (currentMonthArabicName.includes('أكتوبر')) return '2026-10';
-    if (currentMonthArabicName.includes('سبتمبر')) return '2026-09';
-    return new Date().toISOString().slice(0, 7);
+    return parseYearMonthKey(currentMonthArabicName) || getActiveBillingMonthKey();
   }, [currentMonthArabicName]);
 
-  const activeCyclePrefix = useMemo(() => (currentMonthArabicName || 'أكتوبر').split(' ')[0], [currentMonthArabicName]);
+  const activeCyclePrefix = useMemo(() => (currentMonthArabicName || getActiveBillingMonthLabel()).split(' ')[0], [currentMonthArabicName]);
 
   // Filtered dataset according to selectedFinanceBranchId
   const branchFilteredPayments = useMemo(() => {
@@ -981,64 +1063,48 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     return branchFilteredPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   }, [branchFilteredPayments]);
 
-  // 2. ما تم تحصيله خلال الشهر ده (Collected Current Month - matches active billing cycle e.g. أكتوبر 2026)
+  // 2. ما تم تحصيله خلال الشهر ده (Collected Current Month - matches active billing cycle dynamically)
   const collectedThisMonth = useMemo(() => {
     return branchFilteredPayments
-      .filter(p => {
-        const tm = p.targetMonth || '';
-        const pm = Array.isArray((p as any).paidMonths) ? (p as any).paidMonths : [];
-        if (tm) return tm.includes(activeCyclePrefix) || (activeCyclePrefix === 'أكتوبر' && tm.includes('شهر 10'));
-        if (pm.some((m: string) => m && m.includes(activeCyclePrefix))) return true;
+      .filter((p) => {
+        if (p.status === 'rejected' || p.status === 'pending') return false;
+        const pRef = p.date || p.createdAt;
+        const keys = extractAllYearMonthKeys(
+          [
+            ...(p.targetMonth ? [p.targetMonth] : []),
+            ...(Array.isArray((p as any).paidMonths) ? (p as any).paidMonths : [])
+          ],
+          pRef
+        );
+        if (keys.length > 0) return keys.includes(currentMonthStr);
         return (p.date || '').startsWith(currentMonthStr);
       })
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-  }, [branchFilteredPayments, activeCyclePrefix, currentMonthStr]);
+  }, [branchFilteredPayments, currentMonthStr]);
 
-  // 3. المستحق هذا الشهر (Due Expected Fees this month - only active & group-assigned & course-assigned trainees whose enrollment started on or before this month)
+  // 3. المستحق هذا الشهر (Due Expected Fees this month - active & enrolled on or before active billing month)
   const dueThisMonth = useMemo(() => {
     return branchFilteredTrainees
-      .filter(t => !t.isExempt)
+      .filter((t) => !t.isExempt)
       .reduce((sum, t) => {
         const startKey = getTraineeStartMonthKey(t);
-        if (startKey > '2026-10') return sum;
+        if (startKey > currentMonthStr) return sum;
         return sum + (Number(t.netAmount) || Number(t.feeAmount) || 0);
       }, 0);
-  }, [branchFilteredTrainees]);
+  }, [branchFilteredTrainees, currentMonthStr]);
 
-  // 4. مديونية ومتأخرات هذا الشهر (Debt / Unpaid arrears - taking trainee enrollment date strictly into account)
+  // 4. مديونية ومتأخرات الطلاب التراكمية (Dynamic Multi-Month Debt / Arrears across all months)
   const debtThisMonth = useMemo(() => {
-    const now = new Date();
-    const currentDay = now.getDate();
-
+    const groupsList = ctxGroups || [];
+    const activePayments = branchFilteredPayments.filter((p) => p && p.status !== 'rejected' && p.status !== 'pending');
     return branchFilteredTrainees
-      .filter(t => !t.isExempt)
-      .reduce((sum, t) => {
-        const startKey = getTraineeStartMonthKey(t);
-        const paidMonths = Array.isArray(t.paidMonths) ? t.paidMonths : [];
-        const hasPaidSept = paidMonths.some((m: string) => m && (m.includes('سبتمبر') || m.includes('شهر 9')));
-        const hasPaidOct = paidMonths.some((m: string) => m && (m.includes('أكتوبر') || m.includes('شهر 10')));
-        const net = Math.max(0, (Number(t.feeAmount) || 200) - (Number(t.discountAmount) || 0));
-        
-        let studentDebt = 0;
-        // 1. September Dues: ONLY IF student enrolled in or before September!
-        if (startKey <= '2026-09') {
-          if (!hasPaidSept) {
-            studentDebt += net;
-          }
-        }
-
-        // 2. October Dues: ONLY IF student enrolled in or before October!
-        if (startKey <= '2026-10') {
-          if (currentDay >= 25 || now.getMonth() >= 9) {
-            if (!hasPaidOct) {
-              studentDebt += net;
-            }
-          }
-        }
-
-        return sum + studentDebt;
-      }, 0);
-  }, [branchFilteredTrainees]);
+      .filter((t) => !t.isExempt)
+      .reduce(
+        (sum, t) =>
+          sum + getTraineeMonthlyLedger(t, { courses, groups: groupsList, payments: activePayments }).totalArrears,
+        0
+      );
+  }, [branchFilteredTrainees, branchFilteredPayments, courses, ctxGroups]);
 
   // 5. المديونية السابقة والمتراكمة (Previous Debts)
   const previousDebts = useMemo(() => {
@@ -1059,14 +1125,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   // المصروفات للشهر الحالي فقط
   const expensesThisMonth = useMemo(() => {
     return branchFilteredExpenses
-      .filter(e => {
+      .filter((e) => {
         const notResetOrTrainer = !String(e.id || '').startsWith('exp-reset-') && e.category !== 'trainers' && !String(e.id || '').startsWith('exp-tr-');
         if (!notResetOrTrainer) return false;
         const em = (e as any).targetMonth || '';
         const notes = e.notes || '';
-        if (em.includes(activeCyclePrefix) || notes.includes(activeCyclePrefix) || (activeCyclePrefix === 'أكتوبر' && (em.includes('شهر 10') || notes.includes('شهر 10')))) {
-          return true;
-        }
+        const keys = extractAllYearMonthKeys([em, notes].filter(Boolean), e.date);
+        if (keys.includes(currentMonthStr)) return true;
+        if (em.includes(activeCyclePrefix) || notes.includes(activeCyclePrefix)) return true;
         return (e.date || '').startsWith(currentMonthStr);
       })
       .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
@@ -1080,12 +1146,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   // مسحوبات المدربين للشهر الحالي فقط
   const settlementsThisMonth = useMemo(() => {
     return branchFilteredSettlements
-      .filter(s => {
+      .filter((s) => {
         const sm = (s as any).targetMonth || '';
         const notes = s.notes || '';
-        if (sm.includes(activeCyclePrefix) || notes.includes(activeCyclePrefix) || (activeCyclePrefix === 'أكتوبر' && (sm.includes('شهر 10') || notes.includes('شهر 10')))) {
-          return true;
-        }
+        const keys = extractAllYearMonthKeys([sm, notes].filter(Boolean), s.date);
+        if (keys.includes(currentMonthStr)) return true;
+        if (sm.includes(activeCyclePrefix) || notes.includes(activeCyclePrefix)) return true;
         return (s.date || '').startsWith(currentMonthStr);
       })
       .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
@@ -1098,12 +1164,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   // مسحوبات المالك للشهر الحالي فقط
   const ownerWithdrawalsThisMonth = useMemo(() => {
     return branchFilteredWithdrawals
-      .filter(w => {
+      .filter((w) => {
         const wm = (w as any).targetMonth || '';
         const notes = w.notes || '';
-        if (wm.includes(activeCyclePrefix) || notes.includes(activeCyclePrefix) || (activeCyclePrefix === 'أكتوبر' && (wm.includes('شهر 10') || notes.includes('شهر 10')))) {
-          return true;
-        }
+        const keys = extractAllYearMonthKeys([wm, notes].filter(Boolean), w.date);
+        if (keys.includes(currentMonthStr)) return true;
+        if (wm.includes(activeCyclePrefix) || notes.includes(activeCyclePrefix)) return true;
         return (w.date || '').startsWith(currentMonthStr);
       })
       .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
@@ -1486,7 +1552,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <span>متأخرات ومستحقات الطلاب</span>
               </span>
               <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-0.5 rounded-lg border border-amber-200 dark:border-amber-500/30">
-                {branchFilteredTrainees.filter(t => !t.isExempt && (t.remainingAmount || 0) > 0).length} طالب مطلوب سدادهم
+                {branchFilteredTrainees.filter((t) => !t.isExempt && getTraineeMonthlyLedger(t, { courses, groups: ctxGroups || [], payments: branchFilteredPayments }).totalArrears > 0).length} طالب مطلوب سدادهم
               </span>
             </div>
             <div className="text-3xl sm:text-4xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight mt-2.5">

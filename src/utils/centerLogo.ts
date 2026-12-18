@@ -44,33 +44,158 @@ export function handleLogoError(e: React.SyntheticEvent<HTMLImageElement, Event>
   }
 }
 
+function normalizePhotoCandidate(raw: any): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined' || trimmed === '!' || trimmed === '-') return '';
+  if (trimmed.startsWith('data:image/') || trimmed.startsWith('blob:')) return trimmed;
+  if (trimmed.startsWith('/api/drive/media/') || trimmed.startsWith('/assets/')) return trimmed;
+  const driveMatch =
+    trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i) ||
+    trimmed.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]+)/i) ||
+    trimmed.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveMatch?.[1]) {
+    return `/api/drive/media/${driveMatch[1]}`;
+  }
+  if (/^[a-zA-Z0-9_-]{24,60}$/.test(trimmed)) {
+    return `/api/drive/media/${trimmed}`;
+  }
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/')) {
+    return trimmed;
+  }
+  return '';
+}
+
 /**
- * Robustly resolves a trainee's photo URL from direct properties or localStorage caches
+ * Robustly resolves a trainee's photo URL from direct properties, Drive IDs, or localStorage caches
  */
 export function getResolvedTraineePhoto(trainee: any): string {
   if (!trainee) return '';
-  if (trainee.photoUrl && typeof trainee.photoUrl === 'string' && trainee.photoUrl.trim().length > 0) {
-    return trainee.photoUrl.trim();
+
+  const directCandidates = [
+    trainee.photoUrl,
+    trainee.photo,
+    trainee.traineePhoto,
+    trainee.avatarUrl,
+    trainee.currentTraineePhoto
+  ];
+  for (const cand of directCandidates) {
+    const normalized = normalizePhotoCandidate(cand);
+    if (normalized) return normalized;
   }
-  if (trainee.photo && typeof trainee.photo === 'string' && trainee.photo.trim().length > 0) {
-    return trainee.photo.trim();
+
+  if (trainee.photoDriveFileId && typeof trainee.photoDriveFileId === 'string' && trainee.photoDriveFileId.trim()) {
+    return normalizePhotoCandidate(trainee.photoDriveFileId);
   }
+
   if (typeof window !== 'undefined') {
     try {
-      if (trainee.id) {
-        const cached = window.localStorage.getItem('student_session_photo_' + trainee.id);
-        if (cached && cached.trim().length > 0) return cached.trim();
-      }
-      if (trainee.code) {
-        const cachedCode = window.localStorage.getItem('student_session_photo_' + trainee.code);
-        if (cachedCode && cachedCode.trim().length > 0) return cachedCode.trim();
-      }
-      if (trainee.nationalId) {
-        const cachedNat = window.localStorage.getItem('student_session_photo_' + trainee.nationalId);
-        if (cachedNat && cachedNat.trim().length > 0) return cachedNat.trim();
+      const keyCandidates = [
+        trainee.id,
+        trainee.traineeId,
+        trainee.code,
+        trainee.studentCode,
+        trainee.traineeCode,
+        trainee.nationalId
+      ].filter((k) => typeof k === 'string' && k.trim().length > 0);
+
+      for (const key of keyCandidates) {
+        const cached = window.localStorage.getItem('student_session_photo_' + key.trim());
+        const normalized = normalizePhotoCandidate(cached);
+        if (normalized) return normalized;
       }
     } catch {}
   }
   return '';
 }
 
+/**
+ * Swaps to fallback photo if provided before hiding broken image cleanly so initials remain visible
+ */
+export function handleTraineePhotoError(e: React.SyntheticEvent<HTMLImageElement, Event>) {
+  const target = e.currentTarget;
+  const fallback = target.dataset.fallbackPhoto;
+  if (fallback && target.dataset.fallbackTried !== '1') {
+    target.dataset.fallbackTried = '1';
+    target.src = fallback;
+    return;
+  }
+  target.style.display = 'none';
+}
+
+/**
+ * Scans browser localStorage for cached student photos (student_session_photo_*, vaults, trainees)
+ * so previously uploaded client-side photos can be recovered and persisted to server + cloud.
+ */
+export function collectBrowserCachedTraineePhotos(): Array<{ traineeId?: string; code?: string; photoData: string }> {
+  if (typeof window === 'undefined') return [];
+  const collected = new Map<string, { traineeId?: string; code?: string; photoData: string }>();
+
+  const isRecoverablePhoto = (val: any): val is string => {
+    if (typeof val !== 'string') return false;
+    const v = val.trim();
+    return v.startsWith('data:image/') || v.includes('lh3.googleusercontent.com/d/') || v.includes('drive.google.com/');
+  };
+
+  try {
+    // 1. Direct session keys: student_session_photo_<idOrCode>
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k || !k.startsWith('student_session_photo_')) continue;
+      const suffix = k.replace('student_session_photo_', '').trim();
+      const val = window.localStorage.getItem(k);
+      if (!suffix || !isRecoverablePhoto(val)) continue;
+      if (suffix.startsWith('trainee-')) {
+        collected.set(`id:${suffix}`, { traineeId: suffix, photoData: val.trim() });
+      } else {
+        collected.set(`code:${suffix.toUpperCase()}`, { code: suffix.toUpperCase(), photoData: val.trim() });
+      }
+    }
+
+    // 2. Active student session
+    const activeRaw = window.localStorage.getItem('nagah_student_active_session');
+    if (activeRaw) {
+      try {
+        const activeParsed = JSON.parse(activeRaw);
+        const s = activeParsed?.student || activeParsed;
+        const photo = s?.photoUrl || s?.photo;
+        if (s && isRecoverablePhoto(photo)) {
+          const key = s.id ? `id:${s.id}` : `code:${String(s.code || '').toUpperCase()}`;
+          if (key.length > 4) {
+            collected.set(key, {
+              traineeId: s.id || undefined,
+              code: s.code || undefined,
+              photoData: photo.trim()
+            });
+          }
+        }
+      } catch {}
+    }
+
+    // 3. Local trainee caches / permanent vault
+    for (const storageKey of ['nagah_permanent_trainees_vault', 'nagah_trainees']) {
+      const rawList = window.localStorage.getItem(storageKey);
+      if (!rawList) continue;
+      try {
+        const arr = JSON.parse(rawList);
+        if (Array.isArray(arr)) {
+          for (const t of arr) {
+            const photo = t?.photoUrl || t?.photo;
+            if (t && isRecoverablePhoto(photo) && (t.id || t.code)) {
+              const key = t.id ? `id:${t.id}` : `code:${String(t.code).toUpperCase()}`;
+              if (!collected.has(key)) {
+                collected.set(key, {
+                  traineeId: t.id || undefined,
+                  code: t.code || undefined,
+                  photoData: photo.trim()
+                });
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+  } catch {}
+
+  return Array.from(collected.values());
+}

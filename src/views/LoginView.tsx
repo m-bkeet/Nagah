@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
+import { PlatformGuideModal } from '../components/PlatformGuideModal';
 
 export const LoginView: React.FC = () => {
   const { login, alwaysRequireLogin, setAlwaysRequireLogin } = useAuth();
@@ -45,6 +46,7 @@ export const LoginView: React.FC = () => {
 
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
 
   // Admin login handler
   const handleAdminSubmit = async (e: React.FormEvent) => {
@@ -122,8 +124,21 @@ export const LoginView: React.FC = () => {
             </div>
           </div>
 
-          {/* Student & Parent Link Footer */}
-          <div className="pt-4 mt-4 border-t border-amber-200">
+          {/* Student & Parent Link + Admin Guide Footer (Guide shown only after Admin Passcode unlock) */}
+          <div className="pt-4 mt-4 border-t border-amber-200 space-y-2">
+            {isPasscodeUnlocked && (
+              <button
+                type="button"
+                onClick={() => setShowGuideModal(true)}
+                className="w-full py-2.5 px-3.5 rounded-xl bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 text-amber-950 font-black text-xs flex items-center justify-between transition-all shadow-xs cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5 text-amber-700" />
+                  <span>كتالوج المنصة وأدلة التشغيل PDF</span>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 rotate-180 text-amber-700" />
+              </button>
+            )}
             <a
               href="/?view=student_portal"
               className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 hover:text-amber-950 font-bold text-xs flex items-center justify-between transition-all shadow-xs"
@@ -296,6 +311,21 @@ export const LoginView: React.FC = () => {
         onSuccess={() => {
           setIsPasscodeUnlocked(true);
           setShowPasscodeModal(false);
+        }}
+      />
+
+      <PlatformGuideModal
+        isOpen={showGuideModal && isPasscodeUnlocked}
+        onClose={() => setShowGuideModal(false)}
+        initialRole="catalog"
+        allowedRoles={['catalog', 'trainer', 'collector', 'parent', 'student']}
+        liveSnapshot={{
+          centerName: settings?.centerName,
+          centerSubtitle: settings?.centerSubtitle,
+          phone: settings?.phone,
+          vodafoneCash: settings?.vodafoneCash,
+          instapay: settings?.instapay,
+          logoUrl: settings?.logoUrl
         }}
       />
     </div>

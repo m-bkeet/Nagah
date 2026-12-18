@@ -133,6 +133,10 @@
         "badges": { "type": "array" },
         "address": { "type": "string" },
         "notes": { "type": "string" },
+        "portalPasswordHash": { "type": "string" },
+        "parentPortalPasswordHash": { "type": "string" },
+        "passwordChangedAt": { "type": "string", "format": "date-time" },
+        "parentPasswordChangedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "code", "fullName"]

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useCenter } from '../context/CenterContext';
+import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import {
   Sparkles,
@@ -65,6 +66,7 @@ import { SmartFortuneWheelModal } from '../components/SmartFortuneWheelModal';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
 import { AllInOneLessonPlanModal } from '../components/trainer/AllInOneLessonPlanModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
+import { QuickLectureRecapCard } from '../components/session/QuickLectureRecapCard';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { audioService } from '../services/audioService';
 import { AcademicCalendarAndExamsWidget } from '../components/dashboard/AcademicCalendarAndExamsWidget';
@@ -73,6 +75,7 @@ import { GroupManualGradeModal } from '../components/GroupManualGradeModal';
 import { AIExamUploadModal } from '../components/AIExamUploadModal';
 import { ExamQuestionsEditorModal } from '../components/ExamQuestionsEditorModal';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
+import { PRACTICAL_LABS_BY_GRADE, getPracticalLabsForGrade, resolvePracticalLabGradeKey, PracticalLabStep } from '../data/practicalLabsRegistry';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
 import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
@@ -82,7 +85,7 @@ import {
   CERTIFICATE_LIGHT_THEMES,
   CertificateThemeId
 } from '../utils/certificatePrintHelper';
-import { getResolvedTraineePhoto, getEffectiveCenterLogo } from '../utils/centerLogo';
+import { getResolvedTraineePhoto, getEffectiveCenterLogo, handleTraineePhotoError } from '../utils/centerLogo';
 import {
   pickLaptopDirectory,
   saveLocalSessionData,
@@ -126,11 +129,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     isTrainerLabActive,
     toggleTrainerLabSession
   } = useCenter();
+  const { user } = useAuth();
   const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [isFortuneWheelOpen, setIsFortuneWheelOpen] = useState(false);
   const [isAllInOneModalOpen, setIsAllInOneModalOpen] = useState(false);
   const [isCeremonyModalOpen, setIsCeremonyModalOpen] = useState(false);
+  const [isQuickRecapOpen, setIsQuickRecapOpen] = useState(false);
   const [showCurriculumPlanModal, setShowCurriculumPlanModal] = useState(false);
 
   // Main Active Tab
@@ -273,6 +278,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     setCustomPointsReason('');
   };
 
+  // ClassPoint Bulk Award + Direct Inline Card Points + Practical Lab Step Tracking
+  const [bulkAwardPointsInput, setBulkAwardPointsInput] = useState<number>(5);
+  const [bulkAwardReason, setBulkAwardReason] = useState<string>('مشاركة وتفاعل الحاضرين (ClassPoint)');
+  const [inlinePointsByTrainee, setInlinePointsByTrainee] = useState<Record<string, string>>({});
+  const [showPracticalLabPanel, setShowPracticalLabPanel] = useState<boolean>(false);
+  const [selectedLabGradeKey, setSelectedLabGradeKey] = useState<'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep3' | 'sec2'>('grade4');
+  const [selectedLabLessonId, setSelectedLabLessonId] = useState<string>('g4_t1_u1_l1');
+  const [awardedLabSteps, setAwardedLabSteps] = useState<Record<string, Record<string, boolean>>>({});
+
   // Load Lab Devices
   const loadDevices = useCallback(async () => {
     try {
@@ -399,19 +413,70 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       loadDevices();
     };
 
-    // Lightweight zero-quota local RAM poll every 20s while visible so students logging into Lab PCs appear live
+    const handlePhotoUpdated = (e: any) => {
+      const { traineeId, code, photoUrl } = e?.detail || {};
+      if (!photoUrl) return;
+      const upperCode = code ? String(code).trim().toUpperCase() : '';
+      setTrainees(prev =>
+        prev.map(t => {
+          const tCode = t.code ? String(t.code).trim().toUpperCase() : '';
+          if (t.id === traineeId || (upperCode && tCode === upperCode)) {
+            return { ...t, photoUrl, photo: photoUrl };
+          }
+          return t;
+        })
+      );
+      setDevices(prev =>
+        prev.map(d => {
+          if (d.currentTraineeId === traineeId || (upperCode && String(d.currentTraineeCode || '').toUpperCase() === upperCode)) {
+            return { ...d, currentTraineePhoto: photoUrl };
+          }
+          return d;
+        })
+      );
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key && e.key.startsWith('student_session_photo_') && e.newValue) {
+        const idOrCode = e.key.replace('student_session_photo_', '');
+        handlePhotoUpdated({ detail: { traineeId: idOrCode, code: idOrCode, photoUrl: e.newValue } });
+      }
+    };
+
+    let syncChannel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        syncChannel = new BroadcastChannel('nagah_sync');
+        syncChannel.onmessage = (ev: MessageEvent) => {
+          const msg = ev?.data;
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'photo_updated' && msg.photoUrl) {
+            handlePhotoUpdated({ detail: msg });
+          } else if (msg.type === 'trainee_mutated') {
+            handleTraineeMutated();
+          }
+        };
+      }
+    } catch {}
+
+    // Hourly zero-quota local RAM sync (3,600,000ms = 1 hour) + instant updates on focus & BroadcastChannel
     const labPollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       loadDevices();
-    }, 20000);
+    }, 3600000);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
+    window.addEventListener('nagah_photo_updated', handlePhotoUpdated);
+    window.addEventListener('storage', handleStorageSync);
 
     return () => {
       clearInterval(labPollTimer);
+      try { syncChannel?.close(); } catch {}
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('nagah_trainee_mutated', handleTraineeMutated);
+      window.removeEventListener('nagah_photo_updated', handlePhotoUpdated);
+      window.removeEventListener('storage', handleStorageSync);
     };
   }, [loadData, loadDevices, fetchActiveLabState, refreshKey, isTrainerScoped]);
 
@@ -465,6 +530,81 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       (d: any) => d && d.isOnline && (d.currentTraineeId || d.currentTraineeCode || d.currentTraineeName)
     );
   }, [devices]);
+
+  const activeCourseForLab = useMemo(
+    () => courses.find(c => c.id === effectiveGroup?.courseId),
+    [courses, effectiveGroup?.courseId]
+  );
+
+  const activeConductor = useMemo(() => {
+    if (scopedTrainer) {
+      return { id: scopedTrainer.id, name: scopedTrainer.name };
+    }
+    if (user?.trainerId) {
+      const matched = trainers.find((t) => t.id === user.trainerId);
+      if (matched) return { id: matched.id, name: matched.name };
+      return { id: user.trainerId, name: user.name || '' };
+    }
+    const groupTrainerId = effectiveGroup?.trainerId;
+    if (groupTrainerId) {
+      const matched = trainers.find((t) => t.id === groupTrainerId);
+      return { id: groupTrainerId, name: matched?.name || effectiveGroup?.trainerName || '' };
+    }
+    return { id: undefined as string | undefined, name: user?.name || undefined };
+  }, [scopedTrainer, user?.trainerId, user?.name, trainers, effectiveGroup?.trainerId, effectiveGroup?.trainerName]);
+
+  const activeConductorRef = useRef(activeConductor);
+  activeConductorRef.current = activeConductor;
+
+  useEffect(() => {
+    const inferred = resolvePracticalLabGradeKey(`${effectiveGroup?.name || ''} ${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''}`);
+    setSelectedLabGradeKey(inferred);
+    const list = getPracticalLabsForGrade(inferred);
+    if (list.length > 0) {
+      setSelectedLabLessonId(list[0].lessonId);
+    }
+  }, [effectiveGroup?.id, effectiveGroup?.name, activeCourseForLab?.name, activeCourseForLab?.title]);
+
+  const currentLabLessons = useMemo(
+    () => getPracticalLabsForGrade(selectedLabGradeKey),
+    [selectedLabGradeKey]
+  );
+
+  const activeLabLesson = useMemo(
+    () => currentLabLessons.find(l => l.lessonId === selectedLabLessonId) || currentLabLessons[0] || null,
+    [currentLabLessons, selectedLabLessonId]
+  );
+
+  const handleInlineQuickAward = async (trainee: Trainee) => {
+    const raw = inlinePointsByTrainee[trainee.id];
+    const parsed = Number(raw);
+    if (!raw || !Number.isFinite(parsed) || parsed === 0) {
+      showToast('أدخل عدد نقاط صحيح أولاً (موجب أو سالب)', 'warning');
+      return;
+    }
+    setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: '' }));
+    await handleAwardPoints(
+      trainee,
+      parsed,
+      parsed > 0 ? `منح مباشر بالجلسة (+${parsed})` : `تعديل نقاط (${parsed})`
+    );
+  };
+
+  const handleAwardLabStepForTrainee = async (trainee: Trainee, step: PracticalLabStep) => {
+    const alreadyAwarded = Boolean(awardedLabSteps[trainee.id]?.[step.id]);
+    if (alreadyAwarded) {
+      showToast(`تم احتساب "${step.title}" للطالب ${trainee.fullName} مسبقاً ✓`, 'info');
+      return;
+    }
+    setAwardedLabSteps(prev => ({
+      ...prev,
+      [trainee.id]: {
+        ...(prev[trainee.id] || {}),
+        [step.id]: true
+      }
+    }));
+    await handleAwardPoints(trainee, step.points, `تطبيق عملي خطوة ${step.stepNum}: ${step.title}`);
+  };
 
   // Trainees of active group + any student actively logged in on a Lab PC right now (strictly scoped in Trainer Portal)
   const currentGroupTrainees = useMemo(() => {
@@ -592,6 +732,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }));
 
       try {
+        const conductor = activeConductorRef.current;
         await Promise.all([
           api.saveAttendanceBatch(
             {
@@ -600,6 +741,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               branchId: snap.group.branchId || snap.activeBranchId,
               courseId: snap.group.courseId,
               trainerId: snap.group.trainerId,
+              conductedByTrainerId: conductor.id,
+              conductedByTrainerName: conductor.name,
               records
             },
             { keepalive: opts?.keepalive }
@@ -609,6 +752,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               groupId: snap.group.id,
               date: snap.date,
               maxScore: snap.sessionMaxScore,
+              conductedByTrainerId: conductor.id,
+              conductedByTrainerName: conductor.name,
+              updatedBy: conductor.name || 'trainer',
               records: gradeRecords
             },
             { keepalive: opts?.keepalive }
@@ -848,6 +994,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         note: attendanceDetails[t.id]?.notes || ''
       }));
 
+      const conductor = activeConductorRef.current;
       const [res] = await Promise.all([
         api.saveAttendanceBatch({
           groupId: effectiveGroup.id,
@@ -855,12 +1002,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           branchId: effectiveGroup.branchId || activeBranchId,
           courseId: effectiveGroup.courseId,
           trainerId: effectiveGroup.trainerId,
+          conductedByTrainerId: conductor.id,
+          conductedByTrainerName: conductor.name,
           records
         }),
         api.saveSessionGradesBatch({
           groupId: effectiveGroup.id,
           date: selectedDate,
           maxScore: sessionMaxScore,
+          conductedByTrainerId: conductor.id,
+          conductedByTrainerName: conductor.name,
+          updatedBy: conductor.name || 'trainer',
           records: gradeRecords
         })
       ]);
@@ -1070,7 +1222,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             code: t.code,
             fullName: studentFullName,
             name: studentFullName,
-            photoUrl: t.photoUrl || '',
+            photoUrl: getResolvedTraineePhoto(t),
             gender: t.gender,
             phone: t.phone || t.parentPhone,
             parentPhone: t.parentPhone || t.phone,
@@ -1233,13 +1385,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   };
 
   // Mass Points to All Present
-  const handleMassAwardPresent = async (pointsToAdd: number) => {
+  const handleMassAwardPresent = async (pointsToAdd: number, customReason?: string) => {
     const presentTrainees = currentGroupTrainees.filter(t => attendanceMap[t.id] === 'present' || attendanceMap[t.id] === 'late');
     if (presentTrainees.length === 0) {
       showToast('لا يوجد طلاب مسجلين كحاضرين حالياً لمنحهم النقاط', 'warning');
       return;
     }
 
+    const effectiveReason = (customReason && customReason.trim()) || 'مكافأة جماعية لتفاعل وتميز الحصة';
     const ids = presentTrainees.map(t => t.id);
     const idSet = new Set(ids);
 
@@ -1263,17 +1416,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       active: true,
       title: `🎉 تم منح +${pointsToAdd} نجوم لجميع الحاضرين (${presentTrainees.length} طالب)!`,
       pointsBadge: `+${pointsToAdd} ⭐`,
-      subtitle: `مجموعة ${effectiveGroup?.name || 'الحصة التدريبية'}`
+      subtitle: `${effectiveReason} • ${effectiveGroup?.name || 'الحصة التدريبية'}`
     });
 
     try {
       if (!isTrainerScoped && addPointsOptimistic) {
-        await addPointsOptimistic(ids, pointsToAdd, 'مكافأة جماعية لتفاعل وتميز الحصة');
+        await addPointsOptimistic(ids, pointsToAdd, effectiveReason);
       } else {
         await api.addPoints({
           traineeIds: ids,
           points: pointsToAdd,
-          reason: 'مكافأة جماعية لتفاعل وتميز الحصة'
+          reason: effectiveReason
         });
       }
     } catch (e) {}
@@ -2011,79 +2164,96 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   }, [branches, activeBranchId]);
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-16 font-sans dir-rtl text-right" dir="rtl">
+    <div className="space-y-4 animate-fadeIn pb-14 font-sans dir-rtl text-right" dir="rtl">
       
-      {/* 1. TOP HEADER & MAIN COCKPIT CONTROLS */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 rounded-3xl shadow-sm dark:shadow-2xl relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      {/* 1. COMPACT SESSION COMMAND BAR */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 rounded-2xl shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         
-        {/* Title & Group Details */}
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-blue-500/20 shrink-0">
-            💻
+        {/* Title & Active Session Details */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <Laptop className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap text-xs font-bold text-slate-500 dark:text-slate-400">
-              <span className="text-emerald-700 dark:text-emerald-300 font-black">
-                المعمل التفاعلي جاهز
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-black">
+                <span className={`w-1.5 h-1.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                {isTrainerLabActive ? 'المعمل التفاعلي متصل' : 'المعمل مغلق'}
               </span>
               <span>·</span>
-              <span>{branchName}</span>
+              <span className="truncate">{branchName}</span>
+              {effectiveGroup && (
+                <>
+                  <span>·</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-black truncate">{effectiveGroup.name}</span>
+                </>
+              )}
             </div>
-            <h1 className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">
-              غرفة إدارة الحصة والمعمل التفاعلي
+            <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate">
+              إدارة الحصة والمعمل التفاعلي
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-              الحضور والدرجات والتخزين المحلي على اللاب (صفر استهلاك سحابة) · النقاط المضافة تصل للطلاب بالمعمل فوراً
-            </p>
           </div>
         </div>
 
-        {/* Top Actions & Tools */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          
-          {/* Smart Fortune Wheel Button (Large Studio Modal) */}
+        {/* Sleek Single-Row Command Toolbar */}
+        <div className="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
+            onClick={() => setIsQuickRecapOpen((prev) => !prev)}
+            className={`px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border whitespace-nowrap ${
+              isQuickRecapOpen
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/50'
+            }`}
+            title="كتابة ملخص المحاضرة وتحديد الدروس والواجب وإرساله لجروب الواتساب وبوابات الطلاب"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>تلخيص وإنهاء المحاضرة</span>
+          </button>
+
+          {/* Unified Single Ceremony Trigger */}
+          <button
+            type="button"
+            onClick={handleEndSessionAndCeremony}
+            className="px-3 py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border border-amber-300 whitespace-nowrap"
+            title="حفظ الجلسة ثم افتتاح حفل تتويج نجوم المجموعة الحالية"
+          >
+            <Trophy className="w-3.5 h-3.5 text-slate-950" />
+            <span>حفل التتويج</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsFortuneWheelOpen(true)}
-            className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-2xl flex items-center gap-2 shadow-lg shadow-amber-500/25 transition-all active:scale-95 cursor-pointer border border-amber-400 whitespace-nowrap shrink-0"
-            title="فتح عجلة الحظ التفاعلية الكبيرة بأسماء الحاضرين بالمعمل وأرقام الأسئلة ونطق الأسماء ومنح النقاط"
+            className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border border-amber-200 dark:border-amber-500/30 whitespace-nowrap"
+            title="فتح عجلة الحظ بأسماء الحاضرين بالمعمل"
           >
-            <RotateCw className="w-4 h-4 text-slate-950" />
-            <span>عجلة الحظ 🎡</span>
+            <RotateCw className="w-3.5 h-3.5" />
+            <span>عجلة الحظ</span>
           </button>
 
-          {/* Smart Whiteboard Button */}
           <button
+            type="button"
             onClick={() => setIsWhiteboardOpen(true)}
-            className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs sm:text-sm rounded-2xl flex items-center gap-2 shadow-lg shadow-indigo-600/25 transition-all active:scale-95 cursor-pointer border border-indigo-400/50 whitespace-nowrap shrink-0"
-            title="فتح السبورة الذكية للشرح التفاعلي بالرسم والأشكال"
+            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border border-blue-200 dark:border-blue-500/30 whitespace-nowrap"
+            title="فتح السبورة الذكية للشرح التفاعلي"
           >
-            <Sparkles className="w-4 h-4 text-white" />
-            <span className="text-white font-black">السبورة الذكية 🎨</span>
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>السبورة</span>
           </button>
 
-          {/* Hall Clapping Sound */}
           <button
+            type="button"
             onClick={() => {
               audioService.playClapping(3.5);
               showToast('👏 تم تشغيل تصفيق حار وتشجيع جماعي بالقاعة!', 'success');
             }}
-            className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 border-2 border-emerald-400 dark:border-emerald-600 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-sm"
-            title="تشغيل تصفيق حار وتشجيع للطلاب"
+            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700/50 rounded-xl font-bold text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+            title="تشغيل تصفيق وتشجيع للطلاب"
           >
-            <span>👏 تصفيق وحماس</span>
+            <span>👏 تصفيق</span>
           </button>
 
-          {/* End Session & Launch Celebration Ceremony */}
-          <button
-            onClick={handleEndSessionAndCeremony}
-            className="px-4 py-2.5 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black text-xs sm:text-sm rounded-2xl shadow-lg shadow-amber-500/25 flex items-center gap-2 transition-all active:scale-95 cursor-pointer border border-amber-300"
-            title="مزامنة وحفظ بيانات الجلسة ثم افتتاح حفل منصة التتويج للأبطال وتكريم النجوم"
-          >
-            <Trophy className="w-4 h-4 text-slate-950 fill-current" />
-            <span>إنهاء الجلسة وتتويج النجوم 🏆</span>
-          </button>
-
-          {/* Lab Open / Lock Master Switch */}
           <button
             type="button"
             onClick={() =>
@@ -2093,242 +2263,247 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 !isTrainerLabActive
               )
             }
-            className={`px-4 py-2.5 font-black text-xs sm:text-sm rounded-2xl flex items-center gap-2 transition-all active:scale-95 cursor-pointer border shadow-sm whitespace-nowrap ${
+            className={`px-2.5 py-1.5 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border whitespace-nowrap ${
               isTrainerLabActive
-                ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40'
-                : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400 shadow-rose-500/25 animate-pulse'
+                ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
             }`}
-            title={isTrainerLabActive ? 'المعمل مفتوح للطلاب — اضغط لإغلاقه' : 'المعمل مغلق حالياً — اضغط لفتحه للطلاب الآن'}
+            title={isTrainerLabActive ? 'المعمل مفتوح للطلاب — اضغط لإغلاقه' : 'المعمل مغلق — اضغط لفتحه'}
           >
-            <span className={`w-2.5 h-2.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-white'}`} />
-            <span>{isTrainerLabActive ? 'المعمل مفتوح 🟢' : 'افتح المعمل الآن 🔓'}</span>
+            <span className={`w-2 h-2 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-white'}`} />
+            <span>{isTrainerLabActive ? 'المعمل مفتوح' : 'افتح المعمل'}</span>
           </button>
 
-          {/* Add Student directly inside Trainer Scope */}
           {isTrainerScoped && trainerScope?.onOpenAddStudent && (
             <button
               type="button"
               onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
-              className="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs sm:text-sm rounded-2xl flex items-center gap-1.5 shadow-lg shadow-indigo-600/25 transition-all active:scale-95 cursor-pointer border border-indigo-400/50 whitespace-nowrap"
-              title="تسجيل طالب جديد وإصدار كود رسمي له ضمن مجموعاتك"
+              className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-xs rounded-xl flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              title="تسجيل طالب جديد ضمن مجموعاتك"
             >
-              <UserPlus className="w-4 h-4" />
-              <span>+ إضافة طالب جديد</span>
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>+ طالب</span>
             </button>
           )}
 
-          {/* Reset Session Button */}
           <button
+            type="button"
             onClick={handleResetLab}
-            className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-2xl font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-sm"
-            title="تفريغ المعمل وتجهيزه لاستقبال الجروب القادم"
+            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+            title="تفريغ المعمل وتجهيزه للمجموعة القادمة"
           >
-            <RotateCcw className="w-4 h-4 text-slate-700 dark:text-slate-300" />
-            <span>تبديل الجروب 🔄</span>
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>تبديل الجروب</span>
           </button>
 
-          {/* Refresh Data */}
           <button
+            type="button"
             onClick={loadData}
-            className="p-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-2xl transition-all cursor-pointer shadow-sm"
+            className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl transition-all cursor-pointer"
             title="تحديث البيانات"
           >
-            <RefreshCw className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+            <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* 2. GROUP SELECTOR & MAIN TABS BAR */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 rounded-2xl shadow-sm flex flex-col xl:flex-row items-center justify-between gap-4">
+      {/* 2. COMPACT GROUP SELECTOR & NAVIGATION TABS */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 rounded-2xl shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         
-        {/* Main Tabs Navigation */}
-        <div className="flex items-center gap-2 w-full xl:w-auto flex-wrap">
+        {/* Single-Line Tabs Navigation */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0">
           <button
-            onClick={() => setActiveTab('activities')}
-            className={`flex-1 sm:flex-initial px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'activities'
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/25 border border-blue-500'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
-            }`}
-          >
-            <Tv className={`w-4 h-4 ${activeTab === 'activities' ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`} />
-            <span className={activeTab === 'activities' ? 'text-white font-black' : ''}>🎮 مسابقات الحصة والبروجكتور</span>
-          </button>
-
-          <button
+            type="button"
             onClick={() => setActiveTab('roster')}
-            className={`flex-1 sm:flex-initial px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'roster'
-                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25 border border-indigo-500'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <Users className={`w-4 h-4 ${activeTab === 'roster' ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
-            <span className={activeTab === 'roster' ? 'text-white font-black' : ''}>👥 كشف الحضور ورصد النجوم ({presentCount})</span>
+            <Users className="w-3.5 h-3.5" />
+            <span>الحضور والنجوم ({presentCount})</span>
           </button>
 
           <button
+            type="button"
+            onClick={() => setActiveTab('activities')}
+            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'activities'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <Tv className="w-3.5 h-3.5" />
+            <span>الأنشطة والبروجكتور</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('recap')}
-            className={`flex-1 sm:flex-initial px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'recap'
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/25 border border-amber-400 font-black'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                ? 'bg-amber-500 text-slate-950 shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <BookOpen className={`w-4 h-4 ${activeTab === 'recap' ? 'text-slate-950 font-bold' : 'text-amber-500'}`} />
-            <span className={activeTab === 'recap' ? 'text-slate-950 font-black' : ''}>📚 ملخص المحاضرة وتكليفات الواجب</span>
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>سجل الملخصات والواجبات</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('calendar')}
-            className={`flex-1 sm:flex-initial px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'calendar'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-500/25 border border-emerald-500'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <Calendar className={`w-4 h-4 ${activeTab === 'calendar' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
-            <span className={activeTab === 'calendar' ? 'text-white font-black' : ''}>📅 التقويم الدراسي ومواعيد الاختبارات</span>
+            <Calendar className="w-3.5 h-3.5" />
+            <span>التقويم والاختبارات</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('exams')}
-            className={`flex-1 sm:flex-initial px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'exams'
-                ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white shadow-lg shadow-rose-500/25 border border-rose-400'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <FileCheck2 className={`w-4 h-4 ${activeTab === 'exams' ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
-            <span className={activeTab === 'exams' ? 'text-white font-black' : ''}>📝 الاختبارات ورصد الدرجات</span>
+            <FileCheck2 className="w-3.5 h-3.5" />
+            <span>الاختبارات والدرجات</span>
           </button>
         </div>
 
-        {/* Group Selector & Quick Mass Points */}
-        <div className="flex flex-col items-end gap-1.5 w-full xl:w-auto">
-          <div className="flex items-center gap-3 w-full xl:w-auto justify-end flex-wrap">
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
-                المجموعة:
-              </label>
-              <select
-                value={selectedGroupId}
-                onChange={(e) => setSelectedGroupId(e.target.value)}
-                className="bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
-              >
-                <option value="auto">
-                  تلقائي ذكي (حسب اليوم والساعة الآن{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''})
-                </option>
-                {isTrainerScoped ? (
-                  <option value="all_branch">جميع طلاب مجموعاتك ({trainees.length} طالب)</option>
-                ) : (
-                  <option value="all_branch">جميع طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length} طالب مسجل)</option>
-                )}
-                {branchGroups.map(g => {
-                  const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
-                  const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
-                  return (
-                    <option key={g.id} value={g.id}>
-                      {g.name} {crsName ? `(${crsName})` : ''} - [{count} طلاب]
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-            <button
-              onClick={() => handleMassAwardPresent(5)}
-              className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer border border-emerald-400"
-              title="منح 5 نجوم لجميع الطلاب الحاضرين حالياً بالقاعة بنقرة واحدة"
+        {/* Group Selector & Mass Stars */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-400 shrink-0">
+              المجموعة:
+            </label>
+            <select
+              value={selectedGroupId}
+              onChange={(e) => setSelectedGroupId(e.target.value)}
+              className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-[260px]"
             >
-              <Star className="w-3.5 h-3.5 fill-white text-white" />
-              <span className="text-white font-black">+5 نجوم للحاضرين ⭐</span>
-            </button>
-
-            <button
-              onClick={handleEndSessionAndCeremony}
-              className="px-3.5 py-2 bg-gradient-to-r from-amber-100 to-amber-200 hover:from-amber-200 hover:to-amber-300 dark:from-amber-500/20 dark:to-amber-500/30 text-amber-950 dark:text-amber-200 font-black text-xs rounded-xl flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer border border-amber-300 dark:border-amber-500/40"
-              title="حفظ ومزامنة الجلسة ثم فتح منصة التتويج وتكريم نجوم المجموعة المحددة حالياً"
-            >
-              <Crown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>منصة التتويج 👑</span>
-            </button>
+              <option value="auto">
+                تلقائي الآن{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}
+              </option>
+              {isTrainerScoped ? (
+                <option value="all_branch">جميع طلاب مجموعاتك ({trainees.length})</option>
+              ) : (
+                <option value="all_branch">جميع طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
+              )}
+              {branchGroups.map(g => {
+                const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
+                const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
+                return (
+                  <option key={g.id} value={g.id}>
+                    {g.name}{crsName ? ` (${crsName})` : ''} [{count}]
+                  </option>
+                );
+              })}
+            </select>
           </div>
 
+          <button
+            type="button"
+            onClick={() => handleMassAwardPresent(5)}
+            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            title="منح 5 نجوم لجميع الطلاب الحاضرين حالياً بالقاعة"
+          >
+            <Star className="w-3.5 h-3.5 fill-white text-white" />
+            <span>+5 نجوم للحاضرين</span>
+          </button>
+
           {selectedGroupId === 'auto' && scheduleMatch.group && (
-            <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              <span>
-                {scheduleMatch.reason === 'live_now'
-                  ? 'الحصة الجارية الآن'
-                  : scheduleMatch.reason === 'upcoming_today'
-                  ? 'الحصة القادمة اليوم'
-                  : scheduleMatch.reason === 'recent_today'
-                  ? 'آخر حصة مجدولة اليوم'
-                  : 'المجموعة المختارة'}
-                : {scheduleMatch.group.name}
-                {scheduleMatch.matchedDay ? ` · ${scheduleMatch.matchedDay}` : ''}
-                {scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}
-              </span>
-            </div>
+            <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800/60 flex items-center gap-1 whitespace-nowrap">
+              <Clock className="w-3 h-3" />
+              <span>{scheduleMatch.matchedTimeRange || scheduleMatch.matchedDay || scheduleMatch.group.name}</span>
+            </span>
           )}
         </div>
       </div>
+
+      {/* QUICK END-OF-LECTURE RECAP & NEXT-SESSION COMPOSER */}
+      <QuickLectureRecapCard
+        isOpen={isQuickRecapOpen}
+        onClose={() => setIsQuickRecapOpen(false)}
+        effectiveGroup={effectiveGroup}
+        activeCourse={activeCourseForLab || null}
+        trainerId={activeConductor.id}
+        trainerName={activeConductor.name}
+        branchId={effectiveGroup?.branchId || activeBranchId}
+        authHeaders={getStaffAuthHeaders(false)}
+        onPublished={() => {
+          window.dispatchEvent(new CustomEvent('nagah_recap_updated'));
+          if (refreshCoreData) refreshCoreData();
+        }}
+        onGroupLinkSaved={(groupId, link) => {
+          setGroups((prev) =>
+            prev.map((g) => (g.id === groupId ? { ...g, whatsappGroupLink: link } : g))
+          );
+        }}
+        onShowToast={showToast}
+      />
 
       {/* 3. TAB 1: ACTIVITIES & PROJECTOR PRESENTATION */}
       {activeTab === 'activities' && (
-        <div className="space-y-6 animate-fadeIn">
+        <div className="space-y-4 animate-fadeIn">
 
-          {/* FORTUNE WHEEL FEATURED LAUNCHER CARD */}
-          <div className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-3xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md">
-                <RotateCw className="w-6 h-6" />
+          {/* COMPACT FORTUNE WHEEL & LIVE PLATFORMS GRID */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                <RotateCw className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                  عجلة الحظ التفاعلية بالمعمل (عرض البروجكتور الكبير) 🎡
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  عجلة الحظ التفاعلية بالمعمل
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
-                  تجمع الحاضرين والأجهزة المتصلة بالمعمل تلقائياً بدون غائبين · نطق الاسم صوتياً · منح نقاط فور الإجابة
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  تجمع الحاضرين والأجهزة المتصلة تلقائياً · نطق الاسم صوتياً · منح النقاط فوراً
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setIsFortuneWheelOpen(true)}
-              className="px-6 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm rounded-2xl shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RotateCw className="w-4 h-4" />
-              <span>تشغيل عجلة الحظ الآن 🚀</span>
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>تشغيل عجلة الحظ</span>
             </button>
           </div>
           
           {/* SECTION A: CLASSPOINT, KAHOOT & QUIZIZZ BROADCAST BAR */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm dark:shadow-xl space-y-4">
-            <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-purple-50 dark:bg-purple-500/20 text-purple-700 dark:text-purple-400 rounded-xl border border-purple-200 dark:border-purple-500/30">
-                  <Gamepad2 className="w-5 h-5" />
+                <div className="p-1.5 bg-purple-50 dark:bg-purple-500/20 text-purple-700 dark:text-purple-400 rounded-xl border border-purple-200 dark:border-purple-500/30">
+                  <Gamepad2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                    بث مسابقات كلاس بوينت / كاهوت / كويزيز (ClassPoint & Kahoot)
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    بث كلاس بوينت / كاهوت / كويزيز
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                    أدخل كود الفصل أو اللعبة واضغط بث، وسيفتح عند الطلاب بلمسة واحدة مع نسخ أسمائهم تلقائياً
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    أدخل الكود واضغط بث ليفتح عند الطلاب فوراً
                   </p>
                 </div>
               </div>
 
               {activeBroadcast?.gamePin && (
                 <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 rounded-full text-xs font-black">
-                    البث نشط للطلاب ({activeBroadcast.platform}: {activeBroadcast.gamePin})
+                  <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 rounded-lg text-[11px] font-black">
+                    نشط ({activeBroadcast.platform}: {activeBroadcast.gamePin})
                   </span>
                   <button
                     onClick={handleClearExternalBroadcast}
-                    className="px-3 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/30 rounded-xl text-xs font-bold"
+                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 rounded-lg text-[11px] font-bold cursor-pointer"
                   >
                     إنهاء البث
                   </button>
@@ -2337,12 +2512,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             </div>
 
             {/* Platform & PIN Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
               
               {/* Select Platform */}
-              <div className="sm:col-span-4">
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-400 block mb-1.5">
-                  المنصة المستخدمة:
+              <div className="sm:col-span-5">
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
+                  المنصة:
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
@@ -2351,14 +2526,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       setExternalPlatform('ClassPoint');
                       setExternalUrl('https://www.classpoint.app');
                     }}
-                    className={`py-2 px-2 text-xs font-black rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm ${
+                    className={`py-1.5 px-2 text-xs font-black rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                       externalPlatform === 'ClassPoint'
-                        ? '!bg-purple-600 !text-white !border-purple-500 shadow-md ring-2 ring-purple-400/40'
-                        : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-300 dark:!border-slate-700'
+                        ? '!bg-purple-600 !text-white !border-purple-500'
+                        : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-200 dark:!border-slate-700'
                     }`}
                   >
                     <span>كلاس بوينت</span>
-                    <span>✨</span>
                   </button>
 
                   <button
@@ -2367,14 +2541,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       setExternalPlatform('Kahoot');
                       setExternalUrl('https://kahoot.it');
                     }}
-                    className={`py-2 px-2 text-xs font-black rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm ${
+                    className={`py-1.5 px-2 text-xs font-black rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                       externalPlatform === 'Kahoot'
-                        ? '!bg-purple-600 !text-white !border-purple-500 shadow-md ring-2 ring-purple-400/40'
-                        : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-300 dark:!border-slate-700'
+                        ? '!bg-purple-600 !text-white !border-purple-500'
+                        : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-200 dark:!border-slate-700'
                     }`}
                   >
                     <span>كاهوت</span>
-                    <span>🎮</span>
                   </button>
 
                   <button
@@ -2383,94 +2556,89 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       setExternalPlatform('Quizizz');
                       setExternalUrl('https://quizizz.com/join');
                     }}
-                    className={`py-2 px-2 text-xs font-black rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm ${
+                    className={`py-1.5 px-2 text-xs font-black rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                       externalPlatform === 'Quizizz'
-                        ? '!bg-purple-600 !text-white !border-purple-500 shadow-md ring-2 ring-purple-400/40'
-                        : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-300 dark:!border-slate-700'
+                        ? '!bg-purple-600 !text-white !border-purple-500'
+                        : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-200 dark:!border-slate-700'
                     }`}
                   >
                     <span>كويزيز</span>
-                    <span>⚡</span>
                   </button>
                 </div>
               </div>
 
               {/* Game / Class PIN */}
               <div className="sm:col-span-4">
-                <label className="text-xs font-black text-slate-700 dark:text-slate-300 block mb-1.5 flex items-center justify-between">
-                  <span>كود الفصل أو اللعبة (PIN / Code):</span>
-                  <span className="text-[10px] text-slate-500">يظهر فوراً للطالب</span>
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
+                  كود المسابقة (PIN):
                 </label>
                 <input
                   type="text"
-                  placeholder="أدخل كود المسابقة هنا..."
+                  placeholder="أدخل الكود..."
                   value={externalPin}
                   onChange={(e) => setExternalPin(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-950 border-2 border-purple-300 dark:border-purple-500/40 hover:border-purple-400 focus:border-purple-600 text-purple-700 dark:text-purple-300 font-mono text-base font-black text-center rounded-xl px-3 py-1.5 focus:outline-none tracking-widest shadow-inner"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-purple-200 dark:border-purple-500/40 focus:border-purple-600 text-purple-700 dark:text-purple-300 font-mono text-sm font-black text-center rounded-xl px-3 py-1.5 focus:outline-none tracking-widest"
                 />
               </div>
 
               {/* Action Button */}
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-3">
                 <button
                   onClick={handleBroadcastExternal}
                   disabled={isBroadcastingExternal || !externalPin.trim()}
-                  className="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-2.5 px-4 rounded-xl shadow-md shadow-purple-600/20 flex items-center justify-center gap-2 text-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer border border-purple-500"
+                  className="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>{isBroadcastingExternal ? 'جاري البث...' : `🚀 بث كود ${externalPlatform} للطلاب الآن`}</span>
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>{isBroadcastingExternal ? 'جاري البث...' : `بث ${externalPlatform}`}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* SECTION B: LIVE PROJECTOR QUESTION COCKPIT (عرض البروجكتور التفاعلي الكامل) */}
-          <div className="bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-3xl p-6 sm:p-8 shadow-sm dark:shadow-2xl space-y-6 relative overflow-hidden">
+          {/* SECTION B: LIVE PROJECTOR QUESTION COCKPIT */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 relative overflow-hidden">
             
             {/* Projector Header Badge */}
-            <div className="flex items-center justify-between flex-wrap gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-2xl border border-blue-200 dark:border-blue-500/30">
-                  <Tv className="w-7 h-7" />
+            <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl border border-blue-200 dark:border-blue-500/30">
+                  <Tv className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 text-[11px] font-black rounded-lg border border-blue-200 dark:border-blue-500/30">
-                      شاشة العرض المباشرة (البروجكتور) 📽️
-                    </span>
+                    <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                      تحدي الحصة وسؤال التصويت اللحظي
+                    </h2>
                     {activeQuickQuestion && (
-                      <span className="px-2.5 py-0.5 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-[11px] font-black rounded-lg border border-emerald-200 dark:border-emerald-500/30">
-                        {activeQuickQuestion.closed ? '🔒 التصويت مغلق' : '🟢 التصويت مفتوح'}
+                      <span className="px-2 py-0.5 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-[10px] font-black rounded-md border border-emerald-200 dark:border-emerald-500/30">
+                        {activeQuickQuestion.closed ? 'مغلق' : 'مفتوح'}
                       </span>
                     )}
                   </div>
-                  <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
-                    تحدي الحصة وسؤال التصويت اللحظي
-                  </h2>
                 </div>
               </div>
 
               {/* Question Rewards & Quick Launchers */}
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
-                  <span className="text-xs text-slate-600 dark:text-slate-400 font-bold">جائزة الإجابة:</span>
+                <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 font-bold">الجائزة:</span>
                   <select
                     value={pointsReward}
                     onChange={(e) => setPointsReward(Number(e.target.value))}
                     className="bg-transparent text-blue-600 dark:text-blue-400 text-xs font-black focus:outline-none cursor-pointer"
                   >
-                    <option value={3}>+3 نجوم ⭐</option>
-                    <option value={5}>+5 نجوم 🌟</option>
-                    <option value={10}>+10 نجوم 🏆</option>
+                    <option value={3}>+3 نجوم</option>
+                    <option value={5}>+5 نجوم</option>
+                    <option value={10}>+10 نجوم</option>
                   </select>
                 </div>
 
                 {activeQuickQuestion && (
                   <button
                     onClick={handleClearQuestion}
-                    className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                    className="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3 h-3" />
                     <span>سؤال جديد</span>
                   </button>
                 )}
@@ -2479,51 +2647,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
             {/* IF NO ACTIVE QUESTION: LAUNCH CONTROLS */}
             {!activeQuickQuestion ? (
-              <div className="space-y-5 py-4">
-                
-                {/* Optional Custom Question Input */}
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-2">
-                    نص السؤال (اختياري - يمكنك طرحه شفوياً بالقاعة أو كتابته هنا ليظهر على البروجكتور):
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="اكتب نص السؤال هنا (أو اتركه فارغاً للسؤال الشفهي)..."
-                    value={customQuestionInput}
-                    onChange={(e) => setCustomQuestionInput(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-blue-500 text-slate-900 dark:text-white rounded-2xl p-4 text-sm font-bold focus:outline-none placeholder:text-slate-400 shadow-inner"
-                  />
-                </div>
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  placeholder="نص السؤال الاختياري (أو اتركه فارغاً للسؤال الشفهي)..."
+                  value={customQuestionInput}
+                  onChange={(e) => setCustomQuestionInput(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:border-blue-500 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold focus:outline-none placeholder:text-slate-400"
+                />
 
                 {/* Launch Buttons Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                  
-                  {/* Launch 4 Choices MCQ */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     onClick={handleLaunchMCQ}
-                    className="p-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-3xl shadow-lg flex flex-col items-center justify-center gap-2 group transition-all active:scale-95 cursor-pointer border border-indigo-500 text-center"
+                    className="px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">
-                      🎯
-                    </div>
-                    <span className="text-lg font-black text-white">إطلاق سؤال 4 خيارات (A / B / C / D)</span>
-                    <span className="text-xs text-indigo-100 opacity-90">
-                      يظهر التصويت فوراً على الشاشات مع إخفاء الإجابة الصحيحة
-                    </span>
+                    <span>🎯 إطلاق سؤال 4 خيارات (A / B / C / D)</span>
                   </button>
 
-                  {/* Launch True / False */}
                   <button
                     onClick={handleLaunchTrueFalse}
-                    className="p-6 bg-emerald-600 hover:bg-emerald-700 text-white rounded-3xl shadow-lg flex flex-col items-center justify-center gap-2 group transition-all active:scale-95 cursor-pointer border border-emerald-500 text-center"
+                    className="px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">
-                      ⚖️
-                    </div>
-                    <span className="text-lg font-black text-white">إطلاق سؤال صح أو خطأ (True / False)</span>
-                    <span className="text-xs text-emerald-100 opacity-90">
-                      زرين ملونين عند الطلاب مع إخفاء النتيجة حتى تقرر كشفها
-                    </span>
+                    <span>⚖️ إطلاق سؤال صح أو خطأ (True / False)</span>
                   </button>
                 </div>
               </div>
@@ -2682,28 +2828,28 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
-      {/* 4. TAB 2: LIVE ROSTER & ATTENDANCE COCKPIT (إدارة كشف الحضور والغياب ورصد النجوم) */}
+      {/* 4. TAB 2: LIVE ROSTER & ATTENDANCE COCKPIT */}
       {activeTab === 'roster' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm dark:shadow-xl space-y-6 animate-fadeIn">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-4 animate-fadeIn">
           
-          {/* Header & Sub-Tabs Navigation */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
-            <div className="flex items-center gap-3">
-              <div className="p-3 bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 rounded-2xl border border-indigo-200 dark:border-indigo-500/30 shrink-0">
-                <Users className="w-6 h-6" />
+          {/* Compact Header & Sub-Tabs Navigation */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 rounded-xl border border-indigo-200 dark:border-indigo-500/30 shrink-0">
+                <Users className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  كشف الحضور والغياب ودخول المعامل
+                <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                  كشف الحضور ورصد النجوم
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
-                  تسجيل الحضور الفعلي، رصد نجوم التميز، استعلام وتدقيق أيام دخول الطلاب للمعمل، وحفظ السجلات الرسمية
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  تسجيل الحضور، رصد النجوم ودرجات الحصة، وتدقيق أيام الدخول
                 </p>
               </div>
             </div>
 
             {/* Sub-Tabs Switches & Manual Action */}
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => {
@@ -2714,28 +2860,27 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     audioService.playChime([523, 659, 783, 1046]);
                   } catch {}
                 }}
-                className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   rosterSubTab === 'group_session'
-                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 border border-indigo-500'
-                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200'
                 }`}
-                title="عرض وطباعة كشف حضور وانضباط الجلسة الرسمي"
               >
-                <CalendarDays className="w-4 h-4" />
-                <span>كشف حضور الجلسة والمجموعة</span>
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>كشف حضور الجلسة</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setRosterSubTab('student_history')}
-                className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   rosterSubTab === 'student_history'
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20 border border-indigo-500'
-                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200'
                 }`}
               >
-                <History className="w-4 h-4" />
-                <span>سجل أيام حضور الطالب (تدقيق)</span>
+                <History className="w-3.5 h-3.5" />
+                <span>سجل حضور الطالب</span>
               </button>
 
               <button
@@ -2747,22 +2892,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }
                   setIsManualCheckinModalOpen(true);
                 }}
-                className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer border border-amber-400"
-                title="تسجيل حضور طالب استثنائياً أو يدوياً"
+                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               >
-                <UserPlus className="w-4 h-4" />
-                <span>تسجيل يدوي / استثنائي ✍️</span>
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>تسجيل يدوي</span>
               </button>
 
               {isTrainerScoped && trainerScope?.onOpenAddStudent && (
                 <button
                   type="button"
                   onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
-                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer border border-indigo-500"
-                  title="إضافة طالب جديد وتوليد كود رسمي له ضمن مجموعاتك"
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 >
-                  <UserPlus className="w-4 h-4" />
-                  <span>+ إضافة طالب للمجموعة</span>
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>+ طالب جديد</span>
                 </button>
               )}
             </div>
@@ -2933,25 +3076,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     type="button"
                     onClick={handleSaveAttendance}
                     disabled={isSavingAttendance}
-                    className="px-4 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border border-emerald-500 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border border-emerald-500 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     {isSavingAttendance ? (
-                      <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-white" />
                     ) : (
-                      <Save className="w-4 h-4 text-white" />
+                      <Save className="w-3.5 h-3.5 text-white" />
                     )}
-                    <span>{isSavingAttendance ? 'جاري الحفظ...' : 'حفظ ومزامنة الحضور والدرجات 💾'}</span>
-                  </button>
-
-                  {/* Open Ceremony Modal */}
-                  <button
-                    type="button"
-                    onClick={handleEndSessionAndCeremony}
-                    className="px-4 py-1.5 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/25 transition-all active:scale-95 cursor-pointer border border-amber-300"
-                    title="حفظ ومزامنة الجلسة ثم تتويج نجوم المجموعة الحاليين على منصة الشرف والتكريم"
-                  >
-                    <Trophy className="w-4 h-4 text-slate-950 fill-current" />
-                    <span>حفل ومنصة التتويج 🏆</span>
+                    <span>{isSavingAttendance ? 'جاري الحفظ...' : 'حفظ الحضور والدرجات'}</span>
                   </button>
                 </div>
               </div>
@@ -2974,21 +3106,39 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {onlineLabDevices.map((dev: any) => (
-                      <span
-                        key={dev.id || dev.deviceId}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-xs"
-                      >
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                        <span>{dev.currentTraineeName || dev.assignedUser}</span>
-                        {dev.currentTraineeCode && (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
-                            {dev.currentTraineeCode}
-                          </span>
-                        )}
-                        <span className="text-[10px] text-slate-400">({dev.name || dev.deviceId})</span>
-                      </span>
-                    ))}
+                    {onlineLabDevices.map((dev: any) => {
+                      const liveTrainee = trainees.find(
+                        t => t.id === dev.currentTraineeId || (dev.currentTraineeCode && t.code === dev.currentTraineeCode)
+                      );
+                      const devPhoto = getResolvedTraineePhoto(
+                        liveTrainee || { id: dev.currentTraineeId, code: dev.currentTraineeCode, photoUrl: dev.currentTraineePhoto }
+                      );
+                      const devDisplayName = liveTrainee?.fullName || dev.currentTraineeName || dev.assignedUser;
+                      const devDisplayCode = liveTrainee?.code || dev.currentTraineeCode;
+                      return (
+                        <span
+                          key={dev.id || dev.deviceId}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-xs"
+                        >
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                          {devPhoto && (
+                            <img
+                              src={devPhoto}
+                              alt={devDisplayName}
+                              onError={handleTraineePhotoError}
+                              className="w-5 h-5 rounded-full object-cover border border-emerald-300 dark:border-emerald-600 shrink-0"
+                            />
+                          )}
+                          <span>{devDisplayName}</span>
+                          {devDisplayCode && (
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                              {devDisplayCode}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-slate-400">({dev.name || dev.deviceId})</span>
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -3052,6 +3202,157 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 </div>
               </div>
 
+              {/* ClassPoint-Style Bulk Points Bar + Step-by-Step Practical Lab Toggle */}
+              <div className="p-3 rounded-2xl bg-gradient-to-l from-amber-50/90 via-white to-indigo-50/80 dark:from-slate-900 dark:via-slate-950 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-500/30 shadow-xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 text-slate-950 text-xs font-black shadow-xs">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>منح نقاط جماعي (ClassPoint)</span>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[5, 10, 15, 20].map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setBulkAwardPointsInput(preset)}
+                          className={`px-2 py-1 rounded-lg text-xs font-black border transition-all cursor-pointer ${
+                            bulkAwardPointsInput === preset
+                              ? 'bg-amber-600 text-white border-amber-500 shadow-xs'
+                              : 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/40 hover:bg-amber-50'
+                          }`}
+                        >
+                          +{preset}
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        value={bulkAwardPointsInput}
+                        onChange={(e) => setBulkAwardPointsInput(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-16 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-600/50 rounded-lg px-2 py-1 text-xs font-black text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        title="قيمة النقاط الجماعية"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={bulkAwardReason}
+                      onChange={(e) => setBulkAwardReason(e.target.value)}
+                      placeholder="سبب المنح الجماعي..."
+                      className="w-44 sm:w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleMassAwardPresent(bulkAwardPointsInput, bulkAwardReason)}
+                      className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>منح +{bulkAwardPointsInput} لكل الحاضرين ({presentCount})</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPracticalLabPanel(prev => !prev)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black border transition-all cursor-pointer flex items-center gap-1.5 ${
+                      showPracticalLabPanel
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/50 hover:bg-indigo-50'
+                    }`}
+                  >
+                    <Laptop className="w-3.5 h-3.5" />
+                    <span>🧪 مهام المعمل العملي ({activeLabLesson?.steps.length || 0} خطوات)</span>
+                    {showPracticalLabPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                {/* Collapsible Step-by-Step Practical Lab Tasks Panel */}
+                {showPracticalLabPanel && activeLabLesson && (
+                  <div className="pt-2.5 border-t border-indigo-200/70 dark:border-indigo-800/40 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <select
+                          value={selectedLabGradeKey}
+                          onChange={(e) => {
+                            const gKey = e.target.value as any;
+                            setSelectedLabGradeKey(gKey);
+                            const lessons = getPracticalLabsForGrade(gKey);
+                            if (lessons.length > 0) setSelectedLabLessonId(lessons[0].lessonId);
+                          }}
+                          className="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700/50 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="grade4">الصف الرابع الابتدائي</option>
+                          <option value="grade5">الصف الخامس الابتدائي</option>
+                          <option value="grade6">الصف السادس الابتدائي</option>
+                          <option value="prep1">الصف الأول الإعدادي</option>
+                          <option value="prep3">الصف الثالث الإعدادي (Python & AI)</option>
+                          <option value="sec2">الصف الثاني الثانوي (٢ بكالوريا)</option>
+                        </select>
+
+                        <select
+                          value={activeLabLesson.lessonId}
+                          onChange={(e) => setSelectedLabLessonId(e.target.value)}
+                          className="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700/50 rounded-xl px-2.5 py-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-200 max-w-md"
+                        >
+                          {currentLabLessons.map(lesson => (
+                            <option key={lesson.lessonId} value={lesson.lessonId}>
+                              {lesson.lessonTitle}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold flex-wrap">
+                        <span className="px-2 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200">
+                          🛠️ الأداة: {activeLabLesson.toolName}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300">
+                          ⏱️ {activeLabLesson.durationMinutes} دقيقة • {activeLabLesson.ageLevelLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      {activeLabLesson.steps.map((step) => (
+                        <div
+                          key={step.id}
+                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/50 flex flex-col justify-between gap-2 shadow-2xs"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black">
+                                خطوة {step.stepNum}
+                              </span>
+                              <span className="text-[11px] font-black text-amber-600 dark:text-amber-400">
+                                +{step.points} ⭐
+                              </span>
+                            </div>
+                            <h5 className="text-xs font-black text-slate-900 dark:text-white leading-snug">
+                              {step.title}
+                            </h5>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                              {step.instruction}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleMassAwardPresent(step.points, `تطبيق عملي خطوة ${step.stepNum}: ${step.title}`)}
+                            className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/40 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/50 text-[11px] font-black transition-all cursor-pointer"
+                          >
+                            ⭐ منح +{step.points} لكل الحاضرين ({presentCount})
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-indigo-700 dark:text-indigo-300 font-bold">
+                      💡 تلميح سريع: أزرار الخطوات (خ1 / خ2 / خ3) ظاهرة الآن مباشرة على كارت كل طالب لتقييم التنفيذ الفردي بنقرة واحدة!
+                    </p>
+                  </div>
+                )}
+              </div>
+
               {/* TABLE VIEW */}
               {viewLayout === 'table' ? (
                 <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-sm">
@@ -3082,17 +3383,22 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           const currentNotes = attendanceDetails[trainee.id]?.notes || '';
                           const onlineDev = getOnlineDeviceForTrainee(trainee);
                           const currentGrade = sessionGradesMap[trainee.id] ?? '';
+                          const resolvedPhoto = getResolvedTraineePhoto(trainee);
 
                           return (
                             <tr key={trainee.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-900/50 transition-colors">
                               <td className="p-3 font-mono text-slate-400 font-bold tabular-nums">{index + 1}</td>
                               <td className="p-3">
                                 <div className="flex items-center gap-2.5">
-                                  <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs overflow-hidden border border-indigo-200 dark:border-indigo-800 shrink-0">
-                                    {trainee.photoUrl || (trainee as any).photo ? (
-                                      <img src={trainee.photoUrl || (trainee as any).photo} alt={trainee.fullName} className="w-full h-full object-cover" />
-                                    ) : (
-                                      (trainee.fullName || 'ط').charAt(0)
+                                  <div className="relative w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs overflow-hidden border border-indigo-200 dark:border-indigo-800 shrink-0">
+                                    <span>{(trainee.fullName || 'ط').charAt(0)}</span>
+                                    {resolvedPhoto && (
+                                      <img
+                                        src={resolvedPhoto}
+                                        alt={trainee.fullName}
+                                        onError={handleTraineePhotoError}
+                                        className="absolute inset-0 w-full h-full object-cover"
+                                      />
                                     )}
                                   </div>
                                   <div>
@@ -3108,7 +3414,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 </div>
                               </td>
                               <td className="p-3">
-                                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 font-bold">{trainee.code || '—'}</div>
+                                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 font-bold">{trainee.code || trainee.studentCode || '—'}</div>
                                 {trainee.parentPhone && (
                                   <div className="text-[10px] text-slate-400 dir-ltr font-mono">📞 {trainee.parentPhone}</div>
                                 )}
@@ -3183,7 +3489,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 />
                               </td>
                               <td className="p-3">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1 flex-wrap">
                                   <span className="px-2 py-0.5 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 rounded-lg text-xs font-black tabular-nums">
                                     ⭐ {currentPts}
                                   </span>
@@ -3195,6 +3501,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   >
                                     +5
                                   </button>
+                                  <div className="flex items-center gap-0.5 bg-slate-50 dark:bg-slate-900 border border-amber-200 dark:border-amber-600/40 rounded-lg px-1 py-0.5">
+                                    <input
+                                      type="number"
+                                      placeholder="رقم"
+                                      value={inlinePointsByTrainee[trainee.id] || ''}
+                                      onChange={(e) => setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: e.target.value }))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          handleInlineQuickAward(trainee);
+                                        }
+                                      }}
+                                      className="w-11 bg-transparent text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
+                                      title="أدخل عدد نقاط واضغط Enter أو منح"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInlineQuickAward(trainee)}
+                                      className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[10px] font-black cursor-pointer"
+                                    >
+                                      منح
+                                    </button>
+                                  </div>
                                   <button
                                     type="button"
                                     onClick={() => openCustomPointsModal(trainee)}
@@ -3253,6 +3582,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       const currentNotes = attendanceDetails[trainee.id]?.notes || '';
                       const onlineDev = getOnlineDeviceForTrainee(trainee);
                       const currentGrade = sessionGradesMap[trainee.id] ?? '';
+                      const resolvedPhoto = getResolvedTraineePhoto(trainee);
 
                       return (
                         <div
@@ -3262,15 +3592,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           {/* Trainee Top Info */}
                           <div className="flex items-start justify-between gap-2.5">
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm overflow-hidden border border-indigo-200 dark:border-indigo-800">
-                                {trainee.photoUrl || (trainee as any).photo ? (
-                                  <img 
-                                    src={trainee.photoUrl || (trainee as any).photo} 
-                                    alt={trainee.fullName || trainee.name} 
-                                    className="w-full h-full object-cover" 
+                              <div className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm overflow-hidden border border-indigo-200 dark:border-indigo-800">
+                                <span>{(trainee.fullName || trainee.name || 'ط').charAt(0)}</span>
+                                {resolvedPhoto && (
+                                  <img
+                                    src={resolvedPhoto}
+                                    alt={trainee.fullName || trainee.name}
+                                    onError={handleTraineePhotoError}
+                                    className="absolute inset-0 w-full h-full object-cover"
                                   />
-                                ) : (
-                                  (trainee.fullName || trainee.name || 'ط').charAt(0)
                                 )}
                               </div>
                               <div className="min-w-0">
@@ -3394,77 +3724,134 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             />
                           </div>
 
-                          {/* Points Buttons */}
-                          <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100 dark:border-slate-800">
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                                رصد التميز:
-                              </span>
-                              {recentPointFlash[trainee.id] && (
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-black animate-bounce ${
-                                    recentPointFlash[trainee.id].delta > 0
-                                      ? 'bg-emerald-500 text-white'
-                                      : 'bg-rose-500 text-white'
-                                  }`}
-                                >
-                                  {recentPointFlash[trainee.id].delta > 0
-                                    ? `+${recentPointFlash[trainee.id].delta} ⭐`
-                                    : recentPointFlash[trainee.id].delta}
+                          {/* Points Buttons + Direct Inline Custom Points Input */}
+                          <div className="space-y-2 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  رصد التميز:
                                 </span>
-                              )}
+                                {recentPointFlash[trainee.id] && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black animate-bounce ${
+                                      recentPointFlash[trainee.id].delta > 0
+                                        ? 'bg-emerald-500 text-white'
+                                        : 'bg-rose-500 text-white'
+                                    }`}
+                                  >
+                                    {recentPointFlash[trainee.id].delta > 0
+                                      ? `+${recentPointFlash[trainee.id].delta} ⭐`
+                                      : recentPointFlash[trainee.id].delta}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 flex-wrap justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAwardPoints(trainee, 1, 'إجابة متميزة')}
+                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs font-black transition-all active:scale-90 cursor-pointer"
+                                  title="منح +1 نقطة"
+                                >
+                                  +1 ⭐
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAwardPoints(trainee, 5, 'مشاركة وتفاعل متميز بالحصة')}
+                                  className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-black shadow-sm transition-all active:scale-90 cursor-pointer border border-indigo-500"
+                                  title="منح +5 نقاط"
+                                >
+                                  +5 🌟
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAwardPoints(trainee, 10, 'إبداع وتفوق استثنائي')}
+                                  className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-black shadow-sm transition-all active:scale-90 cursor-pointer border border-purple-500"
+                                  title="منح +10 نقاط"
+                                >
+                                  +10 🏆
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAwardPoints(trainee, -2, 'تنبيه انضباط')}
+                                  className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-[10px] font-bold transition-all active:scale-90 cursor-pointer"
+                                  title="خصم 2 نقطة"
+                                >
+                                  -2
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1 flex-wrap justify-end">
-                              <button
-                                type="button"
-                                onClick={() => handleAwardPoints(trainee, 1, 'إجابة متميزة')}
-                                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs font-black transition-all active:scale-90 cursor-pointer"
-                                title="منح +1 نقطة"
-                              >
-                                +1 ⭐
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleAwardPoints(trainee, 5, 'مشاركة وتفاعل متميز بالحصة')}
-                                className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-black shadow-sm transition-all active:scale-90 cursor-pointer border border-indigo-500"
-                                title="منح +5 نقاط"
-                              >
-                                +5 🌟
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleAwardPoints(trainee, 10, 'إبداع وتفوق استثنائي')}
-                                className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-black shadow-sm transition-all active:scale-90 cursor-pointer border border-purple-500"
-                                title="منح +10 نقاط"
-                              >
-                                +10 🏆
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openCustomPointsModal(trainee)}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 rounded-lg text-[11px] font-black transition-all active:scale-90 cursor-pointer"
-                                title="منح نقاط مخصصة مع جملة تشجيعية أو سبب"
-                              >
-                                مخصص ✏️
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleAwardPoints(trainee, -2, 'تنبيه انضباط')}
-                                className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-[10px] font-bold transition-all active:scale-90 cursor-pointer"
-                                title="خصم 2 نقطة"
-                              >
-                                -2
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenStudentLectureCert(trainee)}
-                                className="px-2 py-1 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-slate-950 rounded-lg text-[11px] font-black shadow-xs transition-all active:scale-90 cursor-pointer flex items-center gap-1 border border-amber-500/50"
-                                title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
-                              >
-                                <Award className="w-3 h-3" />
-                                <span>شهادة تفوق</span>
-                              </button>
+
+                            {/* Direct Inline Quick Points Input + Reason Modal + Lecture Excellence Certificate */}
+                            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                              <div className="flex items-center gap-1 bg-amber-50/70 dark:bg-slate-900 border border-amber-300/80 dark:border-amber-600/40 rounded-lg p-0.5">
+                                <input
+                                  type="number"
+                                  placeholder="نقاط..."
+                                  value={inlinePointsByTrainee[trainee.id] || ''}
+                                  onChange={(e) => setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: e.target.value }))}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleInlineQuickAward(trainee);
+                                    }
+                                  }}
+                                  className="w-14 bg-white dark:bg-slate-950 rounded-md px-1.5 py-0.5 text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
+                                  title="أدخل رقم النقاط واضغط منح فوراً"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleInlineQuickAward(trainee)}
+                                  className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-[11px] font-black cursor-pointer transition-all active:scale-95"
+                                >
+                                  +منح ✓
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openCustomPointsModal(trainee)}
+                                  className="px-2 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 rounded-lg text-[11px] font-black transition-all active:scale-90 cursor-pointer"
+                                  title="منح نقاط مخصصة مع جملة تشجيعية أو سبب"
+                                >
+                                  مخصص ✏️
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenStudentLectureCert(trainee)}
+                                  className="px-2 py-1 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-slate-950 rounded-lg text-[11px] font-black shadow-xs transition-all active:scale-90 cursor-pointer flex items-center gap-1 border border-amber-500/50"
+                                  title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
+                                >
+                                  <Award className="w-3 h-3" />
+                                  <span>شهادة تفوق</span>
+                                </button>
+                              </div>
                             </div>
+
+                            {/* Live Practical Lab Step Pills (Visible when Practical Lab Panel is open) */}
+                            {showPracticalLabPanel && activeLabLesson && (
+                              <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-indigo-100 dark:border-indigo-900/40">
+                                <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300">خطوات المعمل:</span>
+                                {activeLabLesson.steps.map(step => {
+                                  const isDone = Boolean(awardedLabSteps[trainee.id]?.[step.id]);
+                                  return (
+                                    <button
+                                      key={step.id}
+                                      type="button"
+                                      onClick={() => handleAwardLabStepForTrainee(trainee, step)}
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
+                                        isDone
+                                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-2xs'
+                                          : 'bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/50'
+                                      }`}
+                                      title={step.title}
+                                    >
+                                      {isDone ? '✓ ' : ''}خ{step.stepNum} (+{step.points})
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -3539,11 +3926,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       {/* Student Profile Ribbon */}
                       <div className="bg-white dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
                         <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-lg overflow-hidden border border-indigo-200">
-                            {student?.photoUrl || (student as any)?.photo ? (
-                              <img src={student.photoUrl || (student as any).photo} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              (student?.fullName || 'ط').charAt(0)
+                          <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-lg overflow-hidden border border-indigo-200">
+                            <span>{(student?.fullName || 'ط').charAt(0)}</span>
+                            {getResolvedTraineePhoto(student) && (
+                              <img
+                                src={getResolvedTraineePhoto(student)}
+                                alt=""
+                                onError={handleTraineePhotoError}
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
                             )}
                           </div>
                           <div>
@@ -4192,11 +4583,26 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       )}
                                     </td>
                                     <td className="p-3">
-                                      <div className="font-black text-slate-900 dark:text-white">
-                                        {trainee.fullName || trainee.name}
-                                      </div>
-                                      <div className="text-[10px] font-mono font-bold text-slate-500">
-                                        {trainee.code || 'بدون كود'}
+                                      <div className="flex items-center gap-2">
+                                        <div className="relative w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
+                                          <span>{(trainee.fullName || trainee.name || 'ط').charAt(0)}</span>
+                                          {getResolvedTraineePhoto(trainee) && (
+                                            <img
+                                              src={getResolvedTraineePhoto(trainee)}
+                                              alt=""
+                                              onError={handleTraineePhotoError}
+                                              className="absolute inset-0 w-full h-full object-cover"
+                                            />
+                                          )}
+                                        </div>
+                                        <div>
+                                          <div className="font-black text-slate-900 dark:text-white">
+                                            {trainee.fullName || trainee.name}
+                                          </div>
+                                          <div className="text-[10px] font-mono font-bold text-slate-500">
+                                            {trainee.code || trainee.studentCode || 'بدون كود'}
+                                          </div>
+                                        </div>
                                       </div>
                                     </td>
                                     <td className="p-3 text-center">
@@ -4637,7 +5043,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         <SessionCeremonyModal
           trainees={trainees}
           groups={groups}
-          initialGroupId={selectedGroupId !== 'auto' && selectedGroupId !== 'all_branch' ? selectedGroupId : (branchGroups[0]?.id || undefined)}
+          initialGroupId={effectiveGroup?.id || scheduleMatch.group?.id || branchGroups[0]?.id || undefined}
           initialAttendeesOnly={true}
           onClose={() => setIsCeremonyModalOpen(false)}
           onAwardBonus={(traineeId, points, reason) => {

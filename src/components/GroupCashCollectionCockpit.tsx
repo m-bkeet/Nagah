@@ -33,7 +33,21 @@ import { api } from '../services/api';
 import { Trainee, Group, Payment, Course, Branch } from '../types';
 import { OfficialReceiptModal } from './OfficialReceiptModal';
 import { numberToArabicWords } from '../utils/numberToArabicWords';
-import { parseYearMonthKey, formatYearMonthName, getTraineeStartMonthKey, getEndOfTargetMonthIso, resolveDisplayNextDueDate } from '../utils/paymentUtils';
+import {
+  parseYearMonthKey,
+  formatYearMonthName,
+  formatShortArabicMonthName,
+  getTraineeStartMonthKey,
+  getEndOfTargetMonthIso,
+  resolveDisplayNextDueDate,
+  getActiveBillingMonthKey,
+  getActiveBillingMonthLabel,
+  getDynamicMonthOptions,
+  getTraineeMonthlyLedger,
+  extractAllYearMonthKeys,
+  calculateProratedFirstMonthFee,
+  getTraineeStopCutoffMonthKey
+} from '../utils/paymentUtils';
 
 export interface GroupCashCollectionCockpitProps {
   onPaymentSuccess?: (payment: Payment, updatedTrainee?: Trainee) => void;
@@ -97,7 +111,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       setSelectedBranchId(initialBranchId);
     }
   }, [initialBranchId]);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid' | 'exempt'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid' | 'exempt' | 'notDueYet'>('all');
 
   // Active Receipt Modal
   const [activeReceiptPayment, setActiveReceiptPayment] = useState<Payment | null>(null);
@@ -109,6 +123,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'vodafone_cash' | 'instapay' | 'visa' | 'bank_transfer'>('cash');
   const [paymentTargetMonth, setPaymentTargetMonth] = useState<string>('');
+  const [selectedModalMonths, setSelectedModalMonths] = useState<string[]>([]);
   const [paymentNotes, setPaymentNotes] = useState<string>('');
   const [nextDueDateInput, setNextDueDateInput] = useState<string>('');
   const [applyDiscount, setApplyDiscount] = useState<number>(0);
@@ -116,21 +131,16 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
   const [isExemptToggle, setIsExemptToggle] = useState<boolean>(false);
   const [exemptReasonSelect, setExemptReasonSelect] = useState<'management_children' | 'friend_children' | 'scholarship' | 'other'>('scholarship');
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const [modalStartDate, setModalStartDate] = useState<string>('');
+  const [modalStoppedDate, setModalStoppedDate] = useState<string>('');
+  const [isSavingModalDates, setIsSavingModalDates] = useState<boolean>(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
   // ⚡ One-Click Immediate Payment for Student for selected month (يبدأ استحقاق الشهر الجديد من يوم 25)
-  const [targetQuickMonth, setTargetQuickMonth] = useState<string>(() => {
-    const now = new Date();
-    const day = now.getDate();
-    const month = now.getMonth(); // 9 = October, 10 = November
-    const year = now.getFullYear();
-    if (year === 2026 && (month === 9 || (month === 10 && day < 25))) return 'أكتوبر 2026';
-    if (year === 2026 && month === 8) return day >= 25 ? 'أكتوبر 2026' : 'سبتمبر 2026';
-    if (year === 2026 && month === 10 && day >= 25) return 'ديسمبر 2026';
-    const monthNames = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-    return `${monthNames[month]} ${year}`;
-  });
+  const [targetQuickMonth, setTargetQuickMonth] = useState<string>(() => getActiveBillingMonthLabel());
+  const dynamicMonthOptions = useMemo(() => getDynamicMonthOptions('2026-09', 5), []);
   const [subscriptionPlan, setSubscriptionPlan] = useState<'full' | 'half' | 'custom'>('full');
+  const [partialRemainderAction, setPartialRemainderAction] = useState<'waive' | 'carry_debt'>('carry_debt');
   const [quickPayingStudentId, setQuickPayingStudentId] = useState<string | null>(null);
   const [isQuickBatchPaying, setIsQuickBatchPaying] = useState<boolean>(false);
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
@@ -190,14 +200,19 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     });
   }, [trainees, groups, selectedBranchId, selectedGroupId]);
 
-  // Helpers to calculate financial status for a student for the TARGET SELECTED MONTH
+  // Helpers to calculate financial status for a student for the TARGET SELECTED MONTH (Multi-month dynamic engine)
   const getTraineeFinancialInfo = (t: Trainee) => {
-    // Check suspended / dropped / unassigned FIRST
     const isSuspendedOrDropped = t.status === 'suspended' || t.status === 'dropped' || t.status === 'inactive';
     const isUnassigned = !t.groupId || t.groupId.trim() === '' || t.groupId === 'unassigned' || !t.courseId || t.courseId.trim() === '' || t.courseId === 'unassigned';
-    
-    // Latest payment record
-    const traineePayments = (paymentsList || []).filter(p => (p.traineeId === t.id || (p.traineeCode && t.code && String(p.traineeCode).trim().toUpperCase() === String(t.code).trim().toUpperCase())) && p.status !== 'rejected');
+
+    const traineePayments = (paymentsList || []).filter(
+      (p) =>
+        p &&
+        p.status !== 'rejected' &&
+        p.status !== 'pending' &&
+        (p.traineeId === t.id ||
+          (p.traineeCode && t.code && String(p.traineeCode).trim().toUpperCase() === String(t.code).trim().toUpperCase()))
+    );
     const latestPayment = traineePayments.length > 0 ? traineePayments[traineePayments.length - 1] : null;
 
     if (isSuspendedOrDropped || isUnassigned) {
@@ -205,38 +220,49 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
         baseFee: 0,
         discount: 0,
         net: 0,
+        hasPaidSept: true,
         paid: 0,
         remaining: 0,
         isExempt: false,
-        reasonLabel: isSuspendedOrDropped 
+        reasonLabel: isSuspendedOrDropped
           ? (t.status === 'suspended' ? '⏸️ متوقف (مستبعد من الحسابات)' : '🚫 منسحب (مستبعد من الحسابات)')
           : '⏳ غير مسكن بمجموعة (مستبعد)',
         isPaidUntilNextMonth: true,
         isPaidForTargetMonth: true,
+        isNotDueYet: false,
+        isDueOverdue: false,
         monthPaidAmount: 0,
         monthRemainingAmount: 0,
+        isJoinedLater: false,
+        joinMonthReadable: '',
+        startMonthKey: '',
+        firstMonthProration: null as any,
+        firstMonthAmount: 0,
+        stopCutoffMonthKey: null as string | null,
+        stoppedDate: null as string | null,
+        unpaidMonthKeys: [] as string[],
+        unpaidMonthNames: [] as string[],
+        paidMonthKeys: [] as string[],
+        partialBalancesByMonth: {} as Record<string, { paid: number; waived: number; remaining: number }>,
+        shortUnpaidLabel: '',
         latestPayment,
         nextPaymentDueDate: undefined
       };
     }
 
-    // Check exemption flags FIRST
-    const note = t.notes || '';
-    const isExemptNote = /إعفاء|معفى|معفي|أبناء|منحة|مالك|إداري|استثنائي|مجاني/i.test(note);
-    const isExempt = Boolean(
-      t.isExempt === true || 
-      String(t.isExempt) === 'true' || 
-      Boolean(t.exemptReason) || 
-      isExemptNote || 
-      (t.discountAmount && t.feeAmount && t.discountAmount >= t.feeAmount && t.feeAmount > 0)
-    );
+    const ledger = getTraineeMonthlyLedger(t, {
+      courses,
+      groups,
+      payments: paymentsList,
+      targetMonth: targetQuickMonth
+    });
 
-    const course = (courses || []).find(c => c.id === t.courseId) || currentCourse;
-    const courseFee = course?.fee || course?.price || course?.feeAmount || 0;
-    const baseFee = (t.feeAmount !== undefined && t.feeAmount !== null && t.feeAmount > 0) ? t.feeAmount : (courseFee || 0);
-    const discount = isExempt ? baseFee : (t.discountAmount || 0);
-    const net = isExempt ? 0 : Math.max(0, baseFee - discount);
-    
+    const note = t.notes || '';
+    const isExempt = ledger.isExempt;
+    const baseFee = ledger.monthlyFee;
+    const discount = isExempt ? baseFee : ledger.discountAmount;
+    const net = ledger.monthlyNet;
+
     let reasonLabel = 'إعفاء بقرار إدارة';
     if (t.exemptReason === 'management_children' || /مالك|إداري|إدارة/i.test(note)) {
       reasonLabel = '👑 أبناء إدارة / مالك المركز (إعفاء 100%)';
@@ -248,33 +274,24 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       reasonLabel = '✨ خصم كلي 100% مسجل';
     }
 
-    // Check if trainee started their subscription in a month AFTER the target selected month
-    const targetMonthKey = parseYearMonthKey(targetQuickMonth);
-    const traineeStartKey = getTraineeStartMonthKey(t);
-    const isJoinedLater = Boolean(targetMonthKey && traineeStartKey && traineeStartKey > targetMonthKey);
-    const joinMonthReadable = formatYearMonthName(traineeStartKey);
+    const activeBillingKey = getActiveBillingMonthKey();
+    const targetMonthKey = parseYearMonthKey(targetQuickMonth) || activeBillingKey;
+    const isJoinedLater = ledger.startMonthKey > targetMonthKey;
+    const joinMonthReadable = formatYearMonthName(ledger.startMonthKey);
+    const hasPaidSept = ledger.paidMonthKeys.includes('2026-09');
+    const targetMonthPrefix = (targetQuickMonth || formatYearMonthName(targetMonthKey)).split(' ')[0];
 
-    // Determine payment status SPECIFICALLY for targetQuickMonth
-    const targetMonthPrefix = (targetQuickMonth || 'سبتمبر').split(' ')[0]; // e.g. "سبتمبر", "أكتوبر", "نوفمبر"
-    
-    // Check if September was paid
-    const septPayments = traineePayments.filter(p => 
-      p && p.status !== 'rejected' && (
-        (p.targetMonth && (p.targetMonth.includes('سبتمبر') || p.targetMonth.includes('شهر 9'))) ||
-        (Array.isArray(p.paidMonths) && p.paidMonths.some((m: string) => m && (m.includes('سبتمبر') || m.includes('شهر 9'))))
-      )
-    );
-    const hasPaidSept = (Array.isArray(t.paidMonths) ? t.paidMonths : []).some(
-      (m: string) => m && (m.includes('سبتمبر') || m.includes('شهر 9'))
-    ) || septPayments.length > 0;
-
-    // Check payment records targeting this specific selected month
-    const paymentsForThisMonth = traineePayments.filter(p => 
-      p && p.status !== 'rejected' && (
-        (p.targetMonth && p.targetMonth.includes(targetMonthPrefix)) ||
-        (Array.isArray(p.paidMonths) && p.paidMonths.some((m: string) => m && m.includes(targetMonthPrefix)))
-      )
-    );
+    const paymentsForThisMonth = traineePayments.filter((p) => {
+      const pRef = p.date || p.createdAt;
+      const keys = extractAllYearMonthKeys(
+        [
+          ...(p.targetMonth ? [p.targetMonth] : []),
+          ...(Array.isArray(p.paidMonths) ? p.paidMonths : [])
+        ],
+        pRef
+      );
+      return keys.includes(targetMonthKey);
+    });
     const totalPaidForThisMonth = paymentsForThisMonth.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
     const monthLatestPayment = paymentsForThisMonth.length > 0 ? paymentsForThisMonth[paymentsForThisMonth.length - 1] : null;
 
@@ -284,6 +301,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     let monthPaidAmount = 0;
     let monthRemainingAmount = 0;
     let finalReasonLabel = reasonLabel;
+    const shortUnpaidLabel = ledger.unpaidMonthKeys.map(formatShortArabicMonthName).join(' + ');
 
     if (isJoinedLater) {
       isPaidForTargetMonth = false;
@@ -296,81 +314,35 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       isNotDueYet = false;
       monthPaidAmount = 0;
       monthRemainingAmount = 0;
-    } else if (targetMonthPrefix === 'سبتمبر') {
-      if (hasPaidSept || totalPaidForThisMonth > 0) {
-        isPaidForTargetMonth = true;
-        isNotDueYet = false;
-        isDueOverdue = false;
-        monthPaidAmount = Math.max(totalPaidForThisMonth, net);
-        monthRemainingAmount = 0;
-        finalReasonLabel = 'تم سداد شهر سبتمبر بالكامل ✅';
-      } else {
+    } else if (ledger.isPaidForTargetMonth) {
+      isPaidForTargetMonth = true;
+      isNotDueYet = false;
+      isDueOverdue = false;
+      monthPaidAmount = totalPaidForThisMonth > 0 ? totalPaidForThisMonth : net;
+      monthRemainingAmount = ledger.unpaidMonthKeys.length > 0 ? ledger.totalDue : 0;
+      finalReasonLabel =
+        ledger.unpaidMonthKeys.length === 0
+          ? `تم سداد شهر ${targetMonthPrefix} بالكامل ✅`
+          : `تم سداد ${targetMonthPrefix} (متأخرات سابقة: ${shortUnpaidLabel} — ${ledger.totalDue} ج.م)`;
+    } else {
+      const isTargetMonthDue = targetMonthKey <= activeBillingKey;
+      if (isTargetMonthDue) {
         isPaidForTargetMonth = false;
         isNotDueYet = false;
         isDueOverdue = true;
-        monthPaidAmount = 0;
-        monthRemainingAmount = net;
-        finalReasonLabel = 'مستحق سداد سبتمبر (غير مسدد) ⏳';
-      }
-    } else {
-      // For October and subsequent months (أكتوبر, نوفمبر, etc.)
-      const hasStudentPaidThisMonth = (paymentsForThisMonth.length > 0 && totalPaidForThisMonth > 0) ||
-        (Array.isArray(t.paidMonths) && t.paidMonths.some((m: string) => m && m.includes(targetMonthPrefix)));
-
-      if (hasStudentPaidThisMonth) {
-        // Actual payment received for this target month!
-        isPaidForTargetMonth = true;
-        isNotDueYet = false;
-        isDueOverdue = false;
-        monthPaidAmount = totalPaidForThisMonth > 0 ? totalPaidForThisMonth : net;
-        monthRemainingAmount = Math.max(0, net - monthPaidAmount);
-        finalReasonLabel = `تم سداد شهر ${targetMonthPrefix} بالكامل ✅`;
+        monthPaidAmount = totalPaidForThisMonth;
+        monthRemainingAmount = ledger.totalDue > 0 ? ledger.totalDue : (targetMonthKey === ledger.startMonthKey ? ledger.firstMonthAmount : net);
+        finalReasonLabel =
+          ledger.unpaidMonthKeys.length > 1
+            ? `مستحق متأخرات (${shortUnpaidLabel}) — إجمالي ${monthRemainingAmount} ج.م ⏳`
+            : `مستحق سداد شهر ${targetMonthPrefix} (${monthRemainingAmount} ج.م) ⏳`;
       } else {
-        // Not paid for this target month!
-        // Rule: Due date for each month begins on Day 25
-        const now = new Date();
-        const currentYear = now.getFullYear();
-        const currentMonthIdx = now.getMonth(); // 9 = October
-        const currentDay = now.getDate(); // 27
-
-        const targetKey = targetMonthKey || '2026-10';
-        const [tYearStr, tMonthStr] = targetKey.split('-');
-        const tYear = parseInt(tYearStr, 10) || 2026;
-        const tMonthIdx = (parseInt(tMonthStr, 10) || 10) - 1;
-
-        // Is this target month due right now?
-        // Due if target month is in the past, OR target month is current month and day >= 25 (e.g. Oct 25+)
-        const isTargetMonthDue = (tYear < currentYear) || 
-          (tYear === currentYear && tMonthIdx < currentMonthIdx) || 
-          (tYear === currentYear && tMonthIdx === currentMonthIdx && currentDay >= 25);
-
-        if (isTargetMonthDue) {
-          // Officially DUE and UNPAID!
-          isPaidForTargetMonth = false;
-          isNotDueYet = false;
-          isDueOverdue = true;
-          monthPaidAmount = 0;
-          
-          if (traineeStartKey === '2026-10') {
-            // Enrolled in October - strictly NO September obligation!
-            monthRemainingAmount = net;
-            finalReasonLabel = `مستحق سداد شهر ${targetMonthPrefix} (${net} ج.م) ⏳`;
-          } else {
-            // Enrolled in September or earlier
-            monthRemainingAmount = hasPaidSept ? net : (net * 2);
-            finalReasonLabel = hasPaidSept
-              ? `مستحق سداد شهر ${targetMonthPrefix} (${net} ج.م) ⏳`
-              : `مستحق سداد متأخرات سبتمبر وشهر ${targetMonthPrefix} (${net * 2} ج.م) ⏳`;
-          }
-        } else {
-          // Future month before Day 25
-          isPaidForTargetMonth = false;
-          isNotDueYet = true;
-          isDueOverdue = false;
-          monthPaidAmount = 0;
-          monthRemainingAmount = 0;
-          finalReasonLabel = `غير مستحق السداد حتى الآن (استحقاق 25 ${targetMonthPrefix}) ℹ️`;
-        }
+        isPaidForTargetMonth = false;
+        isNotDueYet = true;
+        isDueOverdue = false;
+        monthPaidAmount = 0;
+        monthRemainingAmount = 0;
+        finalReasonLabel = `غير مستحق السداد حتى الآن (استحقاق 25 قبل ${targetMonthPrefix}) ℹ️`;
       }
     }
 
@@ -384,17 +356,27 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       isExempt,
       reasonLabel: finalReasonLabel,
       isPaidUntilNextMonth: isPaidForTargetMonth || isNotDueYet,
-      isPaidForTargetMonth, // ONLY TRUE IF ACTUAL PAYMENT WAS RECEIVED FOR THIS TARGET MONTH!
+      isPaidForTargetMonth,
       isNotDueYet,
       isDueOverdue,
       monthPaidAmount,
       monthRemainingAmount,
       isJoinedLater,
       joinMonthReadable,
-      latestPayment: monthLatestPayment,
+      startMonthKey: ledger.startMonthKey,
+      firstMonthProration: ledger.firstMonthProration,
+      firstMonthAmount: ledger.firstMonthAmount,
+      stopCutoffMonthKey: ledger.stopCutoffMonthKey,
+      stoppedDate: ledger.stoppedDate,
+      unpaidMonthKeys: ledger.unpaidMonthKeys,
+      unpaidMonthNames: ledger.unpaidMonthNames,
+      paidMonthKeys: ledger.paidMonthKeys,
+      partialBalancesByMonth: ledger.partialBalancesByMonth,
+      shortUnpaidLabel,
+      latestPayment: monthLatestPayment || latestPayment,
       nextPaymentDueDate: monthLatestPayment
         ? resolveDisplayNextDueDate(monthLatestPayment)
-        : (isPaidForTargetMonth ? getEndOfTargetMonthIso(targetQuickMonth) : t.nextPaymentDueDate)
+        : ledger.nextPaymentDueDate || (isPaidForTargetMonth ? getEndOfTargetMonthIso(targetQuickMonth) : t.nextPaymentDueDate)
     };
   };
 
@@ -469,15 +451,36 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     });
   }, [groupTrainees, searchTerm, statusFilter, paymentsList, targetQuickMonth]);
 
-  // Open Payment / Collection Modal for a Student
+  const computeMonthLabelsTotal = (monthLabels: string[], info: any) => {
+    const monthlyFee = info.net > 0 ? info.net : (info.baseFee || 200);
+    const firstAmt = info.firstMonthAmount > 0 ? info.firstMonthAmount : monthlyFee;
+    return monthLabels.reduce((sum, label) => {
+      const mKey = parseYearMonthKey(label);
+      if (mKey && info.partialBalancesByMonth?.[mKey] && !(info.paidMonthKeys || []).includes(mKey)) {
+        return sum + info.partialBalancesByMonth[mKey].remaining;
+      }
+      return sum + (mKey && info.startMonthKey && mKey === info.startMonthKey ? firstAmt : monthlyFee);
+    }, 0);
+  };
+
   // Open Payment / Collection Modal for a Student
   const handleOpenCollection = (trainee: Trainee) => {
-    const now = new Date();
     const info = getTraineeFinancialInfo(trainee);
     setSelectedTraineeForPayment(trainee);
     setSubscriptionPlan('full');
-    
-    // Default payment amount = monthly fee or remaining balance, or 0 if exempt
+    setPartialRemainderAction('carry_debt');
+    const rawStart = trainee.subscriptionStartDate || trainee.registrationDate || trainee.enrollmentDate || '';
+    setModalStartDate(rawStart ? String(rawStart).split('T')[0] : '');
+    setModalStoppedDate(trainee.stoppedDate ? String(trainee.stoppedDate).split('T')[0] : '');
+
+    const defaultMonths =
+      info.unpaidMonthNames && info.unpaidMonthNames.length > 0
+        ? info.unpaidMonthNames
+        : [targetQuickMonth || getActiveBillingMonthLabel()];
+    const initialMonthLabel = defaultMonths.join(' + ');
+    setSelectedModalMonths(defaultMonths);
+    setPaymentTargetMonth(initialMonthLabel);
+
     if (info.isExempt) {
       setPaymentAmount(0);
       setIsExemptToggle(true);
@@ -485,23 +488,97 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       setExemptReasonSelect(trainee.exemptReason || 'management_children');
       setPaymentNotes('إعفاء رسمي معتمد من الإدارة');
     } else {
-      const defaultAmount = info.net > 0 ? (info.remaining > 0 ? info.remaining : info.net) : (info.baseFee || 200);
+      const defaultAmount = computeMonthLabelsTotal(defaultMonths, info);
       setPaymentAmount(defaultAmount);
       setIsExemptToggle(false);
       setApplyDiscount(0);
       setExemptReasonSelect(trainee.exemptReason || 'scholarship');
-      setPaymentNotes(`سداد اشتراك شهر كامل - ${targetQuickMonth}`);
+      setPaymentNotes(
+        info.firstMonthProration?.isProrated && defaultMonths.length === 1 && parseYearMonthKey(defaultMonths[0]) === info.startMonthKey
+          ? `سداد الشهر الأول نسبياً (${info.firstMonthProration.attendedLectures}/${info.firstMonthProration.totalLectures} محاضرات) - ${initialMonthLabel}`
+          : `سداد اشتراك - ${initialMonthLabel}`
+      );
     }
     setPaymentMethod('cash');
-
-    // Default target month = currently selected targetQuickMonth
-    const initialMonth = targetQuickMonth || now.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
-    setPaymentTargetMonth(initialMonth);
-
-    // Default next due date = exact last day of the selected target month
-    setNextDueDateInput(getEndOfTargetMonthIso(initialMonth));
-
+    setNextDueDateInput(getEndOfTargetMonthIso(defaultMonths[defaultMonths.length - 1], defaultMonths));
     setIsCollectionModalOpen(true);
+  };
+
+  const handleSaveModalDates = async () => {
+    if (!selectedTraineeForPayment || isSavingModalDates) return;
+    setIsSavingModalDates(true);
+    try {
+      const cleanStart = modalStartDate.trim();
+      const cleanStop = modalStoppedDate.trim();
+      const startBillingLabel = cleanStart ? formatYearMonthName(parseYearMonthKey(cleanStart)) : selectedTraineeForPayment.startBillingMonth;
+      const updates: Partial<Trainee> = {
+        subscriptionStartDate: cleanStart || undefined,
+        startBillingMonth: startBillingLabel,
+        stoppedDate: cleanStop || ''
+      };
+      const updatedRes = await api.updateTrainee(selectedTraineeForPayment.id, updates);
+      const mergedTrainee: Trainee = {
+        ...selectedTraineeForPayment,
+        ...(updatedRes && typeof updatedRes === 'object' ? updatedRes : {}),
+        ...updates
+      };
+      setSelectedTraineeForPayment(mergedTrainee);
+
+      const newLedger = getTraineeMonthlyLedger(mergedTrainee, {
+        courses,
+        groups,
+        payments: paymentsList,
+        targetMonth: targetQuickMonth
+      });
+      const nextMonths =
+        newLedger.unpaidMonthNames && newLedger.unpaidMonthNames.length > 0
+          ? newLedger.unpaidMonthNames
+          : [targetQuickMonth || getActiveBillingMonthLabel()];
+      const combined = nextMonths.join(' + ');
+      setSelectedModalMonths(nextMonths);
+      setPaymentTargetMonth(combined);
+      setNextDueDateInput(getEndOfTargetMonthIso(nextMonths[nextMonths.length - 1], nextMonths));
+      if (!isExemptToggle) {
+        const recalculated = nextMonths.reduce((sum, lbl) => {
+          const k = parseYearMonthKey(lbl);
+          return sum + (k && k === newLedger.startMonthKey ? newLedger.firstMonthAmount : newLedger.monthlyNet);
+        }, 0);
+        setPaymentAmount(recalculated);
+        setPaymentNotes(`تحديث استحقاق (${combined})`);
+      }
+
+      showToast('تم حفظ تاريخ البداية والتوقف وإعادة حساب الاستحقاق تلقائياً ✅', 'success');
+      refreshCoreData(false).catch(() => {});
+      onRefreshParent?.();
+    } catch (err: any) {
+      showToast('تعذر حفظ التواريخ: ' + (err?.message || 'خطأ غير متوقع'), 'error');
+    } finally {
+      setIsSavingModalDates(false);
+    }
+  };
+
+  const toggleModalMonth = (monthLabel: string) => {
+    if (!selectedTraineeForPayment) return;
+    const info = getTraineeFinancialInfo(selectedTraineeForPayment);
+
+    let next = selectedModalMonths.includes(monthLabel)
+      ? selectedModalMonths.filter((m) => m !== monthLabel)
+      : [...selectedModalMonths, monthLabel];
+
+    if (next.length === 0) next = [monthLabel];
+    next.sort((a, b) => (parseYearMonthKey(a) || '').localeCompare(parseYearMonthKey(b) || ''));
+
+    const combined = next.join(' + ');
+    const latest = next[next.length - 1];
+    setSelectedModalMonths(next);
+    setPaymentTargetMonth(combined);
+    setNextDueDateInput(getEndOfTargetMonthIso(latest, next));
+    if (!isExemptToggle && subscriptionPlan === 'full') {
+      setPaymentAmount(computeMonthLabelsTotal(next, info));
+    }
+    if (!isExemptToggle) {
+      setPaymentNotes(`سداد اشتراك (${next.length} شهر) - ${combined}`);
+    }
   };
 
   // Helper to open receipt for student safely
@@ -548,9 +625,22 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     try {
       const isHalfOrCustom = subscriptionPlan === 'half' || subscriptionPlan === 'custom';
       const finalDiscount = isHalfOrCustom ? 0 : (Number(applyDiscount) || 0);
+      const effectivePaidMonths =
+        selectedModalMonths.length > 0
+          ? selectedModalMonths
+          : paymentTargetMonth
+          ? [paymentTargetMonth]
+          : [targetQuickMonth];
+      const computedNextDue =
+        nextDueDateInput ||
+        getEndOfTargetMonthIso(effectivePaidMonths[effectivePaidMonths.length - 1], effectivePaidMonths);
 
       const traineeGroup = (groups || []).find(g => g.id === selectedTraineeForPayment.groupId);
-      // Create Payment via API
+      const modalInfo = getTraineeFinancialInfo(selectedTraineeForPayment);
+      const expectedModalTotal = computeMonthLabelsTotal(effectivePaidMonths, modalInfo);
+      const partialDiff = Math.max(0, expectedModalTotal - Number(paymentAmount || 0));
+      const isPartial = !isExemptToggle && Number(paymentAmount || 0) > 0 && partialDiff > 0;
+
       const res = await api.createPayment({
         traineeId: selectedTraineeForPayment.id,
         amount: isExemptToggle ? 0 : Number(paymentAmount),
@@ -558,7 +648,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
         targetMonth: paymentTargetMonth,
         notes: paymentNotes || (subscriptionPlan === 'half'
           ? `سداد اشتراك نصف شهر (التحاق من منتصف الشهر) - ${paymentTargetMonth}`
-          : `سداد اشتراك شهر كامل - ${paymentTargetMonth}`),
+          : `سداد اشتراك - ${paymentTargetMonth}`),
         receivedByUserId: user?.id || 'admin',
         receivedByUserName: user?.fullName || 'المدير المالي والخزينة',
         branchId: selectedTraineeForPayment.branchId || traineeGroup?.branchId,
@@ -571,30 +661,33 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
         subscriptionPlan,
         isExempt: isExemptToggle,
         exemptReason: isExemptToggle ? exemptReasonSelect : undefined,
-        nextDueDate: nextDueDateInput,
-        paidMonths: [paymentTargetMonth]
+        nextDueDate: computedNextDue,
+        paidMonths: effectivePaidMonths,
+        expectedMonthAmount: expectedModalTotal,
+        isPartialPayment: isPartial,
+        remainderAction: isPartial ? partialRemainderAction : undefined,
+        waivedAmount: isPartial && partialRemainderAction === 'waive' ? partialDiff : 0
       });
 
       if (res?.payment) {
-        // Optimistically update local payments
         setPaymentsList(prev => [res.payment, ...prev.filter(p => p.id !== res.payment.id)]);
-
-        // Notify parent
         onPaymentSuccess?.(res.payment, res.trainee);
         onRefreshParent?.();
 
-        // Cross-window and desktop shortcut instant synchronization
         try {
           new BroadcastChannel('nagah_finance_channel').postMessage({ type: 'FINANCE_MUTATED' });
           localStorage.setItem('nagah_last_financial_mutation', Date.now().toString());
         } catch {}
 
         setIsCollectionModalOpen(false);
-        setSuccessToast(`تم تحصيل ${paymentAmount} ج.م بنجاح وتحويل حالة الطالب إلى "مسدد حتى ${nextDueDateInput}" 🟢 (يمكنك طباعة الوصل في أي وقت من زر الوصل)`);
+        setSuccessToast(
+          isPartial && partialRemainderAction === 'carry_debt'
+            ? `تم تحصيل دفعة جزئية ${paymentAmount} ج.م بنجاح وترحيل المتبقي (${partialDiff} ج.م) كدين على حساب الطالب 📌`
+            : `تم تحصيل ${paymentAmount} ج.م بنجاح وتحويل حالة الطالب إلى "مسدد حتى ${computedNextDue}" 🟢`
+        );
         showToast(`تم تسجيل السند رقم #${res.payment.receiptNumber || res.payment.id} بنجاح ✅`, 'success');
         setTimeout(() => setSuccessToast(null), 5000);
 
-        // Background core refresh without blocking UI
         refreshCoreData(false).catch(() => {});
       }
     } catch (err: any) {
@@ -605,10 +698,14 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     }
   };
 
-  // ⚡ One-Click Immediate Payment for Student for selected month
+  // ⚡ One-Click Immediate Payment for Student for selected month (or accumulated arrears)
   const handleQuickPaySingle = async (trainee: Trainee) => {
     if (quickPayingStudentId) return;
     const info = getTraineeFinancialInfo(trainee);
+    const unpaidMonthsList =
+      info.unpaidMonthNames && info.unpaidMonthNames.length > 0 ? info.unpaidMonthNames : [targetQuickMonth];
+    const effectiveTargetLabel = unpaidMonthsList.join(' + ');
+    const effectiveNextDue = getEndOfTargetMonthIso(unpaidMonthsList[unpaidMonthsList.length - 1], unpaidMonthsList);
     const amountToPay = info.net > 0 ? (info.remaining > 0 ? info.remaining : info.net) : (info.baseFee || 200);
     const traineeGroup = (groups || []).find(g => g.id === trainee.groupId);
 
@@ -616,35 +713,32 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     try {
       const res = await api.quickPay({
         traineeId: trainee.id,
-        targetMonth: targetQuickMonth,
+        targetMonth: effectiveTargetLabel,
+        paidMonths: unpaidMonthsList,
+        nextDueDate: effectiveNextDue,
         amount: amountToPay,
         paymentMethod: 'cash',
         trainerId: traineeGroup?.trainerId,
-        notes: `سداد فوري بنقرة واحدة - ${targetQuickMonth}`
+        notes: `سداد فوري بنقرة واحدة - ${effectiveTargetLabel}`
       });
 
       if (res?.payment) {
-        // Optimistically append payment to local payments list
         setPaymentsList(prev => [res.payment, ...prev.filter(p => p.id !== res.payment.id)]);
-
-        // Notify parent
         onPaymentSuccess?.(res.payment, res.trainee);
         onRefreshParent?.();
 
-        // Broadcast to other tabs
         try {
           new BroadcastChannel('nagah_finance_channel').postMessage({ type: 'FINANCE_MUTATED' });
           localStorage.setItem('nagah_last_financial_mutation', Date.now().toString());
         } catch {}
 
         showToast(
-          `تم سداد ${targetQuickMonth} للطالب "${trainee.fullName}" بمبلغ ${amountToPay} ج.م بنجاح! 🟢 (يمكنك طباعة الوصل من زر الوصل)`,
+          `تم سداد (${effectiveTargetLabel}) للطالب "${trainee.fullName}" بمبلغ ${amountToPay} ج.م بنجاح! 🟢`,
           'success'
         );
-        setSuccessToast(`تم سداد ${targetQuickMonth} للطالب "${trainee.fullName}" بنجاح! رقم الإيصال: #${res.payment.receiptNumber}`);
+        setSuccessToast(`تم سداد (${effectiveTargetLabel}) للطالب "${trainee.fullName}" بنجاح! رقم الإيصال: #${res.payment.receiptNumber}`);
         setTimeout(() => setSuccessToast(null), 5000);
 
-        // Background core refresh without blocking UI
         refreshCoreData(false).catch(() => {});
       }
     } catch (err: any) {
@@ -957,11 +1051,11 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
               onChange={(e) => setTargetQuickMonth(e.target.value)}
               className="bg-white dark:bg-slate-900 border-2 border-emerald-500 rounded-xl px-3 py-1.5 text-xs text-emerald-950 dark:text-emerald-200 font-black focus:outline-none shadow-xs cursor-pointer"
             >
-              <option value="أكتوبر 2026">📅 أكتوبر 2026 (الشهر الحالي المستحق)</option>
-              <option value="سبتمبر 2026">📅 سبتمبر 2026 (شهر 9 المنصرم)</option>
-              <option value="نوفمبر 2026">📅 نوفمبر 2026 (شهر 11 القادم)</option>
-              <option value="ديسمبر 2026">📅 ديسمبر 2026 (شهر 12)</option>
-              <option value="يناير 2027">📅 يناير 2027 (شهر 1)</option>
+              {dynamicMonthOptions.map((opt) => (
+                <option key={opt.key} value={opt.label}>
+                  📅 {opt.label} {opt.isCurrentCycle ? '(الشهر النشط حالياً)' : opt.isFuture ? '(تحصيل مسبق)' : ''}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1129,6 +1223,16 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                               <span className="text-[10px] text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/50 px-1.5 py-0.5 rounded font-bold">
                                 👥 {groups.find(g => g.id === trainee.groupId)?.name || trainee.groupName || 'مجموعة غير محددة'}
                               </span>
+                              {info.joinMonthReadable && (
+                                <span className="text-[10px] text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-900/30 px-1.5 py-0.5 rounded border border-sky-200 dark:border-sky-700/40 font-bold">
+                                  📅 بدء: {info.joinMonthReadable}
+                                </span>
+                              )}
+                              {info.stoppedDate && (
+                                <span className="text-[10px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-900/30 px-1.5 py-0.5 rounded border border-rose-200 dark:border-rose-700/40 font-bold">
+                                  ⏸️ توقف: {info.stoppedDate}
+                                </span>
+                              )}
                               {info.isExempt && (
                                 <span className="text-[10px] text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-500/20 font-bold">
                                   معفى
@@ -1178,6 +1282,11 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                             <div className="font-bold text-slate-900 dark:text-white">
                               المطلوب: <span className="font-mono text-emerald-600 dark:text-emerald-400">{info.net} ج.م</span>
                             </div>
+                            {info.firstMonthProration?.isProrated && (
+                              <div className="text-[10px] text-amber-700 dark:text-amber-300 font-bold">
+                                أول شهر نسبي: {info.firstMonthAmount} ج.م ({info.firstMonthProration.attendedLectures}/{info.firstMonthProration.totalLectures} محاضرات)
+                              </div>
+                            )}
                             {info.discount > 0 && (
                               <div className="text-[10px] text-purple-700 dark:text-purple-400 font-bold">
                                 (خصم: {info.discount} ج.م)
@@ -1239,13 +1348,21 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                           <div>
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-500/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold shadow-xs">
                               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                              <span>{info.hasPaidSept ? `مستحق ${targetQuickMonth.split(' ')[0]} (${info.remaining || info.net} ج.م) ⏳` : `مستحق سبتمبر و${targetQuickMonth.split(' ')[0]} (${info.remaining} ج.م) ⏳`}</span>
+                              <span>
+                                {info.unpaidMonthNames && info.unpaidMonthNames.length > 1
+                                  ? `متأخرات (${info.shortUnpaidLabel}) — ${info.remaining} ج.م ⏳`
+                                  : `مستحق ${targetQuickMonth.split(' ')[0]} (${info.remaining || info.net} ج.م) ⏳`}
+                              </span>
                             </div>
                             <span className="block text-[10px] mt-1 font-bold">
-                              {info.hasPaidSept ? (
-                                <span className="text-emerald-700 dark:text-emerald-400">مسدد سبتمبر ✅</span>
+                              {info.unpaidMonthNames && info.unpaidMonthNames.length > 1 ? (
+                                <span className="text-rose-700 dark:text-rose-400">
+                                  غير مسدد: {info.shortUnpaidLabel} ⚠️
+                                </span>
                               ) : (
-                                <span className="text-rose-700 dark:text-rose-400">متأخرات شهر 9 وشهر 10 ⚠️</span>
+                                <span className="text-amber-700 dark:text-amber-400">
+                                  بانتظار سداد شهر {targetQuickMonth.split(' ')[0]} ⏳
+                                </span>
                               )}
                             </span>
                           </div>
@@ -1422,6 +1539,92 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                 </div>
               </div>
 
+              {/* Inline Start Date / Proration / Stop Date Adjustment Box inside Gear Modal */}
+              {(() => {
+                const selectedGroup = (groups || []).find(g => g.id === selectedTraineeForPayment.groupId);
+                const sessionsPerWeek = Array.isArray(selectedGroup?.days) && selectedGroup.days.length > 0 ? selectedGroup.days.length : 1;
+                const monthlyNet = Math.max(0, (selectedTraineeForPayment.feeAmount || 200) - (selectedTraineeForPayment.discountAmount || 0));
+                const liveProration = calculateProratedFirstMonthFee({
+                  startDate: modalStartDate,
+                  monthlyNet,
+                  sessionsPerWeek
+                });
+                const liveStopCutoff = modalStoppedDate
+                  ? getTraineeStopCutoffMonthKey({ stoppedDate: modalStoppedDate })
+                  : null;
+                return (
+                  <div className="p-3.5 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-black text-indigo-300 flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>ضبط تاريخ البداية والتوقف (من داخل التحصيل مباشرة)</span>
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-bold">
+                        {selectedTraineeForPayment.registrationDate ? `تسجيل: ${String(selectedTraineeForPayment.registrationDate).split('T')[0]}` : 'تاريخ تلقائي'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-300 mb-1">
+                          تاريخ البداية / بدء الاشتراك:
+                        </label>
+                        <input
+                          type="date"
+                          value={modalStartDate}
+                          onChange={(e) => setModalStartDate(e.target.value)}
+                          className="w-full bg-slate-950 border border-indigo-500/40 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                        />
+                        {modalStartDate && (
+                          <div className={`text-[10px] mt-1 font-bold ${liveProration.isProrated ? 'text-amber-300' : 'text-emerald-300'}`}>
+                            {liveProration.labelAr}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[10px] font-bold text-rose-300">
+                            توقف عن الحضور من تاريخ:
+                          </label>
+                          {modalStoppedDate && (
+                            <button
+                              type="button"
+                              onClick={() => setModalStoppedDate('')}
+                              className="text-[10px] text-emerald-400 hover:underline font-bold cursor-pointer"
+                            >
+                              مسح التوقف
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="date"
+                          value={modalStoppedDate}
+                          onChange={(e) => setModalStoppedDate(e.target.value)}
+                          className="w-full bg-slate-950 border border-rose-500/40 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:ring-1 focus:ring-rose-400"
+                        />
+                        {liveStopCutoff && (
+                          <div className="text-[10px] text-rose-300 mt-1 font-bold">
+                            آخر شهر مستحق: {formatYearMonthName(liveStopCutoff)} (بعده متوقف)
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        disabled={isSavingModalDates}
+                        onClick={handleSaveModalDates}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                      >
+                        {isSavingModalDates ? 'جاري التحديث...' : '💾 حفظ التاريخ وإعادة حساب الاستحقاق'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Subscription Duration Selector: Full Month / Half Month / Custom */}
               {!isExemptToggle && (
                 <div className="p-3.5 bg-slate-950/80 border border-slate-700/80 rounded-2xl space-y-2">
@@ -1545,93 +1748,143 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                 </div>
               </div>
 
-              {/* Target Month & Next Due Date */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">
-                    عن شهر / فترة:
-                  </label>
-                  <input
-                    type="text"
-                    value={paymentTargetMonth}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setPaymentTargetMonth(val);
-                      setNextDueDateInput(getEndOfTargetMonthIso(val));
-                    }}
-                    placeholder="مثال: نوفمبر 2026 أو فبراير 2027"
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                  />
-                  <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const m = 'سبتمبر 2026';
-                        setPaymentTargetMonth(m);
-                        setNextDueDateInput(getEndOfTargetMonthIso(m));
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
-                    >
-                      سبتمبر (30/9)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const m = 'أكتوبر 2026';
-                        setPaymentTargetMonth(m);
-                        setNextDueDateInput(getEndOfTargetMonthIso(m));
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
-                    >
-                      أكتوبر (31/10)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const m = 'نوفمبر 2026';
-                        setPaymentTargetMonth(m);
-                        setNextDueDateInput(getEndOfTargetMonthIso(m));
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
-                    >
-                      نوفمبر (30/11)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const m = 'ديسمبر 2026';
-                        setPaymentTargetMonth(m);
-                        setNextDueDateInput(getEndOfTargetMonthIso(m));
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
-                    >
-                      ديسمبر (31/12)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const m = 'فبراير 2027';
-                        setPaymentTargetMonth(m);
-                        setNextDueDateInput(getEndOfTargetMonthIso(m));
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 cursor-pointer"
-                    >
-                      فبراير (28/2)
-                    </button>
+              {/* Partial Payment Option: Waive remainder OR Carry forward as student debt */}
+              {!isExemptToggle && selectedTraineeForPayment && selectedModalMonths.length > 0 && (() => {
+                const modalInfo = getTraineeFinancialInfo(selectedTraineeForPayment);
+                const expectedModalTotal = computeMonthLabelsTotal(selectedModalMonths, modalInfo);
+                const partialDiff = Math.max(0, expectedModalTotal - Number(paymentAmount || 0));
+                if (!(Number(paymentAmount || 0) > 0 && partialDiff > 0)) return null;
+                return (
+                  <div className="p-3 bg-amber-950/35 border border-amber-500/40 rounded-2xl space-y-2">
+                    <div className="text-xs font-black text-amber-300">
+                      ⚖️ المبلغ المدفوع ({paymentAmount} ج.م) أقل من المطلوب ({expectedModalTotal} ج.م) — المتبقي {partialDiff} ج.م:
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPartialRemainderAction('waive')}
+                        className={`p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                          partialRemainderAction === 'waive'
+                            ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                            : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="text-[11px] font-black">خصم وتجاوز عن المتبقي ({partialDiff} ج.م) ✅</div>
+                        <div className={`text-[10px] mt-0.5 ${partialRemainderAction === 'waive' ? 'text-emerald-100' : 'text-slate-400'}`}>
+                          يُعتبر الشهر مسدداً بالكامل بدون مديونية متبقية
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPartialRemainderAction('carry_debt')}
+                        className={`p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                          partialRemainderAction === 'carry_debt'
+                            ? 'bg-rose-600 text-white border-rose-400 shadow-sm'
+                            : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="text-[11px] font-black">ترحيل المتبقي كدين ({partialDiff} ج.م) 📌</div>
+                        <div className={`text-[10px] mt-0.5 ${partialRemainderAction === 'carry_debt' ? 'text-rose-100' : 'text-slate-400'}`}>
+                          يظل المتبقي مستحقاً في كشف حساب الطالب حتى سداده
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Multi-Month Selector & Next Due Date */}
+              <div className="space-y-3">
+                <div className="p-3 bg-slate-950/80 border border-slate-700/80 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="text-xs font-bold text-slate-200">
+                      تحديد الشهور المسددة (يمكن اختيار شهر واحد أو عدة شهور معاً):
+                    </label>
+                    {selectedTraineeForPayment && (() => {
+                      const modalInfo = getTraineeFinancialInfo(selectedTraineeForPayment);
+                      if (!modalInfo.unpaidMonthNames || modalInfo.unpaidMonthNames.length === 0) return null;
+                      const totalArrearsCalculated = computeMonthLabelsTotal(modalInfo.unpaidMonthNames, modalInfo);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const mList = modalInfo.unpaidMonthNames;
+                            const combined = mList.join(' + ');
+                            const latest = mList[mList.length - 1];
+                            setSelectedModalMonths(mList);
+                            setPaymentTargetMonth(combined);
+                            setNextDueDateInput(getEndOfTargetMonthIso(latest, mList));
+                            if (!isExemptToggle) {
+                              setPaymentAmount(totalArrearsCalculated);
+                              setPaymentNotes(`سداد متأخرات (${mList.length} شهر) - ${combined}`);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[10px] font-black cursor-pointer"
+                        >
+                          تحديد جميع المتأخرات ({modalInfo.unpaidMonthNames.length} — {totalArrearsCalculated} ج.م) ⚡
+                        </button>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {dynamicMonthOptions.map((opt) => {
+                      const modalInfo = selectedTraineeForPayment ? getTraineeFinancialInfo(selectedTraineeForPayment) : null;
+                      const isPaid = modalInfo?.paidMonthKeys?.includes(opt.key);
+                      const isUnpaidDue = modalInfo?.unpaidMonthKeys?.includes(opt.key);
+                      const isSelected = selectedModalMonths.includes(opt.label);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleModalMonth(opt.label)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                              : isPaid
+                              ? 'bg-emerald-950/60 text-emerald-400 border-emerald-700/50'
+                              : isUnpaidDue
+                              ? 'bg-rose-950/60 text-rose-300 border-rose-600/50'
+                              : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                          }`}
+                        >
+                          {isSelected ? '✓ ' : isPaid ? '✅ ' : isUnpaidDue ? '⚠️ ' : ''}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-emerald-400 mb-1">
-                    تاريخ استحقاق الشهر القادم:
-                  </label>
-                  <input
-                    type="date"
-                    value={nextDueDateInput}
-                    onChange={(e) => setNextDueDateInput(e.target.value)}
-                    className="w-full bg-slate-950 border border-emerald-500/50 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-1">يتحول الطالب تلقائياً إلى "مسدد" حتى هذا التاريخ</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">
+                      عن شهر / فترة:
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentTargetMonth}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPaymentTargetMonth(val);
+                        setNextDueDateInput(getEndOfTargetMonthIso(val));
+                      }}
+                      placeholder="مثال: نوفمبر 2026 أو ديسمبر 2026 + يناير 2027"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-emerald-400 mb-1">
+                      تاريخ استحقاق الشهر القادم (آخر يوم بالشهر):
+                    </label>
+                    <input
+                      type="date"
+                      value={nextDueDateInput}
+                      onChange={(e) => setNextDueDateInput(e.target.value)}
+                      className="w-full bg-slate-950 border border-emerald-500/50 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">يتحول الطالب تلقائياً إلى "مسدد" حتى هذا التاريخ</p>
+                  </div>
                 </div>
               </div>
 

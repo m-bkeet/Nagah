@@ -103,6 +103,8 @@ export interface Trainee {
   subscriptionStartDate?: string; // تاريخ بدء الاشتراك / الحضور الفعلي وحساب المصروفات
   firstAttendanceDate?: string; // تاريخ أول حضور فعلي للطالب في المنصة
   startBillingMonth?: string; // شهر بدء الاستحقاق المالي (مثال: "سبتمبر 2026" أو "أكتوبر 2026")
+  stoppedDate?: string; // تاريخ التوقف عن الحضور لإيقاف الاستحقاقات من بعده (YYYY-MM-DD)
+  stoppedReason?: string; // سبب التوقف
   createdAt?: string;
   status: 'active' | 'completed' | 'dropped' | 'suspended';
   feeAmount: number;
@@ -135,6 +137,11 @@ export interface Trainee {
   siblingNames?: string[];
   portalPassword?: string;
   parentPortalPassword?: string;
+  hasPassword?: boolean;
+  hasParentPassword?: boolean;
+  mustChangePassword?: boolean;
+  passwordChangedAt?: string;
+  parentPasswordChangedAt?: string;
   englishTraineeName?: string;
   socialLinks?: {
     facebook?: string;
@@ -216,8 +223,9 @@ export interface CourseAssessment {
 export interface Trainer {
   id: string;
   code?: string;
-  title?: 'DR' | 'ENG' | 'MR' | 'TR' | string;
-  prefix?: 'DR' | 'ENG' | 'MR' | 'TR';
+  title?: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC' | string;
+  prefix?: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC';
+  portalRole?: 'trainer' | 'collector';
   name: string;
   photoUrl?: string;
   phone: string;
@@ -334,6 +342,9 @@ export interface Group {
   googleDriveFileId?: string;
   assessments?: CourseAssessment[];
   monthlyScheduleOverrides?: Record<string, Record<string, any>>;
+  centerSharePercentage?: number;
+  trainerSplitPercentages?: Record<string, number>;
+  splitMode?: 'equal' | 'custom_pct' | 'by_sessions';
 }
 
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
@@ -350,6 +361,8 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   notes?: string;
   recordedBy?: string;
+  conductedByTrainerId?: string;
+  conductedByTrainerName?: string;
   createdAt?: string;
 }
 
@@ -392,9 +405,13 @@ export interface Payment {
   submittedAt?: string;
   verifiedAt?: string;
   verifiedByUserName?: string;
-  collectedVia?: 'admin' | 'trainer_portal' | string;
+  collectedVia?: 'admin' | 'trainer_portal' | 'collector_portal' | string;
   collectedByTrainerId?: string;
   collectedByTrainerName?: string;
+  waivedAmount?: number;
+  remainderAction?: 'waive' | 'carry_debt';
+  expectedMonthAmount?: number;
+  isPartialPayment?: boolean;
 }
 
 export interface TrainerAttestation {
@@ -520,12 +537,16 @@ export interface QuestionBankItem {
   courseName?: string;
   topic?: string;
   gradeLevel?: string;
+  unitNumber?: number;
+  lessonId?: string;
+  lessonTitle?: string;
   difficulty: 'easy' | 'medium' | 'hard';
-  questionType: 'mcq' | 'true_false' | 'short_answer' | 'coding';
+  questionType: 'mcq' | 'true_false' | 'fill_blanks' | 'short_answer' | 'coding';
   questionText: string;
   imageUrl?: string;
   options?: string[];
   correctAnswer: string;
+  keywords?: string[];
   explanation?: string;
   marks: number;
   timeLimitSeconds?: number;
@@ -595,6 +616,10 @@ export interface ExamQuestion {
   options?: string[]; // Used for MCQ, Matching (keys), Ordering
   matchingPairs?: Record<string, string>; // For Matching
   correctAnswer: string; // Or JSON for complex types
+  keywords?: string[]; // Answer keys for lenient essay / fill-in-the-blank grading
+  lessonId?: string;
+  lessonTitle?: string;
+  unitNumber?: number;
   marks: number;
   timeLimitSeconds?: number;
   difficulty?: 'easy' | 'medium' | 'hard';
@@ -1099,9 +1124,53 @@ export interface AssignmentTask {
   evaluationSource?: string;
   shareableCode?: string;
   aiGenerated?: boolean;
+  scheduledAt?: string; // Optional ISO datetime to release automatically to students/parents
+  gradingMode?: 'ai' | 'answer_keys' | 'manual';
+  answerKeys?: string[];
+  targetGroupIds?: string[];
+  targetGroupNames?: string[];
+  isCupCompetition?: boolean;
+  cupTitle?: string;
+  cupDurationDays?: number;
+  gradeLevel?: string;
   createdAt: string;
   submissionsCount?: number;
   gradedCount?: number;
+}
+
+export interface ExamTimetableEntry {
+  id: string;
+  gradeKey: string;
+  gradeNameAr: string;
+  subject: string;
+  examDate: string; // YYYY-MM-DD
+  period: 'morning' | 'afternoon';
+  examTimeLabel?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface LiveLectureChatMessage {
+  id: string;
+  sender: string;
+  text: string;
+  time: string;
+  isTrainer: boolean;
+  createdAt: string;
+}
+
+export interface LiveLectureSession {
+  groupId: string;
+  groupName?: string;
+  trainerName: string;
+  title: string;
+  meetingUrl?: string;
+  whiteboardNotes?: string;
+  isLive: boolean;
+  startedAt?: string;
+  endedAt?: string;
+  updatedAt: string;
+  chatMessages: LiveLectureChatMessage[];
 }
 
 export interface HomeworkSubmission {

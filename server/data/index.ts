@@ -137,11 +137,8 @@ function createRepo<T extends { id: string }>(key: string) {
         // Sync compact deltas across all critical academic & financial collections
         try {
           if (key === 'trainees') {
-            // Guaranteed immediate dual-write: compact delta + unified base snapshot (awaited before HTTP 200!)
-            await Promise.all([
-              syncTraineeDeltaToFirestore(fullItem),
-              syncTraineesBaseSnapshotToFirestore(memData.trainees)
-            ]);
+            // Write ONLY the compact individual trainee delta (avoids rewriting the entire ~200KB snapshot on every click)
+            await syncTraineeDeltaToFirestore(fullItem);
           } else if (key === 'payments') {
             await syncPaymentDeltaToFirestore(fullItem);
           } else if (key === 'pointTransactions') {
@@ -179,15 +176,12 @@ function createRepo<T extends { id: string }>(key: string) {
 
         try {
           if (key === 'trainees') {
-            // Only push point updates via tiny points delta; full profile edits sync BOTH delta + base snapshot immediately
+            // Push tiny points delta for point-only edits, or compact single-trainee delta for profile edits (no ~200KB full snapshot rewrite)
             const onlyPointsKeys = Object.keys(updates || {}).every(k => ['totalPoints', 'points', 'updatedAt'].includes(k));
             if (onlyPointsKeys) {
               await syncPointsDeltaToFirestore([updatedItem], []);
             } else {
-              await Promise.all([
-                syncTraineeDeltaToFirestore(updatedItem),
-                syncTraineesBaseSnapshotToFirestore(memData.trainees)
-              ]);
+              await syncTraineeDeltaToFirestore(updatedItem);
             }
           } else if (key === 'payments') {
             await syncPaymentDeltaToFirestore(updatedItem);

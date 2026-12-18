@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Branch, CenterSettings, SystemNotification, Trainee, Trainer, Course, Group } from '../types';
 import { api } from '../services/api';
+import { useAuth } from './AuthContext';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
 import { normalizeArabicFull } from '../utils/arabicUtils';
 
@@ -36,6 +37,9 @@ interface CenterContextType {
   printData: PrintData | null;
   setPrintData: (data: PrintData | null) => void;
   refreshAll: () => Promise<void>;
+  refreshNotifications: (force?: boolean) => Promise<void>;
+  markNotificationsRead: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
   refreshKey: number;
   serverIp: string;
   isTrainerLabActive: boolean;
@@ -135,6 +139,8 @@ export function deduplicateTraineeList(list: Trainee[]): Trainee[] {
         ...t,
         id: existing.id || t.id,
         code: bestCode,
+        studentCode: bestCode,
+        traineeCode: bestCode,
         fullName: existing.fullName || t.fullName,
         phone: existing.phone || t.phone,
         parentPhone: existing.parentPhone || t.parentPhone,
@@ -147,7 +153,7 @@ export function deduplicateTraineeList(list: Trainee[]): Trainee[] {
         notes: existing.notes ? (t.notes && !existing.notes.includes(t.notes) ? `${existing.notes} | ${t.notes}` : existing.notes) : (t.notes || '')
       });
     } else {
-      const record = { ...t, code: cleanCode };
+      const record = { ...t, code: cleanCode, studentCode: cleanCode, traineeCode: cleanCode };
       result.push(record);
       byId.set(id, record);
       if (record.code) byCode.set(String(record.code).trim().toUpperCase(), record);
@@ -174,19 +180,19 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [showDateStatsModal, setShowDateStatsModal] = useState<boolean>(false);
 
-  // Core entities global states with localStorage hydration and permanent recovery vault
+  const { token, isAuthenticated } = useAuth();
+  const prevAuthTokenRef = useRef<string | null>(null);
+
+  // Core entities global states with single localStorage hydration (legacy vault used read-only as fallback)
   const [trainees, setTrainees] = useState<Trainee[]>(() => {
     try {
       const cached = localStorage.getItem('nagah_trainees');
-      const vault = localStorage.getItem('nagah_permanent_trainees_vault');
-      const parsedCached = cached ? JSON.parse(cached) : [];
-      const parsedVault = vault ? JSON.parse(vault) : [];
-      const combined = [...(Array.isArray(parsedVault) ? parsedVault : []), ...(Array.isArray(parsedCached) ? parsedCached : [])];
-      const cleaned = deduplicateTraineeList(combined);
-      try {
-        localStorage.setItem('nagah_trainees', JSON.stringify(cleaned));
-        localStorage.setItem('nagah_permanent_trainees_vault', JSON.stringify(cleaned));
-      } catch {}
+      const raw = cached || localStorage.getItem('nagah_permanent_trainees_vault');
+      const parsed = raw ? JSON.parse(raw) : [];
+      const cleaned = deduplicateTraineeList(Array.isArray(parsed) ? parsed : []);
+      if (cleaned.length > 0 && !cached) {
+        try { localStorage.setItem('nagah_trainees', JSON.stringify(cleaned)); } catch {}
+      }
       return cleaned;
     } catch {
       return [];
@@ -223,7 +229,6 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (trainees && trainees.length > 0) {
       try {
         localStorage.setItem('nagah_trainees', JSON.stringify(trainees));
-        localStorage.setItem('nagah_permanent_trainees_vault', JSON.stringify(trainees));
       } catch {}
     }
   }, [trainees]);
@@ -246,17 +251,34 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [trainers]);
 
-  // Synchronize student photos, custom logo, and attendance instantly across all portals, modals, and views
+  // Synchronize student photos, custom logo, and attendance instantly across all portals, modals, and tabs
   useEffect(() => {
+    const applyPhotoToTrainees = (traineeId?: string, code?: string, photoUrl?: string) => {
+      if (!photoUrl) return;
+      const upperCode = code ? String(code).trim().toUpperCase() : '';
+      const upperId = traineeId ? String(traineeId).trim().toUpperCase() : '';
+      setTrainees(prev => {
+        const next = prev.map(t => {
+          const tCode = t.code ? String(t.code).trim().toUpperCase() : '';
+          if (
+            t.id === traineeId ||
+            (upperCode && tCode === upperCode) ||
+            (upperId && tCode === upperId)
+          ) {
+            return { ...t, photoUrl, photo: photoUrl };
+          }
+          return t;
+        });
+        try {
+          localStorage.setItem('nagah_trainees', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    };
+
     const handlePhotoUpdated = (e: any) => {
       const { traineeId, code, photoUrl } = e.detail || {};
-      if (!photoUrl) return;
-      setTrainees(prev => prev.map(t => {
-        if (t.id === traineeId || (code && t.code === code) || (traineeId && t.code === traineeId)) {
-          return { ...t, photoUrl, photo: photoUrl };
-        }
-        return t;
-      }));
+      applyPhotoToTrainees(traineeId, code, photoUrl);
     };
 
     const handleLogoUpdated = (e: any) => {
@@ -277,17 +299,30 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const handleStorageEvent = (e: StorageEvent) => {
       if (e.key && e.key.startsWith('student_session_photo_') && e.newValue) {
         const idOrCode = e.key.replace('student_session_photo_', '');
-        setTrainees(prev => prev.map(t => {
-          if (t.id === idOrCode || t.code === idOrCode) {
-            return { ...t, photoUrl: e.newValue || t.photoUrl, photo: e.newValue || (t as any).photo };
-          }
-          return t;
-        }));
+        applyPhotoToTrainees(idOrCode, idOrCode, e.newValue);
       }
       if ((e.key === 'nagah_custom_logo' || e.key === 'nagah_center_logo') && e.newValue) {
         setSettings(prev => prev ? { ...prev, logoUrl: e.newValue! } : { logoUrl: e.newValue! } as any);
       }
     };
+
+    let syncChannel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        syncChannel = new BroadcastChannel('nagah_sync');
+        syncChannel.onmessage = (ev: MessageEvent) => {
+          const msg = ev?.data;
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'photo_updated' && msg.photoUrl) {
+            applyPhotoToTrainees(msg.traineeId, msg.code, msg.photoUrl);
+          } else if (msg.type === 'trainee_mutated' && msg.traineeId && msg.updates) {
+            setTrainees(prev =>
+              prev.map(t => (t.id === msg.traineeId || t.code === msg.traineeId) ? { ...t, ...msg.updates } : t)
+            );
+          }
+        };
+      }
+    } catch {}
 
     window.addEventListener('nagah_photo_updated', handlePhotoUpdated);
     window.addEventListener('nagah_logo_updated', handleLogoUpdated);
@@ -295,6 +330,7 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     window.addEventListener('storage', handleStorageEvent);
 
     return () => {
+      try { syncChannel?.close(); } catch {}
       window.removeEventListener('nagah_photo_updated', handlePhotoUpdated);
       window.removeEventListener('nagah_logo_updated', handleLogoUpdated);
       window.removeEventListener('nagah_attendance_updated', handleAttendanceUpdated);
@@ -455,25 +491,54 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!traineeId) return false;
     pendingUpdatesRef.current.add(traineeId);
 
+    const normalizedUpdates: Partial<Trainee> = updates.code
+      ? {
+          ...updates,
+          code: String(updates.code).trim().toUpperCase(),
+          studentCode: String(updates.code).trim().toUpperCase(),
+          traineeCode: String(updates.code).trim().toUpperCase()
+        }
+      : { ...updates };
+
     let previousSnapshot: Trainee[] = [];
     setTrainees(prev => {
       previousSnapshot = [...prev];
-      const updatedList = prev.map(t => (t.id === traineeId || t.code === traineeId) ? { ...t, ...updates } : t);
-      try { localStorage.setItem('nagah_trainees', JSON.stringify(updatedList)); } catch {}
+      const targetBefore = prev.find(t => t.id === traineeId || t.code === traineeId);
+      if (targetBefore?.code && normalizedUpdates.code && targetBefore.code !== normalizedUpdates.code) {
+        try {
+          const oldCachedPhoto = localStorage.getItem('student_session_photo_' + targetBefore.code);
+          if (oldCachedPhoto) {
+            localStorage.setItem('student_session_photo_' + normalizedUpdates.code, oldCachedPhoto);
+          }
+        } catch {}
+      }
+      const updatedList = prev.map(t => (t.id === traineeId || t.code === traineeId) ? { ...t, ...normalizedUpdates } : t);
+      try {
+        localStorage.setItem('nagah_trainees', JSON.stringify(updatedList));
+      } catch {}
       return updatedList;
     });
 
-    // Broadcast across windows
-    window.dispatchEvent(new CustomEvent('nagah_trainee_mutated', { detail: { traineeId, updates } }));
+    // Broadcast across windows & tabs
+    window.dispatchEvent(new CustomEvent('nagah_trainee_mutated', { detail: { traineeId, updates: normalizedUpdates } }));
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('nagah_sync');
+        ch.postMessage({ type: 'trainee_mutated', traineeId, updates: normalizedUpdates });
+        ch.close();
+      }
+    } catch {}
 
     try {
-      await api.updateTrainee(traineeId, updates);
+      await api.updateTrainee(traineeId, normalizedUpdates);
       pendingUpdatesRef.current.delete(traineeId);
       return true;
     } catch (err: any) {
       console.warn('[Optimistic] Trainee update sync failed, rolling back:', err);
       setTrainees(previousSnapshot);
-      try { localStorage.setItem('nagah_trainees', JSON.stringify(previousSnapshot)); } catch {}
+      try {
+        localStorage.setItem('nagah_trainees', JSON.stringify(previousSnapshot));
+      } catch {}
       pendingUpdatesRef.current.delete(traineeId);
       showToast('تعذر حفظ التعديل في السحابة، تمت استعادة البيانات السابقة', 'error');
       return false;
@@ -546,9 +611,8 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (!normNew || normalizeArabicFull(t.fullName) !== normNew)
       );
       const updatedList = deduplicateTraineeList([trainee, ...filtered]);
-      try { 
+      try {
         localStorage.setItem('nagah_trainees', JSON.stringify(updatedList));
-        localStorage.setItem('nagah_permanent_trainees_vault', JSON.stringify(updatedList));
       } catch {}
       return updatedList;
     });
@@ -561,7 +625,6 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const updatedList = deduplicateTraineeList(prev.map(t => (t.id === trainee.id ? { ...t, ...savedTrainee } : t)));
           try {
             localStorage.setItem('nagah_trainees', JSON.stringify(updatedList));
-            localStorage.setItem('nagah_permanent_trainees_vault', JSON.stringify(updatedList));
           } catch {}
           return updatedList;
         });
@@ -573,7 +636,6 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setTrainees(previousSnapshot);
       try {
         localStorage.setItem('nagah_trainees', JSON.stringify(previousSnapshot));
-        localStorage.setItem('nagah_permanent_trainees_vault', JSON.stringify(previousSnapshot));
       } catch {}
       pendingUpdatesRef.current.delete(trainee.id);
       showToast(err?.message || 'فشل حفظ المتدرب في الخادم والسحابة! يرجى إعادة المحاولة.', 'error');
@@ -702,9 +764,21 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // =========================================================================
 
   const refreshCoreData = useCallback(async (force = false) => {
-    if (typeof document !== 'undefined' && document.hidden) {
+    if (typeof document !== 'undefined' && document.hidden && !force) {
       return;
     }
+    const hasStaffOrTrainerToken = Boolean(
+      typeof window !== 'undefined' &&
+      (sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('token') ||
+        sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token'))
+    );
+    if (!hasStaffOrTrainerToken && !force) {
+      return;
+    }
+
     const now = Date.now();
     const lastFetch = (window as any).lastCoreDataFetchTime || 0;
 
@@ -764,11 +838,11 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const deduped = deduplicateTraineeList(merged);
           try {
             localStorage.setItem('nagah_trainees', JSON.stringify(deduped));
-            localStorage.setItem('nagah_permanent_trainees_vault', JSON.stringify(deduped));
           } catch {}
 
           return deduped;
         });
+        (window as any).lastCoreDataFetchTime = Date.now();
       }
       if (Array.isArray(coursesRes)) {
         setCourses(coursesRes);
@@ -782,7 +856,6 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTrainers(trainersRes);
         try { localStorage.setItem('nagah_trainers', JSON.stringify(trainersRes)); } catch {}
       }
-      (window as any).lastCoreDataFetchTime = Date.now();
     } catch (err) {
       console.error('Error refreshing core data:', err);
     } finally {
@@ -848,6 +921,44 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [refreshCoreData]);
 
+  const lastNotifFetchRef = React.useRef<number>(0);
+
+  const refreshNotifications = useCallback(async (force = false) => {
+    if (!isAuthenticated) return;
+    const now = Date.now();
+    // Guard against redundant bursts (15s anti-spam even when manual, or 5m cooldown for passive focus events)
+    if (!force && lastNotifFetchRef.current > 0 && now - lastNotifFetchRef.current < 300000) {
+      return;
+    }
+    if (force && lastNotifFetchRef.current > 0 && now - lastNotifFetchRef.current < 5000) {
+      return;
+    }
+    lastNotifFetchRef.current = now;
+    try {
+      const notifsRes = await api.getNotifications();
+      if (notifsRes && Array.isArray(notifsRes.notifications)) {
+        setNotifications(notifsRes.notifications);
+      }
+    } catch {
+      // Silent retry on next user interaction
+    }
+  }, [isAuthenticated]);
+
+  const markNotificationsRead = useCallback(async () => {
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    try {
+      await api.markNotificationsRead();
+    } catch {}
+  }, []);
+
+  const markNotificationRead = useCallback(async (id: string) => {
+    if (!id) return;
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    try {
+      await api.markSingleNotificationRead(id);
+    } catch {}
+  }, []);
+
   // Multi-Tab & Real-time Storage Listeners
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -899,18 +1010,57 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [refreshCoreData]);
 
-  // Real-time Firestore listeners disabled to preserve Firebase quota and ensure instant zero-quota background usage.
+  // Zero-quota notifications sync: NO background timers/intervals!
+  // Fetches on initial open, when returning after >= 5 minutes, via instant BroadcastChannel events, or manual bell click.
   useEffect(() => {
-    // No-op to preserve quota
-    return () => {};
-  }, []);
+    if (!isAuthenticated) return;
+
+    const handleVisibleNotifs = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      refreshNotifications(false);
+    };
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('nagah_sync');
+        bc.onmessage = (msg) => {
+          if (msg?.data?.type === 'notifications_updated' || msg?.data?.type === 'homework_submitted' || msg?.data?.type === 'exam_submitted') {
+            refreshNotifications(true);
+          }
+        };
+      }
+    } catch {}
+
+    window.addEventListener('focus', handleVisibleNotifs);
+    document.addEventListener('visibilitychange', handleVisibleNotifs);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibleNotifs);
+      document.removeEventListener('visibilitychange', handleVisibleNotifs);
+      if (bc) {
+        try { bc.close(); } catch {}
+      }
+    };
+  }, [isAuthenticated, refreshNotifications]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       refreshAll();
-    }, 600);
+    }, 250);
     return () => clearTimeout(timer);
   }, []);
+
+  // Immediately fetch all center data once authenticated without needing a manual page refresh
+  useEffect(() => {
+    if (isAuthenticated && token && prevAuthTokenRef.current !== token) {
+      prevAuthTokenRef.current = token;
+      refreshAll();
+      refreshCoreData(true);
+    } else if (!isAuthenticated) {
+      prevAuthTokenRef.current = null;
+    }
+  }, [isAuthenticated, token, refreshAll, refreshCoreData]);
 
   // Keyboard shortcut Ctrl+K for search
   useEffect(() => {
@@ -948,6 +1098,9 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         printData,
         setPrintData,
         refreshAll,
+        refreshNotifications,
+        markNotificationsRead,
+        markNotificationRead,
         refreshKey,
         serverIp,
         isTrainerLabActive,

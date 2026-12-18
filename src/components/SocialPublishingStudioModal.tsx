@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Trainee, Group } from '../types';
 import { captureElementToCanvas } from '../utils/captureUtils';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 
 interface SocialPublishingStudioModalProps {
   trainees: Trainee[];
@@ -695,11 +696,10 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
                       
                       {/* 2nd Place (Silver) */}
                       <div className={`p-3 rounded-2xl border-2 flex flex-col items-center text-center relative ${themeStyles.podium2}`}>
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-slate-300 mb-2 shadow-md bg-slate-800 flex items-center justify-center font-black text-base">
-                          {top3[1]?.photoUrl ? (
-                            <img src={top3[1].photoUrl} alt={top3[1]?.fullName} className="w-full h-full object-cover" />
-                          ) : (
-                            <span>{top3[1]?.fullName?.slice(0, 1) || '🥈'}</span>
+                        <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-slate-300 mb-2 shadow-md bg-slate-800 flex items-center justify-center font-black text-base">
+                          <span>{top3[1]?.fullName?.slice(0, 1) || '🥈'}</span>
+                          {getResolvedTraineePhoto(top3[1]) && (
+                            <img src={getResolvedTraineePhoto(top3[1])} alt={top3[1]?.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
                           )}
                         </div>
                         <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-300 text-slate-950 mb-1">
@@ -720,11 +720,10 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
                         <div className="absolute -top-3 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black shadow-md flex items-center gap-1">
                           <Crown className="w-3 h-3" /> البطل
                         </div>
-                        <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full overflow-hidden border-3 border-amber-400 mb-2 shadow-xl bg-amber-950 flex items-center justify-center font-black text-xl">
-                          {top3[0]?.photoUrl ? (
-                            <img src={top3[0].photoUrl} alt={top3[0]?.fullName} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-amber-300">{top3[0]?.fullName?.slice(0, 1) || '🥇'}</span>
+                        <div className="relative w-16 h-16 sm:w-18 sm:h-18 rounded-full overflow-hidden border-3 border-amber-400 mb-2 shadow-xl bg-amber-950 flex items-center justify-center font-black text-xl">
+                          <span className="text-amber-300">{top3[0]?.fullName?.slice(0, 1) || '🥇'}</span>
+                          {getResolvedTraineePhoto(top3[0]) && (
+                            <img src={getResolvedTraineePhoto(top3[0])} alt={top3[0]?.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
                           )}
                         </div>
                         <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 mb-1">
@@ -742,11 +741,10 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
 
                       {/* 3rd Place (Bronze) */}
                       <div className={`p-3 rounded-2xl border-2 flex flex-col items-center text-center relative ${themeStyles.podium3}`}>
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-amber-700 mb-2 shadow-md bg-slate-800 flex items-center justify-center font-black text-base">
-                          {top3[2]?.photoUrl ? (
-                            <img src={top3[2].photoUrl} alt={top3[2]?.fullName} className="w-full h-full object-cover" />
-                          ) : (
-                            <span>{top3[2]?.fullName?.slice(0, 1) || '🥉'}</span>
+                        <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-amber-700 mb-2 shadow-md bg-slate-800 flex items-center justify-center font-black text-base">
+                          <span>{top3[2]?.fullName?.slice(0, 1) || '🥉'}</span>
+                          {getResolvedTraineePhoto(top3[2]) && (
+                            <img src={getResolvedTraineePhoto(top3[2])} alt={top3[2]?.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
                           )}
                         </div>
                         <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-700 text-white mb-1">
@@ -784,11 +782,10 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
                       </p>
                     </div>
 
-                    <div className="w-28 h-28 rounded-3xl mx-auto overflow-hidden border-4 border-amber-400 shadow-2xl bg-slate-800 flex items-center justify-center text-4xl font-black">
-                      {activeHero?.photoUrl ? (
-                        <img src={activeHero.photoUrl} alt={activeHero?.fullName} className="w-full h-full object-cover" />
-                      ) : (
-                        <span>{activeHero?.fullName?.slice(0, 1) || '🌟'}</span>
+                    <div className="relative w-28 h-28 rounded-3xl mx-auto overflow-hidden border-4 border-amber-400 shadow-2xl bg-slate-800 flex items-center justify-center text-4xl font-black">
+                      <span>{activeHero?.fullName?.slice(0, 1) || '🌟'}</span>
+                      {getResolvedTraineePhoto(activeHero) && (
+                        <img src={getResolvedTraineePhoto(activeHero)} alt={activeHero?.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
                       )}
                     </div>
 
@@ -810,11 +807,10 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
                     </div>
 
                     <div className="relative w-24 h-24 sm:w-28 sm:h-28 mx-auto">
-                      <div className="w-full h-full rounded-3xl overflow-hidden border-4 border-amber-400 shadow-2xl bg-slate-800 flex items-center justify-center text-3xl font-black">
-                        {activeHero?.photoUrl ? (
-                          <img src={activeHero.photoUrl} alt={activeHero?.fullName} className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="text-amber-300">{activeHero?.fullName?.slice(0, 1) || '🥇'}</span>
+                      <div className="relative w-full h-full rounded-3xl overflow-hidden border-4 border-amber-400 shadow-2xl bg-slate-800 flex items-center justify-center text-3xl font-black">
+                        <span className="text-amber-300">{activeHero?.fullName?.slice(0, 1) || '🥇'}</span>
+                        {getResolvedTraineePhoto(activeHero) && (
+                          <img src={getResolvedTraineePhoto(activeHero)} alt={activeHero?.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
                         )}
                       </div>
                       <div className="absolute -bottom-2 -right-2 w-8 h-8 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold text-sm shadow-md border-2 border-white">

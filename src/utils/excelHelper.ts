@@ -141,3 +141,37 @@ export async function downloadSingleSheetExcel(
   const matrix = rowsToSheetMatrix(rows);
   await writeXlsxFile(matrix as any).toFile(safeName);
 }
+
+export async function downloadStructuredSheetsExcel(
+  sheets: Array<{ title: string; headers?: string[]; rows?: (string | number)[][] }>,
+  filename: string
+): Promise<string> {
+  const safeName = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  const sanitizedSheets = (sheets.length > 0 ? sheets : [{ title: 'البيانات', headers: ['ملاحظة'], rows: [['لا توجد بيانات']] }]).map((s, idx) => {
+    const cleanTitle = (s.title || `ورقة_${idx + 1}`).replace(/[\\/?*[\]:]/g, '').trim().slice(0, 31) || `Sheet${idx + 1}`;
+    const matrix: any[][] = [];
+    if (s.headers && s.headers.length > 0) {
+      matrix.push(s.headers.map(h => ({ value: String(h ?? ''), fontWeight: 'bold' as const })));
+    }
+    if (s.rows && s.rows.length > 0) {
+      for (const r of s.rows) {
+        matrix.push((r || []).map(cell => ({ value: normalizeCellValue(cell) })));
+      }
+    }
+    if (matrix.length === 0) {
+      matrix.push([{ value: 'لا توجد بيانات', fontWeight: 'bold' as const }]);
+    }
+    return {
+      sheet: cleanTitle,
+      data: matrix
+    };
+  });
+
+  if (sanitizedSheets.length === 1) {
+    await writeXlsxFile(sanitizedSheets[0].data as any, { sheet: sanitizedSheets[0].sheet } as any).toFile(safeName);
+  } else {
+    await writeXlsxFile(sanitizedSheets as any).toFile(safeName);
+  }
+  return safeName;
+}
+

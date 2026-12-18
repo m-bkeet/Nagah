@@ -673,9 +673,18 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
       }).catch(() => {});
 
       // 3. Post to social lab feed if available
+      const authToken =
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token') ||
+        '';
       await fetch('/api/social/posts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
         body: JSON.stringify({
           content: '📌 تم نشر السبورة التفاعلية لشرح الدرس الحالي على حائط المعمل!',
           mediaUrl: frameData,

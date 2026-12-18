@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Star, Users, Search, Target, Zap, ShieldCheck, CheckSquare, Square, Award } from 'lucide-react';
 import { api } from '../services/api';
 import { Trainee, Group } from '../types';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 
 interface FloatingPointsModalProps {
   isOpen: boolean;
@@ -180,7 +181,7 @@ export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen
             ) : (
               filtered.map(t => {
                 const isChecked = selectedTraineeIds.includes(t.id);
-                const photo = t.photoUrl || (t as any).photo;
+                const photo = getResolvedTraineePhoto(t);
                 return (
                   <div
                     key={t.id}
@@ -198,11 +199,10 @@ export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen
                         onChange={() => {}}
                         className="w-4 h-4 rounded text-amber-500 bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 cursor-pointer"
                       />
-                      <div className="w-8 h-8 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
-                        {photo ? (
-                          <img src={photo} alt={t.fullName} className="w-full h-full object-cover" />
-                        ) : (
-                          t.fullName?.charAt(0) || 'ط'
+                      <div className="relative w-8 h-8 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
+                        <span>{t.fullName?.charAt(0) || 'ط'}</span>
+                        {photo && (
+                          <img src={photo} alt={t.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
                         )}
                       </div>
                       <div className="min-w-0 truncate">

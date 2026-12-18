@@ -290,6 +290,54 @@ export const SettingsView: React.FC = () => {
   const [isGoogleSheetsModalOpen, setIsGoogleSheetsModalOpen] = useState(false);
   const [isGoogleWorkspaceModalOpen, setIsGoogleWorkspaceModalOpen] = useState(false);
 
+  // Term Rollover / Archive State
+  const [termArchives, setTermArchives] = useState<any[]>([]);
+  const [archiveTermTitle, setArchiveTermTitle] = useState('الترم الأول 2026/2027');
+  const [archiveSections, setArchiveSections] = useState({ exams: true, attendance: true, homeworks: true });
+  const [isArchivingTerm, setIsArchivingTerm] = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
+
+  useEffect(() => {
+    if (activeMainTab !== 'backup_migration') return;
+    api.getTermArchives()
+      .then((res) => {
+        if (res?.success && Array.isArray(res.archives)) setTermArchives(res.archives);
+      })
+      .catch(() => {});
+  }, [activeMainTab]);
+
+  const handleExecuteTermArchive = async () => {
+    setIsArchivingTerm(true);
+    try {
+      const res = await api.archiveTerm({
+        termTitle: archiveTermTitle.trim() || 'فصل دراسي مؤرشف',
+        archiveExams: archiveSections.exams,
+        archiveAttendance: archiveSections.attendance,
+        archiveHomeworks: archiveSections.homeworks
+      });
+      if (res?.success) {
+        if (res.archive) setTermArchives(prev => [res.archive, ...prev]);
+        setShowArchiveConfirm(false);
+        showToast('تمت أرشفة الفصل الدراسي والترحيل للترم الجديد مع الحفاظ على الطلاب والأرصدة والدورات!', 'success');
+        refreshAll();
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر تنفيذ أرشفة الفصل الدراسي', 'error');
+    } finally {
+      setIsArchivingTerm(false);
+    }
+  };
+
+  const handleDownloadTermArchiveJson = (arch: any) => {
+    const blob = new Blob([JSON.stringify(arch, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `term-archive-${arch.id || Date.now()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const [resetOptions, setResetOptions] = useState({
     trainees: false,
     payments: false,
@@ -966,6 +1014,131 @@ export const SettingsView: React.FC = () => {
                   <RefreshCw className={`w-4 h-4 ${isLaptopBusy ? 'animate-spin' : ''}`} />
                   <span>أرشفة وتجديد التخزين</span>
                 </button>
+              </div>
+            </div>
+
+            {/* SECTION 4: Term Rollover / Archive Wizard */}
+            <div className="mt-6 bg-slate-50/70 dark:bg-slate-800/40 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/60 dark:border-slate-700/60">
+                <div className="flex items-center gap-2 text-slate-900 dark:text-white font-black text-sm">
+                  <FileArchive className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>أرشفة الفصل الدراسي والترحيل للترم الثاني</span>
+                </div>
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-500/30">
+                  يحفظ الطلاب والأرصدة المالية والدورات والمجموعات دون مساس
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      مسمى الأرشيف (الفصل المنتهي):
+                    </label>
+                    <input
+                      type="text"
+                      value={archiveTermTitle}
+                      onChange={(e) => setArchiveTermTitle(e.target.value)}
+                      placeholder="مثال: الترم الأول 2026/2027"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700 dark:text-slate-200">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={archiveSections.exams}
+                        onChange={(e) => setArchiveSections(prev => ({ ...prev, exams: e.target.checked }))}
+                        className="w-4 h-4 accent-amber-500 rounded"
+                      />
+                      <span>أرشفة الاختبارات والنتائج</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={archiveSections.attendance}
+                        onChange={(e) => setArchiveSections(prev => ({ ...prev, attendance: e.target.checked }))}
+                        className="w-4 h-4 accent-amber-500 rounded"
+                      />
+                      <span>أرشفة الحضور والغياب</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={archiveSections.homeworks}
+                        onChange={(e) => setArchiveSections(prev => ({ ...prev, homeworks: e.target.checked }))}
+                        className="w-4 h-4 accent-amber-500 rounded"
+                      />
+                      <span>أرشفة تسليمات الواجبات</span>
+                    </label>
+                  </div>
+
+                  {!showArchiveConfirm ? (
+                    <button
+                      type="button"
+                      disabled={!archiveSections.exams && !archiveSections.attendance && !archiveSections.homeworks}
+                      onClick={() => setShowArchiveConfirm(true)}
+                      className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      ترحيل وأرشفة الفصل الدراسي للبدء بترم جديد
+                    </button>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/40 space-y-2">
+                      <p className="text-xs font-bold text-slate-900 dark:text-amber-200">
+                        تأكيد نقل السجلات المحددة إلى أرشيف «{archiveTermTitle}» مع الإبقاء على كافة الطلاب والحسابات؟
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isArchivingTerm}
+                          onClick={handleExecuteTermArchive}
+                          className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-black text-xs cursor-pointer disabled:opacity-60"
+                        >
+                          {isArchivingTerm ? 'جاري الأرشفة...' : 'نعم، تأكيد الأرشفة'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowArchiveConfirm(false)}
+                          className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Saved Term Archives List */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2">
+                  <div className="text-xs font-black text-slate-800 dark:text-slate-200 flex items-center justify-between">
+                    <span>الأرشيفات المحفوظة ({termArchives.length})</span>
+                  </div>
+                  {termArchives.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 py-4 text-center">لا توجد فصول دراسية مؤرشفة بعد.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                      {termArchives.map((arch) => (
+                        <div key={arch.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-slate-900 dark:text-white truncate">{arch.termTitle}</p>
+                            <p className="text-[10px] text-slate-500 tabular-nums">
+                              {new Date(arch.archivedAt).toLocaleDateString('ar-EG')} · اختبارات: {arch.counts?.exams || 0} · حضور: {arch.counts?.attendance || 0} · واجبات: {arch.counts?.homeworkSubmissions || 0}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadTermArchiveJson(arch)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>JSON</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

@@ -176,7 +176,7 @@ export const TrainersView: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const generateNextTrainerCode = (prefix: 'DR' | 'ENG' | 'MR' | 'TR', list: Trainer[]) => {
+  const generateNextTrainerCode = (prefix: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC', list: Trainer[]) => {
     const matchingCodes = list
       .map(t => (t.code || '').toUpperCase().trim())
       .filter(c => c.startsWith(prefix));
@@ -193,13 +193,30 @@ export const TrainersView: React.FC = () => {
     return `${prefix}${seqStr}`;
   };
 
-  const handlePrefixSelect = (newPrefix: 'DR' | 'ENG' | 'MR' | 'TR') => {
+  const handlePrefixSelect = (newPrefix: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC') => {
     const nextCode = generateNextTrainerCode(newPrefix, trainers);
+    const isAcc = newPrefix === 'ACC';
     setFormData((prev: any) => ({
       ...prev,
       prefix: newPrefix,
       title: newPrefix,
-      code: nextCode
+      code: nextCode,
+      portalRole: isAcc ? 'collector' : 'trainer',
+      ...(isAcc
+        ? {
+            commissionType: 'fixed_salary',
+            commissionValue: 0,
+            commissionRate: 0,
+            courseIds: [],
+            specialty: prev.specialty && prev.specialty.trim() ? prev.specialty : 'محصل ومراجع مالي',
+            branchId: prev.branchId || 'all'
+          }
+        : {
+            commissionType: prev.commissionType === 'fixed_salary' ? 'percentage' : prev.commissionType || 'percentage',
+            commissionValue: prev.commissionValue || 50,
+            commissionRate: prev.commissionRate || 50,
+            branchId: !prev.branchId || prev.branchId === 'all' ? branches?.[0]?.id || 'branch-1' : prev.branchId
+          })
     }));
   };
 
@@ -208,7 +225,7 @@ export const TrainersView: React.FC = () => {
       setIsLoading(true);
       const res = await api.fixTrainerCodes();
       if (res.success) {
-        showToast(` تم إنجاز توحيد وتحديث أكواد ${res.count} مدرب بنجاح وفق الألقاب والبادئات (DR, ENG, MR, TR)!`, 'success');
+        showToast(`تم إنجاز توحيد وتحديث أكواد ${res.count} حساب بنجاح وفق الألقاب والبادئات (DR, ENG, MR, TR, ACC)!`, 'success');
         loadData();
       }
     } catch (err: any) {
@@ -219,12 +236,13 @@ export const TrainersView: React.FC = () => {
   };
 
   const handleOpenAddModal = () => {
-    const defaultPrefix: 'DR' | 'ENG' | 'MR' | 'TR' = 'TR';
+    const defaultPrefix: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC' = 'TR';
     const generatedCode = generateNextTrainerCode(defaultPrefix, trainers);
     setFormData({
       prefix: defaultPrefix,
       title: defaultPrefix,
       code: generatedCode,
+      portalRole: 'trainer',
       name: '',
       phone: '',
       email: '',
@@ -241,6 +259,33 @@ export const TrainersView: React.FC = () => {
       notes: '',
       courseIds: (courses || []).slice(0, 1).map(c => c.id),
       branchId: activeBranchId !== 'all' ? activeBranchId : branches?.[0]?.id || 'branch-1'
+    });
+    setIsAddModalOpen(true);
+  };
+
+  const handleOpenAddCollectorModal = () => {
+    const generatedCode = generateNextTrainerCode('ACC', trainers);
+    setFormData({
+      prefix: 'ACC',
+      title: 'ACC',
+      code: generatedCode,
+      portalRole: 'collector',
+      name: '',
+      phone: '',
+      email: '',
+      nationalId: '',
+      qualification: '',
+      specialty: 'محصل ومراجع مالي',
+      photoUrl: '',
+      portalPassword: '',
+      commissionType: 'fixed_salary',
+      commissionValue: 0,
+      commissionRate: 0,
+      status: 'active',
+      contractDate: new Date().toISOString().split('T')[0],
+      notes: 'حساب تحصيل اشتراكات وإصدار تقارير مالية بدون صلاحيات أكاديمية',
+      courseIds: [],
+      branchId: 'all'
     });
     setIsAddModalOpen(true);
   };
@@ -277,12 +322,14 @@ export const TrainersView: React.FC = () => {
   const handleOpenEditModal = (t: Trainer) => {
     setActiveTrainer(t);
     const commVal = t.commissionValue ?? t.commissionRate ?? 50;
-    const pref = (t.prefix || t.title || 'TR') as 'DR' | 'ENG' | 'MR' | 'TR';
+    const isAcc = t.portalRole === 'collector' || String(t.code || '').toUpperCase().startsWith('ACC');
+    const pref = (isAcc ? 'ACC' : (t.prefix || t.title || 'TR')) as 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC';
     const code = t.code || generateNextTrainerCode(pref, trainers);
     setFormData({
       prefix: pref,
       title: pref,
       code: code,
+      portalRole: isAcc ? 'collector' : 'trainer',
       name: t.name,
       phone: t.phone,
       email: t.email || '',
@@ -290,14 +337,14 @@ export const TrainersView: React.FC = () => {
       qualification: t.qualification || '',
       specialty: t.specialty,
       photoUrl: t.photoUrl || '',
-      commissionType: t.commissionType || 'percentage',
-      commissionValue: commVal,
-      commissionRate: commVal,
+      commissionType: t.commissionType || (isAcc ? 'fixed_salary' : 'percentage'),
+      commissionValue: isAcc ? 0 : commVal,
+      commissionRate: isAcc ? 0 : commVal,
       status: t.status || 'active',
       contractDate: t.contractDate || new Date().toISOString().split('T')[0],
       notes: t.notes || '',
       courseIds: t.courseIds || [],
-      branchId: t.branchId
+      branchId: t.branchId || (isAcc ? 'all' : branches?.[0]?.id || 'branch-1')
     });
     setIsEditModalOpen(true);
   };
@@ -551,6 +598,13 @@ export const TrainersView: React.FC = () => {
             <span>رابط التسجيل والباركود</span>
           </button>
           <button
+            onClick={handleOpenAddCollectorModal}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إضافة حساب تحصيل / محاسب 💰</span>
+          </button>
+          <button
             onClick={handleOpenAddModal}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all cursor-pointer"
           >
@@ -575,7 +629,7 @@ export const TrainersView: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                تسجيل الحضور، تقييم الواجبات، صانع الاختبارات بالذكاء الاصطناعي، ومتابعة المستحقات
+                تسجيل الحضور، تقييم الواجبات، تحصيل الاشتراكات، والمحصل المالي (ACC) يدخل من نفس بوابة المدرب بكوده أو هاتفه
               </p>
             </div>
           </div>
@@ -648,12 +702,17 @@ export const TrainersView: React.FC = () => {
           </div>
         ) : (
           sortedTrainers.map((tr) => {
-            const branch = branches.find((b) => b.id === tr.branchId);
+            const branch = tr.branchId === 'all' ? { id: 'all', name: 'جميع الفروع' } : branches.find((b) => b.id === tr.branchId);
+            const isCollector = tr.portalRole === 'collector' || String(tr.code || '').toUpperCase().startsWith('ACC');
 
             return (
               <div
                 key={tr.id}
-                className="bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs dark:shadow-md backdrop-blur-md flex flex-col justify-between hover:border-indigo-400 dark:hover:border-indigo-500/50 transition-all space-y-3"
+                className={`bg-white dark:bg-slate-850 border rounded-2xl p-4 shadow-xs dark:shadow-md backdrop-blur-md flex flex-col justify-between transition-all space-y-3 ${
+                  isCollector
+                    ? 'border-emerald-300 dark:border-emerald-500/40 hover:border-emerald-500'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500/50'
+                }`}
               >
                 <div>
                   {/* Top info */}
@@ -666,7 +725,9 @@ export const TrainersView: React.FC = () => {
                           className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs shrink-0"
                         />
                       ) : (
-                        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-xs shrink-0">
+                        <div className={`w-12 h-12 rounded-xl text-white flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${
+                          isCollector ? 'bg-gradient-to-br from-emerald-500 to-teal-600' : 'bg-gradient-to-br from-blue-500 to-indigo-600'
+                        }`}>
                           {tr.name?.charAt(0) || '?'}
                         </div>
                       )}
@@ -674,8 +735,17 @@ export const TrainersView: React.FC = () => {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{tr.name}</h3>
                           {tr.code && (
-                            <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/40 tracking-wider">
+                            <span className={`text-[10px] font-mono font-black px-1.5 py-0.5 rounded-lg border tracking-wider ${
+                              isCollector
+                                ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40'
+                                : 'bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-500/40'
+                            }`}>
                               {tr.code}
+                            </span>
+                          )}
+                          {isCollector && (
+                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40">
+                              محصل مالي / محاسب 💰
                             </span>
                           )}
                         </div>
@@ -709,36 +779,44 @@ export const TrainersView: React.FC = () => {
                         <span className="truncate">{tr.email}</span>
                       </div>
                     )}
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-700 text-[11px]">
-                      <span className="text-slate-500 dark:text-slate-400">العمولة:</span>
-                      <span className="font-bold text-amber-700 dark:text-amber-300">
-                        {(() => {
-                          const commType = tr.commissionType || 'percentage';
-                          const commVal = tr.commissionValue ?? tr.commissionRate ?? 50;
-                          if (commType === 'percentage') return `${commVal}% من رسوم الدورة`;
-                          if (commType === 'per_hour' || commType === 'fixed_per_hour') return `${commVal} ج.م / ساعة`;
-                          if (commType === 'per_trainee') return `${commVal} ج.م / متدرب`;
-                          return `${commVal}% من رسوم الدورة`;
-                        })()}
-                      </span>
-                    </div>
+                    {!isCollector && (
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-700 text-[11px]">
+                        <span className="text-slate-500 dark:text-slate-400">العمولة:</span>
+                        <span className="font-bold text-amber-700 dark:text-amber-300">
+                          {(() => {
+                            const commType = tr.commissionType || 'percentage';
+                            const commVal = tr.commissionValue ?? tr.commissionRate ?? 50;
+                            if (commType === 'percentage') return `${commVal}% من رسوم الدورة`;
+                            if (commType === 'per_hour' || commType === 'fixed_per_hour') return `${commVal} ج.م / ساعة`;
+                            if (commType === 'per_trainee') return `${commVal} ج.م / متدرب`;
+                            return `${commVal}% من رسوم الدورة`;
+                          })()}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Financial Balance Summary */}
-                  <div className="grid grid-cols-3 gap-1.5 text-center text-xs p-2 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 mb-3">
-                    <div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المستحق</span>
-                      <span className="font-bold font-mono text-slate-800 dark:text-slate-200 text-[11px]">{tr.totalEarnings || 0} ج</span>
+                  {/* Financial Balance Summary (Hidden for Collector accounts) */}
+                  {isCollector ? (
+                    <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 mb-3 text-center">
+                      حساب مالي لتحصيل الاشتراكات وإصدار الإيصالات والتقارير الشاملة بدون عمولات تدريس
                     </div>
-                    <div className="border-x border-slate-200 dark:border-slate-800">
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المنصرف</span>
-                      <span className="font-bold font-mono text-emerald-700 dark:text-emerald-400 text-[11px]">{tr.paidAmount || 0} ج</span>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-1.5 text-center text-xs p-2 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 mb-3">
+                      <div>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المستحق</span>
+                        <span className="font-bold font-mono text-slate-800 dark:text-slate-200 text-[11px]">{tr.totalEarnings || 0} ج</span>
+                      </div>
+                      <div className="border-x border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المنصرف</span>
+                        <span className="font-bold font-mono text-emerald-700 dark:text-emerald-400 text-[11px]">{tr.paidAmount || 0} ج</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المتبقي</span>
+                        <span className="font-bold font-mono text-amber-700 dark:text-amber-400 text-[11px]">{tr.remainingDues || 0} ج</span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المتبقي</span>
-                      <span className="font-bold font-mono text-amber-700 dark:text-amber-400 text-[11px]">{tr.remainingDues || 0} ج</span>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Dedicated Portal Action Buttons & Password Management for this Trainer */}
                   <div className="bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-500/30 p-2.5 rounded-xl space-y-2 mb-2">
@@ -798,47 +876,52 @@ export const TrainersView: React.FC = () => {
 
                 {/* Management Bottom Actions */}
                 <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-700/60">
-                  <button
-                    onClick={() => handleOpenSettlement(tr)}
-                    className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shadow-xs cursor-pointer"
-                  >
-                    <DollarSign className="w-3.5 h-3.5" />
-                    <span>صرف مستحقات</span>
-                  </button>
+                  {!isCollector && (
+                    <>
+                      <button
+                        onClick={() => handleOpenSettlement(tr)}
+                        className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shadow-xs cursor-pointer"
+                      >
+                        <DollarSign className="w-3.5 h-3.5" />
+                        <span>صرف مستحقات</span>
+                      </button>
 
-                  <button
-                    onClick={() => handleOpenTrainerSchedule(tr)}
-                    className="p-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 transition-colors cursor-pointer"
-                    title="جدول المحاضرات الشخصي للمدرب"
-                  >
-                    <Calendar className="w-4 h-4" />
-                  </button>
+                      <button
+                        onClick={() => handleOpenTrainerSchedule(tr)}
+                        className="p-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 transition-colors cursor-pointer"
+                        title="جدول المحاضرات الشخصي للمدرب"
+                      >
+                        <Calendar className="w-4 h-4" />
+                      </button>
 
-                  <button
-                    onClick={() => {
-                      setActiveTrainer(tr);
-                      setIsAttestationsModalOpen(true);
-                    }}
-                    className="p-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 transition-colors cursor-pointer"
-                    title="إصدار وعرض الإفادات والشهادات الرسمية للمدرب 📜"
-                  >
-                    <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  </button>
+                      <button
+                        onClick={() => {
+                          setActiveTrainer(tr);
+                          setIsAttestationsModalOpen(true);
+                        }}
+                        className="p-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 transition-colors cursor-pointer"
+                        title="إصدار وعرض الإفادات والشهادات الرسمية للمدرب 📜"
+                      >
+                        <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      </button>
 
-                  <button
-                    onClick={() => handlePrintStatement(tr)}
-                    className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-amber-300 border border-slate-200 dark:border-transparent transition-colors cursor-pointer"
-                    title="طباعة كشف الحساب"
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
+                      <button
+                        onClick={() => handlePrintStatement(tr)}
+                        className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-amber-300 border border-slate-200 dark:border-transparent transition-colors cursor-pointer"
+                        title="طباعة كشف الحساب"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
 
                   <button
                     onClick={() => handleOpenEditModal(tr)}
-                    className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-blue-700 dark:text-blue-300 border border-slate-200 dark:border-transparent transition-colors cursor-pointer"
-                    title="تعديل بيانات المدرب"
+                    className={`${isCollector ? 'flex-1 flex items-center justify-center gap-1 py-1.5' : 'p-1.5'} rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-blue-700 dark:text-blue-300 border border-slate-200 dark:border-transparent transition-colors cursor-pointer font-bold text-xs`}
+                    title="تعديل البيانات"
                   >
                     <Edit className="w-4 h-4" />
+                    {isCollector && <span>تعديل حساب المحصل</span>}
                   </button>
                 </div>
               </div>
@@ -921,6 +1004,7 @@ export const TrainersView: React.FC = () => {
                     <option value="ENG">مهندس (ENG) - كود يبدأ بـ ENG</option>
                     <option value="MR">أستاذ (MR) - كود يبدأ بـ MR</option>
                     <option value="TR">مدرب عام (TR) - كود يبدأ بـ TR</option>
+                    <option value="ACC">محصل / محاسب (ACC) - حساب تحصيل وتقارير مالية</option>
                   </select>
                 </div>
                 <div>
@@ -1033,6 +1117,9 @@ export const TrainersView: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
                   >
+                    {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
+                      <option value="all">جميع الفروع (صلاحية عامة للتحصيل)</option>
+                    )}
                     {(branches || []).map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -1064,7 +1151,14 @@ export const TrainersView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Commission System */}
+              {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
+                <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-[11px] leading-relaxed">
+                  <strong>طريقة دخول المحصل:</strong> لا توجد بوابة منفصلة؛ يدخل المحصل من <strong>نفس رابط بوابة المدرب</strong> باستخدام كوده (<span className="font-mono font-bold text-amber-300">{formData.code || 'ACC01'}</span>) أو رقم هاتفه المسجل، فتفتح له تلقائياً واجهة التحصيل وتقارير الخزنة فقط.
+                </div>
+              )}
+
+              {/* Commission System (Hidden for collector accounts) */}
+              {!(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
               <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-2xl space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-amber-300 text-xs">نظام العمولة والمستحقات المالية</span>
@@ -1107,6 +1201,7 @@ export const TrainersView: React.FC = () => {
                   </div>
                 </div>
               </div>
+              )}
 
               <div>
                 <label className="block text-slate-400 font-semibold mb-1">ملاحظات إضافية</label>
@@ -1213,6 +1308,7 @@ export const TrainersView: React.FC = () => {
                     <option value="ENG">مهندس (ENG) - كود يبدأ بـ ENG</option>
                     <option value="MR">أستاذ (MR) - كود يبدأ بـ MR</option>
                     <option value="TR">مدرب عام (TR) - كود يبدأ بـ TR</option>
+                    <option value="ACC">محصل / محاسب (ACC) - حساب تحصيل وتقارير مالية</option>
                   </select>
                 </div>
                 <div>
@@ -1321,6 +1417,9 @@ export const TrainersView: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
                   >
+                    {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
+                      <option value="all">جميع الفروع (صلاحية عامة للتحصيل)</option>
+                    )}
                     {(branches || []).map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -1341,7 +1440,8 @@ export const TrainersView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Commission System */}
+              {/* Commission System (Hidden for collector accounts) */}
+              {!(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
               <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-2xl space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-amber-300 text-xs">نظام العمولة والمستحقات المالية</span>
@@ -1384,6 +1484,7 @@ export const TrainersView: React.FC = () => {
                   </div>
                 </div>
               </div>
+              )}
 
               <div>
                 <label className="block text-slate-400 font-semibold mb-1">ملاحظات إضافية</label>

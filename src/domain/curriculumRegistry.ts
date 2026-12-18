@@ -10,6 +10,9 @@ export interface LessonItem {
   titleAr: string;
   titleEn: string;
   conceptAr?: string;
+  pages?: string;
+  keyTerms?: string[];
+  summaryEn?: string;
   unitNumber: number;
   unitTitleAr: string;
   unitTitleEn: string;
@@ -20,6 +23,7 @@ export interface UnitItem {
   unitNumber: number;
   unitTitleAr: string;
   unitTitleEn: string;
+  pages?: string;
   term: 1 | 2;
   lessons: LessonItem[];
 }
@@ -32,6 +36,9 @@ export interface GradeCurriculum {
   stageAr: string;
   subjectNameAr: string;
   subjectNameEn: string;
+  officialBookUrl?: string;
+  officialBookTitle?: string;
+  officialBookTitleEn?: string;
   terms: {
     term1: {
       units: UnitItem[];
@@ -447,45 +454,40 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
 
   // -------------------------------------------------------------
   // PREP 3 (GRADE 9) - الصف الثالث الإعدادي (رمز الكود F)
-  // المنهج المطوّر - حل المشكلات والبرمجة الشيئية VB.NET
+  // المنهج المطور الرسمي 2026/2027: الذكاء الاصطناعي، التفكير الحاسوبي، وبايثون
   // -------------------------------------------------------------
   prep3: {
     gradeKey: 'prep3',
     gradeCodePrefix: 'F',
     gradeNameAr: 'الصف الثالث الإعدادي',
-    gradeNameEn: '3rd Preparatory (Grade 9)',
+    gradeNameEn: '3rd Preparatory (Grade 9 Languages)',
     stageAr: 'المرحلة الإعدادية',
-    subjectNameAr: 'الحاسب الآلي والبرمجة الشيئية وحل المشكلات',
-    subjectNameEn: 'Computer Science & Object-Oriented Programming',
+    subjectNameAr: 'تكنولوجيا المعلومات والاتصالات والذكاء الاصطناعي وبايثون (Prep 3 - 2026/2027)',
+    subjectNameEn: 'ICT, Artificial Intelligence & Python Programming (Prep 3)',
     terms: {
       term1: {
         units: [
           {
             unitNumber: 1,
-            unitTitleAr: 'الوحدة الأولى: حل المشكلات وخرائط التدفق (Flowcharts & Problem Solving)',
-            unitTitleEn: 'Unit 1: Problem Solving & Flowcharts',
+            unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي ولغات البرمجة (AI & Programming Languages)',
+            unitTitleEn: 'Unit 1: Artificial Intelligence and Programming Languages',
             term: 1,
             lessons: [
-              { id: 'p3_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: مفهوم المشكلة وخطوات حل المشكلات والخوارزميات', titleEn: 'Lesson 1: Problem Solving Steps & Algorithms' },
-              { id: 'p3_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: خرائط التدفق البسيطة والرموز الاصطلاحية (Simple Flowcharts)', titleEn: 'Lesson 2: Simple Flowchart Design' },
-              { id: 'p3_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: التفرع واتخاذ القرار في خرائط التدفق (Branching / Decision)', titleEn: 'Lesson 3: Branching & Decision Flowcharts' },
-              { id: 'p3_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: حلقات التكرار والعدادات في خرائط التدفق (Loops & Counters)', titleEn: 'Lesson 4: Loops & Counters in Flowcharts' },
-              { id: 'p3_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: خرائط التدفق المتقدمة وتطبيقات برمجية رياضية', titleEn: 'Lesson 5: Advanced Algorithmic Flowcharts' },
-              { id: 'p3_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: مقدمة إلى بيئة التطوير المتكاملة Visual Studio IDE', titleEn: 'Lesson 6: Visual Studio IDE & Development Environment' }
+              { id: 'p3_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: التفكير الحاسوبي وحل المشكلات (Computational Thinking)', titleEn: 'Lesson 1: Computational Thinking and Problem Solving' },
+              { id: 'p3_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: خوارزميات الذكاء الاصطناعي وتعلم الآلة (AI Algorithms)', titleEn: 'Lesson 2: AI Algorithms' },
+              { id: 'p3_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: السلاسل النصية والقوائم في بايثون (Strings & Lists)', titleEn: 'Lesson 3: Strings and Lists in Python' },
+              { id: 'p3_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: الدوال ذات المعاملات في بايثون (Functions with Parameters)', titleEn: 'Lesson 4: Functions with Parameters in Python' },
+              { id: 'p3_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: معالجة أخطاء مدخلات المستخدم والاستثناءات (try / except)', titleEn: 'Lesson 5: Handling User Input Errors in Python' }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: البرمجة الشيئية وموجهة بالحدث (Object-Oriented Programming)',
-            unitTitleEn: 'Unit 2: Event-Driven OOP Programming',
+            unitTitleAr: 'الوحدة الثانية: الذكاء الاصطناعي والأمن السيبراني (AI & Cybersecurity)',
+            unitTitleEn: 'Unit 2: Artificial Intelligence and Cybersecurity',
             term: 1,
             lessons: [
-              { id: 'p3_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: مفاهيم البرمجة الكائنية والخصائص والأحداث والوسائل', titleEn: 'Lesson 1: OOP Concepts (Classes, Objects, Methods)' },
-              { id: 'p3_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: أداة النموذج (Form) وضبط خصائص الواجهة الأساسية', titleEn: 'Lesson 2: Form Control & UI Properties' },
-              { id: 'p3_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: أدوات التحكم الأساسية (Button, Label, TextBox)', titleEn: 'Lesson 3: Core UI Controls (Button, Label, TextBox)' },
-              { id: 'p3_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: أدوات الاختيار والقوائم (RadioButton, CheckBox, ListBox, ComboBox)', titleEn: 'Lesson 4: Selection & List Controls' },
-              { id: 'p3_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: كتابة الشيفرة البرمجية ومعالجة أحداث النقر والإدخال', titleEn: 'Lesson 5: Writing Code & Event Handlers' },
-              { id: 'p3_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: تطبيق برمجي: آلة حاسبة ذكية وبرنامج رصد وتقدير الدرجات', titleEn: 'Lesson 6: Calculator & Student Grade Software Project' }
+              { id: 'p3_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: التنبؤ باستخدام نماذج الذكاء الاصطناعي (Prediction with AI)', titleEn: 'Lesson 1: Prediction Using an AI Model' },
+              { id: 'p3_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: الذكاء الاصطناعي وحقوق الملكية الفكرية والأمان الرقمي', titleEn: 'Lesson 2: Artificial Intelligence and Intellectual Property' }
             ]
           }
         ]
@@ -494,30 +496,12 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
         units: [
           {
             unitNumber: 3,
-            unitTitleAr: 'الوحدة الثالثة: المتغيرات والثوابت وجمل التحكم والتكرار',
-            unitTitleEn: 'Unit 3: Variables, Constants & Control Structures',
+            unitTitleAr: 'الوحدة الثالثة: مشاريع بايثون المتقدمة وهياكل البيانات',
+            unitTitleEn: 'Unit 3: Applied Python & AI Mini-Projects',
             term: 2,
             lessons: [
-              { id: 'p3_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: الإعلان عن المتغيرات والثوابت وأنواع البيانات (Dim & Const)', titleEn: 'Lesson 1: Variables, Constants & Data Types' },
-              { id: 'p3_t2_u3_l2', lessonNumber: 2, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 2: العمليات الحسابية والمنطقية وأسبقية تنفيذ العمليات', titleEn: 'Lesson 2: Arithmetic & Logical Precedence' },
-              { id: 'p3_t2_u3_l3', lessonNumber: 3, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 3: جمل اتخاذ القرار والتفرع الشرطي (If...Then...Else & Select Case)', titleEn: 'Lesson 3: Decision Statements (If & Select Case)' },
-              { id: 'p3_t2_u3_l4', lessonNumber: 4, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 4: جمل التكرار والدوران (For...Next & Do While Loop)', titleEn: 'Lesson 4: Looping Structures (For Next & Do While)' },
-              { id: 'p3_t2_u3_l5', lessonNumber: 5, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 5: الإجراءات والدوال المخصصة وإعادة استخدام الكود (Sub & Function)', titleEn: 'Lesson 5: Procedures & Functions (Sub / Function)' },
-              { id: 'p3_t2_u3_l6', lessonNumber: 6, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 6: الأخطاء البرمجية وأنواعها وتتبع وتصحيح الأخطاء (Debugging)', titleEn: 'Lesson 6: Debugging & Error Handling Types' }
-            ]
-          },
-          {
-            unitNumber: 4,
-            unitTitleAr: 'الوحدة الرابعة: أمان البرمجيات وقواعد البيانات وتطبيقات الذكاء الاصطناعي',
-            unitTitleEn: 'Unit 4: Database Integration & Software Security',
-            term: 2,
-            lessons: [
-              { id: 'p3_t2_u4_l1', lessonNumber: 1, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 1: مقدمة إلى قواعد البيانات وربطها بالتطبيقات البرمجية', titleEn: 'Lesson 1: Database Fundamentals & App Connection' },
-              { id: 'p3_t2_u4_l2', lessonNumber: 2, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 2: تصميم قاعدة بيانات لتسجيل الطلاب وتخزين السجلات', titleEn: 'Lesson 2: Designing Student Records Database' },
-              { id: 'p3_t2_u4_l3', lessonNumber: 3, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 3: دمج أدوات الذكاء الاصطناعي وتحليل البيانات في المشاريع', titleEn: 'Lesson 3: AI Integration & Data Insights' },
-              { id: 'p3_t2_u4_l4', lessonNumber: 4, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 4: التشفير وحماية كلمات المرور وسرية معلومات النظام', titleEn: 'Lesson 4: Password Hashing & Security' },
-              { id: 'p3_t2_u4_l5', lessonNumber: 5, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 5: توثيق البرامج وإنشاء ملف التثبيت التنفيذي (Setup Executable)', titleEn: 'Lesson 5: Software Packaging & Deployment' },
-              { id: 'p3_t2_u4_l6', lessonNumber: 6, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 6: المشروع النهائي المتكامل: منظومة إدارة بيانات الطلاب والشهادات', titleEn: 'Lesson 6: Comprehensive Student Management System' }
+              { id: 'p3_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: القواميس والحلقات التكرارية المتقدمة في Python', titleEn: 'Lesson 1: Dictionaries & Loops in Python' },
+              { id: 'p3_t2_u3_l2', lessonNumber: 2, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 2: بناء مشروع بايثون ذكي والتحقق من صحة البيانات', titleEn: 'Lesson 2: Smart Python App & Data Validation' }
             ]
           }
         ]
@@ -606,46 +590,225 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
   },
 
   // -------------------------------------------------------------
-  // SECONDARY 2 (GRADE 11) - الصف الثاني الثانوي (رمز الكود H أو S2)
-  // تكنولوجيا المعلومات والاتصالات، قواعد البيانات العلائقية، وتطوير تطبيقات الويب الكاملة
+  // SECONDARY 2 (GRADE 11) - الصف الثاني الثانوي / نظام البكالوريا المصرية (رمز الكود H أو S2)
+  // الكتاب الوزاري الرسمي 2026/2027 (لغات): Programming and Artificial Intelligence — Part One
   // -------------------------------------------------------------
   sec2: {
     gradeKey: 'sec2',
     gradeCodePrefix: 'H',
-    gradeNameAr: 'الصف الثاني الثانوي',
-    gradeNameEn: '2nd Secondary (Grade 11)',
-    stageAr: 'المرحلة الثانوية',
-    subjectNameAr: 'تكنولوجيا المعلومات والاتصالات وتطبيقات الويب وقواعد البيانات',
-    subjectNameEn: 'Advanced Web Development, Database Systems & Networking (Sec 2)',
+    gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+    gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+    stageAr: 'المرحلة الثانوية - البكالوريا المصرية',
+    subjectNameAr: 'البرمجة والذكاء الاصطناعي (الجزء الأول - لغات ٢٠٢٦/٢٠٢٧)',
+    subjectNameEn: 'Programming and Artificial Intelligence — Part One: An Introduction to ICT',
+    officialBookUrl: '/assets/aistudio/Programming-ArtificialIntelligence-En-EB-part1_f77de121.pdf',
+    officialBookTitle: 'كتاب الوزارة الرسمي: البرمجة والذكاء الاصطناعي — الجزء الأول (٢ ثانوي بكالوريا لغات ٢٠٢٦/٢٠٢٧)',
+    officialBookTitleEn: 'Programming and Artificial Intelligence — Part One: An Introduction to ICT (Egyptian Baccalaureate, 2nd Year)',
     terms: {
       term1: {
         units: [
           {
             unitNumber: 1,
-            unitTitleAr: 'الوحدة الأولى: تصميم وإدارة قواعد البيانات العلائقية (Relational Databases & SQL)',
-            unitTitleEn: 'Unit 1: Relational Databases & SQL Fundamentals',
+            unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع (Information Technology and Society)',
+            unitTitleEn: 'Unit 1: Information Technology and Society',
+            pages: 'pp. 4–32',
             term: 1,
             lessons: [
-              { id: 's2_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: مقدمة إلى قواعد البيانات العلائقية ومفاهيم الجداول والعلاقات (RDBMS)', titleEn: 'Lesson 1: Relational Database Architecture & ER Diagrams' },
-              { id: 's2_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: تصميم الجداول وتحديد المفاتيح الأساسية والأجنبية (Primary & Foreign Keys)', titleEn: 'Lesson 2: Table Structures & Key Constraints' },
-              { id: 's2_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: لغة الاستعلامات البنيوية وتطبيق أوامر الاستعلام (SQL SELECT, WHERE, ORDER BY)', titleEn: 'Lesson 3: SQL Queries & Data Retrieval' },
-              { id: 's2_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: أوامر معالجة البيانات وتحديث وحذف السجلات (INSERT, UPDATE, DELETE)', titleEn: 'Lesson 4: Data Manipulation Statements (DML)' },
-              { id: 's2_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: ربط الجداول والاستعلامات المجمعة والوظائف الإحصائية (JOIN, GROUP BY, COUNT)', titleEn: 'Lesson 5: Table Joins & Aggregations' },
-              { id: 's2_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: ورشة عمل معملية: إنشاء قاعدة بيانات متكاملة لمركز تدريب واختبار الأداء', titleEn: 'Lesson 6: Hands-on Database Design Lab Project' }
+              {
+                id: 's2_t1_u1_l1',
+                lessonNumber: 1,
+                unitNumber: 1,
+                term: 1,
+                unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع',
+                unitTitleEn: 'Unit 1: Information Technology and Society',
+                pages: 'pp. 4–11',
+                keyTerms: ["Moore's Law", 'Quantum tunneling effect', 'Cloud computing', 'Edge computing', 'AR & VR', 'Quantum computing (Qubit)'],
+                titleAr: 'الدرس 1-1: تطور تكنولوجيا المعلومات والتحول الاجتماعي (Development of IT and Social Transformation)',
+                titleEn: 'Lesson 1-1: Development of Information Technology and Social Transformation'
+              },
+              {
+                id: 's2_t1_u1_l2',
+                lessonNumber: 2,
+                unitNumber: 1,
+                term: 1,
+                unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع',
+                unitTitleEn: 'Unit 1: Information Technology and Society',
+                pages: 'pp. 12–18',
+                keyTerms: ['Narrow AI', 'Machine Learning', 'Deep Learning', 'Neural Networks', 'Generative AI', 'Hallucination'],
+                titleAr: 'الدرس 1-2: كيف يعمل الذكاء الاصطناعي (How AI Works)',
+                titleEn: 'Lesson 1-2: How AI Works'
+              },
+              {
+                id: 's2_t1_u1_l3',
+                lessonNumber: 3,
+                unitNumber: 1,
+                term: 1,
+                unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع',
+                unitTitleEn: 'Unit 1: Information Technology and Society',
+                pages: 'pp. 19–25',
+                keyTerms: ['Recommendation systems', 'Voice assistants', 'Predictive maintenance', 'Image diagnosis AI', 'Black-box problem'],
+                titleAr: 'الدرس 1-3: الذكاء الاصطناعي في الحياة اليومية والصناعة (AI in Daily Life and Industry)',
+                titleEn: 'Lesson 1-3: AI in Daily Life and Industry'
+              },
+              {
+                id: 's2_t1_u1_l4',
+                lessonNumber: 4,
+                unitNumber: 1,
+                term: 1,
+                unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع',
+                unitTitleEn: 'Unit 1: Information Technology and Society',
+                pages: 'pp. 26–32',
+                keyTerms: ['Algorithmic bias', 'Proxy variables', 'Privacy protection', 'Explainable AI (XAI)', 'Fairness', 'Accountability'],
+                titleAr: 'الدرس 1-4: القضايا الأخلاقية للذكاء الاصطناعي (Ethical Issues with AI)',
+                titleEn: 'Lesson 1-4: Ethical Issues with AI'
+              }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: تطوير تطبيقات الويب الديناميكية (Full-Stack Web Development)',
-            unitTitleEn: 'Unit 2: Dynamic Web Application Engineering',
+            unitTitleAr: 'الوحدة 2: الأمن السيبراني (Cybersecurity)',
+            unitTitleEn: 'Unit 2: Cybersecurity',
+            pages: 'pp. 33–54',
             term: 1,
             lessons: [
-              { id: 's2_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: معمارية العميل والخادم وبروتوكول HTTP / HTTPS (Client-Server Architecture)', titleEn: 'Lesson 1: Client-Server Architecture & HTTP Methods' },
-              { id: 's2_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: تصميم النماذج التفاعلية والتحقق من صحة المدخلات (Form Validation)', titleEn: 'Lesson 2: Interactive Forms & Client-Side Validation' },
-              { id: 's2_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: برمجة الخادم وربط النماذج بقواعد البيانات (Backend API Integration)', titleEn: 'Lesson 3: Server Scripting & Database Binding' },
-              { id: 's2_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: مصادقة المستخدمين والجلسات وإدارة الأمان (User Sessions & Authentication)', titleEn: 'Lesson 4: User Authentication & Session Security' },
-              { id: 's2_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: اختبار ومراجعة أمان تطبيقات الويب ضد ثغرات الحقن (SQL Injection & XSS)', titleEn: 'Lesson 5: Web Application Security & Hardening' },
-              { id: 's2_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: المشروع العملي لشهر أكتوبر: نظام تسجيل واختبار إلكتروني آمن', titleEn: 'Lesson 6: Secure Online Exam Portal Project' }
+              {
+                id: 's2_t1_u2_l1',
+                lessonNumber: 1,
+                unitNumber: 2,
+                term: 1,
+                unitTitleAr: 'الوحدة 2: الأمن السيبراني',
+                unitTitleEn: 'Unit 2: Cybersecurity',
+                pages: 'pp. 33–40',
+                keyTerms: ['HTTPS / TLS Handshake', 'Digital Certificate & CA', 'Public-key cryptography', 'Common-key cryptography', 'Digital Signature', 'MFA (Knowledge, Possession, Biometric)'],
+                titleAr: 'الدرس 2-1: تقنيات التشفير والمصادقة (Cryptographic Technologies and Authentication)',
+                titleEn: 'Lesson 2-1: Cryptographic Technologies and Authentication'
+              },
+              {
+                id: 's2_t1_u2_l2',
+                lessonNumber: 2,
+                unitNumber: 2,
+                term: 1,
+                unitTitleAr: 'الوحدة 2: الأمن السيبراني',
+                unitTitleEn: 'Unit 2: Cybersecurity',
+                pages: 'pp. 41–47',
+                keyTerms: ['Firewall', 'VPN', 'DMZ (Demilitarized Zone)', 'Defense in Depth (4 Layers)', 'Perimeter Security', 'Zero Trust'],
+                titleAr: 'الدرس 2-2: تصميم أمان الشبكات (Network Security Design)',
+                titleEn: 'Lesson 2-2: Network Security Design'
+              },
+              {
+                id: 's2_t1_u2_l3',
+                lessonNumber: 3,
+                unitNumber: 2,
+                term: 1,
+                unitTitleAr: 'الوحدة 2: الأمن السيبراني',
+                unitTitleEn: 'Unit 2: Cybersecurity',
+                pages: 'pp. 48–54',
+                keyTerms: ['Security Incident (Leak/Tampering/Outage)', '6 Incident Response Stages', 'Risk Assessment', 'Risk = Impact × Likelihood', 'Risk Evaluation Matrix'],
+                titleAr: 'الدرس 2-3: الاستجابة للحوادث وإدارة المخاطر (Incident Response and Risk Management)',
+                titleEn: 'Lesson 2-3: Incident Response and Risk Management'
+              }
+            ]
+          },
+          {
+            unitNumber: 3,
+            unitTitleAr: 'الوحدة 3: تطبيقات الويب (Web Applications)',
+            unitTitleEn: 'Unit 3: Web Applications',
+            pages: 'pp. 55–74',
+            term: 1,
+            lessons: [
+              {
+                id: 's2_t1_u3_l1',
+                lessonNumber: 1,
+                unitNumber: 3,
+                term: 1,
+                unitTitleAr: 'الوحدة 3: تطبيقات الويب',
+                unitTitleEn: 'Unit 3: Web Applications',
+                pages: 'pp. 55–61',
+                keyTerms: ['Web Application', 'Three-Tier Architecture', 'Frontend', 'Backend', 'Database', '6-Step Request Flow'],
+                titleAr: 'الدرس 3-1: البنية العامة لتطبيقات الويب (The Overall Structure of Web Applications)',
+                titleEn: 'Lesson 3-1: The Overall Structure of Web Applications'
+              },
+              {
+                id: 's2_t1_u3_l2',
+                lessonNumber: 2,
+                unitNumber: 3,
+                term: 1,
+                unitTitleAr: 'الوحدة 3: تطبيقات الويب',
+                unitTitleEn: 'Unit 3: Web Applications',
+                pages: 'pp. 62–67',
+                keyTerms: ['Client-Server Model', 'HTTP vs HTTPS', 'GET vs POST', 'Status Codes (200, 404, 500)', 'API', 'JSON'],
+                titleAr: 'الدرس 3-2: طرق اتصال تطبيقات الويب (Web Application Communication Methods)',
+                titleEn: 'Lesson 3-2: Web Application Communication Methods'
+              },
+              {
+                id: 's2_t1_u3_l3',
+                lessonNumber: 3,
+                unitNumber: 3,
+                term: 1,
+                unitTitleAr: 'الوحدة 3: تطبيقات الويب',
+                unitTitleEn: 'Unit 3: Web Applications',
+                pages: 'pp. 68–74',
+                keyTerms: ['HTML (Structure)', 'CSS (Appearance)', 'JavaScript (Behavior)', 'Semantic HTML & Accessibility/SEO', 'Responsive Design & Mobile-First', 'Frameworks (React/Vue/Next.js)'],
+                titleAr: 'الدرس 3-3: أساسيات تقنيات الواجهة الأمامية (Fundamentals of Frontend Technology)',
+                titleEn: 'Lesson 3-3: Fundamentals of Frontend Technology'
+              }
+            ]
+          },
+          {
+            unitNumber: 4,
+            unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط (Web and Media Design)',
+            unitTitleEn: 'Unit 4: Web and Media Design',
+            pages: 'pp. 75–101',
+            term: 1,
+            lessons: [
+              {
+                id: 's2_t1_u4_l1',
+                lessonNumber: 1,
+                unitNumber: 4,
+                term: 1,
+                unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط',
+                unitTitleEn: 'Unit 4: Web and Media Design',
+                pages: 'pp. 75–80',
+                keyTerms: ['5 Media Types (TV, Radio, Newspaper, Website, SNS)', 'One-way vs Two-way', '5 Website Strengths', '3 Website Constraints', 'Media Mixing'],
+                titleAr: 'الدرس 4-1: أنواع الوسائط وخصائصها (Types and Characteristics of Media)',
+                titleEn: 'Lesson 4-1: Types and Characteristics of Media'
+              },
+              {
+                id: 's2_t1_u4_l2',
+                lessonNumber: 2,
+                unitNumber: 4,
+                term: 1,
+                unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط',
+                unitTitleEn: 'Unit 4: Web and Media Design',
+                pages: 'pp. 81–87',
+                keyTerms: ['Persona', 'Wireframe', 'CRAP Principles (Contrast, Repetition, Alignment, Proximity)', 'User-Centered Design (UCD)', 'Usability & Accessibility'],
+                titleAr: 'الدرس 4-2: تصميم المعلومات وتجربة المستخدم للمواقع (Information Design and User Experience for Websites)',
+                titleEn: 'Lesson 4-2: Information Design and User Experience for Websites'
+              },
+              {
+                id: 's2_t1_u4_l3',
+                lessonNumber: 3,
+                unitNumber: 4,
+                term: 1,
+                unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط',
+                unitTitleEn: 'Unit 4: Web and Media Design',
+                pages: 'pp. 88–94',
+                keyTerms: ['Qualitative vs Quantitative Evaluation', 'Usability Testing & Interviews', 'PV (Page View)', 'Bounce Rate', 'Conversion Rate (CVR)', 'Heuristic Evaluation'],
+                titleAr: 'الدرس 4-3: طرق تقييم المواقع الإلكترونية (Methods for Evaluating Websites)',
+                titleEn: 'Lesson 4-3: Methods for Evaluating Websites'
+              },
+              {
+                id: 's2_t1_u4_l4',
+                lessonNumber: 4,
+                unitNumber: 4,
+                term: 1,
+                unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط',
+                unitTitleEn: 'Unit 4: Web and Media Design',
+                pages: 'pp. 95–101',
+                keyTerms: ['PDCA Cycle (Plan, Do, Check, Act)', 'Design Thinking (Empathize, Define, Ideate, Prototype, Test)', 'A/B Testing (Change 1 Element)', 'Statistical Significance'],
+                titleAr: 'الدرس 4-4: عملية التحسين التكراري للمواقع (The Iterative Improvement Process for Websites)',
+                titleEn: 'Lesson 4-4: The Iterative Improvement Process for Websites'
+              }
             ]
           }
         ]
@@ -653,25 +816,25 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
       term2: {
         units: [
           {
-            unitNumber: 3,
-            unitTitleAr: 'الوحدة الثالثة: شبكات المؤسسات وهندسة الأنظمة السحابية (Enterprise Networks & Cloud)',
-            unitTitleEn: 'Unit 3: Enterprise Networking & Cloud Infrastructure',
+            unitNumber: 5,
+            unitTitleAr: 'الجزء الثاني (التيرم الثاني): البرمجة المتقدمة وتطبيقات الذكاء الاصطناعي — قيد الإتاحة من الوزارة',
+            unitTitleEn: 'Part Two (Term 2): Dynamic Web, Databases & Applied AI Projects',
             term: 2,
             lessons: [
-              { id: 's2_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: نماذج الشبكات وتوجيه حزم البيانات وعناوين IP الفرعية (Subnetting)', titleEn: 'Lesson 1: IP Addressing, Subnetting & Network Topologies' },
-              { id: 's2_t2_u3_l2', lessonNumber: 2, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 2: جدران الحماية وبروتوكولات الأمان والشبكات الافتراضية (Firewalls & VPNs)', titleEn: 'Lesson 2: Enterprise Firewalls, IDS & VPN Tech' },
-              { id: 's2_t2_u3_l3', lessonNumber: 3, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 3: خدمات التخزين والمزامنة السحابية المؤتمتة (Cloud DevOps & CI/CD)', titleEn: 'Lesson 3: Cloud DevOps Pipelines & Automation' }
+              { id: 's2_t2_u5_l1', lessonNumber: 1, unitNumber: 5, term: 2, unitTitleAr: 'الجزء الثاني: قواعد البيانات والويب الديناميكي', unitTitleEn: 'Part Two: Dynamic Web & Databases', titleAr: 'الدرس 1: تصميم قواعد البيانات العلائقية والجداول والمفاتيح (Relational Databases & ER)', titleEn: 'Lesson 1: Relational Databases & ER Modeling' },
+              { id: 's2_t2_u5_l2', lessonNumber: 2, unitNumber: 5, term: 2, unitTitleAr: 'الجزء الثاني: قواعد البيانات والويب الديناميكي', unitTitleEn: 'Part Two: Dynamic Web & Databases', titleAr: 'الدرس 2: لغة الاستعلامات البنيوية (SQL Queries & CRUD)', titleEn: 'Lesson 2: SQL Queries & Data Manipulation' },
+              { id: 's2_t2_u5_l3', lessonNumber: 3, unitNumber: 5, term: 2, unitTitleAr: 'الجزء الثاني: قواعد البيانات والويب الديناميكي', unitTitleEn: 'Part Two: Dynamic Web & Databases', titleAr: 'الدرس 3: ربط الواجهة الخلفية والنماذج التفاعلية بالخادم (Backend APIs & Validation)', titleEn: 'Lesson 3: Backend APIs & Validation' }
             ]
           },
           {
-            unitNumber: 4,
-            unitTitleAr: 'الوحدة الرابعة: الذكاء الاصطناعي وإنترنت الأشياء والمشروع النهائي',
-            unitTitleEn: 'Unit 4: AI, IoT & Graduation Capstone',
+            unitNumber: 6,
+            unitTitleAr: 'مشروعات التكامل والذكاء الاصطناعي التوليدي (Part Two Capstone)',
+            unitTitleEn: 'Unit 6: Applied AI & Integrated Capstone Project',
             term: 2,
             lessons: [
-              { id: 's2_t2_u4_l1', lessonNumber: 1, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 1: إنترنت الأشياء والأنظمة الذكية والمستشعرات (IoT Architecture)', titleEn: 'Lesson 1: IoT Sensors, Actuators & Smart Systems' },
-              { id: 's2_t2_u4_l2', lessonNumber: 2, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 2: نماذج الذكاء الاصطناعي المدمجة وتحليل البيانات الضخمة (Big Data & AI)', titleEn: 'Lesson 2: Big Data Analytics & Edge AI' },
-              { id: 's2_t2_u4_l3', lessonNumber: 3, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 3: المشروع التكاملي النهائي: منصة رقمية سحابية ذكية متصلة بقاعدة بيانات', titleEn: 'Lesson 3: Comprehensive Enterprise Capstone Project' }
+              { id: 's2_t2_u6_l1', lessonNumber: 1, unitNumber: 6, term: 2, unitTitleAr: 'مشروعات التكامل والذكاء الاصطناعي', unitTitleEn: 'Unit 6: Applied AI & Capstone', titleAr: 'الدرس 1: خطوات بناء نماذج التعلم الآلي وجودة البيانات (ML Data Pipeline)', titleEn: 'Lesson 1: Machine Learning Pipeline & Data Quality' },
+              { id: 's2_t2_u6_l2', lessonNumber: 2, unitNumber: 6, term: 2, unitTitleAr: 'مشروعات التكامل والذكاء الاصطناعي', unitTitleEn: 'Unit 6: Applied AI & Capstone', titleAr: 'الدرس 2: النماذج التوليدية وصياغة الأوامر والوكلاء الأذكياء (GenAI & Prompting)', titleEn: 'Lesson 2: Generative AI & Prompt Engineering' },
+              { id: 's2_t2_u6_l3', lessonNumber: 3, unitNumber: 6, term: 2, unitTitleAr: 'مشروعات التكامل والذكاء الاصطناعي', unitTitleEn: 'Unit 6: Applied AI & Capstone', titleAr: 'الدرس 3: المشروع التطبيقي المتكامل للبكالوريا (Baccalaureate Capstone)', titleEn: 'Lesson 3: Integrated Baccalaureate Capstone Project' }
             ]
           }
         ]
@@ -800,12 +963,20 @@ export function detectCurriculum(student?: {
     gradeText.includes('ثاني ثانوي') ||
     gradeText.includes('تانيه ثانوي') ||
     gradeText.includes('تاني ثانوي') ||
+    gradeText.includes('ثانيه ثانوي') ||
     gradeText.includes('الثاني الثانوي') ||
     gradeText.includes('2 ثانوي') ||
+    gradeText.includes('٢ ثانوي') ||
+    gradeText.includes('بكالوريا') ||
+    gradeText.includes('بكلوريا') ||
+    gradeText.includes('baccalaureate') ||
     gradeText.includes('sec 2') ||
     gradeText.includes('sec2') ||
     gradeText.includes('ict-s2') ||
     gradeText.includes('ict - s2') ||
+    gradeText.includes('crs-796') ||
+    gradeText.includes('2nd year') ||
+    gradeText.includes('programming and artificial intelligence') ||
     gradeText.includes('grade 11') ||
     gradeText.includes('g11')
   ) {
@@ -857,6 +1028,8 @@ export function getGradeLessonsList(
   label: string;
   labelEn: string;
   unitTitle: string;
+  pages?: string;
+  keyTerms?: string[];
   term: number;
   lessonNumber: number;
 }> {
@@ -865,6 +1038,8 @@ export function getGradeLessonsList(
     label: string;
     labelEn: string;
     unitTitle: string;
+    pages?: string;
+    keyTerms?: string[];
     term: number;
     lessonNumber: number;
   }> = [];
@@ -880,6 +1055,8 @@ export function getGradeLessonsList(
           label: l.titleAr,
           labelEn: l.titleEn,
           unitTitle: unit.unitTitleAr,
+          pages: l.pages,
+          keyTerms: l.keyTerms,
           term: 1,
           lessonNumber: l.lessonNumber
         });
@@ -895,6 +1072,8 @@ export function getGradeLessonsList(
           label: l.titleAr,
           labelEn: l.titleEn,
           unitTitle: unit.unitTitleAr,
+          pages: l.pages,
+          keyTerms: l.keyTerms,
           term: 2,
           lessonNumber: l.lessonNumber
         });
@@ -942,7 +1121,7 @@ export interface OfficialLessonConcept {
 
 export interface OfficialCurriculumLesson {
   id: string;
-  gradeKey: 'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep2';
+  gradeKey: 'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep2' | 'prep3' | 'sec1' | 'sec2';
   gradeNameAr: string;
   gradeNameEn: string;
   term: 1 | 2;
@@ -950,6 +1129,7 @@ export interface OfficialCurriculumLesson {
   unitTitleAr: string;
   unitTitleEn: string;
   lessonNumber: number;
+  pages?: string;
   titleAr: string;
   titleEn: string;
   concepts: OfficialLessonConcept[];
@@ -1490,8 +1670,531 @@ export const OFFICIAL_ICT_CURRICULUM_2026_2027: Record<string, OfficialCurriculu
         'شرح الفرق بين صلاحية Viewer وصلاحية Editor عند مشاركة ملف سحابي.',
         'تصوير الكشكول ورفعه على البوابة.'
       ],
-      bonusChallenge: '🌟 بونص عملي: إنشاء مجلد سحابي على Google Drive أو OneDrive ورفع ملف عليه ومشاركته برابط خاص.',
+      bonusChallenge: '🌟 بونص عملي: إنشاء ملف سحابي على Google Drive أو OneDrive ورفع ملف عليه ومشاركته برابط خاص.',
       nextPrep: ['التحضير للدرس السابع: الاجتماعات الافتراضية بـ Google Meet وإدارة المشروعات الرقمية.']
+    }
+  ],
+
+  // -----------------------------------------------------------------------
+  // PREP 3 (Grade 9 Languages) - AI, Computational Thinking & Python (2026/2027)
+  // -----------------------------------------------------------------------
+  prep3: [
+    {
+      id: 'p3_t1_u1_l1',
+      gradeKey: 'prep3',
+      gradeNameAr: 'الصف الثالث الإعدادي',
+      gradeNameEn: 'Prep 3 (Grade 9 Languages · AI & Python)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي ولغات البرمجة',
+      unitTitleEn: 'Unit 1: Artificial Intelligence & Programming Languages',
+      lessonNumber: 1,
+      titleAr: 'الدرس 1: التفكير الحاسوبي وحل المشكلات (Computational Thinking)',
+      titleEn: 'Lesson 1: Computational Thinking and Problem Solving',
+      concepts: [
+        { id: 'p3_l1_c1', nameAr: 'التجزئة (Decomposition): تفكيك المشكلة الكبيرة إلى مهام صغيرة', nameEn: 'Decomposition (Breaking down complex problems)', category: 'core' },
+        { id: 'p3_l1_c2', nameAr: 'التعرف على الأنماط (Pattern Recognition) واستخراج المشتركات', nameEn: 'Pattern Recognition', category: 'core' },
+        { id: 'p3_l1_c3', nameAr: 'التجريد (Abstraction) والتركيز على المعلومات الأساسية فقط', nameEn: 'Abstraction (Filtering noise)', category: 'core' },
+        { id: 'p3_l1_c4', nameAr: 'تصميم الخوارزميات (Algorithm Design) وخطوات الحل المتسلسلة', nameEn: 'Algorithm Design', category: 'software' }
+      ],
+      defaultHomework: [
+        'Write the 4 pillars of Computational Thinking in English with one real-life example for each.',
+        'Solve the Lesson 1 worksheet and upload your notebook photo.'
+      ],
+      bonusChallenge: '🌟 Bonus: Apply Decomposition to divide designing a school website into 4 clear sub-tasks.',
+      nextPrep: ['Prepare Lesson 2: AI Algorithms (Machine Learning vs Traditional Programming).']
+    },
+    {
+      id: 'p3_t1_u1_l2',
+      gradeKey: 'prep3',
+      gradeNameAr: 'الصف الثالث الإعدادي',
+      gradeNameEn: 'Prep 3 (Grade 9 Languages · AI & Python)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي ولغات البرمجة',
+      unitTitleEn: 'Unit 1: Artificial Intelligence & Programming Languages',
+      lessonNumber: 2,
+      titleAr: 'الدرس 2: خوارزميات الذكاء الاصطناعي وتعلم الآلة (AI Algorithms)',
+      titleEn: 'Lesson 2: AI Algorithms',
+      concepts: [
+        { id: 'p3_l2_c1', nameAr: 'الفرق بين البرمجة التقليدية (بيانات + قواعد = نتائج) وتعلم الآلة (بيانات + نتائج = قواعد)', nameEn: 'Traditional Programming vs Machine Learning (Data + Answers -> Rules)', category: 'core' },
+        { id: 'p3_l2_c2', nameAr: 'مجموعات البيانات الثلاث: التدريب (Training)، التحقق (Validation)، والاختبار (Testing)', nameEn: 'Training, Validation & Testing Datasets', category: 'core' },
+        { id: 'p3_l2_c3', nameAr: 'مشكلة الإفراط في التخصيص (Overfitting) وكيفية تقييم دقة النموذج', nameEn: 'Model Accuracy & Preventing Overfitting', category: 'safety' }
+      ],
+      defaultHomework: [
+        'Compare Traditional Programming vs Machine Learning in a crisp 2-column table.',
+        'Explain why the Testing dataset must remain unseen during training.'
+      ],
+      bonusChallenge: '🌟 Bonus: Explain why an 80% / 20% split works well for training vs testing.',
+      nextPrep: ['Prepare Lesson 3: Strings and Lists in Python.']
+    },
+    {
+      id: 'p3_t1_u1_l3',
+      gradeKey: 'prep3',
+      gradeNameAr: 'الصف الثالث الإعدادي',
+      gradeNameEn: 'Prep 3 (Grade 9 Languages · AI & Python)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي ولغات البرمجة',
+      unitTitleEn: 'Unit 1: Artificial Intelligence & Programming Languages',
+      lessonNumber: 3,
+      titleAr: 'الدرس 3: السلاسل النصية والقوائم في Python (Strings & Lists)',
+      titleEn: 'Lesson 3: Strings and Lists in Python',
+      concepts: [
+        { id: 'p3_l3_c1', nameAr: 'السلاسل النصية Strings والفهرسة الصفرية (word[0]) ودالة len() والدمج (+)', nameEn: 'Python Strings, Zero-based Indexing & len()', category: 'software' },
+        { id: 'p3_l3_c2', nameAr: 'القوائم Lists [ ] وتعديل العناصر باستخدام append(), remove(), sort()', nameEn: 'Python Lists: append(), remove(), sort()', category: 'software' }
+      ],
+      defaultHomework: [
+        'Write a Python snippet creating a list of 4 names, appending one name, sorting it, and printing its length.',
+        'Upload your notebook or Python IDE screenshot.'
+      ],
+      bonusChallenge: '🌟 Bonus: Print the first and last character of word = "Artificial" using indexing.',
+      nextPrep: ['Prepare Lesson 4: Functions with Parameters in Python.']
+    },
+    {
+      id: 'p3_t1_u1_l4',
+      gradeKey: 'prep3',
+      gradeNameAr: 'الصف الثالث الإعدادي',
+      gradeNameEn: 'Prep 3 (Grade 9 Languages · AI & Python)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي ولغات البرمجة',
+      unitTitleEn: 'Unit 1: Artificial Intelligence & Programming Languages',
+      lessonNumber: 4,
+      titleAr: 'الدرس 4: الدوال ذات المعاملات في بايثون (Functions & Parameters)',
+      titleEn: 'Lesson 4: Functions with Parameters in Python',
+      concepts: [
+        { id: 'p3_l4_c1', nameAr: 'تعريف الدوال بكلمة def واستخدام المسافات البادئة (Indentation)', nameEn: 'Defining Functions (def) & Mandatory Indentation', category: 'software' },
+        { id: 'p3_l4_c2', nameAr: 'تمرير المعاملات (Parameters / Arguments) وإرجاع القيم بـ return', nameEn: 'Parameters, Arguments & return Statement', category: 'software' }
+      ],
+      defaultHomework: [
+        'Write a Python function area(width, height) that returns width * height and test calling it twice.',
+        'Upload your notebook photo.'
+      ],
+      bonusChallenge: '🌟 Bonus: Write a function check_grade(score) returning "Pass" if score >= 50 else "Retry".',
+      nextPrep: ['Prepare Lesson 5: Handling User Input Errors (try / except) in Python.']
+    },
+    {
+      id: 'p3_t1_u1_l5',
+      gradeKey: 'prep3',
+      gradeNameAr: 'الصف الثالث الإعدادي',
+      gradeNameEn: 'Prep 3 (Grade 9 Languages · AI & Python)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي ولغات البرمجة',
+      unitTitleEn: 'Unit 1: Artificial Intelligence & Programming Languages',
+      lessonNumber: 5,
+      titleAr: 'الدرس 5: معالجة أخطاء مدخلات المستخدم والاستثناءات (try / except)',
+      titleEn: 'Lesson 5: Handling User Input Errors in Python',
+      concepts: [
+        { id: 'p3_l5_c1', nameAr: 'أخطاء التشغيل الشائعة: ValueError عند إدخال نص بدل رقم و ZeroDivisionError', nameEn: 'Common Runtime Exceptions (ValueError, ZeroDivisionError)', category: 'safety' },
+        { id: 'p3_l5_c2', nameAr: 'حماية البرنامج بكتلة try / except لعرض رسالة واضحة بدلاً من توقفه', nameEn: 'try / except Error Handling Blocks', category: 'software' }
+      ],
+      defaultHomework: [
+        'Write a safe integer age input script using try / except ValueError.',
+        'Upload your notebook photo.'
+      ],
+      bonusChallenge: '🌟 Bonus: Handle both ValueError and ZeroDivisionError inside a division calculator.',
+      nextPrep: ['Prepare Unit 2: Prediction Using an AI Model & AI Intellectual Property.']
+    },
+    {
+      id: 'p3_t1_u2_l1',
+      gradeKey: 'prep3',
+      gradeNameAr: 'الصف الثالث الإعدادي',
+      gradeNameEn: 'Prep 3 (Grade 9 Languages · AI & Python)',
+      term: 1,
+      unitNumber: 2,
+      unitTitleAr: 'الوحدة الثانية: الذكاء الاصطناعي والأمن السيبراني',
+      unitTitleEn: 'Unit 2: Artificial Intelligence & Cybersecurity',
+      lessonNumber: 6,
+      titleAr: 'الوحدة 2 الدرس 1: التنبؤ باستخدام نماذج الذكاء الاصطناعي والملكية الفكرية',
+      titleEn: 'Unit 2: AI Model Prediction & Intellectual Property',
+      concepts: [
+        { id: 'p3_l6_c1', nameAr: 'التصنيف (Classification لتوقع فئة) مقابل الانحدار (Regression لتوقع رقم)', nameEn: 'Classification vs Regression in AI Prediction', category: 'core' },
+        { id: 'p3_l6_c2', nameAr: 'حماية الملكية الفكرية (IP) ومخاطر التزييف العميق (Deepfakes)', nameEn: 'Intellectual Property & Deepfake Cybersecurity Risks', category: 'safety' }
+      ],
+      defaultHomework: [
+        'Compare Classification vs Regression and mention 2 safety checks against Deepfakes.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Explain why "Garbage In, Garbage Out" applies strongly to AI prediction models.',
+      nextPrep: ['Comprehensive Python & AI Final Term Review!']
+    }
+  ],
+
+  // -----------------------------------------------------------------------
+  // SECONDARY 2 BACCALAUREATE LANGUAGES (2nd Year / 2026-2027 Official Part 1)
+  // Programming and Artificial Intelligence — Part One (pp. 4–101)
+  // -----------------------------------------------------------------------
+  sec2: [
+    {
+      id: 's2_t1_u1_l1',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع (Information Technology and Society)',
+      unitTitleEn: 'Unit 1: Information Technology and Society',
+      lessonNumber: 1,
+      pages: 'pp. 4–11',
+      titleAr: 'الدرس 1-1: تطور تكنولوجيا المعلومات والتحول الاجتماعي (Development of IT and Social Transformation)',
+      titleEn: 'Lesson 1-1: Development of Information Technology and Social Transformation',
+      concepts: [
+        { id: 's2_u1_l1_c1', nameAr: 'التسلسل الزمني لتطور الحاسوب (1940s-60s ENIAC والأنابيب المفرغة -> 1970s-80s الحواسيب الشخصية -> 1990s الإنترنت والويب -> 2000s الهواتف الذكية -> 2010s+ الحوسبة السحابية)', nameEn: 'IT Evolution Timeline (1940s ENIAC to Cloud Computing "IT as a service")', category: 'core' },
+        { id: 's2_u1_l1_c2', nameAr: 'قانون مور (Moore\'s Law) والحدود الفيزيائية للتصغير (تأثير النفق الكمي Quantum Tunneling وتسرب التيار) والحلول (المعالجة المتوازية والحوسبة الكمية Qubit)', nameEn: "Moore's Law, Physical Limits (Quantum Tunneling Effect & Leakage Current), Multicore & Quantum Computing (Qubit Superposition)", category: 'hardware' },
+        { id: 's2_u1_l1_c3', nameAr: 'التحولات الاجتماعية الخمسة: الشبكات الاجتماعية (SNS)، التجارة الإلكترونية (EC)، العمل عن بُعد، التعلم الإلكتروني، والدفع غير النقدي', nameEn: '5 Major Social Changes (SNS, E-Commerce, Remote Work, Online Learning, Cashless Payment)', category: 'core' },
+        { id: 's2_u1_l1_c4', nameAr: 'التقنيات الناشئة: القيادة الذاتية وحوسبة الحافة (Edge Computing)، الواقع المعزز (AR) مقابل الافتراضي (VR)، والحوسبة الكمية', nameEn: 'Emerging Technologies: Autonomous Driving + Edge Computing, AR vs VR, Quantum Computing', category: 'core' }
+      ],
+      defaultHomework: [
+        'Solve "Try" & Exam-Style Questions on IT Timeline, Moore\'s Law & Quantum Tunneling (Book pp. 4–11).',
+        'Write a short comparison table in English distinguishing between Cloud Computing vs Edge Computing and AR vs VR.',
+        'Upload clear photos of your notebook answers via the portal.'
+      ],
+      bonusChallenge: '🌟 Bonus: Explain why autonomous vehicles rely on Edge Computing rather than sending all sensor data to Cloud servers.',
+      nextPrep: ['Prepare Lesson 1-2: How AI Works (pp. 12–18) — AI > Machine Learning > Deep Learning > Generative AI.']
+    },
+    {
+      id: 's2_t1_u1_l2',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع (Information Technology and Society)',
+      unitTitleEn: 'Unit 1: Information Technology and Society',
+      lessonNumber: 2,
+      pages: 'pp. 12–18',
+      titleAr: 'الدرس 1-2: كيف يعمل الذكاء الاصطناعي (How AI Works)',
+      titleEn: 'Lesson 1-2: How AI Works',
+      concepts: [
+        { id: 's2_u1_l2_c1', nameAr: 'التسلسل الهرمي المتداخل: الذكاء الاصطناعي (AI) > التعلم الآلي (ML) > التعلم العميق (DL) > الذكاء الاصطناعي التوليدي (Generative AI) والفرق عن الذكاء الضيق (Narrow AI)', nameEn: 'Nested Hierarchy (AI > Machine Learning > Deep Learning > Generative AI) & Narrow AI', category: 'core' },
+        { id: 's2_u1_l2_c2', nameAr: 'التعلم الآلي (Machine Learning): استخلاص الأنماط والقواعد من البيانات دون برمجة صريحة (مثل فلاتر الرسائل المزعجة وتوصيات المنتجات)', nameEn: 'Machine Learning: Pattern Learning from Data (Spam Filters, Product Recommendations)', category: 'software' },
+        { id: 's2_u1_l2_c3', nameAr: 'التعلم العميق والشبكات العصبية الاصطناعية (Deep Learning & Neural Networks): محاكاة خلايا الدماغ لتعلم الأنماط المعقدة من البيانات الضخمة', nameEn: 'Deep Learning & Neural Networks (Brain-inspired Multi-layer Pattern Learning)', category: 'core' },
+        { id: 's2_u1_l2_c4', nameAr: 'الذكاء الاصطناعي التوليدي (Generative AI): إنتاج نصوص وصور وصوت وأكواد جديدة مع مخاطر الهلوسة (Hallucination)', nameEn: 'Generative AI (New Content Creation) & Hallucination Risk', category: 'safety' }
+      ],
+      defaultHomework: [
+        'Draw the nested diagram showing AI, Machine Learning, Deep Learning, and Generative AI with one real example for each (Book pp. 12–18).',
+        'Answer why Generative AI outputs must always be fact-checked by humans (Hallucination).',
+        'Upload your notebook solution on the student portal.'
+      ],
+      bonusChallenge: '🌟 Bonus: Distinguish between Machine Learning and Deep Learning in terms of data scale and neural networks.',
+      nextPrep: ['Prepare Lesson 1-3: AI in Daily Life and Industry (pp. 19–25).']
+    },
+    {
+      id: 's2_t1_u1_l3',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع (Information Technology and Society)',
+      unitTitleEn: 'Unit 1: Information Technology and Society',
+      lessonNumber: 3,
+      pages: 'pp. 19–25',
+      titleAr: 'الدرس 1-3: الذكاء الاصطناعي في الحياة اليومية والصناعة (AI in Daily Life and Industry)',
+      titleEn: 'Lesson 1-3: AI in Daily Life and Industry',
+      concepts: [
+        { id: 's2_u1_l3_c1', nameAr: 'تطبيقات الحياة اليومية: أنظمة التوصية، المساعدات الصوتية، الترجمة الآلية، والتعرف على الوجه', nameEn: 'Daily Life AI: Recommendation Systems, Voice Assistants, Machine Translation, Face Recognition', category: 'software' },
+        { id: 's2_u1_l3_c2', nameAr: 'الذكاء الاصطناعي في الصناعة: الرعاية الصحية (تشخيص الصور واكتشاف الأدوية)، الزراعة (توقيت الحصاد والآفات)، التصنيع (فحص الجودة والصيانة التنبؤية)، واللوجستيات (تحسين مسارات التوصيل)', nameEn: 'Industry AI: Healthcare (Image Diagnosis & Drug Discovery), Agriculture, Manufacturing (Predictive Maintenance), Logistics (Route Optimization)', category: 'core' },
+        { id: 's2_u1_l3_c3', nameAr: 'نقاط قوة الذكاء الاصطناعي مقابل المحاذير (مشكلة الصندوق الأسود Black-box، حقوق النشر، الهلوسة، ومسؤولية الإنسان النهائية)', nameEn: 'AI Strengths vs Cautions (Black-box Problem, Copyright, Hallucination, Final Human Responsibility)', category: 'safety' }
+      ],
+      defaultHomework: [
+        'List 4 industrial applications of AI from Book pp. 19–25 (Healthcare, Agriculture, Manufacturing, Logistics) with concrete examples.',
+        'Explain the "Black-box problem" and why humans retain final responsibility when using AI.',
+        'Upload your notebook solution via the portal.'
+      ],
+      bonusChallenge: '🌟 Bonus: Give a real example of Predictive Maintenance in modern factories and its economic benefit.',
+      nextPrep: ['Prepare Lesson 1-4: Ethical Issues with AI (pp. 26–32).']
+    },
+    {
+      id: 's2_t1_u1_l4',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 1,
+      unitTitleAr: 'الوحدة 1: تكنولوجيا المعلومات والمجتمع (Information Technology and Society)',
+      unitTitleEn: 'Unit 1: Information Technology and Society',
+      lessonNumber: 4,
+      pages: 'pp. 26–32',
+      titleAr: 'الدرس 1-4: القضايا الأخلاقية للذكاء الاصطناعي (Ethical Issues with AI)',
+      titleEn: 'Lesson 1-4: Ethical Issues with AI',
+      concepts: [
+        { id: 's2_u1_l4_c1', nameAr: 'التحيز الخوارزمي (Algorithmic Bias) وأسبابه: بيانات متحيزة أو غير كافية، نزعات تاريخية، متغيرات بديلة (Proxy Variables)، وتصميم النموذج', nameEn: 'Algorithmic Bias & Causes (Biased/Insufficient Data, Historical Bias, Proxy Variables, Model Design)', category: 'safety' },
+        { id: 's2_u1_l4_c2', nameAr: 'قضايا الخصوصية: تتبع التعرف على الوجه في الأماكن العامة وجمع السلوك الرقمي على نطاق واسع', nameEn: 'Privacy Issues: Public Face Recognition Tracking & Mass Online Behavior Collection', category: 'safety' },
+        { id: 's2_u1_l4_c3', nameAr: 'الذكاء الاصطناعي القابل للتفسير (Explainable AI - XAI) وتحديد المسؤولية بين المطور والمشغل والمستخدم', nameEn: 'Explainable AI (XAI) & Accountability (Developer vs Operator vs User)', category: 'core' },
+        { id: 's2_u1_l4_c4', nameAr: 'المبادئ الأربعة الأساسية لأخلاقيات الذكاء الاصطناعي: العدالة (Fairness)، الشفافية (Transparency)، حماية الخصوصية (Privacy Protection)، والمساءلة (Accountability)', nameEn: '4 Basic Principles of AI Ethics: Fairness, Transparency, Privacy Protection, Accountability', category: 'core' }
+      ],
+      defaultHomework: [
+        'Solve Unit 1 Ethics exercises (Book pp. 26–32) on Algorithmic Bias & Proxy Variables.',
+        'Write and explain the 4 Basic Principles of AI Ethics in English.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Why can removing gender/race columns still leave an AI hiring model biased (Proxy Variables)?',
+      nextPrep: ['Prepare Unit 2 Lesson 2-1: Cryptographic Technologies and Authentication (pp. 33–40).']
+    },
+    {
+      id: 's2_t1_u2_l1',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 2,
+      unitTitleAr: 'الوحدة 2: الأمن السيبراني (Cybersecurity)',
+      unitTitleEn: 'Unit 2: Cybersecurity',
+      lessonNumber: 1,
+      pages: 'pp. 33–40',
+      titleAr: 'الدرس 2-1: تقنيات التشفير والمصادقة (Cryptographic Technologies and Authentication)',
+      titleEn: 'Lesson 2-1: Cryptographic Technologies and Authentication',
+      concepts: [
+        { id: 's2_u2_l1_c1', nameAr: 'بروتوكول HTTPS ومصافحة TLS: التشفير، كشف التلاعب، والتحقق من هوية الخادم عبر الشهادة الرقمية وهيئة الشهادات (CA)', nameEn: 'HTTPS & TLS Handshake (Encryption, Tamper Detection, Server Verification via Digital Certificate & CA)', category: 'safety' },
+        { id: 's2_u2_l1_c2', nameAr: 'التكامل بين التشفير بالمفتاح العام (Public-key لمشاركة المفتاح بأمان مثل Diffie-Hellman) والتشفير بالمفتاح المشترك (Common-key لنقل البيانات بسرعة)', nameEn: 'TLS Stages: Public-Key Cryptography (Safe Key Exchange) + Common-Key Cryptography (Fast Data Transfer)', category: 'safety' },
+        { id: 's2_u2_l1_c3', nameAr: 'المصادقة متعددة العوامل (MFA): المعرفة (Knowledge) + الامتلاك (Possession) + القياس الحيوي (Biometric) — كلمتا مرور ليستا MFA!', nameEn: 'Multi-Factor Authentication (Knowledge, Possession, Biometric) — Two Passwords = NOT MFA', category: 'safety' },
+        { id: 's2_u2_l1_c4', nameAr: 'تكامل تقنيات الأمان: التشفير، التوقيع الرقمي (Digital Signature وعدم الإنكار Non-repudiation)، الشهادة الرقمية، والمصادقة', nameEn: 'Security Combinations: Encryption, Digital Signature (Non-repudiation), Digital Certificate, MFA', category: 'core' }
+      ],
+      defaultHomework: [
+        'Explain the 3 stages of HTTPS/TLS connection (Connection & CA verification, Key Exchange via Public-Key, Data Transfer via Common-Key) from Book pp. 33–40.',
+        'Solve the Exam-Style Question on why two passwords do NOT qualify as Multi-Factor Authentication (MFA).',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: What is "Non-repudiation" and which security technology guarantees it?',
+      nextPrep: ['Prepare Lesson 2-2: Network Security Design (pp. 41–47).']
+    },
+    {
+      id: 's2_t1_u2_l2',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 2,
+      unitTitleAr: 'الوحدة 2: الأمن السيبراني (Cybersecurity)',
+      unitTitleEn: 'Unit 2: Cybersecurity',
+      lessonNumber: 2,
+      pages: 'pp. 41–47',
+      titleAr: 'الدرس 2-2: تصميم أمان الشبكات (Network Security Design)',
+      titleEn: 'Lesson 2-2: Network Security Design',
+      concepts: [
+        { id: 's2_u2_l2_c1', nameAr: 'جدار الحماية (Firewall)، الشبكة الخاصة الافتراضية (VPN كنفق مشفر)، والمنطقة منزوعة السلاح (DMZ لعزل الخوادم العامة عن الشبكة الداخلية)', nameEn: 'Firewall, VPN (Encrypted Tunnel on Public Wi-Fi/Remote), and DMZ (Isolating Public Servers)', category: 'safety' },
+        { id: 's2_u2_l2_c2', nameAr: 'الدفاع في العمق (Defense in Depth - 4 طبقات): 1. مدخل الشبكة (Firewall) -> 2. مسار الاتصال (VPN) -> 3. تموضع الخوادم (DMZ) -> 4. الأجهزة الطرفية (مكافحة الفيروسات وتحديثات النظام)', nameEn: 'Defense in Depth (4 Layers: Firewall -> VPN -> DMZ -> Endpoints/Antivirus & OS Updates)', category: 'core' },
+        { id: 's2_u2_l2_c3', nameAr: 'الأمان المحيطي (Perimeter Security) مقابل الثقة المعدومة (Zero Trust: لا تثق أبداً وتحقق دائماً من كل وصول داخلي أو خارجي)', nameEn: 'Perimeter Security vs Zero Trust ("Never trust, always verify" every internal & external access)', category: 'safety' }
+      ],
+      defaultHomework: [
+        'Draw the Defense in Depth 4-layer diagram and explain the role of Firewall, VPN, and DMZ (Book pp. 41–47).',
+        'Compare Perimeter Security vs Zero Trust Architecture in a clear table.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Why should a company place its public web server inside a DMZ rather than the internal network?',
+      nextPrep: ['Prepare Lesson 2-3: Incident Response and Risk Management (pp. 48–54).']
+    },
+    {
+      id: 's2_t1_u2_l3',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 2,
+      unitTitleAr: 'الوحدة 2: الأمن السيبراني (Cybersecurity)',
+      unitTitleEn: 'Unit 2: Cybersecurity',
+      lessonNumber: 3,
+      pages: 'pp. 48–54',
+      titleAr: 'الدرس 2-3: الاستجابة للحوادث وإدارة المخاطر (Incident Response and Risk Management)',
+      titleEn: 'Lesson 2-3: Incident Response and Risk Management',
+      concepts: [
+        { id: 's2_u2_l3_c1', nameAr: 'أنواع الحوادث الأمنية: تسرب المعلومات (Information Leak)، التلاعب بالبيانات (Data Tampering)، وانقطاع الخدمة (Service Outage)', nameEn: 'Security Incident Types: Information Leak, Data Tampering, Service Outage', category: 'safety' },
+        { id: 's2_u2_l3_c2', nameAr: 'المراحل الست المرتبة للاستجابة للحوادث: 1. الإعداد -> 2. الكشف -> 3. الاحتواء -> 4. الاستئصال -> 5. التعافي -> 6. منع التكرار', nameEn: '6 Ordered Incident Response Stages: 1 Preparation -> 2 Detection -> 3 Containment -> 4 Eradication -> 5 Recovery -> 6 Prevention of Recurrence', category: 'core' },
+        { id: 's2_u2_l3_c3', nameAr: 'تقييم المخاطر (Risk Assessment): حجم الخطر = الأثر × الاحتمالية (Risk = Impact × Likelihood) ومصفوفة تقييم المخاطر وأولوية المعالجة', nameEn: 'Risk Assessment (Risk = Impact × Likelihood) & Risk Evaluation Matrix (Very Low to Critical)', category: 'core' }
+      ],
+      defaultHomework: [
+        'Write the 6 stages of Incident Response in strict order with one concrete action per stage (Book pp. 48–54).',
+        'Solve the Risk Matrix worked problem using Risk = Impact × Likelihood and rank which risk to mitigate first.',
+        'Upload your notebook solution.'
+      ],
+      bonusChallenge: '🌟 Bonus: During an active ransomware attack, why does Containment come BEFORE Eradication and Recovery?',
+      nextPrep: ['Prepare Unit 3 Lesson 3-1: The Overall Structure of Web Applications (pp. 55–61).']
+    },
+    {
+      id: 's2_t1_u3_l1',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 3,
+      unitTitleAr: 'الوحدة 3: تطبيقات الويب (Web Applications)',
+      unitTitleEn: 'Unit 3: Web Applications',
+      lessonNumber: 1,
+      pages: 'pp. 55–61',
+      titleAr: 'الدرس 3-1: البنية العامة لتطبيقات الويب (The Overall Structure of Web Applications)',
+      titleEn: 'Lesson 3-1: The Overall Structure of Web Applications',
+      concepts: [
+        { id: 's2_u3_l1_c1', nameAr: 'تعريف تطبيق الويب (يعمل عبر المتصفح دون تثبيت) مقابل التطبيق التقليدي المثبت محلياً', nameEn: 'Web Application Definition (Browser-based, No Installation Needed)', category: 'software' },
+        { id: 's2_u3_l1_c2', nameAr: 'المعمارية ثلاثية الطبقات (Three-Tier Architecture): الواجهة الأمامية (Frontend)، الواجهة الخلفية (Backend)، وقاعدة البيانات (Database)', nameEn: 'Three-Tier Architecture: Frontend (UI), Backend (Server Logic), Database (Storage/Management)', category: 'core' },
+        { id: 's2_u3_l1_c3', nameAr: 'تدفق التعاون من 6 خطوات بين المتصفح والخادم وقاعدة البيانات في مواقع الفيديو والـ SNS والتجارة الإلكترونية', nameEn: '6-Step Cooperation Flow (Video Sharing, SNS, E-Commerce)', category: 'core' }
+      ],
+      defaultHomework: [
+        'Diagram the Three-Tier Architecture (Frontend, Backend, Database) and trace the 6-step flow when logging in or watching a video (Book pp. 55–61).',
+        'Explain why passwords and payment logic are processed in the Backend rather than the Frontend.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Map Frontend, Backend, and Database responsibilities for an E-commerce checkout page.',
+      nextPrep: ['Prepare Lesson 3-2: Web Application Communication Methods (pp. 62–67).']
+    },
+    {
+      id: 's2_t1_u3_l2',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 3,
+      unitTitleAr: 'الوحدة 3: تطبيقات الويب (Web Applications)',
+      unitTitleEn: 'Unit 3: Web Applications',
+      lessonNumber: 2,
+      pages: 'pp. 62–67',
+      titleAr: 'الدرس 3-2: طرق اتصال تطبيقات الويب (Web Application Communication Methods)',
+      titleEn: 'Lesson 3-2: Web Application Communication Methods',
+      concepts: [
+        { id: 's2_u3_l2_c1', nameAr: 'نموذج العميل والخادم (Client vs Server) وبروتوكول HTTP مقابل HTTPS المشفر (SSL/TLS)', nameEn: 'Client-Server Model & HTTP vs HTTPS (https:// with SSL/TLS)', category: 'core' },
+        { id: 's2_u3_l2_c2', nameAr: 'طرق HTTP: طريقة GET لجلب/قراءة البيانات مقابل POST لإرسال/تحديث البيانات بأمان', nameEn: 'HTTP Methods: GET (Retrieve Data) vs POST (Send Form/Private Data)', category: 'software' },
+        { id: 's2_u3_l2_c3', nameAr: 'أكواد حالة HTTP: 200 (نجاح)، 404 (الصفحة غير موجودة)، 500 (خطأ في الخادم)', nameEn: 'HTTP Status Codes: 200 (Success), 404 (Page Not Found), 500 (Server Error)', category: 'core' },
+        { id: 's2_u3_l2_c4', nameAr: 'واجهة برمجة التطبيقات (API) وتنسيق تبادل البيانات (JSON - JavaScript Object Notation)', nameEn: 'API (Application Programming Interface) & JSON (JavaScript Object Notation)', category: 'software' }
+      ],
+      defaultHomework: [
+        'Compare GET vs POST methods and explain HTTP Status Codes 200, 404, and 500 (Book pp. 62–67).',
+        'Write an example JSON object representing a student profile (name, code, grade) and explain what an API does.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Why should login credentials be sent via HTTPS POST rather than HTTP GET?',
+      nextPrep: ['Prepare Lesson 3-3: Fundamentals of Frontend Technology (pp. 68–74).']
+    },
+    {
+      id: 's2_t1_u3_l3',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 3,
+      unitTitleAr: 'الوحدة 3: تطبيقات الويب (Web Applications)',
+      unitTitleEn: 'Unit 3: Web Applications',
+      lessonNumber: 3,
+      pages: 'pp. 68–74',
+      titleAr: 'الدرس 3-3: أساسيات تقنيات الواجهة الأمامية (Fundamentals of Frontend Technology)',
+      titleEn: 'Lesson 3-3: Fundamentals of Frontend Technology',
+      concepts: [
+        { id: 's2_u3_l3_c1', nameAr: 'التكامل الثلاثي: HTML (الهيكل/الإطار)، CSS (المظهر والألوان والتخطيط)، JavaScript (السلوك والتفاعل)', nameEn: 'Core Trio: HTML (Structure), CSS (Appearance/Layout), JavaScript (Interactivity)', category: 'software' },
+        { id: 's2_u3_l3_c2', nameAr: 'وسوم HTML الدلالية (Semantic HTML: <header>, <nav>, <main>, <footer>) ودورها في سهولة الوصول (Accessibility) ومحركات البحث (SEO)', nameEn: 'Semantic HTML (<header>, <nav>, <main>, <footer>) -> Accessibility & SEO', category: 'core' },
+        { id: 's2_u3_l3_c3', nameAr: 'التصميم المتجاوب (Responsive Design) وتصميم الهاتف أولاً (Mobile-First) وإطارات العمل الحديثة (React, Vue, Next.js)', nameEn: 'Responsive Design, Mobile-First & Modern Frameworks (React, Vue, Next.js)', category: 'software' }
+      ],
+      defaultHomework: [
+        'Explain the building analogy for HTML, CSS, and JavaScript and give 4 Semantic HTML tags (Book pp. 68–74).',
+        'Define Responsive Design, Mobile-First, and name two benefits of using a Frontend framework like React or Vue.',
+        'Upload your notebook solution.'
+      ],
+      bonusChallenge: '🌟 Bonus: Write a clean Semantic HTML5 skeleton containing <header>, <nav>, <main>, and <footer>.',
+      nextPrep: ['Prepare Unit 4 Lesson 4-1: Types and Characteristics of Media (pp. 75–80).']
+    },
+    {
+      id: 's2_t1_u4_l1',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 4,
+      unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط (Web and Media Design)',
+      unitTitleEn: 'Unit 4: Web and Media Design',
+      lessonNumber: 1,
+      pages: 'pp. 75–80',
+      titleAr: 'الدرس 4-1: أنواع الوسائط وخصائصها (Types and Characteristics of Media)',
+      titleEn: 'Lesson 4-1: Types and Characteristics of Media',
+      concepts: [
+        { id: 's2_u4_l1_c1', nameAr: 'مقارنة الوسائط الخمسة (التلفزيون، الراديو، الصحف، المواقع الإلكترونية، منصات التواصل SNS) من حيث نوع المعلومة والتفاعل (أحادي أم ثنائي الاتجاه)', nameEn: 'Comparison of 5 Media (TV, Radio, Newspaper, Website, SNS: One-way vs Two-way)', category: 'core' },
+        { id: 's2_u4_l1_c2', nameAr: 'مزايا المواقع الخمسة وقيودها الثلاثة (تتطلب اتصال إنترنت، وصول غير نشط/سلبي، تأثر السرعة بالجهاز والشبكة)', nameEn: '5 Website Strengths & 3 Website Constraints (Requires Internet, Passive Access, Speed Varies)', category: 'core' },
+        { id: 's2_u4_l1_c3', nameAr: 'اختيار الوسيط حسب الهدف ودمج الوسائط المتكامل (TV -> Website -> SNS)', nameEn: 'Choosing Media by Purpose & Cross-Media Integration (TV -> Website -> SNS)', category: 'practical' }
+      ],
+      defaultHomework: [
+        'Create the 5-Media comparison table (TV, Radio, Newspaper, Website, SNS) noting one-way vs two-way interaction (Book pp. 75–80).',
+        'List the 5 strengths and 3 constraints of Websites and design a combined campaign (TV + Website + SNS) for a school event.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Why is a Website still essential even when an organization already has an active SNS account?',
+      nextPrep: ['Prepare Lesson 4-2: Information Design and UX for Websites (pp. 81–87).']
+    },
+    {
+      id: 's2_t1_u4_l2',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 4,
+      unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط (Web and Media Design)',
+      unitTitleEn: 'Unit 4: Web and Media Design',
+      lessonNumber: 2,
+      pages: 'pp. 81–87',
+      titleAr: 'الدرس 4-2: تصميم المعلومات وتجربة المستخدم للمواقع (Information Design and User Experience for Websites)',
+      titleEn: 'Lesson 4-2: Information Design and User Experience for Websites',
+      concepts: [
+        { id: 's2_u4_l2_c1', nameAr: 'الشخصية الافتراضية للمستخدم (Persona: العمر، المهنة، الهدف، التحديات) ومخطط الهيكل (Wireframe: ترتيب الأولويات قبل الألوان والخطوط)', nameEn: 'Persona (Age, Occupation, Purpose, Challenges) & Wireframe (Layout Blueprint)', category: 'core' },
+        { id: 's2_u4_l2_c2', nameAr: 'المبادئ الأربعة للتصميم (CRAP): التباين (Contrast)، التكرار (Repetition)، المحاذاة (Alignment)، والتقارب (Proximity)', nameEn: 'Four Principles of Design (CRAP): Contrast, Repetition, Alignment, Proximity', category: 'core' },
+        { id: 's2_u4_l2_c3', nameAr: 'التصميم المتمحور حول المستخدم (User-Centered Design - UCD): قابلية الاستخدام (Usability) وإمكانية الوصول (Accessibility)', nameEn: 'User-Centered Design (UCD): Usability & Accessibility', category: 'practical' }
+      ],
+      defaultHomework: [
+        'Create a Persona and draw a Wireframe sketch for a student study portal homepage (Book pp. 81–87).',
+        'Define and give one UI example for each of the 4 CRAP principles (Contrast, Repetition, Alignment, Proximity).',
+        'Upload your notebook pages.'
+      ],
+      bonusChallenge: '🌟 Bonus: Explain why a Wireframe should omit final colors and detailed fonts in the early planning stage.',
+      nextPrep: ['Prepare Lesson 4-3: Methods for Evaluating Websites (pp. 88–94).']
+    },
+    {
+      id: 's2_t1_u4_l3',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 4,
+      unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط (Web and Media Design)',
+      unitTitleEn: 'Unit 4: Web and Media Design',
+      lessonNumber: 3,
+      pages: 'pp. 88–94',
+      titleAr: 'الدرس 4-3: طرق تقييم المواقع الإلكترونية (Methods for Evaluating Websites)',
+      titleEn: 'Lesson 4-3: Methods for Evaluating Websites',
+      concepts: [
+        { id: 's2_u4_l3_c1', nameAr: 'التقييم النوعي (Qualitative "لماذا": اختبارات قابلية الاستخدام والمقابلات) مقابل التقييم الكمي (Quantitative "كم": تحليلات الويب واختبارات A/B)', nameEn: 'Qualitative (Why: Usability Testing, Interviews) vs Quantitative (How much: Web Analytics, A/B Testing)', category: 'core' },
+        { id: 's2_u4_l3_c2', nameAr: 'مؤشرات تحليلات الويب الرئيسية: مشاهدات الصفحة (PV)، معدل الارتداد (Bounce Rate)، ومعدل التحويل (Conversion Rate - CVR)', nameEn: 'Major Web Analytics Indicators: Page View (PV), Bounce Rate, Conversion Rate (CVR)', category: 'core' },
+        { id: 's2_u4_l3_c3', nameAr: 'التقييم الاستدلالي (Heuristic Evaluation): تقييم الخبراء للواجهة وفق قواعد الاستدلال (الاتساق، منع الأخطاء، وضوح حالة النظام)', nameEn: 'Heuristic Evaluation (Experts check Consistency, Error Prevention, Visibility of System Status)', category: 'practical' }
+      ],
+      defaultHomework: [
+        'Compare Qualitative vs Quantitative website evaluation methods and define PV, Bounce Rate, and CVR (Book pp. 88–94).',
+        'Calculate CVR if 1,000 visitors reach a signup page and 45 submit the form, and diagnose what a high Bounce Rate means.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Perform a mini Heuristic Evaluation on an app you use based on Error Prevention & Consistency.',
+      nextPrep: ['Prepare Lesson 4-4: The Iterative Improvement Process for Websites (pp. 95–101).']
+    },
+    {
+      id: 's2_t1_u4_l4',
+      gradeKey: 'sec2',
+      gradeNameAr: 'الصف الثاني الثانوي (٢ بكالوريا - لغات)',
+      gradeNameEn: '2nd Year Egyptian Baccalaureate (Languages)',
+      term: 1,
+      unitNumber: 4,
+      unitTitleAr: 'الوحدة 4: تصميم الويب والوسائط (Web and Media Design)',
+      unitTitleEn: 'Unit 4: Web and Media Design',
+      lessonNumber: 4,
+      pages: 'pp. 95–101',
+      titleAr: 'الدرس 4-4: عملية التحسين التكراري للمواقع (The Iterative Improvement Process for Websites)',
+      titleEn: 'Lesson 4-4: The Iterative Improvement Process for Websites',
+      concepts: [
+        { id: 's2_u4_l4_c1', nameAr: 'دورة PDCA للتحسين المستمر: خطط (Plan) -> نفذ (Do) -> افحص (Check) -> تصرف/طوّر (Act)', nameEn: 'PDCA Cycle: Plan -> Do -> Check -> Act (Continuous Improvement Loop)', category: 'core' },
+        { id: 's2_u4_l4_c2', nameAr: 'خطوات التفكير التصميمي الخمس غير الخطية (Design Thinking): 1. التعاطف -> 2. التحديد -> 3. توليد الأفكار -> 4. النمذجة الأولية -> 5. الاختبار', nameEn: 'Design Thinking 5 Non-linear Steps: 1 Empathize -> 2 Define -> 3 Ideate -> 4 Prototype -> 5 Test', category: 'core' },
+        { id: 's2_u4_l4_c3', nameAr: 'اختبار A/B Testing: مقارنة خيار A مقابل B مع تغيير عنصر واحد فقط في كل مرة والاعتماد على حجم بيانات كافٍ', nameEn: 'A/B Testing (Option A vs B, Change ONLY 1 Element at a Time, Sufficient Data Before Decision)', category: 'practical' }
+      ],
+      defaultHomework: [
+        'Solve Unit 4 Final Exam-Style Questions on PDCA, Design Thinking 5 steps, and A/B Testing (Book pp. 95–101).',
+        'Design an A/B test experiment changing only ONE element (e.g., CTA button color or headline) and define how to measure success.',
+        'Upload your notebook answers.'
+      ],
+      bonusChallenge: '🌟 Bonus: Why must an A/B test change ONLY ONE element at a time instead of changing both color and text together?',
+      nextPrep: ['Comprehensive Review of Units 1–4 (Part One: pp. 4–101) & Preparation for Part Two!']
     }
   ]
 };
@@ -1505,9 +2208,42 @@ export function getOfficialLessonsForGrade(
 ): OfficialCurriculumLesson[] {
   const rawQ = (gradeQuery || '').toLowerCase();
   const q = rawQ.replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
-  let key: 'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep2' = 'grade4';
+  let key: 'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep2' | 'prep3' | 'sec2' = 'grade4';
 
-  if (q.includes('سادس') || q.includes('grade 6') || q.includes('ict 6') || q.includes('ict6')) {
+  if (
+    q.includes('ثاني ثانوي') ||
+    q.includes('تانيه ثانوي') ||
+    q.includes('تاني ثانوي') ||
+    q.includes('ثانيه ثانوي') ||
+    q.includes('الثاني الثانوي') ||
+    q.includes('2 ثانوي') ||
+    q.includes('٢ ثانوي') ||
+    q.includes('بكالوريا') ||
+    q.includes('بكلوريا') ||
+    q.includes('baccalaureate') ||
+    q.includes('sec 2') ||
+    q.includes('sec2') ||
+    q.includes('ict-s2') ||
+    q.includes('ict s2') ||
+    q.includes('crs-796') ||
+    q.includes('2nd year') ||
+    q.includes('programming and artificial intelligence') ||
+    q.includes('grade 11')
+  ) {
+    key = 'sec2';
+  } else if (
+    q.includes('ثالث اعدادي') ||
+    q.includes('تالته اعدادي') ||
+    q.includes('تالت اعدادي') ||
+    q.includes('الثالث الاعدادي') ||
+    q.includes('3 اعدادي') ||
+    q.includes('prep 3') ||
+    q.includes('prep3') ||
+    q.includes('ict-p3') ||
+    q.includes('p3')
+  ) {
+    key = 'prep3';
+  } else if (q.includes('سادس') || q.includes('grade 6') || q.includes('ict 6') || q.includes('ict6')) {
     key = 'grade6';
   } else if (q.includes('خامس') || q.includes('grade 5') || q.includes('ict 5') || q.includes('ict5')) {
     key = 'grade5';
