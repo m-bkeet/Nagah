@@ -22,6 +22,16 @@ import {
   AuthenticatedRequest
 } from './securityMiddleware';
 import {
+  broadcastLabEvent,
+  broadcastLabQuestion,
+  setLabPushedFile,
+  setLabActiveUrl,
+  registerLabStateProvider,
+  getLabCurrentPushedFile,
+  getLabCurrentActiveUrl,
+  getLabScreenState
+} from './labWs.ts';
+import {
   resolveSafeMediaFile,
   getMediaStorageStats,
   optimizeEmbeddedMediaInObject,
@@ -47,7 +57,15 @@ import {
   syncAttendanceDeltaToFirestore,
   syncGradesDeltaToFirestore,
   saveMediaToFirestore,
-  loadMediaFromFirestore
+  loadMediaFromFirestore,
+  readWallDeltaFromFirestore,
+  syncWallDeltaToFirestore,
+  readCertificatesDeltaFromFirestore,
+  syncCertificateDeltaToFirestore,
+  readProfilesDeltaFromFirestore,
+  syncProfileDeltaToFirestore,
+  readNotificationsDeltaFromFirestore,
+  syncNotificationDeltaToFirestore
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -2726,8 +2744,12 @@ apiRouter.post(['/student/update-photo', '/trainees/update-photo'], requirePorta
     TraineeRepo.invalidateCache();
     const updatedTraineeObj = (db.getData().trainees || []).find((t: any) => t.id === targetId);
     if (updatedTraineeObj) {
-      syncTraineeDeltaToFirestore(updatedTraineeObj).catch(() => {});
+      await Promise.allSettled([
+        syncTraineeDeltaToFirestore(updatedTraineeObj),
+        syncProfileDeltaToFirestore('trainees', targetId, { photoUrl: resolvedPhotoUrl })
+      ]);
     }
+    broadcastLabEvent('profile:avatar_updated', { role: 'student', id: targetId, code: trainee?.code, photoUrl: resolvedPhotoUrl });
 
     console.log(`[STUDENT_PHOTO] Successfully updated photo for trainee ${targetId} (${trainee?.fullName || traineeId}) -> ${resolvedPhotoUrl.slice(0, 60)}`);
     res.json({
@@ -10575,6 +10597,8 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
         await CertificateRepo.update(existingCert.id, existingCert);
       } catch {}
       db.save();
+      await syncCertificateDeltaToFirestore(existingCert).catch(() => false);
+      broadcastLabEvent('wall:updated', { reason: 'certificate' });
       return res.json({ success: true, certificate: existingCert, deduplicated: true });
     }
 
@@ -10666,6 +10690,8 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
     } catch (e) {}
 
     db.save();
+    await syncCertificateDeltaToFirestore(newCert).catch(() => false);
+    broadcastLabEvent('wall:updated', { reason: 'certificate', certId: newCert.id });
     res.json({ success: true, certificate: newCert });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل إصدار الشهادة' });
@@ -10781,6 +10807,8 @@ apiRouter.delete(['/certificates/:id', '/certificates/delete/:id'], requireRole(
       await CertificateRepo.delete(id);
     } catch {}
     db.save();
+    await syncCertificateDeltaToFirestore(undefined, id).catch(() => false);
+    broadcastLabEvent('wall:updated', { reason: 'certificate_deleted' });
     res.json({ success: true, message: 'تم حذف الشهادة بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل حذف الشهادة' });
@@ -10954,7 +10982,7 @@ apiRouter.post('/interactive-sessions/clear-question', requireRole(LAB_OPERATION
 apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { step, top3, sessionName, isStarting, isFinished } = req.body;
   
-  // Update master broadcast for instant delivery to all students via heartbeat
+  // Update master broadcast for instant delivery to all students via WebSocket + heartbeat fallback
   masterBroadcast.activeCeremony = {
     step,
     top3,
@@ -10964,6 +10992,7 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
     timestamp: Date.now()
   };
   masterBroadcast.updatedAt = new Date().toISOString();
+  broadcastLabEvent('lab:ceremony', masterBroadcast.activeCeremony, 'student');
 
   const devices = db.getData().devices || [];
   let count = 0;
@@ -10997,8 +11026,533 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
     count++;
   });
 
+  // Auto-post ceremony podium to Nagah Book wall
+  let ceremonyPostObj: any = null;
+  try {
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+    if (step >= 3 && Array.isArray(top3) && top3[0]) {
+      const champ = top3[0];
+      const ceremonyPostId = `ceremony-${Date.now()}`;
+      ceremonyPostObj = {
+        id: ceremonyPostId,
+        authorName: 'إدارة مركز النجاح للتدريب',
+        authorRole: 'admin',
+        type: 'ceremony',
+        tag: 'تتويج الأبطال 🏆',
+        content: `🏆 حفل تتويج نجوم المحاضرة في (${sessionName || 'معمل النجاح'})\nنبارك للبطل (${champ.fullName}) لحصده المركز الأول وكأس التميز برصيد ${champ.periodPoints || champ.totalPoints || 0} نجمة! 🌟🥇\nكما نبارك لجميع الفرسان المتألقين في الجلسة.`,
+        likesCount: 18,
+        commentsCount: 1,
+        comments: [
+          { id: 'c1', authorName: 'إدارة المركز', text: 'ألف مبروك لجميع أبنائنا وبناتنا المتميزين، واصلوا الإبداع 👏🌟', createdAt: new Date().toISOString() }
+        ],
+        createdAt: new Date().toISOString()
+      };
+      dbData.wallPosts.unshift(ceremonyPostObj);
+      if (dbData.wallPosts.length > 80) dbData.wallPosts.length = 80;
+    }
+  } catch (err) {
+    console.warn('Failed to auto-post ceremony to wall:', err);
+  }
+
   db.save();
+  if (ceremonyPostObj) {
+    syncWallDeltaToFirestore({ post: ceremonyPostObj }).catch(() => false);
+    broadcastLabEvent('wall:updated', { reason: 'ceremony', postId: ceremonyPostObj.id });
+  }
   res.json({ success: true, count });
+});
+
+async function persistWallImageToCloudMedia(raw: unknown): Promise<string | undefined> {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
+    const extracted = extractBase64ToMediaDetailed(trimmed, 256);
+    if (extracted.url) {
+      if (extracted.filename && extracted.buffer && extracted.mimeType) {
+        await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
+      }
+      return extracted.url;
+    }
+  }
+  return isSafeWallImageUrl(trimmed);
+}
+
+// Helper to merge live cloud wall/certificates/profiles deltas into in-memory db on demand
+async function mergeSocialDeltasIntoMemory(force = false) {
+  const dbData = db.getData();
+  const [wallDelta, certsDelta, profilesDelta] = await Promise.all([
+    readWallDeltaFromFirestore(force).catch(() => null),
+    readCertificatesDeltaFromFirestore(force).catch(() => null),
+    readProfilesDeltaFromFirestore(force).catch(() => null)
+  ]);
+
+  if (wallDelta) {
+    if (wallDelta.wallSettings) {
+      if (!dbData.settings) dbData.settings = {} as any;
+      (dbData.settings as any).wallProfile = {
+        ...((dbData.settings as any).wallProfile || {}),
+        ...wallDelta.wallSettings
+      };
+    }
+    const delPosts = new Set(wallDelta.deletedPostIds || []);
+    const pMap = new Map<string, any>();
+    for (const p of (Array.isArray(dbData.wallPosts) ? dbData.wallPosts : [])) {
+      if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
+    }
+    for (const dp of (wallDelta.posts || [])) {
+      if (dp && dp.id && !delPosts.has(dp.id)) pMap.set(dp.id, dp);
+    }
+    dbData.wallPosts = Array.from(pMap.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    ).slice(0, 80);
+  }
+
+  if (certsDelta && (certsDelta.items.length > 0 || certsDelta.deletedIds.length > 0)) {
+    const delCerts = new Set(certsDelta.deletedIds || []);
+    const cMap = new Map<string, any>();
+    for (const c of (Array.isArray(dbData.certificates) ? dbData.certificates : [])) {
+      if (c && c.id && !delCerts.has(c.id)) cMap.set(c.id, c);
+    }
+    for (const dc of (certsDelta.items || [])) {
+      if (dc && dc.id && !delCerts.has(dc.id)) cMap.set(dc.id, dc);
+    }
+    dbData.certificates = Array.from(cMap.values());
+  }
+
+  if (profilesDelta) {
+    if (Array.isArray(dbData.trainers) && profilesDelta.trainers) {
+      dbData.trainers = dbData.trainers.map((t: any) => {
+        const pd = profilesDelta.trainers[t.id];
+        if (!pd) return t;
+        return {
+          ...t,
+          ...(pd.photoUrl !== undefined ? { photoUrl: pd.photoUrl } : {}),
+          ...(pd.coverImage !== undefined ? { coverImage: pd.coverImage } : {}),
+          ...(pd.coverTheme !== undefined ? { coverTheme: pd.coverTheme } : {}),
+          ...(pd.bio !== undefined ? { bio: pd.bio } : {})
+        };
+      });
+    }
+    if (Array.isArray(dbData.trainees) && profilesDelta.trainees) {
+      dbData.trainees = dbData.trainees.map((t: any) => {
+        const pd = profilesDelta.trainees[t.id] || (t.code ? profilesDelta.trainees[String(t.code).toUpperCase()] : undefined);
+        if (!pd) return t;
+        return {
+          ...t,
+          ...(pd.photoUrl !== undefined ? { photoUrl: pd.photoUrl } : {}),
+          ...(pd.coverImage !== undefined ? { coverImage: pd.coverImage } : {}),
+          ...(pd.coverTheme !== undefined ? { coverTheme: pd.coverTheme } : {}),
+          ...(pd.bio !== undefined ? { bio: pd.bio } : {})
+        };
+      });
+    }
+  }
+  return { dbData, profilesDelta };
+}
+
+// GET /api/wall/posts - Returns Real Dynamic Feed synced with Cloud Firestore deltas
+apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
+  try {
+    const forceFresh = req.query.fresh === '1' || req.query.refresh === '1';
+    const { dbData, profilesDelta } = await mergeSocialDeltasIntoMemory(forceFresh);
+    const trainers: any[] = Array.isArray(dbData.trainers) ? dbData.trainers : [];
+    const trainees: any[] = Array.isArray(dbData.trainees) ? dbData.trainees : [];
+
+    // Resolve live avatar for each post author so changing a trainer or student photo updates ALL their posts
+    const resolveLiveAuthorPhoto = (p: any): string => {
+      if (p.authorRole === 'trainer') {
+        const match = trainers.find((t: any) =>
+          (p.authorCode && t.code && String(t.code).toUpperCase() === String(p.authorCode).toUpperCase()) ||
+          (p.authorId && t.id === p.authorId) ||
+          (p.authorName && t.name && String(t.name).trim() === String(p.authorName).trim())
+        );
+        if (match?.photoUrl) return match.photoUrl;
+      }
+      if (p.authorRole === 'student' && p.authorCode) {
+        const codeUp = String(p.authorCode).toUpperCase();
+        const match = trainees.find((t: any) =>
+          (t.code && String(t.code).toUpperCase() === codeUp) ||
+          (t.studentCode && String(t.studentCode).toUpperCase() === codeUp)
+        );
+        if (match?.photoUrl || (match as any)?.photo) return match.photoUrl || (match as any).photo;
+      }
+      return p.authorPhoto || '';
+    };
+
+    const rawWallPosts: any[] = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : []).map(p => ({
+      ...p,
+      authorPhoto: resolveLiveAuthorPhoto(p)
+    }));
+
+    // Helper: compute real trainee points safely
+    const getTraineePoints = (t: any): number => {
+      const p = Number(t.points ?? t.totalPoints ?? t.stars ?? 0);
+      return Number.isFinite(p) ? p : 0;
+    };
+
+    // 0. Real Top 3 Champions synced directly from database
+    const topChampions = [...trainees]
+      .filter((t: any) => t && t.fullName && t.status !== 'withdrawn' && t.status !== 'stopped' && !t.isSuspended)
+      .sort((a: any, b: any) => getTraineePoints(b) - getTraineePoints(a))
+      .slice(0, 3)
+      .map((t: any, idx: number) => ({
+        id: t.id,
+        rank: idx + 1,
+        name: t.fullName,
+        code: t.code || t.studentCode || '',
+        points: getTraineePoints(t),
+        groupName: t.groupName || '',
+        courseName: t.courseName || '',
+        photoUrl: t.photoUrl || t.photo || t.traineePhoto || t.avatarUrl || '',
+        photoDriveFileId: t.photoDriveFileId || ''
+      }));
+
+    // 1. Transform real issued certificates into appreciation posts WITH verification link
+    const certificates: any[] = Array.isArray(dbData.certificates) ? dbData.certificates : [];
+    const certPosts: any[] = [...certificates]
+      .sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime())
+      .slice(0, 15)
+      .map((c, idx) => {
+        const serial = c.serialNumber || c.certificateNumber || c.id || '';
+        const matchedTrainee = trainees.find((t: any) =>
+          (c.traineeId && t.id === c.traineeId) ||
+          (c.traineeCode && t.code && String(t.code).toUpperCase() === String(c.traineeCode).toUpperCase())
+        );
+        const traineeName = c.traineeName || c.studentName || matchedTrainee?.fullName || 'المتدرب المتميز';
+        const trainerDisplay = c.trainerName || 'إدارة المركز وفريق التدريب';
+        const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}` : '';
+        return {
+          id: `cert-post-${c.id || idx}`,
+          authorName: dbData.settings?.centerName || 'النجاح للتدريب والاستشارات',
+          authorRole: 'admin',
+          type: 'certificate',
+          tag: 'شهادة معتمدة',
+          content: `مبارك للمتدرب/ة (${traineeName}) لحصوله/ا على ${c.certificateTitle || 'شهادة تقدير وتفوق'} في دورة ${c.courseName || 'التدريب'}${c.grade || c.awardTitle ? ` بتقدير ${c.grade || c.awardTitle}` : ''}.`,
+          certificateData: {
+            id: c.id,
+            serialNumber: serial,
+            verifyUrl,
+            issueDate: c.issueDate || c.createdAt || new Date().toISOString().split('T')[0],
+            certificateTitle: c.certificateTitle || 'شهادة تقدير وتفوق',
+            certificateText: c.certificateText || c.customPraise || 'تقديراً للالتزام والتفوق والتميز العلمي خلال الدورة التدريبية.',
+            awardTitle: c.awardTitle || c.grade || 'ممتاز',
+            grade: c.grade || c.awardTitle || 'ممتاز',
+            traineeName,
+            traineeCode: c.traineeCode || matchedTrainee?.code || '',
+            traineePhoto: matchedTrainee?.photoUrl || matchedTrainee?.photo || c.traineePhoto || '',
+            courseName: c.courseName || 'برنامج تدريبي معتمد',
+            trainerName: trainerDisplay,
+            managerName: c.managerName || dbData.settings?.managerName || 'إدارة المركز',
+            pointsEarned: c.pointsEarned || 50
+          },
+          likesCount: c.likesCount ?? (12 + ((idx * 5) % 18)),
+          commentsCount: 1 + (idx % 3),
+          comments: [
+            { id: `c-cert-${idx}`, authorName: 'إدارة المركز', text: 'ألف مبروك ومزيد من التميز والتألق دائماً 🌟', createdAt: c.createdAt || new Date().toISOString() }
+          ],
+          createdAt: c.createdAt || c.issueDate || new Date().toISOString()
+        };
+      });
+
+    // 2. Combine real posts: User community posts + Cert posts
+    const allPosts = [...rawWallPosts, ...certPosts];
+    allPosts.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const wallSettings = dbData.settings?.wallProfile || {
+      coverTheme: 'emerald',
+      coverImage: '',
+      tagline: 'معمل ومنصة التدريب وتكنولوجيا المعلومات ICT واللغات',
+      accentColor: 'emerald'
+    };
+
+    res.json({
+      success: true,
+      posts: allPosts,
+      topChampions,
+      wallSettings,
+      profiles: profilesDelta || { trainers: {}, trainees: {}, parents: {} },
+      centerName: dbData.settings?.centerName || 'النجاح للتدريب والاستشارات',
+      centerLogo: dbData.settings?.logoUrl || '/logo.png'
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'فشل تحميل المنشورات' });
+  }
+});
+
+const isSafeWallImageUrl = (raw: unknown): string | undefined => {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/')) return trimmed.startsWith('//') ? undefined : trimmed;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.slice(0, 600000);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {}
+  return undefined;
+};
+
+// POST /api/wall/settings - Save customizable center wall cover/bio/theme (Admin/Staff only -> immediate cloud sync)
+apiRouter.post('/wall/settings', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+  try {
+    const { coverTheme, coverImage, tagline, accentColor } = req.body || {};
+    const dbData = db.getData();
+    if (!dbData.settings) dbData.settings = {} as any;
+    const safeCoverImage = coverImage === '' ? '' : await persistWallImageToCloudMedia(coverImage);
+    if (coverImage !== undefined && coverImage !== '' && !safeCoverImage) {
+      return res.status(400).json({ success: false, error: 'رابط أو صيغة صورة الغلاف غير مدعومة' });
+    }
+    const allowedThemes = new Set(['emerald', 'indigo', 'amber', 'slate', 'rose']);
+    const safeTheme = coverTheme !== undefined && allowedThemes.has(String(coverTheme)) ? String(coverTheme) : undefined;
+    const nextWallProfile = {
+      ...(dbData.settings.wallProfile || {}),
+      ...(safeTheme ? { coverTheme: safeTheme } : {}),
+      ...(coverImage !== undefined ? { coverImage: safeCoverImage ?? '' } : {}),
+      ...(tagline !== undefined ? { tagline: String(tagline).slice(0, 180) } : {}),
+      ...(accentColor !== undefined && allowedThemes.has(String(accentColor)) ? { accentColor: String(accentColor) } : {})
+    };
+    dbData.settings.wallProfile = nextWallProfile;
+    db.saveLocalOnly().catch(() => {});
+    const synced = await syncWallDeltaToFirestore({ wallSettings: nextWallProfile });
+    broadcastLabEvent('wall:updated', { reason: 'settings', wallSettings: nextWallProfile });
+    res.json({ success: true, wallSettings: nextWallProfile, synced });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'فشل حفظ إعدادات الغلاف' });
+  }
+});
+
+// POST /api/wall/profile-customize - Trainer, Student, Parent or Admin updates their own avatar/cover/bio on النجاح بوك & syncs everywhere
+apiRouter.post('/wall/profile-customize', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { photoUrl, coverImage, coverTheme, bio } = req.body || {};
+    const userRole = String(req.user?.role || '').toLowerCase();
+    const dbData = db.getData();
+    const allowedThemes = new Set(['emerald', 'indigo', 'amber', 'slate', 'rose']);
+    const safeTheme = coverTheme !== undefined && allowedThemes.has(String(coverTheme)) ? String(coverTheme) : undefined;
+    const safeBio = bio !== undefined ? String(bio).trim().slice(0, 180) : undefined;
+    const safePhoto = photoUrl === '' ? '' : (photoUrl !== undefined ? await persistWallImageToCloudMedia(photoUrl) : undefined);
+    const safeCover = coverImage === '' ? '' : (coverImage !== undefined ? await persistWallImageToCloudMedia(coverImage) : undefined);
+
+    if (photoUrl !== undefined && photoUrl !== '' && !safePhoto) {
+      return res.status(400).json({ success: false, error: 'صيغة الصورة الشخصية غير مدعومة' });
+    }
+    if (coverImage !== undefined && coverImage !== '' && !safeCover) {
+      return res.status(400).json({ success: false, error: 'صيغة صورة الغلاف غير مدعومة' });
+    }
+
+    const patch: { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string } = {
+      ...(safePhoto !== undefined ? { photoUrl: safePhoto } : {}),
+      ...(safeCover !== undefined ? { coverImage: safeCover } : {}),
+      ...(safeTheme !== undefined ? { coverTheme: safeTheme } : {}),
+      ...(safeBio !== undefined ? { bio: safeBio } : {})
+    };
+
+    if (userRole === 'trainer' || userRole === 'collector') {
+      const trainerId = (req.user as any)?.trainerId || req.user?.id || '';
+      if (!trainerId) return res.status(403).json({ success: false, error: 'معرف المدرب غير متاح' });
+      const idx = (dbData.trainers || []).findIndex((t: any) => t.id === trainerId || (req.user?.username && t.code && String(t.code).toLowerCase() === String(req.user.username).toLowerCase()));
+      const effectiveId = idx >= 0 ? dbData.trainers[idx].id : trainerId;
+      if (idx >= 0) {
+        dbData.trainers[idx] = { ...dbData.trainers[idx], ...patch, updatedAt: new Date().toISOString() };
+        try { await TrainerRepo.update(effectiveId, patch); } catch {}
+      }
+      db.saveLocalOnly().catch(() => {});
+      const synced = await syncProfileDeltaToFirestore('trainers', effectiveId, patch);
+      broadcastLabEvent('profile:avatar_updated', { role: 'trainer', id: effectiveId, ...patch });
+      return res.json({ success: true, profile: patch, synced });
+    }
+
+    if (userRole === 'student') {
+      const traineeId = (req.user as any)?.traineeId || req.user?.id || '';
+      const traineeCode = String((req.user as any)?.code || req.user?.username || '').toUpperCase();
+      const idx = (dbData.trainees || []).findIndex((t: any) => t.id === traineeId || (traineeCode && t.code && String(t.code).toUpperCase() === traineeCode));
+      const effectiveId = idx >= 0 ? dbData.trainees[idx].id : (traineeId || traineeCode);
+      if (idx >= 0) {
+        dbData.trainees[idx] = { ...dbData.trainees[idx], ...patch, updatedAt: new Date().toISOString() };
+        try { await TraineeRepo.update(effectiveId, patch); } catch {}
+        syncTraineeDeltaToFirestore(dbData.trainees[idx]).catch(() => {});
+      }
+      db.saveLocalOnly().catch(() => {});
+      const synced = await syncProfileDeltaToFirestore('trainees', effectiveId, patch);
+      broadcastLabEvent('profile:avatar_updated', { role: 'student', id: effectiveId, code: traineeCode, ...patch });
+      return res.json({ success: true, profile: patch, synced });
+    }
+
+    if (userRole === 'parent') {
+      const key = String(req.user?.id || req.user?.username || 'parent');
+      db.saveLocalOnly().catch(() => {});
+      const synced = await syncProfileDeltaToFirestore('parents', key, patch);
+      return res.json({ success: true, profile: patch, synced });
+    }
+
+    if (STAFF_ROLES.includes(userRole)) {
+      if (!dbData.settings) dbData.settings = {} as any;
+      const nextWall = {
+        ...(dbData.settings.wallProfile || {}),
+        ...(safeTheme ? { coverTheme: safeTheme } : {}),
+        ...(safeCover !== undefined ? { coverImage: safeCover } : {}),
+        ...(safeBio !== undefined ? { tagline: safeBio } : {})
+      };
+      dbData.settings.wallProfile = nextWall;
+      db.saveLocalOnly().catch(() => {});
+      const synced = await syncWallDeltaToFirestore({ wallSettings: nextWall });
+      broadcastLabEvent('wall:updated', { reason: 'settings', wallSettings: nextWall });
+      return res.json({ success: true, wallSettings: nextWall, profile: patch, synced });
+    }
+
+    return res.status(403).json({ success: false, error: 'صلاحية غير مدعومة لتعديل الملف' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'فشل تحديث الصورة والمظهر' });
+  }
+});
+
+// POST /api/wall/posts - Create post (immediate cloud media upload + Firestore delta sync + WS push)
+apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { authorName, authorCode, authorPhoto, content, imageUrl } = req.body || {};
+    if (!content || typeof content !== 'string' || !content.trim()) {
+      return res.status(400).json({ error: 'محتوى المنشور لا يمكن أن يكون فارغاً' });
+    }
+
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+
+    // Derive verified role strictly from signed Bearer token — never trust client-supplied admin/trainer claims
+    let effectiveRole: 'admin' | 'trainer' | 'student' | 'parent' | 'visitor' = 'visitor';
+    if (req.user) {
+      if (STAFF_ROLES.includes(req.user.role)) effectiveRole = 'admin';
+      else if (req.user.role === 'trainer' || req.user.role === 'collector') effectiveRole = 'trainer';
+      else if (req.user.role === 'parent') effectiveRole = 'parent';
+      else if (req.user.role === 'student') effectiveRole = 'student';
+    } else if (req.body?.authorRole === 'student' && authorCode) {
+      effectiveRole = 'student';
+    }
+
+    let finalName = typeof authorName === 'string' ? authorName.trim().slice(0, 80) : '';
+    const verifiedCode = typeof authorCode === 'string' ? authorCode.trim().toUpperCase().slice(0, 32) : '';
+    let finalPhoto = (await persistWallImageToCloudMedia(authorPhoto)) || '';
+    const safeImageUrl = await persistWallImageToCloudMedia(imageUrl);
+    let authorId: string | undefined;
+
+    if (effectiveRole === 'trainer' && req.user) {
+      const tid = (req.user as any)?.trainerId || req.user.id;
+      const tr = (dbData.trainers || []).find((t: any) => t.id === tid);
+      if (tr) {
+        authorId = tr.id;
+        if (!finalName) finalName = tr.name;
+        if (tr.photoUrl) finalPhoto = tr.photoUrl;
+      }
+    }
+
+    // If author provided student code, resolve their verified real name & photo from database
+    if (verifiedCode) {
+      const trainees: any[] = Array.isArray(dbData.trainees) ? dbData.trainees : [];
+      const matched = trainees.find(t =>
+        (t.code && String(t.code).toUpperCase() === verifiedCode) ||
+        (t.studentCode && String(t.studentCode).toUpperCase() === verifiedCode)
+      );
+      if (matched) {
+        authorId = matched.id;
+        if (matched.fullName) finalName = matched.fullName;
+        if (!finalPhoto) finalPhoto = isSafeWallImageUrl(matched.photoUrl || matched.photo || matched.traineePhoto) || '';
+        if (effectiveRole === 'visitor') effectiveRole = 'student';
+      }
+    }
+
+    if (!finalName) {
+      finalName = effectiveRole === 'admin' ? (dbData.settings?.centerName || 'النجاح للتدريب والاستشارات')
+        : effectiveRole === 'trainer' ? 'مدرب بالمركز'
+        : effectiveRole === 'parent' ? 'ولي أمر'
+        : effectiveRole === 'visitor' ? 'زائر'
+        : 'متدرب';
+    }
+
+    const newPost = {
+      id: `post-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      authorId,
+      authorName: finalName,
+      authorCode: verifiedCode || undefined,
+      authorPhoto: finalPhoto || undefined,
+      authorRole: effectiveRole,
+      type: 'user_post',
+      tag: effectiveRole === 'admin' ? 'إعلان رسمي' : effectiveRole === 'trainer' ? 'مدرب' : effectiveRole === 'student' ? 'طالب' : effectiveRole === 'parent' ? 'ولي أمر' : 'زائر',
+      content: content.trim().slice(0, 2000),
+      imageUrl: safeImageUrl,
+      likesCount: 1,
+      commentsCount: 0,
+      comments: [],
+      createdAt: new Date().toISOString()
+    };
+
+    dbData.wallPosts.unshift(newPost);
+    db.saveLocalOnly().catch(() => {});
+    const synced = await syncWallDeltaToFirestore({ post: newPost });
+    broadcastLabEvent('wall:updated', { reason: 'new_post', postId: newPost.id });
+
+    res.json({ success: true, post: newPost, synced });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'فشل حفظ المنشور' });
+  }
+});
+
+// POST /api/wall/like - Like a post (immediate Firestore sync)
+apiRouter.post('/wall/like', async (req: Request, res: Response) => {
+  try {
+    const { postId } = req.body;
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+
+    const found = dbData.wallPosts.find((p: any) => p.id === postId);
+    if (found) {
+      found.likesCount = (found.likesCount || 0) + 1;
+      db.saveLocalOnly().catch(() => {});
+      await syncWallDeltaToFirestore({ likePostId: postId, likeCount: found.likesCount }).catch(() => false);
+      return res.json({ success: true, likesCount: found.likesCount });
+    }
+    res.json({ success: true, likesCount: 1 });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'فشل تسجيل الإعجاب' });
+  }
+});
+
+// POST /api/wall/comment - Add comment (immediate Firestore sync)
+apiRouter.post('/wall/comment', async (req: Request, res: Response) => {
+  try {
+    const { postId, authorName, text } = req.body;
+    if (!text || !text.trim()) {
+      return res.status(400).json({ error: 'نص التعليق مطلوب' });
+    }
+
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+
+    const found = dbData.wallPosts.find((p: any) => p.id === postId);
+    const newComment = {
+      id: `c-${Date.now()}`,
+      authorName: (authorName || 'عضو مميز').trim().slice(0, 80),
+      text: text.trim().slice(0, 1000),
+      createdAt: new Date().toISOString()
+    };
+
+    if (found) {
+      if (!found.comments) found.comments = [];
+      found.comments.push(newComment);
+      found.commentsCount = found.comments.length;
+      db.saveLocalOnly().catch(() => {});
+      await syncWallDeltaToFirestore({ commentPostId: postId, comment: newComment }).catch(() => false);
+      broadcastLabEvent('wall:updated', { reason: 'comment', postId });
+    }
+
+    res.json({ success: true, comment: newComment });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'فشل إضافة التعليق' });
+  }
 });
 
 // Force ceremony mode on/off across all student devices
@@ -11513,17 +12067,55 @@ apiRouter.get('/agent/broadcast/state', (req: Request, res: Response) => {
 
 // Push File / Assignment to All or Selected Lab PCs
 apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds } = req.body;
-  if (!fileName) return res.status(400).json({ error: 'اسم الملف مطلوب' });
+  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds } = req.body || {};
+  if (!fileName || typeof fileName !== 'string') return res.status(400).json({ error: 'اسم الملف مطلوب' });
+
+  let safeFileUrl: string | undefined = undefined;
+  if (typeof fileUrl === 'string' && fileUrl.trim()) {
+    const trimmed = fileUrl.trim();
+    if (trimmed.startsWith('/api/media/')) {
+      safeFileUrl = trimmed;
+    } else {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          safeFileUrl = parsed.toString();
+        } else {
+          return res.status(400).json({ error: 'رابط الملف غير آمن أو غير مدعوم' });
+        }
+      } catch {
+        return res.status(400).json({ error: 'صيغة رابط الملف غير صحيحة' });
+      }
+    }
+  }
+
+  let safeFileBase64: string | undefined = undefined;
+  if (typeof fileBase64 === 'string' && fileBase64.trim()) {
+    const trimmedB64 = fileBase64.trim();
+    if (
+      /^data:(application\/pdf|image\/(png|jpeg|jpg|webp|gif)|text\/plain);base64,/i.test(trimmedB64) ||
+      !/^data:/i.test(trimmedB64)
+    ) {
+      safeFileBase64 = trimmedB64;
+    } else {
+      return res.status(400).json({ error: 'نوع الملف المرفوع غير مدعوم للبث المباشر' });
+    }
+  }
 
   masterBroadcast.pushedFile = {
-    fileName,
-    fileUrl,
-    fileBase64,
-    fileType: fileType || 'application/octet-stream',
+    fileName: fileName.slice(0, 180),
+    fileUrl: safeFileUrl,
+    fileBase64: safeFileBase64,
+    fileType: typeof fileType === 'string' ? fileType.slice(0, 100) : 'application/octet-stream',
     openImmediately: openImmediately !== false
   };
   masterBroadcast.updatedAt = new Date().toISOString();
+  setLabPushedFile({
+    id: 'file-' + Date.now(),
+    ...masterBroadcast.pushedFile,
+    courseName: typeof req.body?.courseName === 'string' ? req.body.courseName.slice(0, 100) : undefined,
+    timestamp: Date.now()
+  });
 
   const devices = db.getData().devices.filter(d => !targetDeviceIds || targetDeviceIds.includes(d.deviceId) || targetDeviceIds.includes(d.id));
   devices.forEach(d => {
@@ -11541,16 +12133,32 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Req
     });
   });
 
-  res.json({ success: true, deliveredToCount: devices.length });
+  res.json({ success: true, deliveredToCount: devices.length, file: getLabCurrentPushedFile() });
 });
 
 // Remote Launch URL on Lab PCs
 apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { url, targetDeviceIds } = req.body;
-  if (!url) return res.status(400).json({ error: 'الرابط مطلوب' });
+  const { url, targetDeviceIds } = req.body || {};
+  if (!url || typeof url !== 'string') return res.status(400).json({ error: 'الرابط مطلوب' });
 
-  masterBroadcast.activeUrl = url;
+  let safeUrl = '';
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return res.status(400).json({ error: 'يُسمح بروابط http أو https فقط' });
+    }
+    safeUrl = parsed.toString();
+  } catch {
+    return res.status(400).json({ error: 'الرابط المدخل غير صحيح' });
+  }
+
+  masterBroadcast.activeUrl = safeUrl;
   masterBroadcast.updatedAt = new Date().toISOString();
+  setLabActiveUrl({
+    url: safeUrl,
+    title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : undefined,
+    timestamp: Date.now()
+  });
 
   const devices = db.getData().devices.filter(d => !targetDeviceIds || targetDeviceIds.includes(d.deviceId) || targetDeviceIds.includes(d.id));
   devices.forEach(d => {
@@ -11560,7 +12168,7 @@ apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), (req: Requ
       commandType: 'message',
       payload: JSON.stringify({
         action: 'open_url',
-        url
+        url: safeUrl
       }),
       status: 'pending',
       issuedByUserId: 'trainer',
@@ -11572,7 +12180,7 @@ apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), (req: Requ
 });
 
 // Get Trainee Screenshots Archive (Disabled to save resources)
-apiRouter.get('/devices/screenshots/archive', (req: Request, res: Response) => {
+apiRouter.get('/devices/screenshots/archive', requireRole(LAB_OPERATIONAL_ROLES), (_req: Request, res: Response) => {
   res.json([]);
 });
 
@@ -13001,7 +13609,10 @@ interface LabQuickQuestion {
   id: string;
   type: 'choices' | 'true_false';
   questionText?: string;
+  questionImage?: string;
   correctAnswer?: string;
+  correctAnswers?: string[];
+  defaultPoints?: number;
   revealed: boolean;
   closed: boolean;
   options?: { key: string; label: string; color: string }[];
@@ -13070,12 +13681,13 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
     updatedAt: new Date().toISOString()
   };
 
-  const isTeacher = isStaffUser(req);
+  const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
   let quickQuestion: any = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
     quickQuestion = {
       ...activeLabQuickQuestion,
       correctAnswer: undefined,
+      correctAnswers: undefined,
       answers: Object.fromEntries(
         Object.entries(activeLabQuickQuestion.answers).map(([k, v]) => [
           k,
@@ -13086,15 +13698,35 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
   }
 
   const externalActivity = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  // Automatically expire active ceremony after 8 minutes
+  if (masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) > 480000) {
+    masterBroadcast.activeCeremony = null;
+  }
+  const activeCeremony = masterBroadcast.activeCeremony || null;
+
   res.json({
     success: true,
     sessionExpired,
     labStatus,
     quickQuestion,
     externalActivity,
+    activeCeremony,
+    pushedFile: getLabCurrentPushedFile(),
+    activeUrl: getLabCurrentActiveUrl(),
+    screenState: getLabScreenState(),
     timestamp: Date.now()
   });
 });
+
+// Register zero-quota in-memory provider so new WebSocket connections get instant snapshot
+registerLabStateProvider(() => ({
+  quickQuestion: activeLabQuickQuestion,
+  externalActivity: activeLabExternalActivity || masterBroadcast.activeExternalSession || null,
+  activeCeremony: masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) <= 480000
+    ? masterBroadcast.activeCeremony
+    : null,
+  labStatus: activeLabStatus['global'] || { isOpen: true }
+}));
 
 // GET /lab/status
 apiRouter.get('/lab/status', (req: Request, res: Response) => {
@@ -13132,21 +13764,21 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), (req: Request,
     db.saveLocalOnly();
   } catch (e) {}
 
+  broadcastLabEvent('lab:status', statusObj);
   res.json({ success: true, ...statusObj });
 });
 
 // Student Kiosk & Trainer get current quick question & active external challenge
-// SECURITY FIX: NEVER trust spoofable ?isTeacher=true query param; verify signed staff session token!
 apiRouter.get('/lab/quick-question', (req: AuthenticatedRequest, res: Response) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
   const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
 
-  let dataToSend = activeLabQuickQuestion;
+  let dataToSend: any = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
-    // Hide secret correct answer from students until teacher explicitly reveals it on projector
     dataToSend = {
       ...activeLabQuickQuestion,
       correctAnswer: undefined,
+      correctAnswers: undefined,
       answers: Object.fromEntries(
         Object.entries(activeLabQuickQuestion.answers).map(([k, v]) => [
           k,
@@ -13163,58 +13795,216 @@ apiRouter.get('/lab/quick-question', (req: AuthenticatedRequest, res: Response) 
   });
 });
 
+// AI Snip-to-MCQ: converts a cropped image from PDF or live PowerPoint/Screen share into an interactive question
+apiRouter.post('/ai/snip-question', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const rawImage = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+    if (!rawImage) {
+      return res.status(400).json({ success: false, error: 'صورة السؤال مطلوبة' });
+    }
+    const match = rawImage.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+    const mimeType = match ? (match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase()) : 'image/png';
+    const base64Data = match ? match[2] : rawImage;
+
+    if (base64Data.length > 6 * 1024 * 1024) {
+      return res.status(400).json({ success: false, error: 'حجم الصورة الملتقطة كبير جداً' });
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(200).json({
+        success: true,
+        fallback: true,
+        questionText: 'سؤال من شاشة العرض',
+        type: 'choices',
+        options: [
+          { key: 'A', label: 'أ', color: 'bg-rose-600' },
+          { key: 'B', label: 'ب', color: 'bg-blue-600' },
+          { key: 'C', label: 'ج', color: 'bg-amber-500' },
+          { key: 'D', label: 'د', color: 'bg-emerald-600' }
+        ],
+        suggestedCorrectKeys: []
+      });
+    }
+
+    const { GoogleGenAI } = await import('@google/genai');
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+
+    const schema = {
+      type: 'object',
+      properties: {
+        questionText: { type: 'string' },
+        type: { type: 'string', enum: ['choices', 'true_false'] },
+        options: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              key: { type: 'string' },
+              label: { type: 'string' }
+            },
+            required: ['key', 'label']
+          }
+        },
+        suggestedCorrectKeys: {
+          type: 'array',
+          items: { type: 'string' }
+        }
+      },
+      required: ['questionText', 'type', 'options']
+    };
+
+    const prompt = `اقرأ السؤال الظاهر في هذه الصورة بدقة (عربي أو إنجليزي) واستخرجه بصيغة JSON:
+- questionText: رأس السؤال كاملاً كما هو واضح.
+- type: "true_false" إذا كان صح/خطأ، وإلا "choices".
+- options: قائمة الاختيارات (إذا كانت الاختيارات واضحة استخدم نصها الحقيقي مع مفاتيح A, B, C, D بالترتيب، وإذا كان صح/خطأ استخدم A="صح" و B="خطأ"، وإذا لم توجد اختيارات واضحة ضع 4 اختيارات قياسية A,B,C,D).
+- suggestedCorrectKeys: إن كنت متأكداً من الإجابة الصحيحة ضع مفتاحها (أو أكثر إن كانت متعددة)، وإلا مصفوفة فارغة [].`;
+
+    const interaction: any = await ai.interactions.create({
+      model: 'gemini-4-hydrogen',
+      input: [
+        { type: 'image', mime_type: mimeType, data: base64Data },
+        { type: 'text', text: prompt }
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema
+      },
+      store: false
+    });
+
+    const rawText = interaction?.output_text || '';
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+    }
+
+    const colorPalette = ['bg-rose-600', 'bg-blue-600', 'bg-amber-500', 'bg-emerald-600', 'bg-purple-600', 'bg-cyan-600'];
+    const rawOpts = Array.isArray(parsed.options) && parsed.options.length >= 2
+      ? parsed.options
+      : [
+          { key: 'A', label: 'أ' },
+          { key: 'B', label: 'ب' },
+          { key: 'C', label: 'ج' },
+          { key: 'D', label: 'د' }
+        ];
+
+    const normalizedOpts = rawOpts.slice(0, 6).map((o: any, idx: number) => ({
+      key: String(o.key || String.fromCharCode(65 + idx)).trim().toUpperCase(),
+      label: String(o.label || String.fromCharCode(65 + idx)).trim(),
+      color: colorPalette[idx % colorPalette.length]
+    }));
+
+    res.json({
+      success: true,
+      questionText: String(parsed.questionText || '').trim(),
+      type: parsed.type === 'true_false' ? 'true_false' : 'choices',
+      options: normalizedOpts,
+      suggestedCorrectKeys: Array.isArray(parsed.suggestedCorrectKeys)
+        ? parsed.suggestedCorrectKeys.map((k: any) => String(k).trim().toUpperCase())
+        : []
+    });
+  } catch (err: any) {
+    console.warn('[AI Snip Question] Warning:', err?.message || err);
+    res.json({
+      success: true,
+      fallback: true,
+      questionText: 'سؤال من شاشة العرض',
+      type: 'choices',
+      options: [
+        { key: 'A', label: 'أ', color: 'bg-rose-600' },
+        { key: 'B', label: 'ب', color: 'bg-blue-600' },
+        { key: 'C', label: 'ج', color: 'bg-amber-500' },
+        { key: 'D', label: 'د', color: 'bg-emerald-600' }
+      ],
+      suggestedCorrectKeys: []
+    });
+  }
+});
+
 // Trainer broadcasts quick question to local lab screens (Protected: Staff & Trainers)
 apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { type, questionText, correctAnswer, options } = req.body;
+  const { type, questionText, questionImage, correctAnswer, correctAnswers, defaultPoints, options } = req.body || {};
+  const safeImg =
+    typeof questionImage === 'string' && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(questionImage.trim())
+      ? questionImage.trim().slice(0, 400000)
+      : undefined;
+
+  const normalizedCorrects = Array.isArray(correctAnswers)
+    ? correctAnswers.map((k: any) => String(k).trim()).filter(Boolean)
+    : correctAnswer
+    ? [String(correctAnswer).trim()]
+    : [];
+
   activeLabQuickQuestion = {
     id: 'q-' + Date.now(),
-    type: type || 'choices',
-    questionText: questionText || '',
-    correctAnswer: correctAnswer || '',
+    type: type === 'true_false' ? 'true_false' : 'choices',
+    questionText: typeof questionText === 'string' ? questionText.slice(0, 1200) : '',
+    questionImage: safeImg,
+    correctAnswer: normalizedCorrects[0] || '',
+    correctAnswers: normalizedCorrects,
+    defaultPoints: Math.max(0, Math.min(200, Number(defaultPoints ?? 10) || 10)),
     revealed: false,
     closed: false,
-    options: options || [],
+    options: Array.isArray(options) ? options : [],
     answers: {},
     createdAt: Date.now()
   };
+  broadcastLabQuestion(activeLabQuickQuestion);
   res.json({ success: true, question: activeLabQuickQuestion });
 });
 
 // Trainer closes voting on active question (Protected: Staff & Trainers)
-apiRouter.post('/lab/quick-question/close', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/lab/quick-question/close', requireRole(LAB_OPERATIONAL_ROLES), (_req: Request, res: Response) => {
   if (activeLabQuickQuestion) {
     activeLabQuickQuestion.closed = true;
+    broadcastLabQuestion(activeLabQuickQuestion);
   }
   res.json({ success: true, question: activeLabQuickQuestion });
 });
 
-// Trainer reveals correct answer & optionally awards stars to correct students (Protected: Staff & Trainers)
+// Trainer reveals correct answer(s) (supports multi-correct!) & auto-awards stars (Protected: Staff & Trainers)
 apiRouter.post('/lab/quick-question/reveal', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: 'لا يوجد سؤال نشط لكشف إجابته' });
   }
 
-  const { correctAnswer, pointsToAward } = req.body;
-  if (correctAnswer) {
-    activeLabQuickQuestion.correctAnswer = String(correctAnswer).trim();
+  const { correctAnswer, correctAnswers, pointsToAward } = req.body || {};
+  let finalCorrectList: string[] = [];
+  if (Array.isArray(correctAnswers) && correctAnswers.length > 0) {
+    finalCorrectList = correctAnswers.map((k: any) => String(k).trim()).filter(Boolean);
+  } else if (correctAnswer) {
+    finalCorrectList = [String(correctAnswer).trim()];
+  } else if (Array.isArray(activeLabQuickQuestion.correctAnswers) && activeLabQuickQuestion.correctAnswers.length > 0) {
+    finalCorrectList = activeLabQuickQuestion.correctAnswers;
+  } else if (activeLabQuickQuestion.correctAnswer) {
+    finalCorrectList = [activeLabQuickQuestion.correctAnswer];
   }
 
+  activeLabQuickQuestion.correctAnswers = finalCorrectList;
+  activeLabQuickQuestion.correctAnswer = finalCorrectList[0] || '';
   activeLabQuickQuestion.revealed = true;
   activeLabQuickQuestion.closed = true;
 
-  const targetAnswer = String(activeLabQuickQuestion.correctAnswer || '').trim().toLowerCase();
+  const targetSet = new Set(finalCorrectList.map(k => k.trim().toLowerCase()));
   const correctStudentIds: string[] = [];
 
   // Update correctness on all answers
   Object.values(activeLabQuickQuestion.answers).forEach(ans => {
-    ans.isCorrect = targetAnswer ? String(ans.answer).trim().toLowerCase() === targetAnswer : true;
+    ans.isCorrect = targetSet.size > 0 ? targetSet.has(String(ans.answer).trim().toLowerCase()) : true;
     if (ans.isCorrect && ans.studentCode) {
       correctStudentIds.push(ans.studentCode);
     }
   });
 
-  // Auto-award stars if requested
-  const pts = Number(pointsToAward || 0);
+  // Auto-award stars (default to question's defaultPoints or 10 if trainer omits pointsToAward)
+  const pts = Number(pointsToAward !== undefined ? pointsToAward : (activeLabQuickQuestion.defaultPoints ?? 10));
   if (pts > 0 && correctStudentIds.length > 0) {
     try {
       for (const stId of correctStudentIds) {
@@ -13223,28 +14013,37 @@ apiRouter.post('/lab/quick-question/reveal', requireRole(LAB_OPERATIONAL_ROLES),
           addedByUserName: 'المحاضر بالمعمل'
         });
       }
+      broadcastLabEvent('lab:points_awarded', {
+        studentCodes: correctStudentIds,
+        points: pts,
+        reason: 'إجابة صحيحة'
+      }, 'student');
     } catch (e) {
       console.warn('Auto award points error:', e);
     }
   }
 
+  broadcastLabQuestion(activeLabQuickQuestion);
+
   res.json({
     success: true,
     question: activeLabQuickQuestion,
     correctCount: correctStudentIds.length,
-    awardedPoints: pts
+    awardedPoints: pts,
+    awardedTo: correctStudentIds
   });
 });
 
 // Trainer clears active question (Protected: Staff & Trainers)
-apiRouter.post('/lab/quick-question/clear', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/lab/quick-question/clear', requireRole(LAB_OPERATIONAL_ROLES), (_req: Request, res: Response) => {
   activeLabQuickQuestion = null;
+  broadcastLabQuestion(null);
   res.json({ success: true });
 });
 
-// Student submits answer to quick challenge (In-Memory only - 0 DB writes)
+// Student submits answer to quick challenge (In-Memory + Instant WS push to trainer - 0 DB writes)
 apiRouter.post('/lab/quick-question/answer', (req: Request, res: Response) => {
-  const { studentCode, studentId, studentName, answer } = req.body;
+  const { studentCode, studentId, studentName, answer } = req.body || {};
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: 'لا يوجد سؤال نشط حالياً' });
   }
@@ -13253,18 +14052,31 @@ apiRouter.post('/lab/quick-question/answer', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'تم إغلاق استقبال الإجابات لهذا السؤال' });
   }
 
-  const isCorrect = activeLabQuickQuestion.revealed && activeLabQuickQuestion.correctAnswer 
-    ? String(answer).trim().toLowerCase() === String(activeLabQuickQuestion.correctAnswer).trim().toLowerCase()
+  const targetSet = new Set(
+    (activeLabQuickQuestion.correctAnswers?.length
+      ? activeLabQuickQuestion.correctAnswers
+      : activeLabQuickQuestion.correctAnswer
+      ? [activeLabQuickQuestion.correctAnswer]
+      : []
+    ).map(k => String(k).trim().toLowerCase())
+  );
+
+  const isCorrect = activeLabQuickQuestion.revealed && targetSet.size > 0
+    ? targetSet.has(String(answer).trim().toLowerCase())
     : undefined;
 
   const key = String(studentCode || studentId || studentName || Date.now()).trim();
-  activeLabQuickQuestion.answers[key] = {
+  const ansObj = {
     studentCode: key,
     studentName: studentName || 'متدرب المعمل',
     answer: String(answer).trim(),
     isCorrect,
     timestamp: new Date().toISOString()
   };
+  activeLabQuickQuestion.answers[key] = ansObj;
+
+  // Stream live answer directly to trainer screens (0ms, zero DB)
+  broadcastLabEvent('lab:question_answer', { questionId: activeLabQuickQuestion.id, answer: ansObj }, 'trainer');
 
   res.json({ success: true, isCorrect, revealed: activeLabQuickQuestion.revealed });
 });
@@ -13281,6 +14093,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   if (clear || (!url && !gamePin && !examId)) {
     activeLabExternalActivity = null;
     masterBroadcast.activeExternalSession = null;
+    broadcastLabEvent('lab:external_activity', null);
     console.log('[LIVE_BROADCAST] Cleared active external session.');
     return res.json({ success: true, activity: null });
   }
@@ -13646,13 +14459,35 @@ apiRouter.get(['/notifications', '/notifications/'], requireAuth, async (req: Au
       data.notifications = [];
     }
 
+    const forceFresh = req.query.fresh === '1' || req.query.refresh === '1';
+    const notifsDelta = await readNotificationsDeltaFromFirestore(forceFresh).catch(() => null);
+    if (notifsDelta) {
+      const readIds = new Set(notifsDelta.readIds || []);
+      const delIds = new Set(notifsDelta.deletedIds || []);
+      const cutoff = notifsDelta.readAllBefore ? new Date(notifsDelta.readAllBefore).getTime() : 0;
+      const nMap = new Map<string, any>();
+      for (const n of data.notifications) {
+        if (n && n.id && !delIds.has(n.id)) nMap.set(n.id, n);
+      }
+      for (const dn of (notifsDelta.items || [])) {
+        if (dn && dn.id && !delIds.has(dn.id)) nMap.set(dn.id, dn);
+      }
+      data.notifications = Array.from(nMap.values())
+        .map((n: any) => ({
+          ...n,
+          read: Boolean(n.read || readIds.has(n.id) || (cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff))
+        }))
+        .sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+        .slice(0, 80);
+    }
+
     // Initialize welcome notification if empty
     if (data.notifications.length === 0) {
       data.notifications.push({
         id: 'notif-welcome',
         type: 'system',
-        title: 'مرحباً بك في نظام سنتر النجاح V7',
-        message: 'النظام يعمل بكفاءة عالية مع حفظ البيانات وتأمين الاتصال بقواعد البيانات السحابية والمحلية.',
+        title: 'مرحباً بك في النجاح للتدريب والاستشارات',
+        message: 'النظام متصل الآن بالمزامنة الفورية للسحابة.',
         createdAt: new Date().toISOString(),
         read: false
       });
@@ -13722,22 +14557,24 @@ apiRouter.get(['/notifications', '/notifications/'], requireAuth, async (req: Au
   }
 });
 
-apiRouter.post(['/notifications/read-all', '/notifications/read-all/'], requireAuth, (req: Request, res: Response) => {
+apiRouter.post(['/notifications/read-all', '/notifications/read-all/'], requireAuth, async (req: Request, res: Response) => {
   try {
     const data = db.getData();
+    const readAllBefore = new Date().toISOString();
     if (Array.isArray(data.notifications)) {
       data.notifications.forEach((n: any) => {
         n.read = true;
       });
       db.saveImmediate();
     }
+    await syncNotificationDeltaToFirestore({ readAllBefore }).catch(() => false);
     res.json({ success: true, message: 'تم تحديد جميع الإشعارات كمقروءة' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل تحديث الإشعارات: ' + err.message });
   }
 });
 
-apiRouter.post(['/notifications', '/notifications/'], requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post(['/notifications', '/notifications/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { type, title, message, linkView, branchId } = req.body;
     if (!title || !message) {
@@ -13760,13 +14597,15 @@ apiRouter.post(['/notifications', '/notifications/'], requireRole(LAB_OPERATIONA
       data.notifications = data.notifications.slice(0, 100);
     }
     db.saveImmediate();
+    await syncNotificationDeltaToFirestore({ notification: newNotif }).catch(() => false);
+    broadcastLabEvent('notif:updated', { notification: newNotif });
     res.json({ success: true, notification: newNotif });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل إضافة الإشعار: ' + err.message });
   }
 });
 
-apiRouter.put('/notifications/:id/read', requireAuth, (req: Request, res: Response) => {
+apiRouter.put('/notifications/:id/read', requireAuth, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -13774,15 +14613,17 @@ apiRouter.put('/notifications/:id/read', requireAuth, (req: Request, res: Respon
     if (notif) {
       notif.read = true;
       db.saveImmediate();
+      await syncNotificationDeltaToFirestore({ readId: id }).catch(() => false);
       return res.json({ success: true, notification: notif });
     }
-    res.status(404).json({ error: 'الإشعار غير موجود' });
+    await syncNotificationDeltaToFirestore({ readId: id }).catch(() => false);
+    res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل تحديث الإشعار: ' + err.message });
   }
 });
 
-apiRouter.delete('/notifications/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.delete('/notifications/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const data = db.getData();
@@ -13790,6 +14631,7 @@ apiRouter.delete('/notifications/:id', requireRole(LAB_OPERATIONAL_ROLES), (req:
       data.notifications = data.notifications.filter((n: any) => n.id !== id);
       db.saveImmediate();
     }
+    await syncNotificationDeltaToFirestore({ deletedId: id }).catch(() => false);
     res.json({ success: true, message: 'تم حذف الإشعار بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل حذف الإشعار: ' + err.message });

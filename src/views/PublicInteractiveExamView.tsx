@@ -25,6 +25,10 @@ import confetti from 'canvas-confetti';
 import { api } from '../services/api';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
 import { evaluateAnswerByKeywords } from '../utils/examAnswerEvaluator';
+import {
+  PrintableInteractiveExamPaper,
+  buildStandard15MarkPaper
+} from '../components/exams/PrintableInteractiveExamPaper';
 
 // Seeded PRNG + Fisher-Yates Shuffle for Per-Student Anti-Cheat Ordering
 function hashSeedString(str: string): number {
@@ -129,6 +133,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [startTime, setStartTime] = useState<number>(0);
   const [confirmUnansweredOpen, setConfirmUnansweredOpen] = useState<boolean>(false);
   const [shuffleActiveBadge, setShuffleActiveBadge] = useState<boolean>(false);
+  // Display mode: 'paper' = full official printable sheet, 'step' = one question at a time
+  const [examViewMode, setExamViewMode] = useState<'paper' | 'step'>('paper');
+  const [showGradedPaperModal, setShowGradedPaperModal] = useState<boolean>(true);
 
   // Result state
   const [submissionResult, setSubmissionResult] = useState<any>(null);
@@ -145,6 +152,36 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
   // Default rich public exams curriculum
   const availablePublicExams = [
+    {
+      id: 'g4_official_paper_15m',
+      title: 'Grade 4 ICT (2026/2027) — Official 15-Mark Exam Paper (Units 1 & 2)',
+      courseName: 'ICT Grade 4 — Languages (12 Official Lessons)',
+      gradeKey: 'رابع',
+      language: 'en' as const,
+      durationMinutes: 15,
+      totalMarks: 15,
+      passingMarks: 8,
+      icon: '📄',
+      badge: 'ورقة 15 درجة رسمية',
+      strict15: true,
+      paperStyle: 'nagah_official' as const,
+      description: 'ورقة امتحان كاملة بنفس قالب النجاح الرسمي: 4 اختر + 4 صح/خطأ + 4 أكمل ببنك كلمات + 3 أجب = 15 درجة، قابلة للحل والتصحيح الفوري والطباعة PDF.'
+    },
+    {
+      id: 'prep1_official_paper_15m',
+      title: '1st Prep ICT (2026/2027) — Official 15-Mark Model Exam (Lessons 1–10)',
+      courseName: 'ICT Prep 1 — Languages (Term 1 Final Review)',
+      gradeKey: 'أولى إعدادي',
+      language: 'en' as const,
+      durationMinutes: 20,
+      totalMarks: 15,
+      passingMarks: 8,
+      icon: '📋',
+      badge: 'ورقة 15 درجة • إعدادي',
+      strict15: true,
+      paperStyle: 'review_violet' as const,
+      description: 'نموذج مراجعة ليلة الامتحان للصف الأول الإعدادي (10 دروس رسمية) بنفس القالب البنفسجي للمذكرة، مع تصحيح آلي وطباعة فارغة أو مصححة.'
+    },
     {
       id: 'sec2_quick_review_2026',
       title: '2nd Sec Baccalaureate Languages — 10-Min Quick Review (Part 1)',
@@ -216,26 +253,42 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const lessonParam = search?.get('lessonId') || undefined;
     const unitParam = search?.get('unit') ? Number(search.get('unit')) : undefined;
-    const loadedQuestions = getCurriculumExamQuestions(exam.gradeKey, exam.language || 'ar', exam.id, {
+    const rawPool = getCurriculumExamQuestions(exam.gradeKey, exam.language || 'ar', exam.id, {
       lessonId: lessonParam,
-      unitNumber: unitParam
+      unitNumber: unitParam,
+      questionCount: (exam as any).strict15 ? 40 : undefined
     });
-    const computedMarks = loadedQuestions.reduce((acc, q) => acc + (Number(q.marks) || 5), 0) || exam.totalMarks;
+    let loadedQuestions = rawPool;
+    let computedMarks = rawPool.reduce((acc, q) => acc + (Number(q.marks) || 5), 0) || exam.totalMarks;
+    if ((exam as any).strict15) {
+      const sheet = buildStandard15MarkPaper(rawPool, { strict15: true, unitFilter: unitParam });
+      loadedQuestions = [
+        ...sheet.choose,
+        ...sheet.trueFalse,
+        ...sheet.complete,
+        ...sheet.answer
+      ].map(q => ({ ...q, marks: 1 })) as any[];
+      computedMarks = loadedQuestions.length || 15;
+    }
     setExamId(exam.id);
     setExamData({
       id: exam.id,
       title: exam.title,
       courseName: exam.courseName,
+      gradeLabel: exam.gradeKey === 'رابع' ? '4' : exam.gradeKey === 'أولى إعدادي' ? 'Prep 1' : exam.gradeKey,
       durationMinutes: exam.durationMinutes,
       totalMarks: computedMarks,
-      passingMarks: Math.round(computedMarks * 0.6),
+      passingMarks: Math.round(computedMarks * 0.55),
       language: exam.language,
+      strict15: Boolean((exam as any).strict15),
+      paperStyle: (exam as any).paperStyle || 'nagah_official',
       instructions:
         exam.language === 'en'
           ? 'Answer all 4 question types (Choose, True/False, Complete, Answer). Short essays are graded by Answer Keys regardless of grammar phrasing.'
           : 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
     });
     setQuestions(loadedQuestions);
+    setExamViewMode((exam as any).strict15 ? 'paper' : 'paper');
     setTimeLeftSeconds(exam.durationMinutes * 60);
     setPhase('welcome');
   };
@@ -978,6 +1031,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {/* View Mode Switcher: Full Printable Paper vs Step-by-step */}
+              <button
+                type="button"
+                onClick={() => setExamViewMode(prev => (prev === 'paper' ? 'step' : 'paper'))}
+                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer nagah-no-print ${
+                  examViewMode === 'paper'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : isDarkMode
+                    ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                    : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
+                }`}
+                title="التبديل بين عرض ورقة الامتحان الكاملة أو سؤال بسؤال"
+              >
+                {examViewMode === 'paper' ? 'سؤال بسؤال' : 'ورقة كاملة'}
+              </button>
+
               {/* Countdown Clock */}
               <div className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono font-bold text-xs ${
                 timeLeftSeconds < 300
@@ -1025,6 +1094,52 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         </header>
 
         {/* Question Area */}
+        {examViewMode === 'paper' ? (
+          <main className="flex-1 max-w-5xl w-full mx-auto p-3 sm:p-5 pb-16">
+            {confirmUnansweredOpen && (
+              <div className="mb-4 p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
+                <div className="text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>لديك أسئلة لم تجب عليها بعد ({questions.length - answeredCount} سؤال). هل تريد تسليم الورقة الآن؟</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUnansweredOpen(false)}
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    مراجعة الورقة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitExam(true)}
+                    className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    تأكيد التسليم والتصحيح
+                  </button>
+                </div>
+              </div>
+            )}
+            <PrintableInteractiveExamPaper
+              title={examData?.title || 'Nagah Official Exam Paper'}
+              subtitle={examData?.courseName || '2026 / 2027 Languages'}
+              gradeLabel={examData?.gradeLabel || examData?.grade || '4'}
+              gradeKey={examData?.gradeKey || examData?.courseCode || examData?.courseName || examData?.gradeLabel || examData?.grade || '4'}
+              defaultLanguage="en"
+              durationMinutes={examData?.durationMinutes || 15}
+              questions={questions}
+              studentName={matchedStudent?.fullName || studentNameInput}
+              onStudentNameChange={setStudentNameInput}
+              studentAnswers={studentAnswers}
+              onAnswerChange={(qId, val) => setStudentAnswers(prev => ({ ...prev, [qId]: val }))}
+              onSubmitPaper={() => handleSubmitExam(false)}
+              isSubmitted={false}
+              isPreviewMode={isPreviewMode}
+              strict15Marks={Boolean(examData?.strict15)}
+              defaultStyle={examData?.paperStyle || 'nagah_official'}
+            />
+          </main>
+        ) : (
         <main className="flex-1 max-w-3xl w-full mx-auto p-3 sm:p-6 pb-28 sm:pb-12 flex flex-col justify-between space-y-4 sm:space-y-6">
           <div className="space-y-4 sm:space-y-6">
             {/* Inline Incomplete Submission Confirmation */}
@@ -1252,6 +1367,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
           </div>
         </main>
+        )}
       </div>
     );
   }
@@ -1399,6 +1515,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
             <button
               type="button"
+              onClick={() => setShowGradedPaperModal(prev => !prev)}
+              className="py-2.5 px-5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{showGradedPaperModal ? 'إخفاء ورقة الإجابة المصححة' : 'عرض وطباعة الورقة المصححة'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleClose}
               className={`py-2.5 px-6 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                 isDarkMode
@@ -1409,6 +1534,36 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               <span>إغلاق</span>
             </button>
           </div>
+
+          {/* Full Graded Printable Exam Paper with Stamp */}
+          {showGradedPaperModal && questions.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+              <PrintableInteractiveExamPaper
+                title={examData?.title || 'Exam Result Paper'}
+                subtitle={examData?.courseName || '2026 / 2027 Languages'}
+                gradeLabel={examData?.gradeLabel || examData?.grade || '4'}
+                gradeKey={examData?.gradeKey || examData?.courseCode || examData?.courseName || examData?.gradeLabel || examData?.grade || '4'}
+                defaultLanguage="en"
+                durationMinutes={examData?.durationMinutes || 15}
+                questions={questions}
+                studentName={submissionResult.traineeName || matchedStudent?.fullName || studentNameInput}
+                studentAnswers={studentAnswers}
+                onAnswerChange={() => {}}
+                onRetake={isPreviewMode ? handleRetakeExam : undefined}
+                isSubmitted={true}
+                isPreviewMode={isPreviewMode}
+                readOnly={true}
+                strict15Marks={Boolean(examData?.strict15)}
+                defaultStyle={examData?.paperStyle || 'nagah_official'}
+                scoreOverride={{
+                  score: submissionResult.score,
+                  totalMarks: submissionResult.totalMarks,
+                  percentage: submissionResult.percentage,
+                  rating: submissionResult.rating
+                }}
+              />
+            </div>
+          )}
 
           {/* Question Review Section */}
           {submissionResult.answerReview && submissionResult.answerReview.length > 0 && (

@@ -21,6 +21,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 // Immediate Loading Critical Views
 import { LoginView } from './views/LoginView';
 import { DashboardView } from './views/DashboardView';
+import { PublicExcellenceWall } from './components/PublicExcellenceWall';
 
 // Resilient Lazy Import Helper with Auto-Retry and Failover for Dynamic Chunk Hash Changes
 const lazyWithRetry = <T extends React.ComponentType<any>>(
@@ -111,7 +112,7 @@ const AccessDeniedView: React.FC<{ tabId: string; onGoHome: () => void }> = ({ t
 
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading } = useAuth();
-  const { isAiModalOpen, setIsAiModalOpen, aiModalTab, settings } = useCenter();
+  const { isAiModalOpen, setIsAiModalOpen, aiModalTab, settings, showToast } = useCenter();
   const { themeConfig } = useTheme();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
@@ -346,6 +347,21 @@ const AppContent: React.FC = () => {
     switch (activeTab) {
       case 'dashboard':
         return guard('dashboard', <DashboardView onNavigate={setActiveTab} />);
+      case 'nagah_book':
+        return (
+          <PublicExcellenceWall
+            mode="admin"
+            centerName={settings?.centerName}
+            centerLogo={settings?.logoUrl}
+            currentUser={{
+              role: 'admin',
+              name: settings?.centerName || 'النجاح للتدريب والاستشارات',
+              photo: settings?.logoUrl
+            }}
+            onShowToast={showToast}
+            onBackHome={() => setActiveTab('dashboard')}
+          />
+        );
       case 'trainers':
         return guard('trainers', <TrainersView />);
       case 'trainees':

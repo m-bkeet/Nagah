@@ -98,7 +98,9 @@ import {
   CertificateThemeId
 } from '../utils/certificatePrintHelper';
 import { RevisionBookletStudioModal } from '../components/curriculum/RevisionBookletStudioModal';
+import { GoogleDriveBookImporterModal } from '../components/curriculum/GoogleDriveBookImporterModal';
 import { mapQuestionsToFourSections, printStandardizedPaperExam, resolvePaperExamGradeLabel } from '../utils/examPrintHelper';
+import { PrintableInteractiveExamPaper } from '../components/exams/PrintableInteractiveExamPaper';
 
 export const ExamsView: React.FC = () => {
   const { 
@@ -171,6 +173,7 @@ export const ExamsView: React.FC = () => {
   const [isAddExamModalOpen, setIsAddExamModalOpen] = useState(false);
   const [isAddQuestionModalOpen, setIsAddQuestionModalOpen] = useState(false);
   const [isAiGeneratorModalOpen, setIsAiGeneratorModalOpen] = useState(false);
+  const [isBookReaderOpen, setIsBookReaderOpen] = useState(false);
   const [isAiScannerModalOpen, setIsAiScannerModalOpen] = useState(false);
   const [isAiExamUploadOpen, setIsAiExamUploadOpen] = useState(false);
   const [isGroupManualGradeOpen, setIsGroupManualGradeOpen] = useState(false);
@@ -198,6 +201,15 @@ export const ExamsView: React.FC = () => {
   const [selectedResultToEdit, setSelectedResultToEdit] = useState<ExamResult | null>(null);
   const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
   const [isBookletStudioOpen, setIsBookletStudioOpen] = useState(false);
+  const [paperModalOpen, setPaperModalOpen] = useState(false);
+  const [paperModalTitle, setPaperModalTitle] = useState('Grade 4 ICT (2026/2027) — Official 15-Mark Exam Paper');
+  const [paperModalGrade, setPaperModalGrade] = useState('رابع');
+  const [paperModalUnit, setPaperModalUnit] = useState<'all' | 1 | 2>('all');
+  const [paperModalDuration, setPaperModalDuration] = useState(15);
+  const [paperModalQuestions, setPaperModalQuestions] = useState<any[]>([]);
+  const [paperModalAnswers, setPaperModalAnswers] = useState<Record<string, string>>({});
+  const [paperModalStudentName, setPaperModalStudentName] = useState('');
+  const [paperModalSubmitted, setPaperModalSubmitted] = useState(false);
 
   // AI Question Generator Form
   const [aiGenCourseId, setAiGenCourseId] = useState('');
@@ -1003,6 +1015,15 @@ export const ExamsView: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setIsBookReaderOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700/60 rounded-xl text-sm font-bold transition-all cursor-pointer"
+            title="اقرأ كتاب PDF كبير (حتى 65MB+) من جهازك أو Google Drive دون حفظه بقاعدة البيانات"
+          >
+            <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>قارئ كتاب PDF كبير (بدون تخزين)</span>
+          </button>
+
+          <button
             onClick={() => setIsGroupManualGradeOpen(true)}
             className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-sm font-bold shadow-md shadow-emerald-500/25 transition-all cursor-pointer"
           >
@@ -1038,6 +1059,25 @@ export const ExamsView: React.FC = () => {
           >
             <BookOpen className="w-4 h-4" />
             <span>مذكرات المراجعة (A4)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const pool = getCurriculumExamQuestions('رابع', 'en', 'g4-studio-15', { questionCount: 50 });
+              setPaperModalGrade('4');
+              setPaperModalUnit('all');
+              setPaperModalTitle('Grade 4 ICT (2026/2027) — Official 15-Mark Exam Paper');
+              setPaperModalDuration(15);
+              setPaperModalQuestions(pool);
+              setPaperModalAnswers({});
+              setPaperModalSubmitted(false);
+              setPaperModalOpen(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow-sm transition-all cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>ورقة امتحان 15 درجة</span>
           </button>
         </div>
       </div>
@@ -1466,6 +1506,35 @@ export const ExamsView: React.FC = () => {
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>طباعة ورقي (4 أقسام)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const fetched = await api.getExamQuestions(exam.id).catch(() => []);
+                          const list =
+                            Array.isArray(fetched) && fetched.length > 0
+                              ? fetched
+                              : getCurriculumExamQuestions(resolvedGrade || resolvedCourseName, 'en', exam.id, { questionCount: 40 });
+                          const gradeLabel = resolvePaperExamGradeLabel(resolvedGrade || resolvedCourseName);
+                          setPaperModalTitle(exam.title);
+                          setPaperModalGrade(gradeLabel);
+                          setPaperModalUnit('all');
+                          setPaperModalDuration(exam.durationMinutes || 15);
+                          setPaperModalQuestions(list);
+                          setPaperModalAnswers({});
+                          setPaperModalSubmitted(false);
+                          setPaperModalOpen(true);
+                        } catch {
+                          showToast('تعذر فتح الورقة التفاعلية حالياً', 'error');
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                      title="فتح الورقة التفاعلية الكاملة (15 درجة) للحل أو الطباعة"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>ورقة تفاعلية (15 درجة)</span>
                     </button>
                   </div>
 
@@ -3858,6 +3927,142 @@ export const ExamsView: React.FC = () => {
           logoUrl={getEffectiveCenterLogo(settings)}
         />
       )}
+
+      {/* Interactive Printable 15-Mark Exam Paper Studio Modal */}
+      {paperModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-start justify-center p-2 sm:p-5 overflow-y-auto" dir="rtl">
+          <div className="w-full max-w-5xl bg-slate-50 dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden my-4">
+            {/* Modal Header */}
+            <div className="nagah-no-print flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Printer className="w-4 h-4 text-emerald-600" />
+                  <span>استوديو ورقة الامتحان الرسمية (15 سؤال / 15 درجة)</span>
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                  مطابق لقالب النجاح الرسمي — 4 Choose · 4 True/False · 4 Complete (Word Bank) · 3 Answer
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaperModalOpen(false)}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Quick Grade + Unit Generator Bar */}
+            <div className="nagah-no-print px-4 sm:px-6 py-3 bg-slate-100/80 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">توليد سريع 2026/2027:</span>
+              {[
+                { key: 'رابع', label: 'الصف 4 (12 درس)', title: 'Grade 4 ICT (2026/2027) — Official 15-Mark Exam Paper', grade: '4', swatch: '#0284c7', swatch2: '#f5bd00' },
+                { key: 'خامس', label: 'الصف 5', title: 'Grade 5 ICT (2026/2027) — Official 15-Mark Exam Paper', grade: '5', swatch: '#059669', swatch2: '#0d9488' },
+                { key: 'سادس', label: 'الصف 6', title: 'Grade 6 ICT (2026/2027) — Official 15-Mark Exam Paper', grade: '6', swatch: '#4f46e5', swatch2: '#7c3aed' },
+                { key: 'أولى إعدادي', label: 'أولى إعدادي (10 دروس)', title: 'Prep 1 ICT (2026/2027) — Model Exam (15 Marks)', grade: 'Prep 1', swatch: '#5b2ca0', swatch2: '#e62e6b' },
+                { key: 'ثاني إعدادي', label: 'تانية إعدادي', title: 'Prep 2 ICT (2026/2027) — Official 15-Mark Exam Paper', grade: 'Prep 2', swatch: '#b45309', swatch2: '#0f766e' },
+                { key: 'ثالث إعدادي', label: 'تالتة إعدادي (AI/Python)', title: 'Prep 3 ICT/AI (2026/2027) — 15-Mark Exam', grade: 'Prep 3', swatch: '#0e7490', swatch2: '#0f172a' },
+                { key: 'أولى ثانوي', label: 'أولى ثانوي', title: 'Sec 1 Programming & AI (2026/2027) — 15-Mark Exam', grade: 'Sec 1', swatch: '#1e3a8a', swatch2: '#db2777' },
+                { key: 'بكالوريا', label: '2 ثانوي بكالوريا', title: 'Sec 2 Baccalaureate — 15-Mark Official Review Paper', grade: 'Sec 2', swatch: '#0f2b5b', swatch2: '#d4af37' }
+              ].map(preset => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => {
+                    const pool = getCurriculumExamQuestions(preset.key, 'en', `studio-${preset.key}`, {
+                      unitNumber: paperModalUnit === 'all' ? undefined : paperModalUnit,
+                      questionCount: 50
+                    });
+                    setPaperModalGrade(preset.grade);
+                    setPaperModalTitle(preset.title);
+                    setPaperModalQuestions(pool);
+                    setPaperModalAnswers({});
+                    setPaperModalSubmitted(false);
+                  }}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    paperModalGrade === preset.grade
+                      ? 'text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50'
+                  }`}
+                  style={
+                    paperModalGrade === preset.grade
+                      ? { backgroundColor: preset.swatch, borderColor: preset.swatch }
+                      : undefined
+                  }
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/80"
+                    style={{ backgroundColor: preset.swatch }}
+                  />
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0 -ml-2 ring-1 ring-white/80"
+                    style={{ backgroundColor: preset.swatch2 }}
+                  />
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+              <select
+                value={paperModalUnit}
+                onChange={e => {
+                  const val = e.target.value === 'all' ? 'all' : (Number(e.target.value) as 1 | 2);
+                  setPaperModalUnit(val);
+                  const lookupGrade = paperModalGrade === '4' ? 'رابع' : paperModalGrade === '5' ? 'خامس' : paperModalGrade === '6' ? 'سادس' : paperModalGrade === 'Prep 1' ? 'أولى إعدادي' : paperModalGrade === 'Prep 2' ? 'ثاني إعدادي' : paperModalGrade === 'Prep 3' ? 'ثالث إعدادي' : paperModalGrade === 'Sec 1' ? 'أولى ثانوي' : 'بكالوريا';
+                  const pool = getCurriculumExamQuestions(lookupGrade, 'en', `studio-${lookupGrade}`, {
+                    unitNumber: val === 'all' ? undefined : val,
+                    questionCount: 50
+                  });
+                  setPaperModalQuestions(pool);
+                  setPaperModalAnswers({});
+                  setPaperModalSubmitted(false);
+                }}
+                className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100"
+              >
+                <option value="all">الوحدة 1 + 2 معاً</option>
+                <option value="1">الوحدة 1 فقط</option>
+                <option value="2">الوحدة 2 فقط</option>
+              </select>
+            </div>
+
+            {/* Paper Body */}
+            <div className="p-3 sm:p-6">
+              <PrintableInteractiveExamPaper
+                title={paperModalTitle}
+                subtitle="Official 2026 / 2027 Languages Curriculum"
+                gradeLabel={paperModalGrade}
+                gradeKey={paperModalGrade}
+                defaultLanguage="en"
+                durationMinutes={paperModalDuration}
+                questions={paperModalQuestions}
+                studentName={paperModalStudentName}
+                onStudentNameChange={setPaperModalStudentName}
+                studentAnswers={paperModalAnswers}
+                onAnswerChange={(qId, val) => setPaperModalAnswers(prev => ({ ...prev, [qId]: val }))}
+                onSubmitPaper={() => setPaperModalSubmitted(true)}
+                onRetake={() => {
+                  setPaperModalAnswers({});
+                  setPaperModalSubmitted(false);
+                }}
+                isSubmitted={paperModalSubmitted}
+                isPreviewMode={true}
+                strict15Marks={true}
+                centerName={settings?.centerName}
+                logoUrl={getEffectiveCenterLogo(settings)}
+                defaultStyle={paperModalGrade === 'Prep 1' ? 'review_violet' : 'nagah_official'}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      <GoogleDriveBookImporterModal
+        isOpen={isBookReaderOpen}
+        onClose={() => setIsBookReaderOpen(false)}
+        mode="exam"
+        onExtractedForExam={({ fileName, extracted }) => {
+          setAiGenTopic(`${fileName} (ص${extracted.startPage}–${extracted.endPage}): ${extracted.combinedText.slice(0, 1500)}`);
+          setIsAiGeneratorModalOpen(true);
+          showToast(`تمت قراءة الصفحات (${extracted.startPage}–${extracted.endPage}) من "${fileName}" دون تخزين الملف! اضغط توليد الأسئلة الآن.`, 'success');
+        }}
+      />
     </div>
   );
 };

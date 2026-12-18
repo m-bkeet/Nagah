@@ -34,13 +34,13 @@ const BOOKLET_PACKS: Array<{
   {
     id: 'grade4_u1',
     titleAr: 'مذكرة الصف الرابع — الوحدة الأولى (لغات)',
-    subtitleEn: 'Grade 4 ICT · Unit 1 (Albert Lin, Hardware, OS, Assistive Tech & Troubleshooting)',
+    subtitleEn: 'Grade 4 ICT · Unit 1 (Exploration Tools, Hardware, OS, Assistive Tech & Troubleshooting)',
     pagesLabel: '4 صفحات A4'
   },
   {
     id: 'grade4_u2',
     titleAr: 'مذكرة الصف الرابع — الوحدة الثانية (لغات)',
-    subtitleEn: 'Grade 4 ICT · Unit 2 (Anika Ullah, EKB, Search Operators, Safety & Passwords)',
+    subtitleEn: 'Grade 4 ICT · Unit 2 (Internet Risks, Ethics, Search Operations, Digital Safety & Passwords)',
     pagesLabel: '4 صفحات A4'
   },
   {

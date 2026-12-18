@@ -170,7 +170,7 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
     grade: 'الصف السادس الابتدائي (لغات)',
     subjectName: 'ICT Grade 6 — Languages (Units 1 & 2 · 2026/2027)',
     language: 'en',
-    topics: ['Kartik Sawhney', 'Modem, Switch & Router', 'AI, VR & AR', 'Operating Systems & Linux', 'HTML Tags', 'Cybersecurity & Cloud Storage'],
+    topics: ['Computer Networks (Modem, Switch & Router)', 'Future Tech (AI, VR & AR)', 'Assistive Tech', 'Operating Systems & Linux', 'HTML Web Design', 'Cybersecurity & Cloud Storage'],
     questions: GRADE6_ICT_BANK.map(q => ({
       id: q.id,
       questionType: q.questionType,
@@ -195,7 +195,7 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
     grade: 'الصف الخامس الابتدائي (لغات)',
     subjectName: 'ICT Grade 5 — Languages (Units 1 & 2 · 2026/2027)',
     language: 'en',
-    topics: ['Fred Hiebert', 'HDMI & Storage Units (Bit–TB)', 'LAN, Intranet & IoT', 'Troubleshooting & Excel SUM', 'MFA, Smishing & Copyright'],
+    topics: ['Computer Accessories & Storage Units (Bit–TB)', 'LAN, Internet, Intranet & IoT', 'Smart Communication', 'Troubleshooting & File Management', 'Passwords, MFA & Copyright'],
     questions: GRADE5_ICT_BANK.map(q => ({
       id: q.id,
       questionType: q.questionType,
@@ -349,8 +349,8 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
     subjectName: 'ICT Grade 4 — Languages (Term 1 · Units 1 & 2)',
     language: 'en',
     topics: [
-      'Unit 1: Albert Lin, Tech Evolution, Computer Hardware & CPU, OS & Assistive Tech, Data & Bar Graphs, Troubleshooting',
-      'Unit 2: Anika Ullah & Credible Sources (EKB), Online Safety, Ethics & Tagging, Smart Search Operators, Cyberbullying & Passwords'
+      'Unit 1: Scientific Exploration Tools (GPS/GPR/Magnetometer), Computer Devices & Components, OS, Assistive Tech, Troubleshooting, Data & Bar Graphs',
+      'Unit 2: Protection from Internet Risks, Ethical Use of ICT, Internet Search Operations, Entities Solving Internet Problems, Digital Safety & Applied Project'
     ],
     questions: GRADE4_ICT_TERM1_BANK.map(q => ({
       id: q.id,

@@ -70,30 +70,26 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 1: The Role of ICT in Our Lives',
             term: 1,
             lessons: [
-              { id: 'g4_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: المستكشف النشط (ألبرت لين)', titleEn: 'Lesson 1: Explorer in Action (Albert Lin)' },
-              { id: 'g4_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: التكنولوجيا وتطورها التاريخي', titleEn: 'Lesson 2: Technology & Historical Evolution' },
-              { id: 'g4_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: مكونات جهاز الكمبيوتر', titleEn: 'Lesson 3: Computer Components' },
-              { id: 'g4_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: البرمجيات وأنظمة التشغيل', titleEn: 'Lesson 4: Software & Operating Systems' },
-              { id: 'g4_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: جمع البيانات وتحليلها والتعبير عنها برسم بياني', titleEn: 'Lesson 5: Collecting, Analyzing Data & Graphs' },
-              { id: 'g4_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: مشكلات شائعة لتكنولوجيا المعلومات والحلول', titleEn: 'Lesson 6: Common ICT Problems & Solutions' },
-              { id: 'g4_t1_u1_l7', lessonNumber: 7, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 7: تكنولوجيا المعلومات والاتصالات وخطة جمع البيانات', titleEn: 'Lesson 7: ICT Data Collection Plans' },
-              { id: 'g4_t1_u1_l8', lessonNumber: 8, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 8: إعداد التقارير لنتائج الأبحاث', titleEn: 'Lesson 8: Reporting Research Findings' }
+              { id: 'g4_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: أدوات الاستكشافات العلمية (GPS / GPR / Magnetometer)', titleEn: 'Lesson 1: Scientific Exploration Tools' },
+              { id: 'g4_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: أجهزة الحاسب ومكوناتها (وحدات الإدخال والإخراج والمعالج)', titleEn: 'Lesson 2: Computer Devices & Components' },
+              { id: 'g4_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: أنظمة التشغيل والبرمجيات', titleEn: 'Lesson 3: Operating Systems & Software' },
+              { id: 'g4_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: التكنولوجيا المساعدة ودعم ذوي الهمم', titleEn: 'Lesson 4: Assistive Technology' },
+              { id: 'g4_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: المشكلات التكنولوجية الشائعة وحلولها', titleEn: 'Lesson 5: Common ICT Problems & Solutions' },
+              { id: 'g4_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: مصادر جمع البيانات وتحليلها والرسوم البيانية', titleEn: 'Lesson 6: Data Collection Sources, Analysis & Graphs' }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: احتياطات السلامة الرقمية وحماية البيانات',
-            unitTitleEn: 'Unit 2: Digital Safety & Security',
+            unitTitleAr: 'الوحدة الثانية: احتياطات الأمن والسلامة الرقمية',
+            unitTitleEn: 'Unit 2: Digital Safety & Security Precautions',
             term: 1,
             lessons: [
-              { id: 'g4_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: المستكشف النشط (أنيكا إيه)', titleEn: 'Lesson 1: Explorer in Action (Anika Ih)' },
-              { id: 'g4_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: المخاطر المرتبطة بشبكة الإنترنت ووسائل الأمان', titleEn: 'Lesson 2: Internet Risks & Safe Communication' },
-              { id: 'g4_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: استخدام أدوات تكنولوجيا المعلومات بطريقة صحيحة وأخلاقية', titleEn: 'Lesson 3: Using ICT Tools Ethically' },
-              { id: 'g4_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: كيفية البحث على شبكة الإنترنت وتدقيق المعلومات', titleEn: 'Lesson 4: Effective Internet Search' },
-              { id: 'g4_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: كيفية التأكد من صدق وصحة المعلومات', titleEn: 'Lesson 5: Verifying Online Information' },
-              { id: 'g4_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: أصحاب الحسابات على الإنترنت وتجنب الاحتيال', titleEn: 'Lesson 6: Online Identity & Phishing' },
-              { id: 'g4_t1_u2_l7', lessonNumber: 7, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 7: خطة شخصية للأمان الرقمي', titleEn: 'Lesson 7: Personal Digital Security Plan' },
-              { id: 'g4_t1_u2_l8', lessonNumber: 8, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 8: تطبيق عملي: مشروع العرض التقديمي النهائي', titleEn: 'Lesson 8: Final Presentation Project' }
+              { id: 'g4_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: الحماية من مخاطر شبكة الإنترنت', titleEn: 'Lesson 1: Protection from Internet Risks' },
+              { id: 'g4_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: الاستخدام الصحيح والأخلاقي لتكنولوجيا المعلومات', titleEn: 'Lesson 2: Proper & Ethical Use of ICT' },
+              { id: 'g4_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: عمليات البحث على شبكة الإنترنت', titleEn: 'Lesson 3: Internet Search Operations' },
+              { id: 'g4_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: الجهات المسئولة عن حل مشكلات الإنترنت', titleEn: 'Lesson 4: Entities Responsible for Solving Internet Problems' },
+              { id: 'g4_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: الأمان الرقمي وكلمات المرور القوية', titleEn: 'Lesson 5: Digital Safety & Strong Passwords' },
+              { id: 'g4_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: مشروع تطبيقي', titleEn: 'Lesson 6: Applied Project' }
             ]
           }
         ]
@@ -106,7 +102,7 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 3: Digital Citizenship & Online Communication',
             term: 2,
             lessons: [
-              { id: 'g4_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: المستكشف النشط (وليام تاينر)', titleEn: 'Lesson 1: Explorer in Action (William Tyner)' },
+              { id: 'g4_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: المواطنة الرقمية والأثر المجتمعي للتكنولوجيا', titleEn: 'Lesson 1: Digital Citizenship & Tech Impact' },
               { id: 'g4_t2_u3_l2', lessonNumber: 2, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 2: المواطنة الرقمية وحقوق وواجبات المواطن الرقمي', titleEn: 'Lesson 2: Digital Citizenship Rights & Duties' },
               { id: 'g4_t2_u3_l3', lessonNumber: 3, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 3: الآثار الإيجابية لتكنولوجيا المعلومات في حياتنا', titleEn: 'Lesson 3: Positive Impacts of ICT' },
               { id: 'g4_t2_u3_l4', lessonNumber: 4, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 4: أدوات التواصل المتزامن وغير المتزامن', titleEn: 'Lesson 4: Synchronous vs Asynchronous Communication' },
@@ -120,7 +116,7 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 4: Digital Software & Projects',
             term: 2,
             lessons: [
-              { id: 'g4_t2_u4_l1', lessonNumber: 1, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 1: المستكشف النشط (غوتام شاه)', titleEn: 'Lesson 1: Explorer in Action (Gautam Shah)' },
+              { id: 'g4_t2_u4_l1', lessonNumber: 1, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 1: تطبيقات التكنولوجيا في حماية البيئة والحياة البرية', titleEn: 'Lesson 1: Technology in Environmental Conservation' },
               { id: 'g4_t2_u4_l2', lessonNumber: 2, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 2: مهارات حل المشكلات والتفكير الخوارزمي', titleEn: 'Lesson 2: Problem Solving & Algorithmic Thinking' },
               { id: 'g4_t2_u4_l3', lessonNumber: 3, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 3: تقديم وتنسيق المعلومات بطريقة جذابة', titleEn: 'Lesson 3: Presenting Information Graphically' },
               { id: 'g4_t2_u4_l4', lessonNumber: 4, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 4: مقدمة إلى البرمجة والأوامر الرقمية (Scratch / Code.org)', titleEn: 'Lesson 4: Introduction to Coding Blocks' },
@@ -149,34 +145,30 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
         units: [
           {
             unitNumber: 1,
-            unitTitleAr: 'الوحدة الأولى: دور تكنولوجيا المعلومات في حياتنا اليومية',
-            unitTitleEn: 'Unit 1: ICT in Daily Life',
+            unitTitleAr: 'الوحدة الأولى: دور تكنولوجيا المعلومات والاتصالات في حياتنا',
+            unitTitleEn: 'Unit 1: The Role of ICT in Our Lives',
             term: 1,
             lessons: [
-              { id: 'g5_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: المستكشف النشط (فريد هيبرت)', titleEn: 'Lesson 1: Explorer in Action (Fred Hiebert)' },
-              { id: 'g5_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: الأدوات والملحقات الرقمية (الأقراص الصلبة، الفلاشة، كابل الإيثرنت)', titleEn: 'Lesson 2: Digital Devices & Accessories' },
-              { id: 'g5_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: الشبكات ومفاهيم الإنترنت والإنترانت (Internet & Intranet)', titleEn: 'Lesson 3: Computer Networks & Intranet' },
-              { id: 'g5_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: أدوات التواصل الرقمي والعمل الجماعي', titleEn: 'Lesson 4: Digital Collaboration Tools' },
-              { id: 'g5_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: إدارة الملفات والمجلدات وتنظيم البيانات', titleEn: 'Lesson 5: Digital File Management' },
-              { id: 'g5_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: استراتيجيات البحث عن المعلومات وحل المشكلات', titleEn: 'Lesson 6: Information Search Strategies' },
-              { id: 'g5_t1_u1_l7', lessonNumber: 7, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 7: تجميع وتنظيم البيانات باستخدام جداول Excel', titleEn: 'Lesson 7: Data Organization with Excel' },
-              { id: 'g5_t1_u1_l8', lessonNumber: 8, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 8: إعداد ومشاركة التقارير الرقمية', titleEn: 'Lesson 8: Sharing Digital Reports' }
+              { id: 'g5_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: الأجهزة الملحقة بالحاسب الآلي ووحدات التخزين', titleEn: 'Lesson 1: Computer Accessories & Storage Units' },
+              { id: 'g5_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: الشبكات وأنواعها (LAN / Internet / Intranet)', titleEn: 'Lesson 2: Computer Networks & Types' },
+              { id: 'g5_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: أنظمة التواصل الذكية (إنترنت الأشياء والبلوتوث)', titleEn: 'Lesson 3: Smart Communication Systems' },
+              { id: 'g5_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: مشكلات الاتصال بالإنترنت وخطوات حلها', titleEn: 'Lesson 4: Internet Connection Problems & Solutions' },
+              { id: 'g5_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: الملفات الرقمية وكيفية التعامل معها وتنظيمها', titleEn: 'Lesson 5: Digital File Management' },
+              { id: 'g5_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: مشاركة المعلومات (متى وأين وكيف؟)', titleEn: 'Lesson 6: Sharing Information (When, Where & How?)' }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: احتياطات الأمن الرقمي والسلامة السيبرانية',
-            unitTitleEn: 'Unit 2: Digital Security & Cybersecurity',
+            unitTitleAr: 'الوحدة الثانية: احتياطات الأمن والسلامة الرقمية',
+            unitTitleEn: 'Unit 2: Digital Security & Safety Precautions',
             term: 1,
             lessons: [
-              { id: 'g5_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: المستكشف النشط (جينجر روجرز)', titleEn: 'Lesson 1: Explorer in Action (Ginger Rogers)' },
-              { id: 'g5_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: حماية أنفسنا ومعلوماتنا وكلمات المرور القوية', titleEn: 'Lesson 2: Protecting Personal Data & Passwords' },
-              { id: 'g5_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: سرقة الهوية ومحاولات التصيد الاحتيالي (Phishing & Smishing)', titleEn: 'Lesson 3: Identity Theft & Phishing' },
-              { id: 'g5_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: كيفية التعامل مع المواقع والمصادر الإلكترونية المشبوهة', titleEn: 'Lesson 4: Dealing with Scam Websites' },
-              { id: 'g5_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: حقوق الملكية الفكرية وقوانين النشر الرقمي', titleEn: 'Lesson 5: Intellectual Property & Copyright' },
-              { id: 'g5_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: استخدام المصادر الرقمية والتوثيق الأكاديمي', titleEn: 'Lesson 6: Using Digital Sources & Documentation' },
-              { id: 'g5_t1_u2_l7', lessonNumber: 7, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 7: عمليات البحث المتقدمة وتصفية النتائج', titleEn: 'Lesson 7: Advanced Online Search' },
-              { id: 'g5_t1_u2_l8', lessonNumber: 8, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 8: توثيق المعلومات وعرض نتائج البحث', titleEn: 'Lesson 8: Documenting & Presenting Research' }
+              { id: 'g5_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: أساليب حماية البيانات والمعلومات', titleEn: 'Lesson 1: Methods of Protecting Data & Information' },
+              { id: 'g5_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: إدارة كلمات المرور والمصادقة متعددة العوامل', titleEn: 'Lesson 2: Password Management & MFA' },
+              { id: 'g5_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: طرق التعامل مع المواقع الإلكترونية الاحتيالية', titleEn: 'Lesson 3: Dealing with Scam Websites & Phishing' },
+              { id: 'g5_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: حقوق النشر والملكية الفكرية', titleEn: 'Lesson 4: Copyright & Intellectual Property' },
+              { id: 'g5_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: انتقاء المصادر الرقمية الموثوقة', titleEn: 'Lesson 5: Selecting Reliable Digital Sources' },
+              { id: 'g5_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: توثيق المعلومات وعرض نتائج البحث', titleEn: 'Lesson 6: Documenting & Presenting Research' }
             ]
           }
         ]
@@ -189,7 +181,7 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 3: Digital Citizenship & E-Commerce',
             term: 2,
             lessons: [
-              { id: 'g5_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: المستكشف النشط (بيكن هيدجز)', titleEn: 'Lesson 1: Explorer in Action (Beckin Hedges)' },
+              { id: 'g5_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: أدوات البحث والتعلم الرقمي الموثوقة', titleEn: 'Lesson 1: Reliable Digital Learning Tools' },
               { id: 'g5_t2_u3_l2', lessonNumber: 2, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 2: المواطنة الرقمية والمسؤولية الاجتماعية', titleEn: 'Lesson 2: Digital Citizenship & Social Responsibility' },
               { id: 'g5_t2_u3_l3', lessonNumber: 3, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 3: التواصل الفعال عبر الإنترنت وآداب الحوار الرقمي', titleEn: 'Lesson 3: Effective Online Communication' },
               { id: 'g5_t2_u3_l4', lessonNumber: 4, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 4: المواقع التجارية وغير التجارية والمراجعات الرقمية', titleEn: 'Lesson 4: Commercial vs Non-Commercial Sites' },
@@ -203,7 +195,7 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 4: Coding & Algorithmic Projects',
             term: 2,
             lessons: [
-              { id: 'g5_t2_u4_l1', lessonNumber: 1, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 1: المستكشف النشط (د. دييغو بونس)', titleEn: 'Lesson 1: Explorer in Action (Dr. Diego Ponce)' },
+              { id: 'g5_t2_u4_l1', lessonNumber: 1, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 1: حل المشكلات باستخدام التفكير الرقمي', titleEn: 'Lesson 1: Digital Problem Solving' },
               { id: 'g5_t2_u4_l2', lessonNumber: 2, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 2: جمع البيانات وتنسيقها وعرضها برمجياً', titleEn: 'Lesson 2: Data Collection & Algorithmic Formatting' },
               { id: 'g5_t2_u4_l3', lessonNumber: 3, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 3: مقدمة إلى الخوارزميات والمنطق البرمجي', titleEn: 'Lesson 3: Introduction to Algorithms' },
               { id: 'g5_t2_u4_l4', lessonNumber: 4, unitNumber: 4, term: 2, unitTitleAr: 'الوحدة الرابعة', unitTitleEn: 'Unit 4', titleAr: 'الدرس 4: برمجة الألعاب والمشاريع ببرنامج Scratch', titleEn: 'Lesson 4: Game Programming with Scratch' },
@@ -232,34 +224,30 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
         units: [
           {
             unitNumber: 1,
-            unitTitleAr: 'الوحدة الأولى: شبكات الحاسوب وأدوات الذكاء الاصطناعي',
-            unitTitleEn: 'Unit 1: Computer Networks & AI Tools',
+            unitTitleAr: 'الوحدة الأولى: دور التكنولوجيا في حياتنا',
+            unitTitleEn: 'Unit 1: The Role of Technology in Our Lives',
             term: 1,
             lessons: [
-              { id: 'g6_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: المستكشف النشط (كارتيك ساو هني)', titleEn: 'Lesson 1: Explorer in Action (Kartik Sawhney)' },
-              { id: 'g6_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: تصميم وتوصيل شبكات الحاسوب (Modem, Switch, Router, Hub)', titleEn: 'Lesson 2: Computer Network Devices & Setup' },
-              { id: 'g6_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: التكنولوجيا المساعدة والتقنيات الحديثة لدمج ذوي الهمم', titleEn: 'Lesson 3: Assistive Technologies & Innovation' },
-              { id: 'g6_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: تطبيقات الذكاء الاصطناعي (AI) والواقع الافتراضي (VR) والمعزز (AR)', titleEn: 'Lesson 4: AI, Virtual Reality & Augmented Reality' },
-              { id: 'g6_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: مهارات البحث المتقدمة وتدقيق المحتوى الرقمي', titleEn: 'Lesson 5: Advanced Search & Fact-Checking' },
-              { id: 'g6_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: الأجهزة المحمولة وأنظمة التشغيل الذكية (Android, iOS)', titleEn: 'Lesson 6: Mobile Devices & Mobile Operating Systems' },
-              { id: 'g6_t1_u1_l7', lessonNumber: 7, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 7: أنظمة التشغيل للحواسيب (Windows, macOS, Linux)', titleEn: 'Lesson 7: Desktop Operating Systems' },
-              { id: 'g6_t1_u1_l8', lessonNumber: 8, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 8: تصميم وبرمجة صفحات الويب بلغة HTML', titleEn: 'Lesson 8: Designing Webpages with HTML' }
+              { id: 'g6_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: شبكات الكمبيوتر (Modem, Switch, Router)', titleEn: 'Lesson 1: Computer Networks' },
+              { id: 'g6_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: التكنولوجيا المستقبلية (AI, VR, AR)', titleEn: 'Lesson 2: Future Technology' },
+              { id: 'g6_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: التكنولوجيا المتطورة لذوي الاحتياجات الخاصة', titleEn: 'Lesson 3: Advanced Assistive Technology' },
+              { id: 'g6_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: أدوات البحث الرقمي', titleEn: 'Lesson 4: Digital Research Tools' },
+              { id: 'g6_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: كيف تعمل أنظمة تشغيل الأجهزة (Windows, Android, iOS, Linux)', titleEn: 'Lesson 5: How Device Operating Systems Work' },
+              { id: 'g6_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: أنا مصمم مواقع إنترنت! (HTML)', titleEn: 'Lesson 6: I Am a Web Designer! (HTML)' }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: احتياطات الأمان السيبراني والأمن الرقمي',
-            unitTitleEn: 'Unit 2: Cybersecurity & Digital Safety',
+            unitTitleAr: 'الوحدة الثانية: احتياطات الأمن والسلامة الرقمية',
+            unitTitleEn: 'Unit 2: Digital Security & Safety Precautions',
             term: 1,
             lessons: [
-              { id: 'g6_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: المستكشف النشط (ميريديث هويت)', titleEn: 'Lesson 1: Explorer in Action (Meredith Hoyt)' },
-              { id: 'g6_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: التهديدات السيبرانية وأنواع الفيروسات والبرمجيات الخبيثة (Malware)', titleEn: 'Lesson 2: Cyber Threats & Malware Types' },
-              { id: 'g6_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: أمن البيانات وطرق المصادقة متعددة العوامل (MFA / 2FA)', titleEn: 'Lesson 3: Multi-Factor Authentication & Data Protection' },
-              { id: 'g6_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: الأمن السيبراني وحماية الأجهزة الشخصية وشبكات الواي فاي', titleEn: 'Lesson 4: Device & Wi-Fi Cybersecurity' },
-              { id: 'g6_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: حقوق النشر الرقمية ورخص المشاع الإبداعي (Creative Commons)', titleEn: 'Lesson 5: Digital Copyright & Creative Commons' },
-              { id: 'g6_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: أدوات حماية الخصوصية الرقمية وإدارة الهوية', titleEn: 'Lesson 6: Privacy Protection & Digital Identity' },
-              { id: 'g6_t1_u2_l7', lessonNumber: 7, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 7: البحث الأكاديمي الموثوق وقواعد البيانات الرقمية', titleEn: 'Lesson 7: Academic Databases & Trusted Search' },
-              { id: 'g6_t1_u2_l8', lessonNumber: 8, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 8: العرض التقديمي النهائي وإدارة المشاريع الرقمية', titleEn: 'Lesson 8: Final Project Presentation & Management' }
+              { id: 'g6_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: عالم الألعاب الإلكترونية: متعة وأمان', titleEn: 'Lesson 1: Digital Gaming World: Fun & Safety' },
+              { id: 'g6_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: حماية بياناتي الرقمية! (MFA & Encryption)', titleEn: 'Lesson 2: Protecting My Digital Data!' },
+              { id: 'g6_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: كن بطل الأمن السيبراني!', titleEn: 'Lesson 3: Be a Cybersecurity Hero!' },
+              { id: 'g6_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: التداول المالي الإلكتروني', titleEn: 'Lesson 4: Electronic Financial Trading' },
+              { id: 'g6_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: الحوسبة السحابية', titleEn: 'Lesson 5: Cloud Computing' },
+              { id: 'g6_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: تطبيقات التخزين السحابي', titleEn: 'Lesson 6: Cloud Storage Applications' }
             ]
           }
         ]
@@ -272,7 +260,7 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 3: Coding & Generative AI',
             term: 2,
             lessons: [
-              { id: 'g6_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: المستكشف النشط (كيني كوان)', titleEn: 'Lesson 1: Explorer in Action (Kenny Kwan)' },
+              { id: 'g6_t2_u3_l1', lessonNumber: 1, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 1: أساسيات الإبداع الرقمي وبناء المشاريع', titleEn: 'Lesson 1: Digital Creativity & Project Building' },
               { id: 'g6_t2_u3_l2', lessonNumber: 2, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 2: لغات البرمجة وبناء وتنسيق المواقع (HTML & CSS)', titleEn: 'Lesson 2: Web Programming with HTML & CSS' },
               { id: 'g6_t2_u3_l3', lessonNumber: 3, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 3: البرمجة الخوارزمية وحل المشكلات المعقدة', titleEn: 'Lesson 3: Algorithmic Coding & Problem Solving' },
               { id: 'g6_t2_u3_l4', lessonNumber: 4, unitNumber: 3, term: 2, unitTitleAr: 'الوحدة الثالثة', unitTitleEn: 'Unit 3', titleAr: 'الدرس 4: الذكاء الاصطناعي التوليدي وتطبيقاته التعليمية', titleEn: 'Lesson 4: Generative AI in Learning & Ethics' },
@@ -333,10 +321,11 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
             unitTitleEn: 'Unit 2: Cloud Computing, Databases & Digital Projects',
             term: 1,
             lessons: [
-              { id: 'p1_t1_u2_l1', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: الحوسبة السحابية (Cloud Computing) وخدمات التخزين السحابي (Google Drive, OneDrive)', titleEn: 'Lesson 6: Cloud Computing & Cloud Storage' },
-              { id: 'p1_t1_u2_l2', lessonNumber: 7, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 7: الاجتماعات الافتراضية بـ Google Meet وإدارة المشروعات الرقمية', titleEn: 'Lesson 7: Google Meet & Digital Project Management' },
-              { id: 'p1_t1_u2_l3', lessonNumber: 8, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 8: تصميم قواعد البيانات (Database Design: الجداول، النماذج، الاستعلامات، التقارير)', titleEn: 'Lesson 8: Database Design (Tables, Forms, Queries & Reports)' },
-              { id: 'p1_t1_u2_l4', lessonNumber: 9, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 9: المشروع الرقمي للفصل الدراسي الأول وتطبيقه العملي', titleEn: 'Lesson 9: Term 1 Capstone Digital Project' }
+              { id: 'p1_t1_u2_l1', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: الحوسبة السحابية (Cloud Computing) وخدمات التخزين السحابي', titleEn: 'Lesson 6: Cloud Computing & Cloud Storage' },
+              { id: 'p1_t1_u2_l2', lessonNumber: 7, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 7: Google Meet وإدارة المشروعات الرقمية', titleEn: 'Lesson 7: Google Meet and Manage Your Project' },
+              { id: 'p1_t1_u2_l3', lessonNumber: 8, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 8: تصميم قواعد البيانات (Database Design — Access)', titleEn: 'Lesson 8: Database Design' },
+              { id: 'p1_t1_u2_l4', lessonNumber: 9, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 9: النماذج والاستعلامات (Forms and Queries)', titleEn: 'Lesson 9: Forms and Queries' },
+              { id: 'p1_t1_u2_l5', lessonNumber: 10, unitNumber: 2, term: 1, unitTitleAr: 'المحور الثاني', unitTitleEn: 'Unit 2', titleAr: 'الدرس 10: مشروعك الرقمي (Google Docs, Sheets, Slides)', titleEn: 'Lesson 10: Your Digital Project' }
             ]
           }
         ]
@@ -389,30 +378,25 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
         units: [
           {
             unitNumber: 1,
-            unitTitleAr: 'الوحدة الأولى: أساسيات مواقع الويب وتصميم الصفحات الثابتة (HTML5)',
-            unitTitleEn: 'Unit 1: Web Fundamentals & Static Pages (HTML5)',
+            unitTitleAr: 'الوحدة الأولى: الذكاء الاصطناعي وحماية بياناتنا الرقمية',
+            unitTitleEn: 'Unit 1: Artificial Intelligence & Protecting Our Digital Data',
             term: 1,
             lessons: [
-              { id: 'p2_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: مفاهيم مواقع الويب والصفحة الرئيسية والصفحات الثابتة والتفاعلية', titleEn: 'Lesson 1: Web Concepts & Static vs Dynamic Pages' },
-              { id: 'p2_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: مراحل تصميم وإنشاء موقع الويب (التخطيط، التصميم، الإعداد، التنفيذ)', titleEn: 'Lesson 2: Web Development Life Cycle' },
-              { id: 'p2_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: الهيكل الأساسي لصفحة الويب بلغة HTML والوسوم الرئيسية', titleEn: 'Lesson 3: HTML Structure & Core Tags' },
-              { id: 'p2_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: تنسيق النصوص والفقرات والعناوين والخطوط في HTML', titleEn: 'Lesson 4: Text Formatting & Typography' },
-              { id: 'p2_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: إدراج الصور والوسائط والصوت والفيديو وخلفيات الصفحات', titleEn: 'Lesson 5: Media, Images, Audio & Video Embedding' },
-              { id: 'p2_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: إنشاء الارتباطات التشعبية والقوائم والجداول (Links & Tables)', titleEn: 'Lesson 6: Hyperlinks, Lists & Tables in HTML' }
+              { id: 'p2_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: الأنظمة الذكية وتأثيرها على التغيرات المناخية', titleEn: 'Lesson 1: Smart Systems & Climate Change Impact' },
+              { id: 'p2_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: التهديدات السيبرانية المتقدمة وطرق مواجهتها', titleEn: 'Lesson 2: Advanced Cyber Threats' },
+              { id: 'p2_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: البيانات الضخمة (Big Data) وخصائصها ومصادرها', titleEn: 'Lesson 3: Big Data' },
+              { id: 'p2_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: البيانات الضخمة وعلاقتها بالذكاء الاصطناعي', titleEn: 'Lesson 4: Big Data & Artificial Intelligence' }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: لغة تنسيق صفحات الويب (CSS) وتصميم الواجهات المتجاوبة',
-            unitTitleEn: 'Unit 2: Styling Webpages with CSS',
+            unitTitleAr: 'الوحدة الثانية: تصميم وإنشاء مواقع الويب',
+            unitTitleEn: 'Unit 2: Designing & Creating Websites',
             term: 1,
             lessons: [
-              { id: 'p2_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: مقدمة إلى لغة CSS وقواعد كتابة الأنماط والمحددات (Selectors)', titleEn: 'Lesson 1: CSS Syntax & Selectors' },
-              { id: 'p2_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: الألوان والخلفيات والحدود والتأثيرات البصرية', titleEn: 'Lesson 2: Colors, Backgrounds & Borders' },
-              { id: 'p2_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: نموذج الصندوق (CSS Box Model: Margin, Padding, Border)', titleEn: 'Lesson 3: The CSS Box Model' },
-              { id: 'p2_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: تنسيق أشرطة التنقل وقوائم الروابط والأزرار التفاعلية', titleEn: 'Lesson 4: Navigation Bars & Button Styling' },
-              { id: 'p2_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: التصميم المتجاوب للهواتف والشاشات الذكية (Responsive Web Design)', titleEn: 'Lesson 5: Responsive Web Design Basics' },
-              { id: 'p2_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: مشروع بناء موقع متكامل للمدرسة أو المركز التدريبي', titleEn: 'Lesson 6: Complete School/Center Website Project' }
+              { id: 'p2_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: مبادئ تصميم واجهات احترافية شيقة للمواقع الإلكترونية (UI/UX)', titleEn: 'Lesson 1: Professional Website UI/UX Design Principles' },
+              { id: 'p2_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: تنسيق صفحات الويب (HTML & CSS)', titleEn: 'Lesson 2: Styling Webpages (HTML & CSS)' },
+              { id: 'p2_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: مشروعي الرقمي لمدرستي', titleEn: 'Lesson 3: My Digital Project for My School' }
             ]
           }
         ]
@@ -526,30 +510,30 @@ export const MOE_CURRICULA: Record<string, GradeCurriculum> = {
         units: [
           {
             unitNumber: 1,
-            unitTitleAr: 'الوحدة الأولى: البنية التحتية للحوسبة السحابية وهندسة الشبكات والذكاء الاصطناعي',
-            unitTitleEn: 'Unit 1: Cloud Infrastructure, Advanced Networking & AI',
+            unitTitleAr: 'الوحدة الأولى: المعلومات والقوانين وأمن المعلومات (البرمجة والذكاء الاصطناعي 2026/2027)',
+            unitTitleEn: 'Unit 1: Information, Laws & Information Security',
             term: 1,
             lessons: [
-              { id: 's1_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: الحوسبة السحابية ونماذج الخدمة السحابية (IaaS, PaaS, SaaS)', titleEn: 'Lesson 1: Cloud Computing Service Models (IaaS, PaaS, SaaS)' },
-              { id: 's1_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: أمن المعلومات السحابية والتشفير المتقدم (Cloud Security & Cryptography)', titleEn: 'Lesson 2: Cloud Security & Encryption' },
-              { id: 's1_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: شبكات الحاسوب المتقدمة وبروتوكولات الإنترنت (TCP/IP, DNS, IPv6)', titleEn: 'Lesson 3: Advanced Protocols & Network Routing' },
-              { id: 's1_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: أساسيات الذكاء الاصطناعي التوليدي والتعلم الآلي (Machine Learning Concepts)', titleEn: 'Lesson 4: Generative AI & Machine Learning' },
-              { id: 's1_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: النماذج اللغوية الكبيرة واستخداماتها وصياغة الأوامر (LLMs & Prompt Engineering)', titleEn: 'Lesson 5: LLMs & Prompt Engineering' },
-              { id: 's1_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: أخلاقيات الذكاء الاصطناعي والمسؤولية القانونية الرقمية', titleEn: 'Lesson 6: AI Ethics & Legal Frameworks' }
+              { id: 's1_t1_u1_l1', lessonNumber: 1, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 1: ما هي المعلومات؟ (البيانات، المعلومات، المعرفة وأخلاقيات المعلومات)', titleEn: 'Lesson 1: What is Information & Ethics' },
+              { id: 's1_t1_u1_l2', lessonNumber: 2, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 2: القوانين والحقوق في مجتمع المعلومات والملكية الفكرية', titleEn: 'Lesson 2: Laws & Rights in Information Society' },
+              { id: 's1_t1_u1_l3', lessonNumber: 3, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 3: أمن المعلومات (التهديدات والتدابير المضادة والأمن السيبراني)', titleEn: 'Lesson 3: Information Security & Threats' },
+              { id: 's1_t1_u1_l4', lessonNumber: 4, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 4: النظام الثنائي والسادس عشر وتصميم وتمثيل المعلومات الرقمية', titleEn: 'Lesson 4: Binary, Hexadecimal & Data Representation' },
+              { id: 's1_t1_u1_l5', lessonNumber: 5, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 5: أساسيات الذكاء الاصطناعي التوليدي والنماذج اللغوية الكبيرة (LLMs)', titleEn: 'Lesson 5: Generative AI & LLMs' },
+              { id: 's1_t1_u1_l6', lessonNumber: 6, unitNumber: 1, term: 1, unitTitleAr: 'الوحدة الأولى', unitTitleEn: 'Unit 1', titleAr: 'الدرس 6: شبكات الكمبيوتر وبروتوكولات الإنترنت والحوسبة السحابية', titleEn: 'Lesson 6: Computer Networks & Cloud Computing' }
             ]
           },
           {
             unitNumber: 2,
-            unitTitleAr: 'الوحدة الثانية: حل المشكلات البرمجية بلغة بايثون (Python Programming Fundamentals)',
-            unitTitleEn: 'Unit 2: Python Programming Fundamentals',
+            unitTitleAr: 'الوحدة الثانية: التفكير الحسابي والبرمجة العملية (QUREO / Python)',
+            unitTitleEn: 'Unit 2: Computational Thinking & Programming Fundamentals',
             term: 1,
             lessons: [
-              { id: 's1_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: بيئة لغة Python وأنواع البيانات الأساسية والمدخلات والمخرجات (Input / Output)', titleEn: 'Lesson 1: Python Basics & Input/Output Operations' },
-              { id: 's1_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: الهياكل الشرطية والمنطقية والتحكم في سير البرنامج (if, elif, else)', titleEn: 'Lesson 2: Conditional Logic & Branching in Python' },
-              { id: 's1_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: حلقات التكرار والقوائم والمصفوفات (Loops, Lists & Tuples)', titleEn: 'Lesson 3: Python Loops, Lists & Tuples' },
-              { id: 's1_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: القواميس والمجموعات والتعامل مع النصوص (Dictionaries & Strings)', titleEn: 'Lesson 4: Dictionaries & String Manipulation' },
-              { id: 's1_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: الدوال المخصصة والمكتبات البرمجية الأساسية (Functions & Modules)', titleEn: 'Lesson 5: Functions & Modular Python' },
-              { id: 's1_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: مشروع برمجي: بناء روبوت محادثة ذكي مبسط (Simple Chatbot in Python)', titleEn: 'Lesson 6: Python Chatbot Capstone Project' }
+              { id: 's1_t1_u2_l1', lessonNumber: 1, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 1: الخوارزميات والمدخلات والمخرجات والمتغيرات', titleEn: 'Lesson 1: Algorithms, Variables & I/O' },
+              { id: 's1_t1_u2_l2', lessonNumber: 2, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 2: الهياكل الشرطية والمنطقية (if, elif, else)', titleEn: 'Lesson 2: Conditional Logic & Branching' },
+              { id: 's1_t1_u2_l3', lessonNumber: 3, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 3: حلقات التكرار والقوائم والمصفوفات', titleEn: 'Lesson 3: Loops, Lists & Arrays' },
+              { id: 's1_t1_u2_l4', lessonNumber: 4, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 4: القواميس والتعامل مع النصوص', titleEn: 'Lesson 4: Dictionaries & String Manipulation' },
+              { id: 's1_t1_u2_l5', lessonNumber: 5, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 5: الدوال المخصصة والمكتبات البرمجية', titleEn: 'Lesson 5: Functions & Modules' },
+              { id: 's1_t1_u2_l6', lessonNumber: 6, unitNumber: 2, term: 1, unitTitleAr: 'الوحدة الثانية', unitTitleEn: 'Unit 2', titleAr: 'الدرس 6: مشروع برمجي وتطبيق ويب مصغر', titleEn: 'Lesson 6: Applied Coding Mini-Project' }
             ]
           }
         ]
@@ -1153,13 +1137,13 @@ export const OFFICIAL_ICT_CURRICULUM_2026_2027: Record<string, OfficialCurriculu
       unitTitleAr: 'المحور الأول: دور تكنولوجيا المعلومات في حياتنا',
       unitTitleEn: 'Theme 1: The Role of ICT in Our Lives',
       lessonNumber: 1,
-      titleAr: 'الدرس 1: المستكشف النشط (عالم الآثار ألبرت لين)',
-      titleEn: 'Lesson 1: Explorer in Action (Archaeologist Albert Lin)',
+      titleAr: 'الدرس 1: أدوات الاستكشافات العلمية (GPS / GPR / Magnetometer)',
+      titleEn: 'Lesson 1: Scientific Exploration Tools',
       concepts: [
         { id: 'g4_l1_c1', nameAr: 'الرادار المخترق للأرض (GPR - Ground Penetrating Radar)', nameEn: 'Ground Penetrating Radar (GPR)', category: 'hardware' },
         { id: 'g4_l1_c2', nameAr: 'مقياس المغناطيسية (Magnetometer) للكشف عن المعادن', nameEn: 'Magnetometer (Detecting Metals)', category: 'hardware' },
         { id: 'g4_l1_c3', nameAr: 'نظام تحديد المواقع العالمي (GPS) واستخدام الأقمار الصناعية', nameEn: 'Global Positioning System (GPS)', category: 'hardware' },
-        { id: 'g4_l1_c4', nameAr: 'أدوات الاستكشاف فوق الأرض وتحت الأرض بدون حفر', nameEn: 'Non-invasive Archaeological Surveying', category: 'core' }
+        { id: 'g4_l1_c4', nameAr: 'أدوات الاستكشاف فوق الأرض وتحت الأرض بدون حفر', nameEn: 'Non-invasive Scientific Surveying', category: 'core' }
       ],
       defaultHomework: [
         'كتابة جدول في الكشكول يوضح وظيفة كل من: (GPS, Magnetometer, GPR) مع رسم توضيحي بسيط.',
@@ -1261,7 +1245,7 @@ export const OFFICIAL_ICT_CURRICULUM_2026_2027: Record<string, OfficialCurriculu
         { id: 'g4_l5_c1', nameAr: 'برمجيات تكبير الشاشة (Screen Magnification Software) لضعاف البصر', nameEn: 'Screen Magnification Software', category: 'software' },
         { id: 'g4_l5_c2', nameAr: 'برمجيات التواصل البديل (Alternative Communication Software) لفاقدي النطق', nameEn: 'Alternative Communication Software', category: 'software' },
         { id: 'g4_l5_c3', nameAr: 'سماعات الأذن الرقمية وبرامج معالجة السمع الذكية', nameEn: 'Digital Hearing Aids', category: 'hardware' },
-        { id: 'g4_l5_c4', nameAr: 'الأطراف الاصطناعية الذكية والكراسي المتحركة الكهربائية والمستكشف ألبرت لين', nameEn: 'Smart Prosthetics & Wheelchairs (Albert Lin)', category: 'hardware' }
+        { id: 'g4_l5_c4', nameAr: 'الأطراف الاصطناعية الذكية والكراسي المتحركة الكهربائية وأدوات ذوي الهمم', nameEn: 'Smart Prosthetics & Electric Wheelchairs', category: 'hardware' }
       ],
       defaultHomework: [
         'كتابة 3 أمثلة للتكنولوجيا المساعدة وكيف تفيد الطلاب في حياتهم اليومية بالكشكول.',
@@ -1361,16 +1345,16 @@ export const OFFICIAL_ICT_CURRICULUM_2026_2027: Record<string, OfficialCurriculu
       unitTitleAr: 'المحور الأول: دور تكنولوجيا المعلومات في حياتنا اليومية',
       unitTitleEn: 'Theme 1: ICT in Daily Life',
       lessonNumber: 1,
-      titleAr: 'الدرس 1: المستكشف النشط (عالم الآثار فريد هيبرت)',
-      titleEn: 'Lesson 1: Explorer in Action (Archaeologist Fred Hiebert)',
+      titleAr: 'الدرس 1: أدوات البحث والتوثيق الرقمي وبرامج الأوفيس',
+      titleEn: 'Lesson 1: Digital Research & Office Tools',
       concepts: [
-        { id: 'g5_l1_c1', nameAr: 'استخدام برامج Microsoft Word و Excel و PowerPoint في توثيق الأبحاث والبعثات', nameEn: 'Office Suite in Archaeological Research', category: 'software' },
+        { id: 'g5_l1_c1', nameAr: 'استخدام برامج Microsoft Word و Excel و PowerPoint في توثيق الأبحاث والبعثات', nameEn: 'Office Suite in Research & Documentation', category: 'software' },
         { id: 'g5_l1_c2', nameAr: 'أدوات التواصل الرقمي: البريد الإلكتروني، تطبيق WhatsApp، مكالمات Zoom الافتراضية', nameEn: 'Digital Communication (Zoom, WhatsApp, Email)', category: 'core' },
         { id: 'g5_l1_c3', nameAr: 'الجولات الافتراضية (Virtual Tours) واستكشاف المتاحف عن بُعد', nameEn: 'Virtual Museum Tours', category: 'core' },
         { id: 'g5_l1_c4', nameAr: 'الاستفادة من بنك المعرفة المصري (EKB) في التعليم والتدريب للطلاب', nameEn: 'Egyptian Knowledge Bank (EKB) in Learning', category: 'core' }
       ],
       defaultHomework: [
-        'كتابة 3 أدوات رقمية استخدمها فريد هيبرت في التواصل مع زملائه وتوثيق اكتشافاته بالكشكول.',
+        'كتابة 3 أدوات رقمية تُستخدم في التواصل وتوثيق الأبحاث الرقمية بالكشكول.',
         'تصوير صفحات الكشكول ورفعها عبر البوابة الذكية.'
       ],
       bonusChallenge: '🌟 بونص متميز: زيارة موقع بنك المعرفة المصري وكتابة اسم كتاب أو درس تصفحته هناك.',
@@ -1444,8 +1428,8 @@ export const OFFICIAL_ICT_CURRICULUM_2026_2027: Record<string, OfficialCurriculu
       unitTitleAr: 'الوحدة الأولى: شبكات الحاسوب وأدوات الذكاء الاصطناعي',
       unitTitleEn: 'Unit 1: Computer Networks & AI Tools',
       lessonNumber: 1,
-      titleAr: 'الدرس 1: المستكشف النشط (المطور كارتيك ساوهني)',
-      titleEn: 'Lesson 1: Explorer in Action (Developer Kartik Sawhney)',
+      titleAr: 'الدرس 1: التكنولوجيا المساعدة والمنصات الرقمية الشاملة',
+      titleEn: 'Lesson 1: Assistive Tech & Inclusive Digital Platforms',
       concepts: [
         { id: 'g6_l1_c1', nameAr: 'التكنولوجيا المساعدة المتقدمة وتطوير منصات رقمية تدعم فاقدي البصر', nameEn: 'Advanced Assistive Platforms for Visually Impaired', category: 'software' },
         { id: 'g6_l1_c2', nameAr: 'تحويل الرسوم البيانية والمعادلات الرياضية المعقدة إلى رموز صوتية وبرايل', nameEn: 'STEM to Audio & Braille Conversion', category: 'core' },
@@ -1453,10 +1437,10 @@ export const OFFICIAL_ICT_CURRICULUM_2026_2027: Record<string, OfficialCurriculu
         { id: 'g6_l1_c4', nameAr: 'ريادة الأعمال التكنولوجية وحلول الدمج الشامل في التعليم والعمل', nameEn: 'Inclusive EdTech & Social Impact', category: 'core' }
       ],
       defaultHomework: [
-        'كتابة ملخص في الكشكول يوضح إنجازات كارتيك ساوهني وكيف طوّر أدوات قراءة الرسوم الرياضية للمكفوفين.',
+        'كتابة ملخص في الكشكول يوضح كيف تُحوّل أدوات الذكاء الاصطناعي الرسوم البيانية إلى صوت للمكفوفين.',
         'تصوير الكشكول ورفعه عبر البوابة للتصحيح الذكي.'
       ],
-      bonusChallenge: '🌟 بونص متميز: ابحث عن اسم منصة I-Stem التي شارك كارتيك في تأسيسها واكتب هدفها في سطرين.',
+      bonusChallenge: '🌟 بونص متميز: ابحث عن مثال لمنصة تعليمية تساعد ذوي الهمم واكتب هدفها في سطرين.',
       nextPrep: ['التحضير للدرس الثاني: أجهزة شبكات الكمبيوتر (المودم، المحول، الراوتر، الشبكات السلكية واللاسلكية).']
     },
     {

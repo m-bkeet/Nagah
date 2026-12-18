@@ -37,6 +37,7 @@ export function hasPermission(
   permId: string
 ): boolean {
   if (!user) return false;
+  if (permId === 'public_home' || permId === 'nagah_book') return true;
 
   // Super admin and admin role have master permission across all modules
   if (user.role === 'super_admin' || user.role === 'admin') {

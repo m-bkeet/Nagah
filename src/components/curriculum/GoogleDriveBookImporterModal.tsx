@@ -12,7 +12,10 @@ import {
   ExternalLink,
   LogOut,
   Upload,
-  FileCheck2
+  FileCheck2,
+  Copy,
+  Check,
+  Trash2
 } from 'lucide-react';
 import { GoogleDriveService, DriveLibraryFile } from '../../services/googleDrive';
 import { extractPdfPagesFromBuffer, ExtractedPdfResult } from '../../utils/pdfTextExtractor';
@@ -67,6 +70,7 @@ export const GoogleDriveBookImporterModal: React.FC<GoogleDriveBookImporterModal
   const [startPage, setStartPage] = useState<number>(1);
   const [endPage, setEndPage] = useState<number>(12);
   const [extracted, setExtracted] = useState<ExtractedPdfResult | null>(null);
+  const [copiedText, setCopiedText] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -281,6 +285,18 @@ export const GoogleDriveBookImporterModal: React.FC<GoogleDriveBookImporterModal
               )}
             </div>
           )}
+
+          {/* Zero-storage reassurance banner for huge 65MB+ PDFs */}
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>بدون استهلاك مساحة قاعدة البيانات:</strong> يتم فتح وقراءة ملفات الـ PDF الكبيرة (حتى 65 ميجا أو أكثر) <strong>داخل جهازك فقط</strong> لاستخراج النصوص والأسئلة والملخصات ثم تُفرّغ الذاكرة فوراً دون رفع الملف للسيرفر.
+            </span>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer shrink-0">
+              <Upload className="w-3.5 h-3.5" />
+              <span>افتح كتاب PDF من جهازك</span>
+              <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handleLocalPdfUpload} />
+            </label>
+          </div>
 
           {/* Auth / Local fallback bar */}
           {!hasToken && (
@@ -498,6 +514,39 @@ export const GoogleDriveBookImporterModal: React.FC<GoogleDriveBookImporterModal
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    {extracted?.combinedText && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(extracted.combinedText);
+                            setCopiedText(true);
+                            setTimeout(() => setCopiedText(false), 2000);
+                          } catch {}
+                        }}
+                        className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        title="نسخ نص الصفحات المستخرجة لتلصقه أو ترسله للمنصة"
+                      >
+                        {copiedText ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedText ? 'تم النسخ' : 'نسخ النص'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFile(null);
+                        setFileBuffer(null);
+                        setExtracted(null);
+                        setCopiedText(false);
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      title="إزالة الملف فوراً من الذاكرة بعد الانتهاء"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>إزالة</span>
+                    </button>
+
                     {(mode === 'material' || mode === 'both') && onSelectForMaterial && !selectedFile.id.startsWith('local-') && (
                       <button
                         onClick={() => {
@@ -512,7 +561,7 @@ export const GoogleDriveBookImporterModal: React.FC<GoogleDriveBookImporterModal
                         className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>ربط الكتاب كمقرر للمادة/المجموعة</span>
+                        <span>ربط الكتاب كمقرر</span>
                       </button>
                     )}
 
@@ -528,7 +577,7 @@ export const GoogleDriveBookImporterModal: React.FC<GoogleDriveBookImporterModal
                         className="flex-1 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Sparkles className="w-4 h-4" />
-                        <span>استخراج أسئلة وملخص من الصفحات</span>
+                        <span>استخراج أسئلة وملخص</span>
                       </button>
                     )}
                   </div>

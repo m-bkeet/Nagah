@@ -4,6 +4,9 @@ import { isTrainerSessionActive } from '../utils/labSecurity';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
+import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
+import { connectLabWebSocket } from '../utils/labRealtimeClient';
 import { 
   Award, 
   CheckCircle2, 
@@ -21,14 +24,23 @@ import {
   X,
   Volume2,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  Globe,
+  FileText,
+  Monitor,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 
 interface QuickQuestionState {
   id: string;
   type: 'choices' | 'true_false';
   questionText?: string;
+  questionImage?: string;
   correctAnswer?: string;
+  correctAnswers?: string[];
+  revealed?: boolean;
+  closed?: boolean;
   options?: { key: string; label: string; color: string }[];
   answers: Record<string, { studentCode: string; studentName: string; answer: string; isCorrect: boolean; timestamp: string }>;
 }
@@ -64,6 +76,20 @@ export const StudentKioskView: React.FC = () => {
 
   // Master Lab Lock & Access Control State (Defaults to open and available)
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
+  const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
+  const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
+
+  // Real-time Zero-Quota WebSocket State (PowerPoint/Screen mirror, Pushed PDF/Link, Instant Points, Wall Tab)
+  const [kioskTab, setKioskTab] = useState<'lab' | 'nagah_book'>('lab');
+  const [wsConnected, setWsConnected] = useState(false);
+  const [liveScreenState, setLiveScreenState] = useState<{ isSharing: boolean; sourceType?: string | null; title?: string; trainerName?: string; slideIndex?: number; totalSlides?: number } | null>(null);
+  const [liveScreenFrame, setLiveScreenFrame] = useState<string>('');
+  const [isScreenExpanded, setIsScreenExpanded] = useState<boolean>(false);
+  const [pushedFile, setPushedFile] = useState<{ id?: string; fileName: string; fileUrl?: string; fileBase64?: string; fileType?: string; courseName?: string; timestamp?: number } | null>(null);
+  const [isPushedPdfOpen, setIsPushedPdfOpen] = useState<boolean>(false);
+  const [pushedUrl, setPushedUrl] = useState<{ url: string; title?: string; timestamp?: number } | null>(null);
+  const [pointsAwardBanner, setPointsAwardBanner] = useState<{ points: number; reason?: string } | null>(null);
+  const [wallToast, setWallToast] = useState<string>('');
 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
 
@@ -94,6 +120,15 @@ export const StudentKioskView: React.FC = () => {
         setSubmittedAnswer(null);
       }
 
+      // Check active ceremony broadcast from trainer
+      if (json.activeCeremony && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
+        if (!dismissedCeremonyTimestamp || json.activeCeremony.timestamp !== dismissedCeremonyTimestamp) {
+          setActiveCeremony(json.activeCeremony);
+        }
+      } else {
+        setActiveCeremony(null);
+      }
+
       if (json.sessionExpired) {
         setCurrentTrainee(null);
         setActiveStudentCode('');
@@ -108,10 +143,84 @@ export const StudentKioskView: React.FC = () => {
       } else {
         setActiveExternalActivity(null);
       }
+
+      if (json.pushedFile) setPushedFile(json.pushedFile);
+      if (json.activeUrl) setPushedUrl(json.activeUrl);
+      if (json.screenState) setLiveScreenState(json.screenState);
     } catch {
       // silent
     }
-  }, [currentTrainee?.studentCode, currentTrainee?.code, currentTrainee?.id]);
+  }, [currentTrainee?.studentCode, currentTrainee?.code, currentTrainee?.id, dismissedCeremonyTimestamp]);
+
+  // Real-time Zero-Quota WebSocket connection (0ms delivery, zero Firestore polling!)
+  useEffect(() => {
+    const conn = connectLabWebSocket({
+      role: 'student',
+      studentCode: activeStudentCode || undefined,
+      studentName: currentTrainee?.fullName || currentTrainee?.name || undefined,
+      onStatusChange: setWsConnected,
+      onEvent: (event, data) => {
+        if (event === 'lab:init') {
+          if (data?.screenState) setLiveScreenState(data.screenState);
+          if (data?.latestFrame) setLiveScreenFrame(data.latestFrame);
+          if (data?.pushedFile) setPushedFile(data.pushedFile);
+          if (data?.activeUrl) setPushedUrl(data.activeUrl);
+          if (data?.quickQuestion) setActiveQuestion(data.quickQuestion);
+          if (data?.externalActivity) setActiveExternalActivity(data.externalActivity);
+          if (data?.activeCeremony?.top3?.length) setActiveCeremony(data.activeCeremony);
+          if (typeof data?.labStatus?.isOpen === 'boolean') setIsLabLocked(!data.labStatus.isOpen);
+        } else if (event === 'lab:screen_state') {
+          setLiveScreenState(data);
+          if (!data?.isSharing) {
+            setLiveScreenFrame('');
+            setIsScreenExpanded(false);
+          }
+        } else if (event === 'lab:screen_frame' && data?.frame) {
+          setLiveScreenFrame(data.frame);
+        } else if (event === 'lab:question') {
+          if (!data) {
+            setActiveQuestion(null);
+            setSubmittedAnswer(null);
+          } else {
+            setActiveQuestion(data);
+            if (activeStudentCode && data.answers?.[activeStudentCode]?.answer) {
+              setSubmittedAnswer(data.answers[activeStudentCode].answer);
+            }
+          }
+        } else if (event === 'lab:ceremony') {
+          if (data && Array.isArray(data.top3) && data.top3.length > 0) {
+            setActiveCeremony(data);
+          } else {
+            setActiveCeremony(null);
+          }
+        } else if (event === 'lab:file_push') {
+          setPushedFile(data || null);
+          if (data?.openImmediately && (data?.fileBase64 || data?.fileUrl)) {
+            setIsPushedPdfOpen(true);
+          }
+        } else if (event === 'lab:url_open') {
+          setPushedUrl(data || null);
+        } else if (event === 'lab:external_activity') {
+          setActiveExternalActivity(data || null);
+        } else if (event === 'lab:status' && typeof data?.isOpen === 'boolean') {
+          setIsLabLocked(!data.isOpen);
+        } else if (event === 'lab:points_awarded') {
+          const codes: string[] = Array.isArray(data?.studentCodes) ? data.studentCodes.map((c: string) => String(c).toUpperCase()) : [];
+          const myUpper = String(activeStudentCode || '').toUpperCase();
+          if (myUpper && codes.includes(myUpper)) {
+            const pts = Number(data?.points || 0);
+            setPointsAwardBanner({ points: pts, reason: data?.reason || 'إجابة صحيحة' });
+            setCurrentTrainee((prev: any) =>
+              prev ? { ...prev, points: (Number(prev.points ?? prev.totalPoints) || 0) + pts, totalPoints: (Number(prev.totalPoints ?? prev.points) || 0) + pts } : prev
+            );
+            setTimeout(() => setPointsAwardBanner(null), 5000);
+          }
+        }
+      }
+    });
+
+    return () => conn.close();
+  }, [activeStudentCode, currentTrainee?.fullName, currentTrainee?.name]);
 
   useEffect(() => {
     fetchKioskPulse();
@@ -123,11 +232,12 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Zero-quota hourly pulse (3,600,000ms = 1 hour) + immediate refresh on focus/events
+    // Zero-quota mode: gentle 30s backup check ONLY (WebSocket handles instant 0ms events!)
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (wsConnected) return;
       fetchKioskPulse();
-    }, 3600000);
+    }, 30000);
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
@@ -145,7 +255,7 @@ export const StudentKioskView: React.FC = () => {
       }
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse, isLabLocked]);
+  }, [fetchKioskPulse, isLabLocked, wsConnected]);
 
   const handleRefreshStats = useCallback(async () => {
     if (!activeStudentCode) return;
@@ -562,8 +672,165 @@ export const StudentKioskView: React.FC = () => {
           </div>
         </header>
 
+        {/* Clean Lab Tab Switcher: المعمل | النجاح بوك */}
+        <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 rounded-2xl shadow-xs">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setKioskTab('lab')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+                kioskTab === 'lab'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>المعمل</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setKioskTab('nagah_book')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+                kioskTab === 'nagah_book'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>النجاح بوك</span>
+            </button>
+          </div>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${wsConnected ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}`}>
+            {wsConnected ? 'متصل لحظياً' : 'احتياطي'}
+          </span>
+        </div>
+
+        {/* Instant Points Celebration Toast */}
+        {pointsAwardBanner && (
+          <div className="bg-gradient-to-l from-amber-500 to-emerald-500 text-slate-950 px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between gap-2 font-black text-sm animate-bounce">
+            <span className="flex items-center gap-2">
+              <Star className="w-5 h-5 fill-slate-950" />
+              <span>مبروك! حصلت على +{pointsAwardBanner.points} نقطة ({pointsAwardBanner.reason})</span>
+            </span>
+          </div>
+        )}
+
+        {/* In-Lab النجاح بوك Tab */}
+        {kioskTab === 'nagah_book' && (
+          <div className="space-y-2">
+            {wallToast && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
+                {wallToast}
+              </div>
+            )}
+            <PublicExcellenceWall
+              mode="student"
+              currentUser={{
+                role: 'student',
+                name: currentTrainee?.fullName || currentTrainee?.name || 'متدرب',
+                code: activeStudentCode,
+                photo: getResolvedTraineePhoto(currentTrainee),
+                points: Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0),
+                groupName: traineeGroup?.name || currentTrainee?.groupName
+              }}
+              onShowToast={(msg) => {
+                setWallToast(msg);
+                setTimeout(() => setWallToast(''), 3000);
+              }}
+              onBackHome={() => setKioskTab('lab')}
+            />
+          </div>
+        )}
+
+        {/* Live Trainer PowerPoint / Screen / PDF Broadcast Viewer */}
+        {kioskTab === 'lab' && liveScreenState?.isSharing && liveScreenFrame && (
+          <div className={`${isScreenExpanded ? 'fixed inset-0 z-[130] bg-slate-950 p-3 flex flex-col' : 'bg-slate-950 border-2 border-orange-500/60 rounded-3xl overflow-hidden shadow-xl'}`}>
+            <div className="px-3.5 py-2 bg-slate-900 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                <Monitor className="w-4 h-4 text-orange-400 shrink-0" />
+                <span className="text-xs font-black truncate">
+                  {liveScreenState.title || 'عرض المعلم المباشر'}
+                  {liveScreenState.slideIndex ? ` (${liveScreenState.slideIndex}/${liveScreenState.totalSlides || ''})` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsScreenExpanded((v) => !v)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                title={isScreenExpanded ? 'تصغير' : 'ملء الشاشة'}
+              >
+                {isScreenExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+            </div>
+            <div className="flex-1 flex items-center justify-center bg-black overflow-hidden">
+              <img src={liveScreenFrame} alt="شاشة المدرب" className={`${isScreenExpanded ? 'max-h-full max-w-full' : 'w-full max-h-[55vh]'} object-contain`} />
+            </div>
+          </div>
+        )}
+
+        {/* Pushed File (PDF/Image) Card from Trainer */}
+        {kioskTab === 'lab' && pushedFile && (
+          <div className="bg-indigo-50 dark:bg-indigo-950/60 border-2 border-indigo-300 dark:border-indigo-500/50 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FileText className="w-6 h-6 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-black text-indigo-900 dark:text-white truncate">{pushedFile.fileName}</p>
+                <p className="text-[11px] text-indigo-700 dark:text-indigo-300">ملف مرسل من المدرب الآن</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsPushedPdfOpen(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer"
+              >
+                فتح الملف
+              </button>
+              <button
+                type="button"
+                onClick={() => setPushedFile(null)}
+                className="p-1.5 rounded-lg hover:bg-indigo-200/60 dark:hover:bg-white/10 text-indigo-700 dark:text-indigo-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Pushed Link Card from Trainer */}
+        {kioskTab === 'lab' && pushedUrl?.url && (
+          <div className="bg-emerald-50 dark:bg-emerald-950/60 border-2 border-emerald-300 dark:border-emerald-500/50 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ExternalLink className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-black text-emerald-900 dark:text-white truncate">{pushedUrl.title || 'رابط مرسل من المدرب'}</p>
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 truncate max-w-[260px]" dir="ltr">{pushedUrl.url}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={pushedUrl.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
+              >
+                <span>فتح الرابط</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setPushedUrl(null)}
+                className="p-1.5 rounded-lg hover:bg-emerald-200/60 dark:hover:bg-white/10 text-emerald-700 dark:text-emerald-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Schedule & Attendance Message Banner if applicable */}
-        {attendanceFeedback?.message && (
+        {kioskTab === 'lab' && attendanceFeedback?.message && (
           <div className={`p-4 rounded-2xl border text-sm font-bold flex items-center gap-3 ${
             attendanceFeedback.status === 'present'
               ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
@@ -577,7 +844,7 @@ export const StudentKioskView: React.FC = () => {
         )}
 
         {/* ACTIVE LIVE CHALLENGE OR INTERACTIVE LAB EXAM */}
-        {activeExternalActivity && (
+        {kioskTab === 'lab' && activeExternalActivity && (
           activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (
             <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-indigo-950 border-2 border-emerald-400 rounded-3xl p-6 shadow-2xl relative overflow-hidden animate-fadeIn space-y-3 text-white">
               <div className="flex items-center justify-between flex-wrap gap-4">
@@ -735,8 +1002,10 @@ export const StudentKioskView: React.FC = () => {
           </div>
         )}
 
-        {/* ACTIVE LIVE QUESTION / QUICK TOOL (أداة المنكش السريع) */}
-        {activeQuestion ? (
+        {kioskTab === 'lab' && (
+          <>
+            {/* ACTIVE LIVE QUESTION / QUICK TOOL (أداة المنكش السريع) */}
+            {activeQuestion ? (
           <div className="bg-white dark:bg-gradient-to-b dark:from-purple-900/40 dark:to-slate-900 border-2 border-indigo-200 dark:border-purple-500/50 rounded-3xl p-6 shadow-md dark:shadow-2xl space-y-6 relative overflow-hidden animate-fadeIn">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
@@ -751,13 +1020,20 @@ export const StudentKioskView: React.FC = () => {
               </span>
             </div>
 
-            {/* Question Text if provided */}
-            <div className="bg-slate-50 dark:bg-slate-950/80 border border-indigo-100 dark:border-purple-500/30 rounded-2xl p-4 sm:p-6 text-center">
+            {/* Question Text & Optional Cropped Image from PDF/PowerPoint */}
+            <div className="bg-slate-50 dark:bg-slate-950/80 border border-indigo-100 dark:border-purple-500/30 rounded-2xl p-4 sm:p-6 text-center space-y-3">
+              {activeQuestion.questionImage && (
+                <img
+                  src={activeQuestion.questionImage}
+                  alt="صورة السؤال"
+                  className="max-h-56 mx-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white object-contain"
+                />
+              )}
               {activeQuestion.questionText ? (
                 <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-relaxed">
                   {activeQuestion.questionText}
                 </p>
-              ) : (
+              ) : !activeQuestion.questionImage ? (
                 <div className="space-y-1">
                   <p className="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-300">
                     🎧 استمع لسؤال المعلم شفوياً في القاعة أو انظر لشاشة العرض
@@ -766,15 +1042,23 @@ export const StudentKioskView: React.FC = () => {
                     اختر إجابتك فوراً من الأزرار الملونة بالأسفل!
                   </p>
                 </div>
-              )}
+              ) : null}
             </div>
 
-            {/* Large Interactive Buttons */}
+            {/* Large Interactive Buttons (Supports Single OR Multiple Correct Options) */}
             <div className={`grid gap-4 ${activeQuestion.type === 'true_false' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`}>
               {(activeQuestion.options || []).map((opt) => {
                 const isSelected = submittedAnswer === opt.key;
                 const isRevealed = !!activeQuestion.revealed;
-                const isCorrectOption = isRevealed && String(activeQuestion.correctAnswer).toLowerCase() === String(opt.key).toLowerCase();
+                const correctSet = new Set(
+                  (activeQuestion.correctAnswers && activeQuestion.correctAnswers.length > 0
+                    ? activeQuestion.correctAnswers
+                    : activeQuestion.correctAnswer
+                    ? [activeQuestion.correctAnswer]
+                    : []
+                  ).map(k => String(k).toLowerCase())
+                );
+                const isCorrectOption = isRevealed && correctSet.has(String(opt.key).toLowerCase());
 
                 let extraClasses = opt.color;
                 if (isRevealed) {
@@ -911,6 +1195,8 @@ export const StudentKioskView: React.FC = () => {
           </div>
 
         </div>
+          </>
+        )}
 
       </div>
 
@@ -936,6 +1222,60 @@ export const StudentKioskView: React.FC = () => {
             }}
           />
         </div>
+      )}
+
+      {/* Inline Viewer for Pushed PDF / Image File */}
+      {isPushedPdfOpen && pushedFile && (
+        <div className="fixed inset-0 z-[140] bg-slate-950/90 flex flex-col p-3">
+          <div className="flex items-center justify-between text-white pb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <FileText className="w-5 h-5 text-indigo-400 shrink-0" />
+              <span className="text-sm font-black truncate">{pushedFile.fileName}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {(pushedFile.fileBase64 || pushedFile.fileUrl) && (
+                <a
+                  href={pushedFile.fileBase64 || pushedFile.fileUrl}
+                  download={pushedFile.fileName}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-black"
+                >
+                  تحميل
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsPushedPdfOpen(false)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 bg-white rounded-2xl overflow-hidden flex items-center justify-center">
+            {pushedFile.fileType?.startsWith('image/') || (pushedFile.fileBase64?.startsWith('data:image/')) ? (
+              <img src={pushedFile.fileBase64 || pushedFile.fileUrl} alt={pushedFile.fileName} className="max-h-full max-w-full object-contain" />
+            ) : (
+              <iframe
+                src={pushedFile.fileBase64 || pushedFile.fileUrl}
+                title={pushedFile.fileName}
+                className="w-full h-full border-0"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Live Interactive Ceremony & Winner Podium Broadcast */}
+      {activeCeremony && (
+        <StudentLabCeremonyModal
+          ceremony={activeCeremony}
+          currentStudentCode={activeStudentCode}
+          currentStudentName={currentTrainee?.fullName || currentTrainee?.name}
+          onClose={() => {
+            setDismissedCeremonyTimestamp(activeCeremony.timestamp || Date.now());
+            setActiveCeremony(null);
+          }}
+        />
       )}
 
       {/* Footer */}

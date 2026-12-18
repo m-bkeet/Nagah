@@ -1,0 +1,1484 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Printer,
+  CheckCircle2,
+  XCircle,
+  Sparkles,
+  FileText,
+  Send,
+  RotateCcw,
+  GripVertical,
+  Zap,
+  Award,
+  Check,
+  X
+} from 'lucide-react';
+import { evaluateAnswerByKeywords } from '../../utils/examAnswerEvaluator';
+
+export type ExamPaperStyle = 'nagah_official' | 'review_violet';
+
+export interface PaperQuestion {
+  id: string;
+  questionType: 'mcq' | 'true_false' | 'fill_blanks' | 'short_answer' | string;
+  questionText: string;
+  options?: string[];
+  correctAnswer: string;
+  keywords?: string[];
+  marks?: number;
+  explanation?: string;
+  lessonTitle?: string;
+  unitNumber?: number;
+}
+
+export interface SegmentedPaperSections {
+  choose: PaperQuestion[];
+  trueFalse: PaperQuestion[];
+  complete: PaperQuestion[];
+  answer: PaperQuestion[];
+  wordBank: string[];
+  totalCount: number;
+  totalMarks: number;
+}
+
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+export type GradePaperThemeKey =
+  | 'grade4'
+  | 'grade5'
+  | 'grade6'
+  | 'prep1'
+  | 'prep2'
+  | 'prep3'
+  | 'sec1'
+  | 'sec2';
+
+export interface GradePaperTheme {
+  key: GradePaperThemeKey;
+  labelEn: string;
+  labelAr: string;
+  colorNameEn: string;
+  colorNameAr: string;
+  primary: string;
+  primaryDark: string;
+  primarySoft: string;
+  secondary: string;
+  secondaryText: string;
+  accentBar: string;
+  markBg: string;
+  letterChooseBg: string;
+  letterChooseText: string;
+  letterTfBg: string;
+  letterTfText: string;
+  letterCompleteBg: string;
+  letterCompleteText: string;
+  borderColor: string;
+}
+
+export const GRADE_PAPER_THEMES: Record<GradePaperThemeKey, GradePaperTheme> = {
+  grade4: {
+    key: 'grade4',
+    labelEn: 'Grade 4',
+    labelAr: 'الصف الرابع',
+    colorNameEn: 'Royal Sky',
+    colorNameAr: 'أزرق سماوي',
+    primary: '#0284c7',
+    primaryDark: '#0369a1',
+    primarySoft: '#e0f2fe',
+    secondary: '#f5bd00',
+    secondaryText: '#0f172a',
+    accentBar: '#0284c7',
+    markBg: '#9cc079',
+    letterChooseBg: '#f6da3c',
+    letterChooseText: '#0f172a',
+    letterTfBg: '#9ec5f0',
+    letterTfText: '#0f172a',
+    letterCompleteBg: '#92d050',
+    letterCompleteText: '#0f172a',
+    borderColor: '#0284c7'
+  },
+  grade5: {
+    key: 'grade5',
+    labelEn: 'Grade 5',
+    labelAr: 'الصف الخامس',
+    colorNameEn: 'Emerald',
+    colorNameAr: 'زمردي',
+    primary: '#059669',
+    primaryDark: '#047857',
+    primarySoft: '#d1fae5',
+    secondary: '#0d9488',
+    secondaryText: '#ffffff',
+    accentBar: '#0d9488',
+    markBg: '#a7f3d0',
+    letterChooseBg: '#6ee7b7',
+    letterChooseText: '#064e3b',
+    letterTfBg: '#5eead4',
+    letterTfText: '#134e4a',
+    letterCompleteBg: '#34d399',
+    letterCompleteText: '#064e3b',
+    borderColor: '#059669'
+  },
+  grade6: {
+    key: 'grade6',
+    labelEn: 'Grade 6',
+    labelAr: 'الصف السادس',
+    colorNameEn: 'Indigo',
+    colorNameAr: 'نيلي',
+    primary: '#4f46e5',
+    primaryDark: '#4338ca',
+    primarySoft: '#e0e7ff',
+    secondary: '#7c3aed',
+    secondaryText: '#ffffff',
+    accentBar: '#7c3aed',
+    markBg: '#c7d2fe',
+    letterChooseBg: '#a5b4fc',
+    letterChooseText: '#1e1b4b',
+    letterTfBg: '#c4b5fd',
+    letterTfText: '#2e1065',
+    letterCompleteBg: '#818cf8',
+    letterCompleteText: '#ffffff',
+    borderColor: '#4f46e5'
+  },
+  prep1: {
+    key: 'prep1',
+    labelEn: 'Prep 1',
+    labelAr: 'الأول الإعدادي',
+    colorNameEn: 'Deep Violet',
+    colorNameAr: 'بنفسجي ملكي',
+    primary: '#5b2ca0',
+    primaryDark: '#4a2287',
+    primarySoft: '#f3e8ff',
+    secondary: '#e62e6b',
+    secondaryText: '#ffffff',
+    accentBar: '#e62e6b',
+    markBg: '#e9d5ff',
+    letterChooseBg: '#d8b4fe',
+    letterChooseText: '#3b0764',
+    letterTfBg: '#f9a8d4',
+    letterTfText: '#831843',
+    letterCompleteBg: '#c084fc',
+    letterCompleteText: '#3b0764',
+    borderColor: '#7c4cc4'
+  },
+  prep2: {
+    key: 'prep2',
+    labelEn: 'Prep 2',
+    labelAr: 'الثاني الإعدادي',
+    colorNameEn: 'Copper & Teal',
+    colorNameAr: 'نحاسي وتيل',
+    primary: '#b45309',
+    primaryDark: '#92400e',
+    primarySoft: '#fef3c7',
+    secondary: '#0f766e',
+    secondaryText: '#ffffff',
+    accentBar: '#0f766e',
+    markBg: '#fde68a',
+    letterChooseBg: '#fcd34d',
+    letterChooseText: '#78350f',
+    letterTfBg: '#5eead4',
+    letterTfText: '#115e59',
+    letterCompleteBg: '#fbbf24',
+    letterCompleteText: '#78350f',
+    borderColor: '#b45309'
+  },
+  prep3: {
+    key: 'prep3',
+    labelEn: 'Prep 3',
+    labelAr: 'الثالث الإعدادي',
+    colorNameEn: 'Cyber Cyan',
+    colorNameAr: 'سماوي تقني',
+    primary: '#0e7490',
+    primaryDark: '#155e75',
+    primarySoft: '#cffafe',
+    secondary: '#0f172a',
+    secondaryText: '#ffffff',
+    accentBar: '#0f172a',
+    markBg: '#a5f3fc',
+    letterChooseBg: '#67e8f9',
+    letterChooseText: '#164e63',
+    letterTfBg: '#cbd5e1',
+    letterTfText: '#0f172a',
+    letterCompleteBg: '#22d3ee',
+    letterCompleteText: '#083344',
+    borderColor: '#0e7490'
+  },
+  sec1: {
+    key: 'sec1',
+    labelEn: 'Sec 1',
+    labelAr: 'الأول الثانوي',
+    colorNameEn: 'Midnight & Fuchsia',
+    colorNameAr: 'كحلي وفوشيا',
+    primary: '#1e3a8a',
+    primaryDark: '#1e3a5f',
+    primarySoft: '#dbeafe',
+    secondary: '#db2777',
+    secondaryText: '#ffffff',
+    accentBar: '#db2777',
+    markBg: '#bfdbfe',
+    letterChooseBg: '#93c5fd',
+    letterChooseText: '#1e3a8a',
+    letterTfBg: '#f9a8d4',
+    letterTfText: '#831843',
+    letterCompleteBg: '#60a5fa',
+    letterCompleteText: '#1e3a8a',
+    borderColor: '#1e3a8a'
+  },
+  sec2: {
+    key: 'sec2',
+    labelEn: 'Sec 2 Baccalaureate',
+    labelAr: 'الثاني الثانوي بكالوريا',
+    colorNameEn: 'Imperial Gold',
+    colorNameAr: 'كحلي وذهبي',
+    primary: '#0f2b5b',
+    primaryDark: '#091b3b',
+    primarySoft: '#fef9c3',
+    secondary: '#d4af37',
+    secondaryText: '#0f172a',
+    accentBar: '#b48a1e',
+    markBg: '#fde68a',
+    letterChooseBg: '#facc15',
+    letterChooseText: '#0f172a',
+    letterTfBg: '#cbd5e1',
+    letterTfText: '#0f2b5b',
+    letterCompleteBg: '#eab308',
+    letterCompleteText: '#0f172a',
+    borderColor: '#0f2b5b'
+  }
+};
+
+export function resolveGradePaperTheme(gradeKeyOrLabel?: string): GradePaperTheme {
+  const raw = String(gradeKeyOrLabel || '').toLowerCase().trim();
+  if (!raw) return GRADE_PAPER_THEMES.grade4;
+
+  // Check Sec 2 / Baccalaureate first
+  if (
+    raw.includes('sec2') ||
+    raw.includes('sec 2') ||
+    raw.includes('s2') ||
+    raw.includes('bacc') ||
+    raw.includes('eb') ||
+    raw.includes('بكالوريا') ||
+    raw.includes('ثاني ثانوي') ||
+    raw.includes('الثاني الثانوي') ||
+    raw.includes('تانية ثانوي')
+  ) {
+    return GRADE_PAPER_THEMES.sec2;
+  }
+  if (
+    raw.includes('sec1') ||
+    raw.includes('sec 1') ||
+    raw.includes('s1') ||
+    raw.includes('أول ثانوي') ||
+    raw.includes('الأول الثانوي') ||
+    raw.includes('اولى ثانوي') ||
+    raw.includes('أولى ثانوي') ||
+    raw.includes('qureo')
+  ) {
+    return GRADE_PAPER_THEMES.sec1;
+  }
+  if (
+    raw.includes('prep3') ||
+    raw.includes('prep 3') ||
+    raw.includes('p3') ||
+    raw.includes('ثالث إعدادي') ||
+    raw.includes('ثالث اعدادي') ||
+    raw.includes('الثالث الإعدادي') ||
+    raw.includes('تالتة اعدادي') ||
+    raw.includes('تالتة إعدادي')
+  ) {
+    return GRADE_PAPER_THEMES.prep3;
+  }
+  if (
+    raw.includes('prep2') ||
+    raw.includes('prep 2') ||
+    raw.includes('p2') ||
+    raw.includes('ثاني إعدادي') ||
+    raw.includes('ثاني اعدادي') ||
+    raw.includes('الثاني الإعدادي') ||
+    raw.includes('تانية اعدادي') ||
+    raw.includes('تانية إعدادي')
+  ) {
+    return GRADE_PAPER_THEMES.prep2;
+  }
+  if (
+    raw.includes('prep1') ||
+    raw.includes('prep 1') ||
+    raw.includes('p1') ||
+    raw.includes('أولى إعدادي') ||
+    raw.includes('اولى إعدادي') ||
+    raw.includes('أولى اعدادي') ||
+    raw.includes('اولى اعدادي') ||
+    raw.includes('الأول الإعدادي') ||
+    raw.includes('أول إعدادي') ||
+    raw.includes('إعدادي') ||
+    raw.includes('اعدادي')
+  ) {
+    return GRADE_PAPER_THEMES.prep1;
+  }
+  if (
+    raw.includes('grade6') ||
+    raw.includes('grade 6') ||
+    raw.includes('ict6') ||
+    raw.includes('ict-6') ||
+    raw.includes('ict 6') ||
+    raw.includes('g6') ||
+    raw.includes('سادس') ||
+    raw.includes('ساتة') ||
+    raw === '6'
+  ) {
+    return GRADE_PAPER_THEMES.grade6;
+  }
+  if (
+    raw.includes('grade5') ||
+    raw.includes('grade 5') ||
+    raw.includes('ict5') ||
+    raw.includes('ict-5') ||
+    raw.includes('ict 5') ||
+    raw.includes('g5') ||
+    raw.includes('خامس') ||
+    raw.includes('خامسة') ||
+    raw === '5'
+  ) {
+    return GRADE_PAPER_THEMES.grade5;
+  }
+  if (
+    raw.includes('grade4') ||
+    raw.includes('grade 4') ||
+    raw.includes('ict4') ||
+    raw.includes('ict-4') ||
+    raw.includes('ict 4') ||
+    raw.includes('g4') ||
+    raw.includes('رابع') ||
+    raw.includes('رابعة') ||
+    raw === '4'
+  ) {
+    return GRADE_PAPER_THEMES.grade4;
+  }
+
+  // Numeric fallback checks (order matters)
+  if (/\b6\b/.test(raw)) return GRADE_PAPER_THEMES.grade6;
+  if (/\b5\b/.test(raw)) return GRADE_PAPER_THEMES.grade5;
+  if (/\b4\b/.test(raw)) return GRADE_PAPER_THEMES.grade4;
+
+  return GRADE_PAPER_THEMES.grade4;
+}
+
+/**
+ * Selects a balanced 15-question / 15-mark exam sheet (4 Choose + 4 T/F + 4 Complete + 3 Answer)
+ * spreading evenly across available lessons/units (Unit 1 + Unit 2) when the pool is larger.
+ */
+export function buildStandard15MarkPaper(
+  allQuestions: PaperQuestion[],
+  opts?: { strict15?: boolean; unitFilter?: number | 'all' }
+): SegmentedPaperSections {
+  const unitFilter = opts?.unitFilter;
+  const strict15 = opts?.strict15 !== false;
+
+  const sourcePool =
+    unitFilter && unitFilter !== 'all'
+      ? allQuestions.filter(q => Number(q.unitNumber) === Number(unitFilter))
+      : allQuestions;
+
+  const pool = sourcePool.length >= 4 ? sourcePool : allQuestions;
+
+  const spreadPick = (items: PaperQuestion[], target: number): PaperQuestion[] => {
+    if (!strict15 || items.length <= target) return items.slice(0, target);
+    // Spread across units/lessons evenly
+    const byUnit = new Map<string, PaperQuestion[]>();
+    items.forEach(item => {
+      const key = `${item.unitNumber || 0}-${item.lessonTitle || ''}`;
+      if (!byUnit.has(key)) byUnit.set(key, []);
+      byUnit.get(key)!.push(item);
+    });
+    const buckets = Array.from(byUnit.values());
+    const result: PaperQuestion[] = [];
+    let round = 0;
+    while (result.length < target && round < 10) {
+      let added = false;
+      for (const bucket of buckets) {
+        if (bucket[round] && result.length < target) {
+          result.push(bucket[round]);
+          added = true;
+        }
+      }
+      if (!added) break;
+      round++;
+    }
+    return result;
+  };
+
+  const mcqPool = pool.filter(q => q.questionType === 'mcq');
+  const tfPool = pool.filter(q => q.questionType === 'true_false');
+  const fillPool = pool.filter(q => q.questionType === 'fill_blanks');
+  const ansPool = pool.filter(
+    q => q.questionType !== 'mcq' && q.questionType !== 'true_false' && q.questionType !== 'fill_blanks'
+  );
+
+  const choose = spreadPick(mcqPool, 4);
+  const trueFalse = spreadPick(tfPool, 4);
+  const complete = spreadPick(fillPool, 4);
+  const answer = spreadPick(ansPool, 3);
+
+  // Build shuffled Word Bank from complete answers (+ clean display)
+  const rawBank = complete
+    .map(q => (q.correctAnswer || '').trim())
+    .filter(Boolean);
+  const uniqueBank = Array.from(new Set(rawBank));
+  // Deterministic gentle shuffle so words aren't in exact A,B,C,D order
+  const wordBank = [...uniqueBank].sort((a, b) => a.length - b.length || a.localeCompare(b));
+
+  const totalCount = choose.length + trueFalse.length + complete.length + answer.length;
+  const totalMarks = strict15 && totalCount === 15
+    ? 15
+    : [...choose, ...trueFalse, ...complete, ...answer].reduce(
+        (sum, q) => sum + (strict15 ? 1 : Number(q.marks) || 1),
+        0
+      );
+
+  return {
+    choose,
+    trueFalse,
+    complete,
+    answer,
+    wordBank,
+    totalCount,
+    totalMarks
+  };
+}
+
+interface PrintableInteractiveExamPaperProps {
+  title: string;
+  subtitle?: string;
+  gradeLabel?: string;
+  gradeKey?: string;
+  defaultLanguage?: 'en' | 'ar';
+  durationMinutes?: number;
+  questions: PaperQuestion[];
+  studentName?: string;
+  onStudentNameChange?: (name: string) => void;
+  studentAnswers: Record<string, string>;
+  onAnswerChange: (questionId: string, value: string) => void;
+  onSubmitPaper?: () => void;
+  onRetake?: () => void;
+  onLaunchLab?: () => void;
+  isSubmitted?: boolean;
+  isPreviewMode?: boolean;
+  isSubmitting?: boolean;
+  strict15Marks?: boolean;
+  defaultStyle?: ExamPaperStyle;
+  centerName?: string;
+  logoUrl?: string;
+  scoreOverride?: { score: number; totalMarks: number; percentage: number; rating?: string } | null;
+  reviewByQuestionText?: Record<string, { isCorrect: boolean; correctAnswer?: string; marksEarned?: number; marksTotal?: number; explanation?: string }>;
+  allowBlankPrint?: boolean;
+  readOnly?: boolean;
+  hideToolbar?: boolean;
+}
+
+export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPaperProps> = ({
+  title,
+  subtitle,
+  gradeLabel = '4',
+  gradeKey,
+  defaultLanguage = 'en',
+  durationMinutes = 15,
+  questions,
+  studentName = '',
+  onStudentNameChange,
+  studentAnswers,
+  onAnswerChange,
+  onSubmitPaper,
+  onRetake,
+  onLaunchLab,
+  isSubmitted = false,
+  isPreviewMode = false,
+  isSubmitting = false,
+  strict15Marks = true,
+  defaultStyle = 'nagah_official',
+  centerName = 'Nagah Training & Consulting',
+  logoUrl = '/logo.png',
+  scoreOverride = null,
+  allowBlankPrint = true,
+  readOnly = false,
+  hideToolbar = false
+}) => {
+  const [paperStyle, setPaperStyle] = useState<ExamPaperStyle>(defaultStyle);
+  const [paperLang, setPaperLang] = useState<'en' | 'ar'>(defaultLanguage);
+  const [selectedBankWord, setSelectedBankWord] = useState<string | null>(null);
+  const [draggingWord, setDraggingWord] = useState<string | null>(null);
+  const [blankPrintMode, setBlankPrintMode] = useState<boolean>(false);
+
+  // Default is strictly English (Languages / لغات), switchable instantly via EN | عربي toggle
+  const isEn = paperLang === 'en';
+  const theme = useMemo(
+    () => resolveGradePaperTheme(gradeKey || gradeLabel || subtitle || title),
+    [gradeKey, gradeLabel, subtitle, title]
+  );
+
+  const sections = useMemo(() => {
+    return buildStandard15MarkPaper(questions, { strict15: strict15Marks });
+  }, [questions, strict15Marks]);
+
+  const allPaperQuestions = useMemo(
+    () => [...sections.choose, ...sections.trueFalse, ...sections.complete, ...sections.answer],
+    [sections]
+  );
+
+  // Local auto-grading map (matches platform Answer-Key evaluator!)
+  const grading = useMemo(() => {
+    if (!isSubmitted) return null;
+    let earned = 0;
+    let total = 0;
+    const map: Record<string, { isCorrect: boolean; earned: number; total: number; feedback?: string }> = {};
+    for (const q of allPaperQuestions) {
+      const qMax = strict15Marks ? 1 : Number(q.marks) || 1;
+      total += qMax;
+      const ans = (studentAnswers[q.id] || '').trim();
+      const evalRes = evaluateAnswerByKeywords({ ...q, marks: qMax }, ans);
+      const qEarned = Math.min(qMax, Number(evalRes.marksEarned) || (evalRes.isCorrect ? qMax : 0));
+      earned += qEarned;
+      map[q.id] = {
+        isCorrect: evalRes.isCorrect,
+        earned: Math.round(qEarned * 10) / 10,
+        total: qMax,
+        feedback: evalRes.feedback
+      };
+    }
+    const finalEarned = scoreOverride ? scoreOverride.score : Math.round(earned * 10) / 10;
+    const finalTotal = scoreOverride ? scoreOverride.totalMarks : total || 15;
+    const pct = scoreOverride ? scoreOverride.percentage : Math.round((finalEarned / Math.max(finalTotal, 1)) * 100);
+    const rating =
+      scoreOverride?.rating ||
+      (pct >= 90 ? (isEn ? 'Excellent' : 'ممتاز') : pct >= 80 ? (isEn ? 'Very Good' : 'جيد جداً') : pct >= 65 ? (isEn ? 'Good' : 'جيد') : pct >= 50 ? (isEn ? 'Pass' : 'مقبول') : isEn ? 'Review' : 'يحتاج مراجعة');
+    return { map, earned: finalEarned, total: finalTotal, pct, rating };
+  }, [isSubmitted, allPaperQuestions, studentAnswers, strict15Marks, scoreOverride, isEn]);
+
+  const answeredCount = useMemo(() => {
+    return allPaperQuestions.filter(q => String(studentAnswers[q.id] || '').trim().length > 0).length;
+  }, [allPaperQuestions, studentAnswers]);
+
+  const usedWordsSet = useMemo(() => {
+    const s = new Set<string>();
+    sections.complete.forEach(q => {
+      const v = (studentAnswers[q.id] || '').trim().toLowerCase();
+      if (v) s.add(v);
+    });
+    return s;
+  }, [sections.complete, studentAnswers]);
+
+  const handlePrintBlank = () => {
+    setBlankPrintMode(true);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setBlankPrintMode(false), 400);
+    }, 80);
+  };
+
+  const handlePrintCurrent = () => {
+    setBlankPrintMode(false);
+    setTimeout(() => {
+      window.print();
+    }, 60);
+  };
+
+  const handleSelectBlank = (qId: string, wordToUse?: string) => {
+    if (readOnly || isSubmitted) return;
+    const word = wordToUse ?? selectedBankWord;
+    if (!word) return;
+    onAnswerChange(qId, word);
+    setSelectedBankWord(null);
+  };
+
+  const isOptionSelected = (q: PaperQuestion, opt: string) => {
+    const cur = (studentAnswers[q.id] || '').trim().toLowerCase();
+    return cur === opt.trim().toLowerCase();
+  };
+
+  const isTrueSelected = (q: PaperQuestion) => {
+    const cur = (studentAnswers[q.id] || '').trim().toLowerCase();
+    return cur === 'true' || cur === 'صح' || cur === '✓' || cur === 't';
+  };
+
+  const isFalseSelected = (q: PaperQuestion) => {
+    const cur = (studentAnswers[q.id] || '').trim().toLowerCase();
+    return cur === 'false' || cur === 'خطأ' || cur === 'x' || cur === '✗' || cur === 'f';
+  };
+
+  const normalizeTfStoreValue = (q: PaperQuestion, pickTrue: boolean) => {
+    const opts = Array.isArray(q.options) ? q.options : [];
+    if (opts.length >= 2) {
+      return pickTrue ? opts[0] : opts[1];
+    }
+    return isEn ? (pickTrue ? 'True' : 'False') : pickTrue ? 'صح' : 'خطأ';
+  };
+
+  const isViolet = paperStyle === 'review_violet';
+
+  // Option cell tinting matching 2026________4_____1_5584f088.pdf
+  const getOfficialOptionTint = (idx: number) => {
+    if (idx === 0) return 'bg-[#d8e8c8]'; // soft sage green
+    if (idx === 1) return 'bg-[#f8efc8]'; // soft warm yellow
+    if (idx === 2) return 'bg-[#dae6f2]'; // soft sky blue
+    return 'bg-[#efe6f7]'; // soft lavender
+  };
+
+  return (
+    <div className="w-full space-y-4">
+      {/* Inline Print Styles — clean A4 output with zero app chrome */}
+      <style>{`
+        @media print {
+          body * { visibility: hidden !important; }
+          #nagah-printable-exam-sheet, #nagah-printable-exam-sheet * {
+            visibility: visible !important;
+          }
+          #nagah-printable-exam-sheet {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 10mm 12mm !important;
+            box-shadow: none !important;
+            border: none !important;
+            background: #ffffff !important;
+            color: #0f172a !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .nagah-no-print { display: none !important; }
+          @page { size: A4 portrait; margin: 6mm; }
+        }
+      `}</style>
+
+      {/* Non-Print Control Toolbar */}
+      {!hideToolbar && (
+        <div
+          dir={isEn ? 'ltr' : 'rtl'}
+          className="nagah-no-print flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm"
+        >
+          {/* Style Template Switcher + Active Grade Color Identity + EN/AR Toggle */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Grade Color Identity Pill */}
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-black border shadow-2xs"
+              style={{
+                backgroundColor: theme.primarySoft,
+                borderColor: theme.primary,
+                color: theme.primaryDark
+              }}
+              title={isEn ? 'Course Color Identity (shared across all groups)' : 'الهوية اللونية للصف (موحدة لكل مجموعات الدورة)'}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10"
+                style={{ backgroundColor: theme.primary }}
+              />
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 -ml-1 ring-1 ring-white"
+                style={{ backgroundColor: theme.secondary }}
+              />
+              <span>{isEn ? `${theme.labelEn} · ${theme.colorNameEn}` : `${theme.labelAr} · ${theme.colorNameAr}`}</span>
+            </span>
+
+            {/* EN | عربي Toggle (English/Languages Default) */}
+            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800 p-0.5">
+              <button
+                type="button"
+                onClick={() => setPaperLang('en')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  isEn
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaperLang('ar')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                  !isEn
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                }`}
+              >
+                عربي
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPaperStyle('nagah_official')}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
+                  paperStyle === 'nagah_official'
+                    ? 'text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                }`}
+                style={
+                  paperStyle === 'nagah_official'
+                    ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                    : undefined
+                }
+              >
+                {isEn ? 'Official Sheet' : 'القالب الرسمي'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaperStyle('review_violet')}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
+                  paperStyle === 'review_violet'
+                    ? 'text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                }`}
+                style={
+                  paperStyle === 'review_violet'
+                    ? { backgroundColor: theme.accentBar, borderColor: theme.accentBar }
+                    : undefined
+                }
+              >
+                {isEn ? 'Booklet Style' : 'قالب المراجعة'}
+              </button>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {!isSubmitted && (
+              <span className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                {isEn ? `Answered: ${answeredCount}/${sections.totalCount}` : `تمت الإجابة: ${answeredCount} / ${sections.totalCount}`}
+              </span>
+            )}
+            {allowBlankPrint && (
+              <button
+                type="button"
+                onClick={handlePrintBlank}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-slate-200 dark:border-slate-700"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Blank PDF' : 'طباعة فارغة (PDF)'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handlePrintCurrent}
+              className="px-3 py-1.5 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm hover:opacity-95"
+              style={{ backgroundColor: theme.primary }}
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>
+                {isSubmitted
+                  ? isEn ? 'Print Graded PDF' : 'طباعة المصححة (PDF)'
+                  : isEn ? 'Print PDF' : 'طباعة الورقة (PDF)'}
+              </span>
+            </button>
+            {onLaunchLab && (
+              <button
+                type="button"
+                onClick={onLaunchLab}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Launch in Lab' : 'تشغيل بالمعمل'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== THE ACTUAL EXAM PAPER SHEET ==================== */}
+      <div
+        id="nagah-printable-exam-sheet"
+        dir={isEn ? 'ltr' : 'rtl'}
+        className="mx-auto max-w-[820px] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-300 p-4 sm:p-8 print:rounded-none print:shadow-none print:border-0 relative overflow-hidden"
+        style={{ fontFamily: isEn ? 'Arial, "Plus Jakarta Sans", sans-serif' : '"Cairo", Arial, sans-serif' }}
+      >
+        {/* Subtle Red Graded Stamp Overlay on Top Corner when Submitted */}
+        {isSubmitted && grading && !blankPrintMode && (
+          <div
+            className="pointer-events-none absolute top-4 right-4 sm:top-6 sm:right-6 z-20 -rotate-12 border-[3px] border-double rounded-full w-24 h-24 sm:w-28 sm:h-28 flex flex-col items-center justify-center bg-white/80 backdrop-blur-[1px] shadow-sm"
+            style={{
+              borderColor: grading.pct >= 50 ? '#dc2626' : '#991b1b',
+              color: grading.pct >= 50 ? '#dc2626' : '#991b1b'
+            }}
+          >
+            <span className="text-[9px] font-black tracking-widest uppercase">
+              {isEn ? 'GRADED' : 'مُصحّح'}
+            </span>
+            <span className="text-xl sm:text-2xl font-black leading-none tabular-nums">
+              {grading.earned}/{grading.total}
+            </span>
+            <span className="text-[9px] font-extrabold mt-0.5">{grading.rating}</span>
+          </div>
+        )}
+
+        {/* ---------- HEADER STYLE 1: OFFICIAL NAGAH TEMPLATE (2026________4_____1_5584f088.pdf) ---------- */}
+        {!isViolet ? (
+          <div className="mb-4">
+            <div className="flex items-center justify-between gap-2 sm:gap-4">
+              {/* Left Logo */}
+              <div className="shrink-0 w-14 h-14 sm:w-20 sm:h-20 flex flex-col items-center justify-center">
+                <img
+                  src={logoUrl}
+                  alt={centerName}
+                  onError={e => {
+                    (e.currentTarget as HTMLImageElement).src = '/logo.svg';
+                  }}
+                  className="w-12 h-12 sm:w-16 sm:h-16 object-contain rounded-full"
+                />
+              </div>
+
+              {/* Center Header Table: Name / Grade / Mark Box (Grade-Themed Identity) */}
+              <div
+                className="flex-1 min-w-0 border-2 overflow-hidden text-xs sm:text-sm"
+                style={{ borderColor: theme.primaryDark }}
+              >
+                <div className="grid grid-cols-12">
+                  {/* Name Label */}
+                  <div
+                    className="col-span-3 sm:col-span-2 text-white font-black px-2 py-1.5 sm:py-2 border-b border-r flex items-center justify-center"
+                    style={{ backgroundColor: theme.primary, borderColor: theme.primaryDark }}
+                  >
+                    {isEn ? 'Name' : 'الاسم'}
+                  </div>
+                  {/* Name Value */}
+                  <div
+                    className="col-span-5 sm:col-span-6 bg-white px-2 py-1 sm:py-1.5 border-b border-r flex items-center"
+                    style={{ borderColor: theme.primaryDark }}
+                  >
+                    {blankPrintMode || readOnly || isSubmitted ? (
+                      <span className="font-bold text-slate-900 truncate w-full text-center">
+                        {blankPrintMode ? '' : studentName || (isEn ? '..........................' : '..........................')}
+                      </span>
+                    ) : (
+                      <input
+                        type="text"
+                        value={studentName}
+                        onChange={e => onStudentNameChange?.(e.target.value)}
+                        placeholder={isEn ? 'Write your name here...' : 'اكتب اسمك هنا...'}
+                        className="w-full text-center font-bold text-slate-900 bg-transparent focus:outline-none focus:bg-amber-50 rounded px-1"
+                      />
+                    )}
+                  </div>
+                  {/* Mark Box spanning 2 rows */}
+                  <div
+                    className="col-span-4 sm:col-span-4 row-span-2 px-2 py-1.5 flex flex-col items-center justify-between gap-1"
+                    style={{ backgroundColor: theme.markBg }}
+                  >
+                    <div
+                      className="w-16 sm:w-20 h-7 sm:h-8 bg-white border flex items-center justify-center font-black text-base sm:text-lg text-red-600 tabular-nums"
+                      style={{ borderColor: theme.primaryDark }}
+                    >
+                      {!blankPrintMode && isSubmitted && grading ? grading.earned : ''}
+                    </div>
+                    <div className="flex items-center justify-center gap-2 w-full">
+                      <span className="font-bold text-slate-900 text-[11px] sm:text-xs">{isEn ? 'Mark' : 'الدرجة'}</span>
+                      <span className="font-black text-red-600 text-base sm:text-lg tabular-nums">
+                        {sections.totalMarks}
+                      </span>
+                    </div>
+                  </div>
+                  {/* Grade Label */}
+                  <div
+                    className="col-span-3 sm:col-span-2 font-black px-2 py-1.5 border-r flex items-center justify-center"
+                    style={{
+                      backgroundColor: theme.secondary,
+                      color: theme.secondaryText,
+                      borderColor: theme.primaryDark
+                    }}
+                  >
+                    {isEn ? 'Grade' : 'الصف'}
+                  </div>
+                  {/* Grade Value */}
+                  <div
+                    className="col-span-5 sm:col-span-6 bg-white px-2 py-1.5 border-r flex items-center justify-center font-black text-slate-900"
+                    style={{ borderColor: theme.primaryDark }}
+                  >
+                    {gradeLabel}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Logo */}
+              <div className="shrink-0 w-14 h-14 sm:w-20 sm:h-20 flex flex-col items-center justify-center">
+                <img
+                  src={logoUrl}
+                  alt={centerName}
+                  onError={e => {
+                    (e.currentTarget as HTMLImageElement).src = '/logo.svg';
+                  }}
+                  className="w-12 h-12 sm:w-16 sm:h-16 object-contain rounded-full"
+                />
+              </div>
+            </div>
+
+            {/* Center Clock Stamp matching uploaded template */}
+            <div className="flex flex-col items-center justify-center mt-2">
+              <div className="relative w-28 h-12 flex items-center justify-center">
+                <svg viewBox="0 0 120 56" className="w-28 h-12">
+                  <ellipse cx="60" cy="28" rx="54" ry="24" fill="#ffffff" stroke={theme.primary} strokeWidth="1.6" strokeDasharray="3 2" />
+                  <ellipse cx="60" cy="28" rx="46" ry="19" fill="none" stroke={theme.primaryDark} strokeWidth="1" />
+                  <line x1="60" y1="6" x2="60" y2="12" stroke={theme.primaryDark} strokeWidth="1.5" />
+                  <line x1="60" y1="44" x2="60" y2="50" stroke={theme.primaryDark} strokeWidth="1.5" />
+                  <line x1="10" y1="28" x2="18" y2="28" stroke={theme.primaryDark} strokeWidth="1.5" />
+                  <line x1="102" y1="28" x2="110" y2="28" stroke={theme.primaryDark} strokeWidth="1.5" />
+                  <line x1="25" y1="12" x2="31" y2="16" stroke={theme.primaryDark} strokeWidth="1.2" />
+                  <line x1="95" y1="12" x2="89" y2="16" stroke={theme.primaryDark} strokeWidth="1.2" />
+                  <line x1="25" y1="44" x2="31" y2="40" stroke={theme.primaryDark} strokeWidth="1.2" />
+                  <line x1="95" y1="44" x2="89" y2="40" stroke={theme.primaryDark} strokeWidth="1.2" />
+                  <text x="60" y="34" textAnchor="middle" fill="#dc2626" fontSize="18" fontWeight="900" fontFamily="Arial, sans-serif">
+                    {durationMinutes} M
+                  </text>
+                </svg>
+              </div>
+              {subtitle && (
+                <p className="text-[11px] font-bold text-slate-600 text-center -mt-0.5">{subtitle}</p>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* ---------- HEADER STYLE 2: BOOKLET REVIEW STYLE (Themed per Grade) ---------- */
+          <div className="mb-4 space-y-2">
+            <div
+              className="text-white px-4 py-3 sm:px-5 sm:py-4 rounded-sm flex items-center justify-between gap-3"
+              style={{ backgroundColor: theme.primary }}
+            >
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-2xl font-black tracking-tight leading-tight">{title}</h1>
+                <p className="text-[11px] sm:text-xs text-white/90 mt-1 font-semibold">
+                  {subtitle || `${isEn ? 'Grade' : 'الصف'}: ${gradeLabel}`} · {isEn ? 'Time' : 'الزمن'}: {durationMinutes} {isEn ? 'min' : 'دقيقة'} · {isEn ? 'Total' : 'الدرجة الكلية'}: {sections.totalMarks} {isEn ? 'marks' : 'درجة'}
+                </p>
+              </div>
+              <img
+                src={logoUrl}
+                alt={centerName}
+                onError={e => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white p-1 shrink-0 object-contain"
+              />
+            </div>
+
+            <div className="grid grid-cols-12 border text-xs sm:text-sm" style={{ borderColor: theme.borderColor }}>
+              <div className="col-span-7 border-b border-r px-3 py-1.5 flex items-center gap-2" style={{ borderColor: theme.borderColor }}>
+                <span className="font-black shrink-0" style={{ color: theme.primaryDark }}>{isEn ? 'Student name:' : 'اسم الطالب:'}</span>
+                {blankPrintMode || readOnly || isSubmitted ? (
+                  <span className="font-bold text-slate-900 truncate">{blankPrintMode ? '................................' : studentName}</span>
+                ) : (
+                  <input
+                    type="text"
+                    value={studentName}
+                    onChange={e => onStudentNameChange?.(e.target.value)}
+                    placeholder="..........................."
+                    className="w-full font-bold bg-transparent focus:outline-none focus:bg-slate-50 px-1"
+                  />
+                )}
+              </div>
+              <div className="col-span-5 border-b px-3 py-1.5 flex items-center gap-2" style={{ borderColor: theme.borderColor }}>
+                <span className="font-black shrink-0" style={{ color: theme.primaryDark }}>{isEn ? 'Class / Grade:' : 'الصف:'}</span>
+                <span className="font-bold text-slate-900 truncate">{gradeLabel}</span>
+              </div>
+              <div className="col-span-7 border-r px-3 py-1.5 flex items-center gap-2" style={{ borderColor: theme.borderColor }}>
+                <span className="font-black shrink-0" style={{ color: theme.primaryDark }}>{isEn ? 'Date:' : 'التاريخ:'}</span>
+                <span className="font-semibold text-slate-700">{blankPrintMode ? '.... / .... / 2026' : new Date().toLocaleDateString('en-GB')}</span>
+              </div>
+              <div className="col-span-5 px-3 py-1.5 flex items-center gap-2">
+                <span className="font-black shrink-0" style={{ color: theme.primaryDark }}>{isEn ? 'Mark:' : 'الدرجة:'}</span>
+                <span className="font-black text-red-600 tabular-nums">
+                  {!blankPrintMode && isSubmitted && grading ? grading.earned : '......'} / {sections.totalMarks}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== SECTION 1: CHOOSE THE CORRECT ANSWER ==================== */}
+        {sections.choose.length > 0 && (
+          <section className="mb-5">
+            <h2
+              className={
+                isViolet
+                  ? 'text-white font-black text-sm sm:text-base px-3 py-1.5 mb-2 flex items-center justify-between'
+                  : 'font-black text-sm sm:text-lg mb-1.5 flex items-center justify-between'
+              }
+              style={isViolet ? { backgroundColor: theme.accentBar } : { color: theme.primaryDark }}
+            >
+              <span>{isEn ? '1- Choose the correct answer :-' : '1- اختر الإجابة الصحيحة :-'}</span>
+              <span className="text-xs font-bold opacity-95">
+                ({sections.choose.length} {isEn ? 'marks' : 'درجات'})
+              </span>
+            </h2>
+
+            <div className="border border-slate-700 divide-y divide-slate-700">
+              {sections.choose.map((q, idx) => {
+                const opts = Array.isArray(q.options) && q.options.length > 0 ? q.options : [];
+                const res = grading?.map[q.id];
+                return (
+                  <div key={q.id} className="w-full">
+                    <div className="flex items-stretch border-b border-slate-400">
+                      <div
+                        className="w-8 sm:w-9 shrink-0 font-black text-xs sm:text-sm flex items-center justify-center border-r border-slate-700"
+                        style={{ backgroundColor: theme.letterChooseBg, color: theme.letterChooseText }}
+                      >
+                        {LETTERS[idx]}
+                      </div>
+                      <div className="flex-1 px-2.5 py-1.5 text-xs sm:text-[13.5px] font-bold text-slate-900 flex items-center justify-between gap-2">
+                        <span>{q.questionText}</span>
+                        {!blankPrintMode && isSubmitted && res && (
+                          <span className={`shrink-0 flex items-center gap-0.5 text-[11px] font-black ${res.isCorrect ? 'text-emerald-700' : 'text-red-600'}`}>
+                            {res.isCorrect ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                            <span>{res.earned}/{res.total}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div
+                      className={`grid divide-x divide-slate-500 ${
+                        opts.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : opts.length === 2 ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
+                      }`}
+                    >
+                      {opts.map((opt, oIdx) => {
+                        const chosen = !blankPrintMode && isOptionSelected(q, opt);
+                        const isRightOpt = isSubmitted && opt.trim().toLowerCase() === (q.correctAnswer || '').trim().toLowerCase();
+                        const tint = !isViolet ? getOfficialOptionTint(oIdx) : 'bg-slate-50';
+                        let cellClass = tint;
+                        if (!blankPrintMode && isSubmitted) {
+                          if (isRightOpt) cellClass = 'bg-emerald-200 text-emerald-950 ring-2 ring-inset ring-emerald-700';
+                          else if (chosen && !res?.isCorrect) cellClass = 'bg-red-200 text-red-950 line-through';
+                        } else if (chosen) {
+                          cellClass = 'bg-indigo-600 text-white ring-2 ring-inset ring-indigo-900';
+                        }
+
+                        return (
+                          <button
+                            key={oIdx}
+                            type="button"
+                            disabled={readOnly || isSubmitted}
+                            onClick={() => onAnswerChange(q.id, opt)}
+                            className={`px-2 py-1.5 sm:py-2 text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:cursor-default ${cellClass}`}
+                          >
+                            <span className={`w-4 h-4 rounded-full border flex items-center justify-center text-[10px] shrink-0 ${chosen && !isSubmitted ? 'border-white bg-white/20 text-white' : 'border-slate-700/70'}`}>
+                              {chosen && !blankPrintMode ? (isSubmitted ? (isRightOpt ? '✓' : '✗') : '●') : String.fromCharCode(97 + oIdx)}
+                            </span>
+                            <span className="truncate whitespace-normal text-center leading-tight">{opt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== SECTION 2: TRUE OR FALSE ==================== */}
+        {sections.trueFalse.length > 0 && (
+          <section className="mb-5">
+            <h2
+              className={
+                isViolet
+                  ? 'text-white font-black text-sm sm:text-base px-3 py-1.5 mb-2 flex items-center justify-between'
+                  : 'font-black text-sm sm:text-lg mb-1.5 flex items-center justify-between'
+              }
+              style={isViolet ? { backgroundColor: theme.accentBar } : { color: theme.primary }}
+            >
+              <span>
+                {isEn
+                  ? '2- Put (✓) in front of correct sentence and (✗) in front of wrong one :-'
+                  : '2- ضع علامة (✓) أمام العبارة الصحيحة وعلامة (✗) أمام العبارة الخطأ :-'}
+              </span>
+              <span className="text-xs font-bold opacity-95">
+                ({sections.trueFalse.length} {isEn ? 'marks' : 'درجات'})
+              </span>
+            </h2>
+
+            <div className="border border-slate-700 divide-y divide-slate-700">
+              {sections.trueFalse.map((q, idx) => {
+                const pickedT = !blankPrintMode && isTrueSelected(q);
+                const pickedF = !blankPrintMode && isFalseSelected(q);
+                const res = grading?.map[q.id];
+                return (
+                  <div key={q.id} className="flex items-stretch">
+                    <div
+                      className="w-8 sm:w-9 shrink-0 font-black text-xs sm:text-sm flex items-center justify-center border-r border-slate-700"
+                      style={{ backgroundColor: theme.letterTfBg, color: theme.letterTfText }}
+                    >
+                      {LETTERS[idx]}
+                    </div>
+                    <div className="flex-1 px-2.5 py-1.5 sm:py-2 text-xs sm:text-[13.5px] font-semibold text-slate-900 flex flex-col justify-center">
+                      <span>{q.questionText}</span>
+                      {!blankPrintMode && isSubmitted && res && !res.isCorrect && (
+                        <span className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                          {isEn ? 'Correct:' : 'الإجابة الصحيحة:'} {q.correctAnswer} {q.explanation ? `— ${q.explanation}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    {/* Right Answer Box (click ✓ or ✗ directly!) */}
+                    <div className="w-24 sm:w-28 shrink-0 border-l border-slate-700 flex items-center justify-center gap-1.5 px-1.5 bg-slate-50/70">
+                      {blankPrintMode ? (
+                        <span className="text-slate-400 font-bold text-xs">( &nbsp;&nbsp;&nbsp;&nbsp; )</span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={readOnly || isSubmitted}
+                            onClick={() => onAnswerChange(q.id, normalizeTfStoreValue(q, true))}
+                            className={`w-8 h-7 rounded border font-black text-sm flex items-center justify-center cursor-pointer transition-all disabled:cursor-default ${
+                              pickedT
+                                ? isSubmitted
+                                  ? res?.isCorrect
+                                    ? 'bg-emerald-600 text-white border-emerald-700'
+                                    : 'bg-red-600 text-white border-red-700'
+                                  : 'bg-emerald-600 text-white border-emerald-800 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-400 hover:bg-emerald-50'
+                            }`}
+                            title={isEn ? 'True (✓)' : 'صح (✓)'}
+                          >
+                            <Check className="w-4 h-4 stroke-[3]" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={readOnly || isSubmitted}
+                            onClick={() => onAnswerChange(q.id, normalizeTfStoreValue(q, false))}
+                            className={`w-8 h-7 rounded border font-black text-sm flex items-center justify-center cursor-pointer transition-all disabled:cursor-default ${
+                              pickedF
+                                ? isSubmitted
+                                  ? res?.isCorrect
+                                    ? 'bg-emerald-600 text-white border-emerald-700'
+                                    : 'bg-red-600 text-white border-red-700'
+                                  : 'bg-red-600 text-white border-red-800 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-400 hover:bg-red-50'
+                            }`}
+                            title={isEn ? 'False (✗)' : 'خطأ (✗)'}
+                          >
+                            <X className="w-4 h-4 stroke-[3]" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== SECTION 3: READ AND COMPLETE + WORD BANK ==================== */}
+        {sections.complete.length > 0 && (
+          <section className="mb-5">
+            <h2
+              className={
+                isViolet
+                  ? 'text-white font-black text-sm sm:text-base px-3 py-1.5 mb-2 flex items-center justify-between'
+                  : 'font-black text-sm sm:text-lg mb-1.5 flex items-center justify-between'
+              }
+              style={isViolet ? { backgroundColor: theme.accentBar } : { color: theme.primaryDark }}
+            >
+              <span>{isEn ? '3- Read and complete :-' : '3- اقرأ وأكمل الجمل التالية :-'}</span>
+              <span className="text-xs font-bold opacity-95">
+                ({sections.complete.length} {isEn ? 'marks' : 'درجات'})
+              </span>
+            </h2>
+
+            {/* Interactive Shared Word Bank (Grade-Themed) */}
+            {sections.wordBank.length > 0 && (
+              <div
+                className="mb-2 p-2 rounded-md border-2 border-dashed flex flex-wrap items-center gap-1.5"
+                style={{ borderColor: theme.primary, backgroundColor: theme.primarySoft }}
+              >
+                <span className="text-[11px] font-black mr-1 ml-1" style={{ color: theme.primaryDark }}>
+                  {isEn ? 'Word Bank:' : 'بنك الكلمات:'}
+                </span>
+                {sections.wordBank.map((word, wIdx) => {
+                  const isUsed = !blankPrintMode && usedWordsSet.has(word.trim().toLowerCase());
+                  const isSelected = selectedBankWord === word;
+                  return (
+                    <button
+                      key={wIdx}
+                      type="button"
+                      draggable={!readOnly && !isSubmitted}
+                      onDragStart={e => {
+                        setDraggingWord(word);
+                        e.dataTransfer.setData('text/plain', word);
+                      }}
+                      onDragEnd={() => setDraggingWord(null)}
+                      onClick={() => {
+                        if (readOnly || isSubmitted) return;
+                        setSelectedBankWord(prev => (prev === word ? null : word));
+                      }}
+                      disabled={readOnly || isSubmitted}
+                      className={`px-2.5 py-1 rounded-full text-xs font-extrabold border inline-flex items-center gap-1 transition-all cursor-grab active:cursor-grabbing disabled:cursor-default ${
+                        isSelected
+                          ? 'text-white scale-105 shadow-sm'
+                          : isUsed
+                          ? 'bg-white/60 text-slate-400 border-slate-300 line-through'
+                          : 'bg-white hover:opacity-90 shadow-2xs'
+                      }`}
+                      style={
+                        isSelected
+                          ? { backgroundColor: theme.primaryDark, borderColor: theme.primaryDark }
+                          : !isUsed
+                          ? { color: theme.primaryDark, borderColor: theme.primary }
+                          : undefined
+                      }
+                    >
+                      {!readOnly && !isSubmitted && !blankPrintMode && (
+                        <GripVertical className="w-3 h-3 opacity-50 nagah-no-print" />
+                      )}
+                      <span>{word}</span>
+                    </button>
+                  );
+                })}
+                {!blankPrintMode && !readOnly && !isSubmitted && selectedBankWord && (
+                  <span className="nagah-no-print text-[10px] font-bold mx-1" style={{ color: theme.primaryDark }}>
+                    {isEn ? '← Tap any blank box to place!' : '← اضغط على خانة الإجابة لوضع الكلمة!'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="border border-slate-700 divide-y divide-slate-700">
+              {sections.complete.map((q, idx) => {
+                const val = blankPrintMode ? '' : studentAnswers[q.id] || '';
+                const res = grading?.map[q.id];
+                return (
+                  <div key={q.id} className="flex items-stretch">
+                    <div
+                      className="w-8 sm:w-9 shrink-0 font-black text-xs sm:text-sm flex items-center justify-center border-r border-slate-700"
+                      style={{ backgroundColor: theme.letterCompleteBg, color: theme.letterCompleteText }}
+                    >
+                      {LETTERS[idx]}
+                    </div>
+                    <div className="flex-1 px-2.5 py-1.5 sm:py-2 text-xs sm:text-[13.5px] font-semibold text-slate-900 flex flex-col justify-center">
+                      <span>{q.questionText}</span>
+                      {!blankPrintMode && isSubmitted && res && !res.isCorrect && (
+                        <span className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                          {isEn ? 'Model answer:' : 'الإجابة النموذجية:'} {q.correctAnswer}
+                        </span>
+                      )}
+                    </div>
+                    {/* Drop / Tap / Type Target Box */}
+                    <div
+                      onDragOver={e => {
+                        if (!readOnly && !isSubmitted) e.preventDefault();
+                      }}
+                      onDrop={e => {
+                        e.preventDefault();
+                        if (readOnly || isSubmitted) return;
+                        const dropped = e.dataTransfer.getData('text/plain') || draggingWord;
+                        if (dropped) {
+                          onAnswerChange(q.id, dropped);
+                          setDraggingWord(null);
+                          setSelectedBankWord(null);
+                        }
+                      }}
+                      onClick={() => {
+                        if (selectedBankWord) handleSelectBlank(q.id, selectedBankWord);
+                      }}
+                      className={`w-36 sm:w-44 shrink-0 border-l border-slate-700 px-1.5 py-1 flex items-center justify-center transition-colors ${
+                        !blankPrintMode && isSubmitted
+                          ? res?.isCorrect
+                            ? 'bg-emerald-100'
+                            : 'bg-red-100'
+                          : selectedBankWord
+                          ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-500 cursor-pointer'
+                          : 'bg-white'
+                      }`}
+                    >
+                      {blankPrintMode ? (
+                        <span className="text-slate-300 text-xs">..................</span>
+                      ) : readOnly || isSubmitted ? (
+                        <div className="flex items-center justify-between w-full gap-1 px-1">
+                          <span className="font-bold text-xs text-slate-900 truncate">{val || '—'}</span>
+                          {isSubmitted && res && (
+                            res.isCorrect ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            ) : (
+                              <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                            )
+                          )}
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          value={val}
+                          onChange={e => onAnswerChange(q.id, e.target.value)}
+                          placeholder={selectedBankWord ? (isEn ? 'Tap to drop...' : 'اضغط للوضع...') : isEn ? 'Type or pick...' : 'اكتب أو اختر...'}
+                          className="w-full text-center font-bold text-xs text-emerald-950 bg-transparent focus:outline-none placeholder:text-slate-400"
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== SECTION 4: ANSWER THE FOLLOWING QUESTIONS ==================== */}
+        {sections.answer.length > 0 && (
+          <section className="mb-3">
+            <h2
+              className={
+                isViolet
+                  ? 'text-white font-black text-sm sm:text-base px-3 py-1.5 mb-2 flex items-center justify-between'
+                  : 'text-[#dc2626] font-black text-sm sm:text-lg mb-2 flex items-center justify-between'
+              }
+              style={isViolet ? { backgroundColor: theme.accentBar } : undefined}
+            >
+              <span>{isEn ? '4- Answer the following questions :-' : '4- أجب عن الأسئلة التالية :-'}</span>
+              <span className={isViolet ? 'text-xs font-bold opacity-95' : 'text-xs font-bold text-red-700'}>
+                ({sections.answer.length} {isEn ? 'marks' : 'درجات'})
+              </span>
+            </h2>
+
+            <div className="space-y-3.5 px-1">
+              {sections.answer.map((q, idx) => {
+                const val = blankPrintMode ? '' : studentAnswers[q.id] || '';
+                const res = grading?.map[q.id];
+                return (
+                  <div key={q.id} className="space-y-1">
+                    <div className="flex items-start justify-between gap-2 text-xs sm:text-[13.5px] font-bold text-slate-900">
+                      <span>
+                        <span className="font-black text-slate-950">{LETTERS[idx]})</span> {q.questionText}
+                      </span>
+                      {!blankPrintMode && isSubmitted && res && (
+                        <span className={`shrink-0 text-[11px] font-black flex items-center gap-1 ${res.isCorrect ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {res.isCorrect ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                          <span>{res.earned}/{res.total}</span>
+                        </span>
+                      )}
+                    </div>
+                    {blankPrintMode ? (
+                      <div className="space-y-4 pt-2 pb-1">
+                        <div className="border-b border-dotted border-slate-500 w-full h-3" />
+                        <div className="border-b border-dotted border-slate-500 w-full h-3" />
+                      </div>
+                    ) : readOnly || isSubmitted ? (
+                      <div className={`p-2 rounded border-b-2 text-xs sm:text-sm font-semibold min-h-[38px] ${
+                        isSubmitted
+                          ? res?.isCorrect
+                            ? 'bg-emerald-50/70 border-emerald-500 text-emerald-950'
+                            : 'bg-amber-50/70 border-amber-500 text-slate-900'
+                          : 'bg-slate-50 border-slate-400'
+                      }`}>
+                        {val || <span className="text-slate-400 italic">{isEn ? 'No answer written' : 'لم تتم كتابة إجابة'}</span>}
+                      </div>
+                    ) : (
+                      <textarea
+                        rows={2}
+                        value={val}
+                        onChange={e => onAnswerChange(q.id, e.target.value)}
+                        placeholder={isEn ? 'Write your answer on the line...' : 'اكتب إجابتك هنا...'}
+                        className="w-full px-2 py-1.5 text-xs sm:text-sm font-semibold text-slate-900 bg-transparent border-0 border-b-2 border-dotted border-slate-500 focus:border-blue-600 focus:bg-blue-50/30 focus:outline-none leading-7 resize-y"
+                      />
+                    )}
+                    {!blankPrintMode && isSubmitted && res && (
+                      <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50/80 border border-emerald-200 rounded px-2 py-1">
+                        <strong>{isEn ? 'Model Answer Key:' : 'مفتاح الإجابة النموذجية:'}</strong> {q.correctAnswer}
+                        {Array.isArray(q.keywords) && q.keywords.length > 0 && (
+                          <span className="text-emerald-700"> · ({isEn ? 'Keywords:' : 'الكلمات المفتاحية:'} {q.keywords.join(', ')})</span>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Footer (Grade-Themed Accent) */}
+        <div
+          className="mt-5 pt-2.5 border-t-2 flex items-center justify-between text-[11px] font-bold text-slate-600"
+          style={{ borderColor: theme.primary }}
+        >
+          <span>{centerName} · {isEn ? theme.labelEn : theme.labelAr}</span>
+          <span className="font-black text-xs" style={{ color: theme.accentBar }}>
+            {isEn ? 'Good luck! ★' : 'مع أطيب التمنيات بالتوفيق والنجاح ★'}
+          </span>
+          <span className="tabular-nums">
+            {sections.totalCount} {isEn ? 'Questions' : 'سؤال'} · {sections.totalMarks} {isEn ? 'Marks' : 'درجة'}
+          </span>
+        </div>
+      </div>
+
+      {/* Bottom Submit / Retake Bar (Hidden on print) */}
+      {!hideToolbar && (onSubmitPaper || (isSubmitted && onRetake)) && (
+        <div
+          dir={isEn ? 'ltr' : 'rtl'}
+          className="nagah-no-print mx-auto max-w-[820px] flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg"
+        >
+          {isSubmitted && grading ? (
+            <>
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center font-black"
+                  style={{ backgroundColor: theme.primarySoft, color: theme.primaryDark }}
+                >
+                  <Award className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-black text-slate-900 dark:text-white">
+                    {isEn
+                      ? `Final Score: ${grading.earned} / ${grading.total} (${grading.pct}%)`
+                      : `النتيجة النهائية: ${grading.earned} / ${grading.total} (${grading.pct}%)`}
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-500">
+                    {isEn ? `Grade: ${grading.rating}` : `التقدير: ${grading.rating}`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrintCurrent}
+                  className="px-4 py-2 rounded-xl text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer hover:opacity-95"
+                  style={{ backgroundColor: theme.primary }}
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{isEn ? 'Print Graded Sheet' : 'طباعة الورقة المصححة'}</span>
+                </button>
+                {onRetake && (
+                  <button
+                    type="button"
+                    onClick={onRetake}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>{isEn ? 'Retake' : 'إعادة الحل'}</span>
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                {isPreviewMode
+                  ? isEn
+                    ? 'Preview Mode: try answering, print a blank/solved PDF, or auto-grade without saving.'
+                    : 'وضع المعاينة: يمكنك تجربة الحل وطباعة الورقة أو التصحيح الفوري دون تسجيل درجات.'
+                  : isEn
+                    ? 'Complete all 4 sections (Choose · ✓/✗ · Complete · Answer), then submit for instant grading.'
+                    : 'راجع جميع الأقسام الأربعة (Choose · ✓/✗ · Complete · Answer) ثم اضغط تصحيح وتسليم الورقة.'}
+              </div>
+              {onSubmitPaper && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={onSubmitPaper}
+                  className="px-5 py-2.5 rounded-xl text-white text-sm font-black flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-60 hover:opacity-95"
+                  style={{ backgroundColor: theme.primary }}
+                >
+                  <Send className="w-4 h-4" />
+                  <span>
+                    {isSubmitting
+                      ? isEn ? 'Grading...' : 'جاري التصحيح...'
+                      : isEn ? 'Submit & Auto-Grade' : 'تصحيح وتسليم الورقة الآن'}
+                  </span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

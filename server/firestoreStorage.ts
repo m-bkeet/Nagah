@@ -189,6 +189,10 @@ const DELTA_DOC_TRAINEES = 'trainees_live_delta';
 const DELTA_DOC_PAYMENTS = 'payments_live_delta';
 const DELTA_DOC_ATTENDANCE = 'attendance_live_delta';
 const DELTA_DOC_GRADES = 'grades_live_delta';
+const DELTA_DOC_WALL = 'wall_live_delta';
+const DELTA_DOC_CERTIFICATES = 'certificates_live_delta';
+const DELTA_DOC_PROFILES = 'profiles_live_delta';
+const DELTA_DOC_NOTIFICATIONS = 'notifications_live_delta';
 
 let cachedTraineePointsDelta: Record<string, { totalPoints: number; points: number; updatedAt: string }> | null = null;
 let cachedPtDelta: any[] | null = null;
@@ -196,6 +200,363 @@ let cachedTraineesDelta: any[] | null = null;
 let cachedPaymentsDelta: { items: any[]; deletedIds: string[] } | null = null;
 let cachedAttendanceDelta: { items: any[]; deletedIds: string[] } | null = null;
 let cachedGradesDelta: { sessionGrades: any[]; examResults: any[]; deletedSessionGradeIds: string[]; deletedExamResultIds: string[] } | null = null;
+
+export interface WallDeltaPayload {
+  wallSettings?: {
+    coverTheme?: string;
+    coverImage?: string;
+    tagline?: string;
+    accentColor?: string;
+    updatedAt?: string;
+  };
+  posts: any[];
+  deletedPostIds: string[];
+  updatedAt?: string;
+}
+
+export interface CertificatesDeltaPayload {
+  items: any[];
+  deletedIds: string[];
+}
+
+export interface ProfilesDeltaPayload {
+  trainers: Record<string, { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string; updatedAt: string }>;
+  trainees: Record<string, { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string; updatedAt: string }>;
+  parents: Record<string, { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string; updatedAt: string }>;
+}
+
+export interface NotificationsDeltaPayload {
+  items: any[];
+  readIds: string[];
+  readAllBefore?: string;
+  deletedIds: string[];
+}
+
+let cachedWallDelta: WallDeltaPayload | null = null;
+let lastWallDeltaReadAt = 0;
+let cachedCertsDelta: CertificatesDeltaPayload | null = null;
+let lastCertsDeltaReadAt = 0;
+let cachedProfilesDelta: ProfilesDeltaPayload | null = null;
+let lastProfilesDeltaReadAt = 0;
+let cachedNotifsDelta: NotificationsDeltaPayload | null = null;
+let lastNotifsDeltaReadAt = 0;
+
+const SOCIAL_DELTA_CACHE_TTL_MS = 12000;
+
+function stripOversizedDataUri(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  // Never store giant base64 blobs inside compact delta docs (media files live in /api/media/ + Firestore media_ docs)
+  if (trimmed.startsWith('data:') && trimmed.length > 48000) return '';
+  return trimmed;
+}
+
+function compactWallPostForDelta(post: any): any {
+  if (!post || !post.id) return null;
+  return {
+    ...post,
+    authorPhoto: stripOversizedDataUri(post.authorPhoto) || undefined,
+    imageUrl: stripOversizedDataUri(post.imageUrl) || undefined,
+    comments: Array.isArray(post.comments) ? post.comments.slice(-30) : []
+  };
+}
+
+export async function readWallDeltaFromFirestore(force = false): Promise<WallDeltaPayload | null> {
+  if (isFirestoreBlocked()) return cachedWallDelta;
+  if (!force && cachedWallDelta && Date.now() - lastWallDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
+    return cachedWallDelta;
+  }
+  const res = await readDeltaDocSafe(DELTA_DOC_WALL);
+  lastWallDeltaReadAt = Date.now();
+  if (res.status === 'ok' && res.data && typeof res.data === 'object') {
+    cachedWallDelta = {
+      wallSettings: res.data.wallSettings && typeof res.data.wallSettings === 'object' ? res.data.wallSettings : undefined,
+      posts: Array.isArray(res.data.posts) ? res.data.posts : [],
+      deletedPostIds: Array.isArray(res.data.deletedPostIds) ? res.data.deletedPostIds : [],
+      updatedAt: res.data.updatedAt
+    };
+  } else if (res.status === 'not_found') {
+    cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+  }
+  return cachedWallDelta;
+}
+
+export async function syncWallDeltaToFirestore(opts: {
+  wallSettings?: WallDeltaPayload['wallSettings'];
+  post?: any;
+  likePostId?: string;
+  likeCount?: number;
+  commentPostId?: string;
+  comment?: any;
+  deletedPostId?: string;
+}): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedWallDelta = {
+        wallSettings: remoteRes.data.wallSettings && typeof remoteRes.data.wallSettings === 'object' ? remoteRes.data.wallSettings : cachedWallDelta?.wallSettings,
+        posts: Array.isArray(remoteRes.data.posts) ? [...remoteRes.data.posts] : [],
+        deletedPostIds: Array.isArray(remoteRes.data.deletedPostIds) ? [...remoteRes.data.deletedPostIds] : []
+      };
+    } else if (remoteRes.status === 'not_found') {
+      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+    } else {
+      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+    }
+
+    if (opts.wallSettings) {
+      cachedWallDelta.wallSettings = {
+        ...(cachedWallDelta.wallSettings || {}),
+        ...opts.wallSettings,
+        ...(opts.wallSettings.coverImage !== undefined
+          ? { coverImage: opts.wallSettings.coverImage === '' ? '' : stripOversizedDataUri(opts.wallSettings.coverImage) }
+          : {}),
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    if (opts.deletedPostId) {
+      cachedWallDelta.posts = cachedWallDelta.posts.filter((p: any) => p && p.id !== opts.deletedPostId);
+      if (!cachedWallDelta.deletedPostIds.includes(opts.deletedPostId)) {
+        cachedWallDelta.deletedPostIds.unshift(opts.deletedPostId);
+        if (cachedWallDelta.deletedPostIds.length > 150) cachedWallDelta.deletedPostIds = cachedWallDelta.deletedPostIds.slice(0, 150);
+      }
+    }
+
+    if (opts.post && opts.post.id) {
+      const compact = compactWallPostForDelta(opts.post);
+      if (compact) {
+        const idx = cachedWallDelta.posts.findIndex((p: any) => p && p.id === compact.id);
+        if (idx >= 0) cachedWallDelta.posts[idx] = { ...cachedWallDelta.posts[idx], ...compact };
+        else cachedWallDelta.posts.unshift(compact);
+        cachedWallDelta.deletedPostIds = cachedWallDelta.deletedPostIds.filter(id => id !== compact.id);
+      }
+    }
+
+    if (opts.likePostId) {
+      const found = cachedWallDelta.posts.find((p: any) => p && p.id === opts.likePostId);
+      if (found) {
+        found.likesCount = typeof opts.likeCount === 'number' ? opts.likeCount : (Number(found.likesCount || 0) + 1);
+      }
+    }
+
+    if (opts.commentPostId && opts.comment) {
+      const found = cachedWallDelta.posts.find((p: any) => p && p.id === opts.commentPostId);
+      if (found) {
+        if (!Array.isArray(found.comments)) found.comments = [];
+        if (!found.comments.some((c: any) => c && c.id === opts.comment.id)) {
+          found.comments.push(opts.comment);
+        }
+        found.commentsCount = found.comments.length;
+      }
+    }
+
+    if (cachedWallDelta.posts.length > 50) {
+      cachedWallDelta.posts = cachedWallDelta.posts.slice(0, 50);
+    }
+    cachedWallDelta.updatedAt = new Date().toISOString();
+    lastWallDeltaReadAt = Date.now();
+    return await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+export async function readCertificatesDeltaFromFirestore(force = false): Promise<CertificatesDeltaPayload | null> {
+  if (isFirestoreBlocked()) return cachedCertsDelta;
+  if (!force && cachedCertsDelta && Date.now() - lastCertsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
+    return cachedCertsDelta;
+  }
+  const res = await readDeltaDocSafe(DELTA_DOC_CERTIFICATES);
+  lastCertsDeltaReadAt = Date.now();
+  if (res.status === 'ok' && res.data && typeof res.data === 'object') {
+    cachedCertsDelta = {
+      items: Array.isArray(res.data.items) ? res.data.items : [],
+      deletedIds: Array.isArray(res.data.deletedIds) ? res.data.deletedIds : []
+    };
+  } else if (res.status === 'not_found') {
+    cachedCertsDelta = cachedCertsDelta || { items: [], deletedIds: [] };
+  }
+  return cachedCertsDelta;
+}
+
+export async function syncCertificateDeltaToFirestore(cert?: any, deletedCertId?: string): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_CERTIFICATES);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedCertsDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else {
+      cachedCertsDelta = cachedCertsDelta || { items: [], deletedIds: [] };
+    }
+
+    if (deletedCertId) {
+      cachedCertsDelta.items = cachedCertsDelta.items.filter((c: any) => c && c.id !== deletedCertId);
+      if (!cachedCertsDelta.deletedIds.includes(deletedCertId)) {
+        cachedCertsDelta.deletedIds.unshift(deletedCertId);
+        if (cachedCertsDelta.deletedIds.length > 150) cachedCertsDelta.deletedIds = cachedCertsDelta.deletedIds.slice(0, 150);
+      }
+    }
+
+    if (cert && cert.id) {
+      const compact = {
+        ...cert,
+        qrCode: stripOversizedDataUri(cert.qrCode) || undefined,
+        traineePhoto: stripOversizedDataUri(cert.traineePhoto) || undefined
+      };
+      const idx = cachedCertsDelta.items.findIndex((c: any) => c && c.id === compact.id);
+      if (idx >= 0) cachedCertsDelta.items[idx] = { ...cachedCertsDelta.items[idx], ...compact };
+      else cachedCertsDelta.items.unshift(compact);
+      cachedCertsDelta.deletedIds = cachedCertsDelta.deletedIds.filter(id => id !== compact.id);
+      if (cachedCertsDelta.items.length > 100) cachedCertsDelta.items = cachedCertsDelta.items.slice(0, 100);
+    }
+
+    lastCertsDeltaReadAt = Date.now();
+    return await writeDeltaDoc(DELTA_DOC_CERTIFICATES, cachedCertsDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+export async function readProfilesDeltaFromFirestore(force = false): Promise<ProfilesDeltaPayload | null> {
+  if (isFirestoreBlocked()) return cachedProfilesDelta;
+  if (!force && cachedProfilesDelta && Date.now() - lastProfilesDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
+    return cachedProfilesDelta;
+  }
+  const res = await readDeltaDocSafe(DELTA_DOC_PROFILES);
+  lastProfilesDeltaReadAt = Date.now();
+  if (res.status === 'ok' && res.data && typeof res.data === 'object') {
+    cachedProfilesDelta = {
+      trainers: res.data.trainers && typeof res.data.trainers === 'object' ? res.data.trainers : {},
+      trainees: res.data.trainees && typeof res.data.trainees === 'object' ? res.data.trainees : {},
+      parents: res.data.parents && typeof res.data.parents === 'object' ? res.data.parents : {}
+    };
+  } else if (res.status === 'not_found') {
+    cachedProfilesDelta = cachedProfilesDelta || { trainers: {}, trainees: {}, parents: {} };
+  }
+  return cachedProfilesDelta;
+}
+
+export async function syncProfileDeltaToFirestore(
+  bucket: 'trainers' | 'trainees' | 'parents',
+  idOrKey: string,
+  patch: { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string }
+): Promise<boolean> {
+  if (isFirestoreBlocked() || !idOrKey) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_PROFILES);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedProfilesDelta = {
+        trainers: { ...(remoteRes.data.trainers || {}) },
+        trainees: { ...(remoteRes.data.trainees || {}) },
+        parents: { ...(remoteRes.data.parents || {}) }
+      };
+    } else {
+      cachedProfilesDelta = cachedProfilesDelta || { trainers: {}, trainees: {}, parents: {} };
+    }
+
+    const cleanPatch: any = { ...(cachedProfilesDelta[bucket][idOrKey] || {}) };
+    if (patch.photoUrl !== undefined) cleanPatch.photoUrl = patch.photoUrl === '' ? '' : stripOversizedDataUri(patch.photoUrl);
+    if (patch.coverImage !== undefined) cleanPatch.coverImage = patch.coverImage === '' ? '' : stripOversizedDataUri(patch.coverImage);
+    if (patch.coverTheme !== undefined) cleanPatch.coverTheme = String(patch.coverTheme).slice(0, 30);
+    if (patch.bio !== undefined) cleanPatch.bio = String(patch.bio).slice(0, 180);
+    cleanPatch.updatedAt = new Date().toISOString();
+
+    cachedProfilesDelta[bucket][idOrKey] = cleanPatch;
+    lastProfilesDeltaReadAt = Date.now();
+    return await writeDeltaDoc(DELTA_DOC_PROFILES, cachedProfilesDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+export async function readNotificationsDeltaFromFirestore(force = false): Promise<NotificationsDeltaPayload | null> {
+  if (isFirestoreBlocked()) return cachedNotifsDelta;
+  if (!force && cachedNotifsDelta && Date.now() - lastNotifsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
+    return cachedNotifsDelta;
+  }
+  const res = await readDeltaDocSafe(DELTA_DOC_NOTIFICATIONS);
+  lastNotifsDeltaReadAt = Date.now();
+  if (res.status === 'ok' && res.data && typeof res.data === 'object') {
+    cachedNotifsDelta = {
+      items: Array.isArray(res.data.items) ? res.data.items : [],
+      readIds: Array.isArray(res.data.readIds) ? res.data.readIds : [],
+      readAllBefore: typeof res.data.readAllBefore === 'string' ? res.data.readAllBefore : undefined,
+      deletedIds: Array.isArray(res.data.deletedIds) ? res.data.deletedIds : []
+    };
+  } else if (res.status === 'not_found') {
+    cachedNotifsDelta = cachedNotifsDelta || { items: [], readIds: [], deletedIds: [] };
+  }
+  return cachedNotifsDelta;
+}
+
+export async function syncNotificationDeltaToFirestore(opts: {
+  notification?: any;
+  readId?: string;
+  readAllBefore?: string;
+  deletedId?: string;
+}): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_NOTIFICATIONS);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedNotifsDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        readIds: Array.isArray(remoteRes.data.readIds) ? [...remoteRes.data.readIds] : [],
+        readAllBefore: typeof remoteRes.data.readAllBefore === 'string' ? remoteRes.data.readAllBefore : undefined,
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else {
+      cachedNotifsDelta = cachedNotifsDelta || { items: [], readIds: [], deletedIds: [] };
+    }
+
+    if (opts.notification && opts.notification.id) {
+      const idx = cachedNotifsDelta.items.findIndex((n: any) => n && n.id === opts.notification.id);
+      if (idx >= 0) cachedNotifsDelta.items[idx] = opts.notification;
+      else cachedNotifsDelta.items.unshift(opts.notification);
+      if (cachedNotifsDelta.items.length > 60) cachedNotifsDelta.items = cachedNotifsDelta.items.slice(0, 60);
+    }
+
+    if (opts.readId) {
+      if (!cachedNotifsDelta.readIds.includes(opts.readId)) {
+        cachedNotifsDelta.readIds.unshift(opts.readId);
+        if (cachedNotifsDelta.readIds.length > 200) cachedNotifsDelta.readIds = cachedNotifsDelta.readIds.slice(0, 200);
+      }
+      const found = cachedNotifsDelta.items.find((n: any) => n && n.id === opts.readId);
+      if (found) found.read = true;
+    }
+
+    if (opts.readAllBefore) {
+      cachedNotifsDelta.readAllBefore = opts.readAllBefore;
+      const cutoff = new Date(opts.readAllBefore).getTime();
+      cachedNotifsDelta.items.forEach((n: any) => {
+        if (n && new Date(n.createdAt || 0).getTime() <= cutoff) n.read = true;
+      });
+    }
+
+    if (opts.deletedId) {
+      cachedNotifsDelta.items = cachedNotifsDelta.items.filter((n: any) => n && n.id !== opts.deletedId);
+      if (!cachedNotifsDelta.deletedIds.includes(opts.deletedId)) {
+        cachedNotifsDelta.deletedIds.unshift(opts.deletedId);
+        if (cachedNotifsDelta.deletedIds.length > 150) cachedNotifsDelta.deletedIds = cachedNotifsDelta.deletedIds.slice(0, 150);
+      }
+    }
+
+    lastNotifsDeltaReadAt = Date.now();
+    return await writeDeltaDoc(DELTA_DOC_NOTIFICATIONS, cachedNotifsDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
 
 type RestReadResult =
   | { status: 'ok'; fields: Record<string, any> }
@@ -655,6 +1016,10 @@ export async function loadLiveDeltasFromFirestore(): Promise<{
   paymentsDelta: { items: any[]; deletedIds: string[] } | null;
   attendanceDelta: { items: any[]; deletedIds: string[] } | null;
   gradesDelta: { sessionGrades: any[]; examResults: any[]; deletedSessionGradeIds: string[]; deletedExamResultIds: string[] } | null;
+  wallDelta: WallDeltaPayload | null;
+  certificatesDelta: CertificatesDeltaPayload | null;
+  profilesDelta: ProfilesDeltaPayload | null;
+  notificationsDelta: NotificationsDeltaPayload | null;
 }> {
   if (isFirestoreBlocked()) {
     return {
@@ -663,16 +1028,24 @@ export async function loadLiveDeltasFromFirestore(): Promise<{
       traineesDelta: null,
       paymentsDelta: null,
       attendanceDelta: null,
-      gradesDelta: null
+      gradesDelta: null,
+      wallDelta: null,
+      certificatesDelta: null,
+      profilesDelta: null,
+      notificationsDelta: null
     };
   }
-  const [tp, pt, tr, pay, att, grd] = await Promise.all([
+  const [tp, pt, tr, pay, att, grd, wall, certs, profs, notifs] = await Promise.all([
     readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null),
     readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null),
     readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null),
     readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null),
     readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null),
-    readDeltaDoc(DELTA_DOC_GRADES).catch(() => null)
+    readDeltaDoc(DELTA_DOC_GRADES).catch(() => null),
+    readWallDeltaFromFirestore(true).catch(() => null),
+    readCertificatesDeltaFromFirestore(true).catch(() => null),
+    readProfilesDeltaFromFirestore(true).catch(() => null),
+    readNotificationsDeltaFromFirestore(true).catch(() => null)
   ]);
 
   if (tp && typeof tp === 'object' && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
@@ -705,7 +1078,11 @@ export async function loadLiveDeltasFromFirestore(): Promise<{
     traineesDelta: Array.isArray(tr) ? tr : null,
     paymentsDelta: cachedPaymentsDelta,
     attendanceDelta: cachedAttendanceDelta,
-    gradesDelta: cachedGradesDelta
+    gradesDelta: cachedGradesDelta,
+    wallDelta: wall,
+    certificatesDelta: certs,
+    profilesDelta: profs,
+    notificationsDelta: notifs
   };
 }
 
@@ -1290,6 +1667,70 @@ export async function loadFullDbFromFirestore(): Promise<any> {
         }
       }
       result.examResults = Array.from(erMap.values());
+      loadedCount++;
+    }
+
+    if (deltas.wallDelta) {
+      if (deltas.wallDelta.wallSettings) {
+        if (!result.settings) result.settings = {};
+        result.settings.wallProfile = { ...(result.settings.wallProfile || {}), ...deltas.wallDelta.wallSettings };
+      }
+      if (Array.isArray(deltas.wallDelta.posts) && deltas.wallDelta.posts.length > 0) {
+        const delPosts = new Set(deltas.wallDelta.deletedPostIds || []);
+        const pMap = new Map<string, any>();
+        for (const p of (Array.isArray(result.wallPosts) ? result.wallPosts : [])) {
+          if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
+        }
+        for (const dp of deltas.wallDelta.posts) {
+          if (dp && dp.id && !delPosts.has(dp.id)) pMap.set(dp.id, dp);
+        }
+        result.wallPosts = Array.from(pMap.values()).sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+      }
+      loadedCount++;
+    }
+
+    if (deltas.certificatesDelta && (deltas.certificatesDelta.items.length > 0 || deltas.certificatesDelta.deletedIds.length > 0)) {
+      const delCerts = new Set(deltas.certificatesDelta.deletedIds || []);
+      const cMap = new Map<string, any>();
+      for (const c of (Array.isArray(result.certificates) ? result.certificates : [])) {
+        if (c && c.id && !delCerts.has(c.id)) cMap.set(c.id, c);
+      }
+      for (const dc of deltas.certificatesDelta.items) {
+        if (dc && dc.id && !delCerts.has(dc.id)) cMap.set(dc.id, dc);
+      }
+      result.certificates = Array.from(cMap.values());
+      loadedCount++;
+    }
+
+    if (deltas.profilesDelta) {
+      if (Array.isArray(result.trainers) && deltas.profilesDelta.trainers) {
+        result.trainers = result.trainers.map((t: any) => {
+          const pd = deltas.profilesDelta?.trainers?.[t.id];
+          if (!pd) return t;
+          return {
+            ...t,
+            ...(pd.photoUrl !== undefined ? { photoUrl: pd.photoUrl } : {}),
+            ...(pd.coverImage !== undefined ? { coverImage: pd.coverImage } : {}),
+            ...(pd.coverTheme !== undefined ? { coverTheme: pd.coverTheme } : {}),
+            ...(pd.bio !== undefined ? { bio: pd.bio } : {})
+          };
+        });
+      }
+      if (Array.isArray(result.trainees) && deltas.profilesDelta.trainees) {
+        result.trainees = result.trainees.map((t: any) => {
+          const pd = deltas.profilesDelta?.trainees?.[t.id] || (t.code ? deltas.profilesDelta?.trainees?.[String(t.code).toUpperCase()] : undefined);
+          if (!pd) return t;
+          return {
+            ...t,
+            ...(pd.photoUrl !== undefined ? { photoUrl: pd.photoUrl } : {}),
+            ...(pd.coverImage !== undefined ? { coverImage: pd.coverImage } : {}),
+            ...(pd.coverTheme !== undefined ? { coverTheme: pd.coverTheme } : {}),
+            ...(pd.bio !== undefined ? { bio: pd.bio } : {})
+          };
+        });
+      }
       loadedCount++;
     }
   } catch (deltaMergeErr) {

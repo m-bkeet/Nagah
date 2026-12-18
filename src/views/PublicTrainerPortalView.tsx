@@ -32,8 +32,11 @@ import {
   Unlock,
   Zap,
   Bell,
-  CheckCheck
+  CheckCheck,
+  Camera,
+  Globe
 } from 'lucide-react';
+import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { Trainer, Group, Course, Trainee, AttendanceRecord, HomeworkSubmission, Payment, SystemNotification } from '../types';
 import { NextLectureCard } from '../components/trainer/NextLectureCard';
 import { AIPresentationGenerator } from '../components/trainer/AIPresentationGenerator';
@@ -99,6 +102,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   // Active Tab & Navigation Ref
   const [activeTab, setActiveTab] = useState<
     | 'interactive_sessions'
+    | 'nagah_book'
     | 'groups'
     | 'attendance'
     | 'homework'
@@ -367,13 +371,72 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const fetchTrainerNotifications = useCallback(async (overrideToken?: string) => {
+  const trainerPhotoInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingTrainerPhoto, setIsUploadingTrainerPhoto] = useState(false);
+
+  const handleTrainerPhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !trainer) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('يرجى اختيار ملف صورة فقط', 'error');
+      return;
+    }
+    setIsUploadingTrainerPhoto(true);
+    try {
+      const compressed = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('ملف الصورة غير صالح'));
+          img.onload = () => {
+            const maxDim = 512;
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const ratio = Math.min(maxDim / width, maxDim / height);
+              width = Math.max(1, Math.round(width * ratio));
+              height = Math.max(1, Math.round(height * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return reject(new Error('تعذر تجهيز الصورة'));
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/trainer-portal/upload-photo', {
+        method: 'POST',
+        headers: getTrainerAuthHeaders(true),
+        body: JSON.stringify({ trainerId: trainer.id, photoUrl: compressed })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const nextUrl = data.photoUrl || compressed;
+        setTrainer(prev => prev ? { ...prev, photoUrl: nextUrl } : prev);
+        showToast('تم تحديث صورتك الشخصية ومزامنتها فوراً', 'success');
+      } else {
+        showToast(data.error || 'تعذر حفظ الصورة', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر رفع الصورة', 'error');
+    } finally {
+      setIsUploadingTrainerPhoto(false);
+    }
+  };
+
+  const fetchTrainerNotifications = useCallback(async (overrideToken?: string, fresh = false) => {
     try {
       const headers = overrideToken
         ? { Authorization: `Bearer ${overrideToken}` }
         : getTrainerAuthHeaders(false);
       if (!headers.Authorization) return;
-      const res = await fetch('/api/notifications', { headers });
+      const res = await fetch(fresh ? '/api/notifications?fresh=1' : '/api/notifications', { headers });
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.notifications)) {
@@ -857,96 +920,88 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         </div>
       )}
 
-      {/* UNIFIED TOP BAR - Fixed Top */}
-      <header className="shrink-0 z-40 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 px-4 py-3 backdrop-blur-md w-full safe-top shadow-xs dark:shadow-md">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+      {/* UNIFIED TOP BAR - Clean Single Row */}
+      <header className="shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-2.5 backdrop-blur-md w-full safe-top">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
           
-          {/* Logo & Name */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-700 flex items-center justify-center text-white shadow-md shadow-indigo-600/30 p-1">
-              <img src="/logo.svg" alt="مركز النجاح" className="w-full h-full object-contain" />
+          {/* Logo & Name (never squished) */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-xs">
+              <img
+                src={portalSettings?.logoUrl || '/logo.png'}
+                alt="النجاح للتدريب"
+                onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                className="w-full h-full object-contain"
+              />
             </div>
-            <div>
-              <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <span>مركز النجاح للتدريب</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${
-                  isCollector
-                    ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                    : 'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
-                }`}>
-                  {isCollector
-                    ? 'بوابة التحصيل والحسابات 💰'
-                    : standalone
-                    ? 'بوابة المدرب المستقلة'
-                    : 'بوابة المدرب'}
-                </span>
+            <div className="min-w-0">
+              <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                النجاح للتدريب والاستشارات
               </h1>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {trainer
-                  ? isCollector
-                    ? `مرحباً، ${trainer.name} (محصل / محاسب)`
-                    : `مرحباً، أستاذ ${trainer.name}`
-                  : 'النظام التدريبي وإدارة القاعات والمجموعات'}
+                  ? `${isCollector ? 'المحصل' : 'بوابة المدرب'} · ${trainer.name}`
+                  : 'بوابة المدربين'}
               </p>
             </div>
           </div>
 
-          {/* Right Header Actions */}
-          <div className="flex items-center gap-2">
+          {/* Left Header Actions */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <ThemeQuickSwitcher />
             <button
               type="button"
               onClick={() => setShowGuideModal(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              title={!trainer && !isPasscodeUnlocked ? 'كتيب تعليمات المتدرب وولي الأمر PDF' : 'كتيب التعليمات PDF'}
+              className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/60 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="كتيب التعليمات PDF"
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">التعليمات PDF</span>
+              <BookOpen className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="hidden md:inline">التعليمات</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 const standaloneUrl = `${window.location.origin}/?view=trainer_portal`;
                 navigator.clipboard.writeText(standaloneUrl);
-                showToast('تم نسخ رابط بوابة المدرب المستقلة بنجاح! 📋', 'success');
+                showToast('تم نسخ رابط بوابة المدرب', 'success');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
-              title="نسخ رابط بوابة المدرب المستقلة المباشر"
+              className="hidden sm:flex p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs items-center gap-1.5 transition-all cursor-pointer shrink-0"
+              title="نسخ رابط بوابة المدرب المباشر"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">رابط البوابة</span>
+              <span className="hidden lg:inline">رابط البوابة</span>
             </button>
             {trainer && (
-              <div className="relative" ref={notifDropdownRef}>
+              <div className="relative shrink-0" ref={notifDropdownRef}>
                 <button
                   type="button"
                   onClick={() => {
                     const next = !showTrainerNotifs;
                     setShowTrainerNotifs(next);
-                    if (next) fetchTrainerNotifications();
+                    if (next) fetchTrainerNotifications(undefined, true);
                   }}
                   className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 relative transition-colors cursor-pointer"
-                  title="إشعارات المدرب والطلاب"
+                  title="الإشعارات"
                 >
                   <Bell className="w-4 h-4" />
                   {trainerNotifications.filter(n => !n.read).length > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-rose-500 text-white font-black text-[9px] rounded-full flex items-center justify-center">
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-rose-500 text-white font-black text-[9px] rounded-full flex items-center justify-center tabular-nums">
                       {trainerNotifications.filter(n => !n.read).length}
                     </span>
                   )}
                 </button>
 
                 {showTrainerNotifs && (
-                  <div className="absolute left-0 top-full mt-2 w-80 max-w-[90vw] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-50 p-3 space-y-2">
+                  <div className="fixed top-14 left-3 right-3 sm:absolute sm:top-full sm:left-0 sm:right-auto sm:mt-2 sm:w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-[150] p-3 space-y-2">
                     <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2 gap-2">
                       <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                         <Bell className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>إشعارات البوابة ({trainerNotifications.filter(n => !n.read).length} جديد)</span>
+                        <span>الإشعارات ({trainerNotifications.filter(n => !n.read).length})</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => fetchTrainerNotifications()}
+                          onClick={() => fetchTrainerNotifications(undefined, true)}
                           className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
                           title="تحديث الإشعارات الآن"
                         >
@@ -1192,17 +1247,44 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             {/* Compact Trainer Profile, Quick Stats & Lab Toggle */}
             <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4">
               <div className="flex items-center gap-3">
-                <div className="relative w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center font-black text-lg sm:text-xl border-2 border-indigo-500/40 shadow-sm shrink-0">
-                  <span>{trainer.name.charAt(0)}</span>
-                  {trainer.photoUrl && (
-                    <img
-                      src={trainer.photoUrl}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
-                  )}
+                <div className="relative w-12 h-12 sm:w-14 sm:h-14 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => trainerPhotoInputRef.current?.click()}
+                    disabled={isUploadingTrainerPhoto}
+                    title="اضغط لتغيير صورتك الشخصية"
+                    className="relative w-full h-full rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center font-black text-lg sm:text-xl border-2 border-indigo-500/40 shadow-sm cursor-pointer group"
+                  >
+                    <span>{trainer.name.charAt(0)}</span>
+                    {trainer.photoUrl && (
+                      <img
+                        src={trainer.photoUrl}
+                        alt={trainer.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
+                    <span className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <Camera className="w-4 h-4 text-white" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => trainerPhotoInputRef.current?.click()}
+                    disabled={isUploadingTrainerPhoto}
+                    title="تغيير الصورة الشخصية"
+                    className="absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white border-2 border-white dark:border-slate-900 flex items-center justify-center shadow cursor-pointer"
+                  >
+                    <Camera className="w-2.5 h-2.5" />
+                  </button>
+                  <input
+                    ref={trainerPhotoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleTrainerPhotoFileChange}
+                    className="hidden"
+                  />
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -1301,24 +1383,25 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             {/* STREAMLINED ALL-VISIBLE NAVIGATION TABS */}
             <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 shadow-sm grid grid-cols-3 sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center gap-1.5 sm:gap-2">
               {[
-                { id: 'interactive_sessions', label: 'القاعة والتفاعل والاختبارات', shortLabel: 'القاعة والتفاعل', icon: Zap },
-                { id: 'groups', label: isCollector ? 'المجموعات والطلاب (عرض وتحصيل)' : 'المجموعات والطلاب', shortLabel: 'المجموعات والطلاب', icon: Users },
-                { id: 'attendance', label: 'كشف التحضير', shortLabel: 'كشف التحضير', icon: UserCheck },
+                { id: 'interactive_sessions', label: 'القاعة والتفاعل', shortLabel: 'القاعة', icon: Zap },
+                { id: 'nagah_book', label: 'النجاح بوك', shortLabel: 'النجاح بوك', icon: Globe },
+                { id: 'groups', label: isCollector ? 'المجموعات والطلاب' : 'المجموعات والطلاب', shortLabel: 'المجموعات', icon: Users },
+                { id: 'attendance', label: 'كشف التحضير', shortLabel: 'التحضير', icon: UserCheck },
                 {
                   id: 'homework',
-                  label: `الواجبات والملخصات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
+                  label: `الواجبات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
                   shortLabel: `الواجبات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
                   icon: BookOpen
                 },
-                { id: 'ai_exam_maker', label: 'صانع الاختبارات', shortLabel: 'صانع الاختبارات', icon: FileQuestion },
-                { id: 'ai_presentation', label: 'العروض وكاهوت', shortLabel: 'العروض وكاهوت', icon: Presentation },
-                { id: 'live_lecture', label: 'البث المباشر وزوم', shortLabel: 'البث المباشر', icon: Radio },
-                { id: 'schedule', label: 'جدول المحاضرات', shortLabel: 'جدول المحاضرات', icon: Calendar },
-                { id: 'ai_messaging', label: 'التواصل والرسائل', shortLabel: 'الرسائل', icon: MessageSquare },
-                { id: 'finances', label: isCollector ? 'التحصيل والتقارير المالية الشاملة' : 'التحصيل والتقارير المالية', shortLabel: 'التحصيل والمالية', icon: DollarSign },
-                { id: 'credentials', label: 'حسابي وكلمة السر', shortLabel: 'حسابي', icon: Smartphone }
+                { id: 'ai_exam_maker', label: 'صانع الاختبارات', shortLabel: 'الاختبارات', icon: FileQuestion },
+                { id: 'ai_presentation', label: 'العروض وكاهوت', shortLabel: 'العروض', icon: Presentation },
+                { id: 'live_lecture', label: 'البث المباشر', shortLabel: 'البث', icon: Radio },
+                { id: 'schedule', label: 'الجدول', shortLabel: 'الجدول', icon: Calendar },
+                { id: 'ai_messaging', label: 'الرسائل', shortLabel: 'الرسائل', icon: MessageSquare },
+                { id: 'finances', label: 'التحصيل والمالية', shortLabel: 'المالية', icon: DollarSign },
+                { id: 'credentials', label: 'حسابي', shortLabel: 'حسابي', icon: Smartphone }
               ]
-                .filter(tab => !isCollector || ['finances', 'groups', 'credentials'].includes(tab.id))
+                .filter(tab => !isCollector || ['finances', 'nagah_book', 'groups', 'credentials'].includes(tab.id))
                 .map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -1340,6 +1423,28 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 );
               })}
             </div>
+
+            {activeTab === 'nagah_book' && trainer && (
+              <PublicExcellenceWall
+                mode="trainer"
+                centerName={portalSettings?.centerName}
+                centerLogo={portalSettings?.logoUrl}
+                currentUser={{
+                  role: 'trainer',
+                  name: trainer.name || 'مدرب بالمركز',
+                  code: trainer.code,
+                  photo: trainer.photoUrl || '',
+                  subtitle: isCollector ? 'محصل مالي' : 'مدرب بالمركز'
+                }}
+                onProfileUpdated={(patch) => {
+                  if (patch.photoUrl !== undefined) {
+                    setTrainer(prev => prev ? { ...prev, photoUrl: patch.photoUrl } : prev);
+                  }
+                }}
+                onShowToast={showToast}
+                onBackHome={() => setActiveTab(isCollector ? 'finances' : 'interactive_sessions')}
+              />
+            )}
 
             {!isCollector && activeTab === 'interactive_sessions' && trainer && memoizedTrainerScope && (
               <div className="animate-fadeIn">
@@ -2775,6 +2880,65 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           centerName={portalSettings?.centerName}
           onShowToast={showToast}
         />
+      )}
+
+      {/* Mobile Bottom Navigation Bar for Trainer / Collector */}
+      {trainer && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex justify-around py-1.5 px-1 shadow-lg md:hidden safe-bottom select-none">
+          {!isCollector ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab('interactive_sessions')}
+              className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'interactive_sessions' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+            >
+              <Zap className="w-4 h-4" />
+              <span className="text-[10px]">القاعة</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveTab('finances')}
+              className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'finances' ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+            >
+              <DollarSign className="w-4 h-4" />
+              <span className="text-[10px]">المالية</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setActiveTab('nagah_book')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'nagah_book' ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Globe className="w-4 h-4" />
+            <span className="text-[10px]">النجاح بوك</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('groups')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'groups' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Users className="w-4 h-4" />
+            <span className="text-[10px]">المجموعات</span>
+          </button>
+          {!isCollector && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('finances')}
+              className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'finances' ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+            >
+              <DollarSign className="w-4 h-4" />
+              <span className="text-[10px]">المالية</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setActiveTab('credentials')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'credentials' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Smartphone className="w-4 h-4" />
+            <span className="text-[10px]">حسابي</span>
+          </button>
+        </div>
       )}
 
     </div>

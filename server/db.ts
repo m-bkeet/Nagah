@@ -4615,6 +4615,92 @@ class DatabaseManager {
               deltaApplied = true;
             }
           }
+          if (deltas.wallDelta) {
+            if (deltas.wallDelta.wallSettings) {
+              if (!this.data.settings) (this.data as any).settings = {};
+              (this.data.settings as any).wallProfile = {
+                ...((this.data.settings as any).wallProfile || {}),
+                ...deltas.wallDelta.wallSettings
+              };
+              deltaApplied = true;
+            }
+            if (Array.isArray(deltas.wallDelta.posts) && deltas.wallDelta.posts.length > 0) {
+              const delPosts = new Set(deltas.wallDelta.deletedPostIds || []);
+              const pMap = new Map<string, any>();
+              for (const p of (Array.isArray((this.data as any).wallPosts) ? (this.data as any).wallPosts : [])) {
+                if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
+              }
+              for (const dp of deltas.wallDelta.posts) {
+                if (dp && dp.id && !delPosts.has(dp.id)) pMap.set(dp.id, dp);
+              }
+              (this.data as any).wallPosts = Array.from(pMap.values()).sort(
+                (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+              );
+              deltaApplied = true;
+            }
+          }
+          if (deltas.certificatesDelta && (deltas.certificatesDelta.items.length > 0 || deltas.certificatesDelta.deletedIds.length > 0)) {
+            const delCerts = new Set(deltas.certificatesDelta.deletedIds || []);
+            const cMap = new Map<string, any>();
+            for (const c of (Array.isArray(this.data.certificates) ? this.data.certificates : [])) {
+              if (c && c.id && !delCerts.has(c.id)) cMap.set(c.id, c);
+            }
+            for (const dc of deltas.certificatesDelta.items) {
+              if (dc && dc.id && !delCerts.has(dc.id)) cMap.set(dc.id, dc);
+            }
+            this.data.certificates = Array.from(cMap.values());
+            deltaApplied = true;
+          }
+          if (deltas.profilesDelta) {
+            if (Array.isArray(this.data.trainers) && deltas.profilesDelta.trainers) {
+              this.data.trainers = this.data.trainers.map((t: any) => {
+                const pd = deltas.profilesDelta?.trainers?.[t.id];
+                if (!pd) return t;
+                return {
+                  ...t,
+                  ...(pd.photoUrl !== undefined ? { photoUrl: pd.photoUrl } : {}),
+                  ...(pd.coverImage !== undefined ? { coverImage: pd.coverImage } : {}),
+                  ...(pd.coverTheme !== undefined ? { coverTheme: pd.coverTheme } : {}),
+                  ...(pd.bio !== undefined ? { bio: pd.bio } : {})
+                };
+              });
+              deltaApplied = true;
+            }
+            if (Array.isArray(this.data.trainees) && deltas.profilesDelta.trainees) {
+              this.data.trainees = this.data.trainees.map((t: any) => {
+                const pd = deltas.profilesDelta?.trainees?.[t.id] || (t.code ? deltas.profilesDelta?.trainees?.[String(t.code).toUpperCase()] : undefined);
+                if (!pd) return t;
+                return {
+                  ...t,
+                  ...(pd.photoUrl !== undefined ? { photoUrl: pd.photoUrl } : {}),
+                  ...(pd.coverImage !== undefined ? { coverImage: pd.coverImage } : {}),
+                  ...(pd.coverTheme !== undefined ? { coverTheme: pd.coverTheme } : {}),
+                  ...(pd.bio !== undefined ? { bio: pd.bio } : {})
+                };
+              });
+              deltaApplied = true;
+            }
+          }
+          if (deltas.notificationsDelta) {
+            const readIds = new Set(deltas.notificationsDelta.readIds || []);
+            const delNotifs = new Set(deltas.notificationsDelta.deletedIds || []);
+            const cutoff = deltas.notificationsDelta.readAllBefore ? new Date(deltas.notificationsDelta.readAllBefore).getTime() : 0;
+            const nMap = new Map<string, any>();
+            for (const n of (Array.isArray(this.data.notifications) ? this.data.notifications : [])) {
+              if (n && n.id && !delNotifs.has(n.id)) nMap.set(n.id, n);
+            }
+            for (const dn of (deltas.notificationsDelta.items || [])) {
+              if (dn && dn.id && !delNotifs.has(dn.id)) nMap.set(dn.id, dn);
+            }
+            this.data.notifications = Array.from(nMap.values())
+              .map(n => ({
+                ...n,
+                read: Boolean(n.read || readIds.has(n.id) || (cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff))
+              }))
+              .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+              .slice(0, 80);
+            deltaApplied = true;
+          }
           // Also fetch ONLY the exact core collections that changed on another device (1 read per changed collection!)
           const changedCoreCols = new Set<string>();
           if (meta?.colVersions && typeof meta.colVersions === 'object') {

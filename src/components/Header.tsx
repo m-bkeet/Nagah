@@ -263,19 +263,19 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   };
 
   return (
-    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-50 px-3 sm:px-4 py-1.5 flex items-center justify-between text-slate-800 dark:text-slate-100 no-print transition-colors shadow-xs dark:shadow-md select-none safe-top">
+    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-50 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 text-slate-800 dark:text-slate-100 no-print transition-colors shadow-xs dark:shadow-md select-none safe-top">
       {/* Right Side: Center Brand & Active Branch */}
-      <div className="flex items-center gap-3 md:gap-5">
+      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
         <button
           onClick={toggleSidebar}
-          className="p-1.5 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center hover:scale-110 cursor-pointer"
+          className="p-1.5 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0"
           title="إظهار / إخفاء القائمة الجانبية"
         >
-          <Menu className="w-5 h-5 filter drop-shadow-[0_0_6px_rgba(0,0,0,0.1)] dark:drop-shadow-[0_0_6px_rgba(255,255,255,0.4)]" />
+          <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3 cursor-pointer" onClick={() => onNavigate?.('dashboard')}>
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 dark:bg-slate-900 p-0.5 shadow-md border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
+        <div className="flex items-center gap-2 cursor-pointer min-w-0" onClick={() => onNavigate?.('dashboard')}>
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 dark:bg-slate-900 p-0.5 shadow-sm border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
             <img
               src={getEffectiveCenterLogo(settings?.logoUrl)}
               alt={settings?.centerName || 'النجاح للتدريب والاستشارات'}
@@ -284,17 +284,17 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             />
           </div>
           <div className="min-w-0">
-            <h1 className="font-extrabold text-sm sm:text-base md:text-lg text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight flex items-center gap-1.5">
-              <span>{settings?.centerName || 'النجاح للتدريب والاستشارات'}</span>
+            <h1 className="font-extrabold text-xs sm:text-sm md:text-base text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight">
+              {settings?.centerName || 'النجاح للتدريب والاستشارات'}
             </h1>
-            <p className="text-[10px] sm:text-xs text-amber-600 dark:text-amber-400 font-mono font-bold tracking-wider hidden xs:block leading-none mt-0.5">
-              {settings?.licenseNumber ? `ترخيص: ${settings.licenseNumber}` : (settings?.taxNumber ? `ترخيص: ${settings.taxNumber}` : (settings?.centerSubtitle || 'Nagah M-S'))}
+            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate">
+              {settings?.licenseNumber ? `ترخيص: ${settings.licenseNumber}` : (settings?.taxNumber ? `ترخيص: ${settings.taxNumber}` : (settings?.centerSubtitle || 'Nagah T&C'))}
             </p>
           </div>
         </div>
 
         {/* Branch Selector Filter */}
-        <div className="hidden lg:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 px-2.5 py-1.5 rounded-xl">
+        <div className="hidden lg:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 px-2.5 py-1.5 rounded-xl shrink-0">
           <Building2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
           <select
             id="header-branch-select"
@@ -314,32 +314,32 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </select>
         </div>
 
-        {/* Master Lab Switch Button in Top Header */}
+        {/* Master Lab Switch Button in Top Header (Desktop/Tablet) */}
         <button
           type="button"
           onClick={() => toggleTrainerLabSession(activeBranchId, user?.name || 'المدرب المشرف')}
-          className={`px-2 py-0.5 rounded-full text-xs font-bold flex items-center gap-1 border transition-all ${
+          className={`hidden sm:flex px-2 py-0.5 rounded-full text-xs font-bold items-center gap-1 border transition-all shrink-0 ${
             isTrainerLabActive
-              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25 shadow-sm'
-              : 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20'
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+              : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
           }`}
-          title={`حالة المعمل: ${isTrainerLabActive ? 'مفتوح 🟢' : 'مغلق 🔒'} • عدد الأجهزة المتصلة حالياً: ${labAttendanceCount}`}
+          title={`حالة المعمل: ${isTrainerLabActive ? 'مفتوح' : 'مغلق'} • عدد الأجهزة: ${labAttendanceCount}`}
         >
-          <div className={`w-1.5 h-1.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+          <div className={`w-1.5 h-1.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
           <span className="font-mono font-black">{labAttendanceCount}</span>
         </button>
 
         {/* Compact Portals & Links Hub Menu */}
-        <div className="relative">
+        <div className="relative hidden md:block shrink-0">
           <button
             type="button"
             onClick={() => setShowPortalsMenu((prev) => !prev)}
-            className={`p-1.5 rounded-lg border transition-all flex items-center justify-center shadow-sm cursor-pointer ${
+            className={`p-1.5 rounded-lg border transition-all flex items-center justify-center shadow-xs cursor-pointer ${
               showPortalsMenu
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-indigo-500/20 ring-2 ring-indigo-400/30'
-                : 'bg-indigo-50 hover:bg-indigo-100/90 text-indigo-700 border-indigo-200/90 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:text-indigo-300 dark:border-indigo-800/80'
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/80'
             }`}
-            title="روابط وبوابات المركز (المعمل، الطلاب، المدربين، Vercel)"
+            title="روابط وبوابات المركز"
             aria-label="روابط وبوابات المركز"
           >
             <Monitor className="w-3.5 h-3.5" />
@@ -350,19 +350,26 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             onClose={() => setShowPortalsMenu(false)}
           />
         </div>
+
+        {/* Desktop quick link to Nagah Book inside the app shell */}
+        <button
+          onClick={() => onNavigate?.('nagah_book')}
+          className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border font-bold text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800 transition-all cursor-pointer shadow-xs shrink-0"
+          title="النجاح بوك"
+        >
+          <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>النجاح بوك</span>
+        </button>
       </div>
 
-      {/* Center: Global Omnisearch Bar & AI Hub */}
-      <div className="flex items-center justify-center gap-3 mx-1 sm:mx-2 shrink-0">
+      {/* Left Side: Essential Actions (clean & non-overlapping on mobile) */}
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           onClick={() => setIsSearchOpen(true)}
-          className="p-1.5 text-amber-400 hover:text-amber-300 transition-all group flex items-center justify-center relative shrink-0 hover:scale-110 cursor-pointer"
-          title="بحث شامل في النظام (Ctrl + K)"
+          className="p-1.5 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          title="بحث (Ctrl + K)"
         >
-          <Search className="w-5 h-5 filter drop-shadow-[0_0_8px_rgba(245,158,11,0.8)] group-hover:scale-110 transition-transform" />
-          <span className="absolute -bottom-1 -left-1 text-[8px] font-mono px-1 rounded text-amber-300 hidden sm:inline-block">
-            ⌘K
-          </span>
+          <Search className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
 
         <button
@@ -371,40 +378,32 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             setAiModalTab('manager');
             setIsAiModalOpen(true);
           }}
-          className="relative w-11 h-11 text-amber-400 hover:text-amber-300 transition-all group flex items-center justify-center shrink-0 hover:scale-110 cursor-pointer drop-shadow-[0_0_12px_rgba(245,158,11,0.9)]"
-          title="مركز الذكاء الاصطناعي والمساعد الذكي"
+          className="hidden sm:flex relative w-9 h-9 text-amber-500 hover:bg-amber-50 dark:hover:bg-slate-800 rounded-lg transition-colors items-center justify-center shrink-0 cursor-pointer"
+          title="المساعد الذكي"
         >
-          <Sparkles className="w-6 h-6 group-hover:rotate-12 transition-transform animate-pulse" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-amber-400 rounded-full animate-ping" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-amber-400 rounded-full" />
+          <Sparkles className="w-5 h-5" />
         </button>
-      </div>
 
-      {/* Left Side: Server IP, Notifications, Clock, User Profile */}
-      <div className="flex items-center gap-3 sm:gap-4">
-        {/* Server & Public Portals Quick Share Button */}
         <button
           type="button"
-          onClick={() => {
-            setShowPortalsMenu((prev) => !prev);
-          }}
-          className="p-1.5 text-emerald-400 hover:text-emerald-300 transition-all flex items-center justify-center relative group shrink-0 hover:scale-110 cursor-pointer"
-          title="بوابات وروابط النظام العامة والمحلية (انقر لنسخ الرابط العام للطلاب والمعلمين بدون تشخيص)"
+          onClick={() => setShowPortalsMenu((prev) => !prev)}
+          className="hidden md:flex p-1.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg items-center justify-center shrink-0 cursor-pointer"
+          title="روابط البوابات"
         >
-          <Wifi className="w-5 h-5 filter drop-shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
+          <Wifi className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
 
         {/* Live Hijri & Gregorian Date / Clock */}
         <button
           type="button"
           onClick={() => setShowDateStatsModal(true)}
-          className="hidden lg:flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 hover:border-purple-500 px-3 py-1.5 rounded-xl shadow-xs dark:shadow-inner transition-all cursor-pointer group"
-          title="انقر لاختيار التاريخ وعرض إحصائيات هذا اليوم"
+          className="hidden xl:flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 hover:border-purple-500 px-3 py-1 rounded-xl transition-all cursor-pointer group"
+          title="إحصائيات اليوم"
         >
           <div className="flex flex-col text-right">
-            <span className="font-bold text-slate-800 dark:text-slate-200 leading-none group-hover:text-purple-600 dark:group-hover:text-purple-300 transition-colors">{currentTime}</span>
+            <span className="font-bold text-slate-800 dark:text-slate-200 leading-none">{currentTime}</span>
             {hijriDate && (
-              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold tracking-tight mt-0.5">
+              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
                 {hijriDate}
               </span>
             )}
@@ -412,7 +411,9 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         </button>
 
         {/* PWA Desktop/Mobile Install Button */}
-        <PwaInstallPrompt />
+        <div className="hidden sm:flex">
+          <PwaInstallPrompt />
+        </div>
 
         {/* Global Themes & Color Switcher */}
         <ThemeQuickSwitcher />
@@ -421,22 +422,21 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <button
           type="button"
           onClick={() => setIsGuideModalOpen(true)}
-          className="p-1.5 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
-          title="دليل الاستخدام وكتالوج المنصة الشامل (PDF)"
+          className="hidden md:flex p-1.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-100 items-center gap-1.5 transition-all cursor-pointer shrink-0"
+          title="الدليل والكتالوج"
         >
           <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="hidden xl:inline font-bold text-xs">الدليل والكتالوج</span>
+          <span className="hidden xl:inline font-bold text-xs">الدليل</span>
         </button>
 
         {/* Cloud & Quota Monitor Button */}
         <button
           type="button"
           onClick={() => setIsQuotaModalOpen(true)}
-          className="p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100/90 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95 shrink-0"
-          title="مراقبة كوتا Vercel و Firestore وروابط الطوارئ المباشرة"
+          className="hidden lg:flex p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 items-center gap-1.5 transition-all cursor-pointer shrink-0"
+          title="الكوتا السحابية"
         >
           <Cloud className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          <span className="hidden xl:inline font-bold text-xs">الكوتا السحابية</span>
         </button>
 
         {/* Notifications Popover */}

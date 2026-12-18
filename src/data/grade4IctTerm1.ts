@@ -31,21 +31,21 @@ export const GRADE4_UNIT1_SUMMARIES: Grade4LessonSummary[] = [
     lessonId: 'g4_t1_u1_l1',
     unitNumber: 1,
     lessonNumber: 1,
-    titleEn: 'Explorer in Action: Albert Lin',
-    titleAr: 'الدرس 1: المستكشف النشط (ألبرت لين)',
+    titleEn: 'Scientific Exploration Tools',
+    titleAr: 'الدرس 1: أدوات الاستكشافات العلمية',
     keyPointsEn: [
-      'Albert Lin is an archaeologist who uses modern technology to explore archaeological sites without digging.',
-      'Satellites & Drones capture high-resolution photographs of Earth from above to locate ruins.',
+      'Scientists and archaeologists use modern technological tools to explore sites without digging.',
+      'Satellites & Drones capture high-resolution photographs of Earth from above to locate sites.',
       'GPS (Global Positioning System) relies on satellites to determine exact places and locations.',
       'GPR (Ground Penetrating Radar) finds buried objects under the surface of the Earth.',
-      'Magnetometer measures the magnetic field to detect underground minerals and metallic artifacts.'
+      'Magnetometer measures the magnetic field to detect underground minerals and metallic objects.'
     ],
     keyPointsAr: [
-      'ألبرت لين عالم آثار يستخدم التكنولوجيا الحديثة لاستكشاف المواقع الأثرية دون الحاجة للحفر.',
+      'يستخدم العلماء والمستكشفون أدوات تكنولوجية حديثة لاستكشاف المواقع دون الحاجة للحفر.',
       'الأقمار الصناعية والطائرات بدون طيار (Drones) تلتقط صوراً دقيقة لسطح الأرض.',
       'نظام تحديد المواقع GPS يعتمد على الأقمار الصناعية لتحديد الأماكن.',
       'الرادار المخترق للأرض GPR يكتشف الأجسام المدفونة تحت سطح الأرض.',
-      'مقياس المغناطيسية Magnetometer يقيس المجال المغناطيسي لاكتشاف المعادن والآثار المعدنية تحت الأرض.'
+      'مقياس المغناطيسية Magnetometer يقيس المجال المغناطيسي لاكتشاف المعادن تحت الأرض.'
     ],
     keyTerms: [
       { term: 'GPS', meaningAr: 'نظام تحديد المواقع العالمي عبر الأقمار الصناعية' },
@@ -178,15 +178,15 @@ export const GRADE4_UNIT2_SUMMARIES: Grade4LessonSummary[] = [
     lessonId: 'g4_t1_u2_l1',
     unitNumber: 2,
     lessonNumber: 1,
-    titleEn: 'Explorer in Action: Anika Ullah & Reliable Sources',
-    titleAr: 'الدرس 1: المستكشف النشط (أنيكا أولا) ومصادر المعلومات',
+    titleEn: 'Protection from Internet Risks & Reliable Sources',
+    titleAr: 'الدرس 1: الحماية من مخاطر شبكة الإنترنت والمصادر الموثوقة',
     keyPointsEn: [
-      'Anika Ullah is a biologist who uses the Internet and digital tools to research rare species and share reliable information safely.',
+      'Always protect yourself from online risks such as spam, malware, untrusted links, and unsafe downloads.',
       'Always verify sources: check who wrote the article, when it was published, and avoid sites full of spelling mistakes or personal opinions.',
       'Trusted Egyptian digital library: Egyptian Knowledge Bank (EKB) provides accurate, safe educational content.'
     ],
     keyPointsAr: [
-      'أنيكا أولا عالمة أحياء تستخدم الإنترنت لنشر معلومات علمية موثوقة والتواصل مع العلماء.',
+      'احمِ نفسك دائماً من مخاطر الإنترنت مثل الرسائل المزعجة والبرمجيات الضارة والروابط غير الموثوقة.',
       'يجب تدقيق المصادر وتجنب المواقع ذات الأخطاء الإملائية أو الآراء الشخصية.',
       'بنك المعرفة المصري (EKB) مصدر مجاني وموثوق للمعلومات العلمية.'
     ],
@@ -289,7 +289,7 @@ export const GRADE4_ICT_TERM1_BANK: Grade4BankQuestion[] = [
     id: 'g4-mcq-1',
     unitNumber: 1,
     lessonId: 'g4_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Explorer in Action (Albert Lin)',
+    lessonTitle: 'Lesson 1: Scientific Exploration Tools',
     questionType: 'mcq',
     difficulty: 'easy',
     questionText: 'GPS relies on ........... to determine places and locations.',
@@ -341,7 +341,7 @@ export const GRADE4_ICT_TERM1_BANK: Grade4BankQuestion[] = [
     id: 'g4-mcq-5',
     unitNumber: 1,
     lessonId: 'g4_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Explorer in Action (Albert Lin)',
+    lessonTitle: 'Lesson 1: Scientific Exploration Tools',
     questionType: 'mcq',
     difficulty: 'easy',
     questionText: 'The ........... device is used to detect metallic coins and minerals buried underground.',
@@ -354,7 +354,7 @@ export const GRADE4_ICT_TERM1_BANK: Grade4BankQuestion[] = [
     id: 'g4-mcq-6',
     unitNumber: 1,
     lessonId: 'g4_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Explorer in Action (Albert Lin)',
+    lessonTitle: 'Lesson 1: Scientific Exploration Tools',
     questionType: 'mcq',
     difficulty: 'medium',
     questionText: 'Archaeologists use ........... to discover buried non-metallic objects beneath the Earth surface without digging.',
@@ -525,7 +525,7 @@ export const GRADE4_ICT_TERM1_BANK: Grade4BankQuestion[] = [
     id: 'g4-tf-3',
     unitNumber: 1,
     lessonId: 'g4_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Albert Lin',
+    lessonTitle: 'Lesson 1: Scientific Exploration Tools',
     questionType: 'true_false',
     difficulty: 'easy',
     questionText: 'The GPR device is used to find objects under the surface of the Earth.',
@@ -631,14 +631,14 @@ export const GRADE4_ICT_TERM1_BANK: Grade4BankQuestion[] = [
     id: 'g4-comp-1',
     unitNumber: 1,
     lessonId: 'g4_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Albert Lin',
+    lessonTitle: 'Lesson 1: Scientific Exploration Tools',
     questionType: 'fill_blanks',
     difficulty: 'medium',
-    questionText: 'A ........... developed metal detector and ground scanner used by archaeologists.',
+    questionText: 'A ........... is a metal detector used to locate buried minerals underground.',
     correctAnswer: 'Magnetometer',
-    keywords: ['magnetometer', 'gpr', 'albert lin'],
+    keywords: ['magnetometer', 'gpr'],
     marks: 2,
-    explanation: 'A Magnetometer detects metals underground (and Albert Lin used GPR & Magnetometer).'
+    explanation: 'A Magnetometer detects metals and minerals underground without digging.'
   },
   {
     id: 'g4-comp-2',

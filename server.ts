@@ -1,4 +1,5 @@
 import express from "express";
+import http from "http";
 import path from "path";
 import os from "os";
 import fs from "fs";
@@ -9,6 +10,7 @@ import pg from "pg";
 import { domainRouter } from "./src/server/domainRoutes.ts";
 import { apiRouter } from "./server/routes.ts";
 import { db } from "./server/db.ts";
+import { initLabWebSocket } from "./server/labWs.ts";
 import {
   authMiddleware,
   requireRole,
@@ -419,8 +421,11 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Nagah Core Production Server running on port ${PORT}`);
+  const server = http.createServer(app);
+  initLabWebSocket(server);
+
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`Nagah Core Production Server + Lab WebSocket running on port ${PORT}`);
   });
 }
 

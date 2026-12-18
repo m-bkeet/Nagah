@@ -106,7 +106,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         }
       }
     } catch (e) {}
-    return { x: 20, y: 100 };
+    if (typeof window !== 'undefined') {
+      return { x: 14, y: Math.max(120, window.innerHeight - 148) };
+    }
+    return { x: 14, y: 420 };
   });
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 20, posY: 100 });
@@ -1040,11 +1043,11 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* FLOATING ACTION TOOLBAR BUTTON & RADIAL CIRCULAR MENU */}
       {/* ---------------------------------------------------- */}
       <div
-        className={`fixed z-[9990] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
+        className={`fixed z-[60] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
         style={
           isPoppedOut 
             ? { right: '40px', bottom: '40px', left: 'auto', top: 'auto' } 
-            : { left: `${Math.min(position.x, window.innerWidth - 60)}px`, top: `${Math.min(position.y, window.innerHeight - 80)}px` }
+            : { left: `${Math.max(8, Math.min(position.x, window.innerWidth - 52))}px`, top: `${Math.max(64, Math.min(position.y, window.innerHeight - 120))}px` }
         }
       >
         <div className="relative flex items-center justify-center">
@@ -1074,12 +1077,12 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                 audioService.playChime([700, 900]);
               }
             }}
-            className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 cursor-grab active:cursor-grabbing backdrop-blur-xl ${
+            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 cursor-grab active:cursor-grabbing backdrop-blur-xl ${
               activeTool !== 'none'
-                ? 'bg-red-600/90 text-white ring-4 ring-red-500/50 shadow-[0_0_25px_rgba(239,68,68,0.7)] animate-pulse'
+                ? 'bg-red-600/90 text-white ring-4 ring-red-500/50 shadow-lg'
                 : isOpen
-                ? 'bg-purple-950/40 text-amber-300 border-2 border-amber-400 ring-4 ring-purple-600/60 shadow-[0_0_28px_rgba(147,51,234,0.75)]'
-                : 'bg-transparent hover:bg-purple-950/20 text-amber-300 border-2 border-purple-500 ring-2 ring-amber-400/80 shadow-[0_0_20px_rgba(147,51,234,0.6),inset_0_0_12px_rgba(245,158,11,0.3)] hover:shadow-[0_0_30px_rgba(147,51,234,0.9),inset_0_0_16px_rgba(245,158,11,0.5)] hover:scale-105'
+                ? 'bg-purple-950/60 text-amber-300 border-2 border-amber-400 ring-2 ring-purple-600/50 shadow-lg'
+                : 'bg-slate-900/80 dark:bg-slate-900/90 text-amber-300 border-2 border-amber-400/80 shadow-lg hover:scale-105'
             }`}
             title={
               activeTool !== 'none'

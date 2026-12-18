@@ -11,7 +11,9 @@ import {
   SettingRepo,
   BranchRepo
 } from '../data/index.ts';
-import { syncAttendanceDeltaToFirestore, allocateNextTraineeCode } from '../firestoreStorage';
+import { syncAttendanceDeltaToFirestore, allocateNextTraineeCode, saveMediaToFirestore, syncProfileDeltaToFirestore } from '../firestoreStorage';
+import { extractBase64ToMediaDetailed } from '../mediaStorage';
+import { broadcastLabEvent } from '../labWs';
 import {
   signSessionToken,
   isTraineeOwnedByTrainer,
@@ -781,15 +783,28 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Upload Trainer Photo (IDOR Protected)
+  // Upload Trainer Photo (IDOR Protected + Cloud Media Sync)
   router.post('/trainer-portal/upload-photo', requirePortalOrStaff('trainer', req => req.body?.trainerId), async (req: Request, res: Response) => {
     try {
       const { trainerId, photoUrl } = req.body;
       if (!trainerId || !photoUrl) {
         return res.status(400).json({ success: false, error: 'الصورة ومعرف المدرب مطلوبان' });
       }
-      await TrainerRepo.update(trainerId, { photoUrl });
-      res.json({ success: true });
+      const extracted = extractBase64ToMediaDetailed(photoUrl, 512);
+      const resolvedPhotoUrl = extracted.url || String(photoUrl).trim();
+      if (extracted.filename && extracted.buffer && extracted.mimeType) {
+        await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
+      }
+      await TrainerRepo.update(trainerId, { photoUrl: resolvedPhotoUrl });
+      const data = db.getData();
+      const idx = (data.trainers || []).findIndex((t: any) => t.id === trainerId);
+      if (idx >= 0) {
+        data.trainers[idx] = { ...data.trainers[idx], photoUrl: resolvedPhotoUrl, updatedAt: new Date().toISOString() };
+      }
+      await db.saveImmediate();
+      await syncProfileDeltaToFirestore('trainers', trainerId, { photoUrl: resolvedPhotoUrl });
+      broadcastLabEvent('profile:avatar_updated', { role: 'trainer', id: trainerId, photoUrl: resolvedPhotoUrl });
+      res.json({ success: true, photoUrl: resolvedPhotoUrl });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }

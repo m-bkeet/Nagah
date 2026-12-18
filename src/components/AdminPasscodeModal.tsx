@@ -42,6 +42,7 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
 
       if (res?.verified) {
         sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
+        try { localStorage.setItem('nagah_admin_passcode_unlocked', 'true'); } catch {}
         showToast('تم التحقق بنجاح! مرحباً بك 🔓', 'success');
         setPasscode('');
         onSuccess();

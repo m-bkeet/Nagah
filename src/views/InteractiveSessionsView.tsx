@@ -57,7 +57,8 @@ import {
   Shuffle,
   ChevronDown,
   ChevronUp,
-  FileText
+  FileText,
+  MonitorUp
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult } from '../types';
 import { formatArabicDate, formatArabicTime } from '../utils/timeFormat';
@@ -67,6 +68,7 @@ import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOve
 import { AllInOneLessonPlanModal } from '../components/trainer/AllInOneLessonPlanModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { QuickLectureRecapCard } from '../components/session/QuickLectureRecapCard';
+import { LabPresentationStudio } from '../components/session/LabPresentationStudio';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { audioService } from '../services/audioService';
 import { AcademicCalendarAndExamsWidget } from '../components/dashboard/AcademicCalendarAndExamsWidget';
@@ -104,7 +106,7 @@ export interface InteractiveSessionsTrainerScope {
 }
 
 interface InteractiveSessionsViewProps {
-  initialTab?: 'activities' | 'roster' | 'recap' | 'calendar' | 'exams';
+  initialTab?: 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams';
   trainerScope?: InteractiveSessionsTrainerScope;
 }
 
@@ -139,7 +141,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [showCurriculumPlanModal, setShowCurriculumPlanModal] = useState(false);
 
   // Main Active Tab
-  const [activeTab, setActiveTab] = useState<'activities' | 'roster' | 'recap' | 'calendar' | 'exams'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams'>(initialTab);
 
   const isTrainerScoped = Boolean(trainerScope?.trainer);
   const scopedTrainer = trainerScope?.trainer;
@@ -2310,71 +2312,84 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {/* 2. COMPACT GROUP SELECTOR & NAVIGATION TABS */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 rounded-2xl shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         
-        {/* Single-Line Tabs Navigation */}
+        {/* Clean Single-Line Responsive Tabs (Laptop + Desktop + Mobile) */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0">
           <button
             type="button"
             onClick={() => setActiveTab('roster')}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'roster'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>الحضور والنجوم ({presentCount})</span>
+            <span>الحضور ({presentCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('studio')}
+            className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'studio'
+                ? 'bg-orange-600 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <MonitorUp className="w-3.5 h-3.5" />
+            <span>البث والعرض</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('activities')}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'activities'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
             <Tv className="w-3.5 h-3.5" />
-            <span>الأنشطة والبروجكتور</span>
+            <span>الأنشطة</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('recap')}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'recap'
                 ? 'bg-amber-500 text-slate-950 shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>سجل الملخصات والواجبات</span>
+            <span>الملخصات</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('calendar')}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'calendar'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
             <Calendar className="w-3.5 h-3.5" />
-            <span>التقويم والاختبارات</span>
+            <span>التقويم</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('exams')}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'exams'
                 ? 'bg-rose-600 text-white shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
             <FileCheck2 className="w-3.5 h-3.5" />
-            <span>الاختبارات والدرجات</span>
+            <span>الاختبارات</span>
           </button>
         </div>
 
@@ -4057,6 +4072,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             </div>
           )}
 
+        </div>
+      )}
+
+      {/* 4B. LIVE PRESENTATION STUDIO (PowerPoint / Screen Share / PDF Slideshow / Local Course Library / Instant Push) */}
+      {activeTab === 'studio' && (
+        <div className="animate-fadeIn">
+          <LabPresentationStudio
+            courseId={activeCourseForLab?.id || effectiveGroup?.courseId || effectiveGroup?.id || 'general'}
+            courseName={activeCourseForLab?.name || activeCourseForLab?.title || effectiveGroup?.name || 'الدورة الحالية'}
+            groupName={effectiveGroup?.name || ''}
+            trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
+            branchId={activeBranchId || 'global'}
+            presentCount={presentCount}
+            onShowToast={showToast}
+          />
         </div>
       )}
 

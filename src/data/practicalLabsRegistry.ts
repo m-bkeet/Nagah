@@ -31,7 +31,7 @@ export const PRACTICAL_LABS_BY_GRADE: Record<string, PracticalLabLesson[]> = {
       gradeKey: 'grade4',
       gradeLabel: 'الصف الرابع الابتدائي',
       term: 1,
-      lessonTitle: 'الدرس 1: المستكشف النشط (ألبرت لين — أدوات الاستكشاف)',
+      lessonTitle: 'الدرس 1: أدوات الاستكشافات العلمية (GPS / GPR / Magnetometer)',
       toolName: 'Google Earth / خرائط الأقمار الصناعية + MS Word',
       ageLevelLabel: '9-10 سنوات (تطبيقي مبسط)',
       durationMinutes: 20,

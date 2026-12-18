@@ -37,17 +37,17 @@ export const GRADE5_ICT_SUMMARIES: CurriculumLessonSummary[] = [
     gradeKey: 'grade5',
     unitNumber: 1,
     lessonNumber: 1,
-    titleEn: 'Lesson 1: Explorer in Action (Fred Hiebert)',
-    titleAr: 'الدرس 1: المستكشف النشط (فريد هيبرت)',
+    titleEn: 'Lesson 1: Digital Research & Office Tools',
+    titleAr: 'الدرس 1: أدوات البحث والتوثيق الرقمي وبرامج الأوفيس',
     keyPointsEn: [
-      'Fred Hiebert is an archaeologist who uses MS Word (reports), MS Excel (graphs), and PowerPoint (presentations).',
-      'He communicates formally using Email & Letters and informally with his team using Zoom and WhatsApp.',
-      'Virtual tours and online educational platforms help students explore historical sites and follow archaeology worldwide.'
+      'Researchers and students use MS Word (reports), MS Excel (graphs & tables), and PowerPoint (presentations).',
+      'Formal communication uses Email & Letters; quick team collaboration uses Zoom and WhatsApp.',
+      'Virtual tours and online educational platforms help students explore historical sites and museums worldwide.'
     ],
     keyPointsAr: [
-      'عالم الآثار فريد هيبرت يستخدم برامج Word للتقارير وExcel للجداول والرسوم وPowerPoint للعروض.',
-      'يتواصل رسمياً عبر البريد الإلكتروني والرسائل، وبشكل سريع عبر Zoom وWhatsApp.',
-      'الجولات الافتراضية تساعد الطلاب على استكشاف المواقع الأثرية عن بُعد.'
+      'يستخدم الطلاب والباحثون برامج Word للتقارير وExcel للجداول والرسوم وPowerPoint للعروض.',
+      'التواصل الرسمي يتم عبر البريد الإلكتروني والرسائل، والتعاون السريع عبر Zoom وWhatsApp.',
+      'الجولات الافتراضية تساعد الطلاب على استكشاف المواقع الأثرية والمتاحف عن بُعد.'
     ],
     keyTerms: [
       { term: 'MS PowerPoint', meaningAr: 'برنامج إعداد العروض التقديمية والشرائح' },
@@ -150,10 +150,10 @@ export const GRADE5_ICT_BANK: CurriculumBankQuestion[] = [
     gradeKey: 'grade5',
     unitNumber: 1,
     lessonId: 'g5_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Explorer in Action (Fred Hiebert)',
+    lessonTitle: 'Lesson 1: Digital Research & Office Tools',
     questionType: 'mcq',
     difficulty: 'easy',
-    questionText: 'Which program did archaeologist Fred Hiebert use to write research reports?',
+    questionText: 'Which program is used to write formal research reports?',
     options: ['Microsoft Word', 'Microsoft Paint', 'Adobe Photoshop', 'Calculator'],
     correctAnswer: 'Microsoft Word',
     marks: 2,
@@ -366,15 +366,15 @@ export const GRADE6_ICT_SUMMARIES: CurriculumLessonSummary[] = [
     gradeKey: 'grade6',
     unitNumber: 1,
     lessonNumber: 1,
-    titleEn: 'Lesson 1: Explorer in Action (Kartik Sawhney)',
-    titleAr: 'الدرس 1: المستكشف النشط (كارتيك ساوهني)',
+    titleEn: 'Lesson 1: Assistive Tech & Audio Graphs',
+    titleAr: 'الدرس 1: التكنولوجيا المساعدة وتحويل الرسوم البيانية للصوت',
     keyPointsEn: [
-      'Kartik Sawhney is a visually impaired innovator who builds assistive technology converting graphs into audio frequencies.',
-      'He co-founded I-Stem to connect People of Determination with employment, mentorship, and STEM education.'
+      'Modern assistive technology converts complex STEM graphs and charts into audio frequencies for visually impaired learners.',
+      'Inclusive educational platforms connect People of Determination with employment, mentorship, and STEM education.'
     ],
     keyPointsAr: [
-      'كارتيك ساوهني مبتكر كفيف طور برمجيات تحول الرسوم البيانية إلى ترددات صوتية.',
-      'أسس منصة I-Stem لدعم ذوي الهمم في التعليم والتوظيف.'
+      'تُحوّل التكنولوجيا المساعدة الحديثة الرسوم البيانية والمعادلات إلى ترددات صوتية لدعم ضعاف البصر والمكفوفين.',
+      'تساعد المنصات الرقمية الشاملة ذوي الهمم في التعليم والتوظيف.'
     ],
     keyTerms: [
       { term: 'I-Stem', meaningAr: 'منصة شاملة لدعم ذوي الهمم في المجالات التقنية' },
@@ -469,10 +469,10 @@ export const GRADE6_ICT_BANK: CurriculumBankQuestion[] = [
     gradeKey: 'grade6',
     unitNumber: 1,
     lessonId: 'g6_t1_u1_l1',
-    lessonTitle: 'Lesson 1: Explorer in Action (Kartik Sawhney)',
+    lessonTitle: 'Lesson 1: Assistive Tech & Audio Graphs',
     questionType: 'mcq',
     difficulty: 'easy',
-    questionText: 'Kartik Sawhney created assistive software that converts STEM graphs into:',
+    questionText: 'Advanced assistive software for visually impaired students converts STEM graphs into:',
     options: ['Audio frequencies', 'Printed posters only', 'Video games', 'Paper maps'],
     correctAnswer: 'Audio frequencies',
     marks: 2,

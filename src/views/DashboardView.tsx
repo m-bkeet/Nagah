@@ -197,55 +197,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   return (
     <div className="dir-rtl text-slate-900 dark:text-slate-100 font-sans max-w-7xl mx-auto min-h-full w-full flex flex-col justify-between p-1.5 sm:p-3 overflow-x-hidden relative select-none">
       
-      {/* 1. TOP SECTION: STARS OF THE WEEK HONOR BAR (لوحة نجوم الأسبوع) */}
-      <div className="w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 mb-2 sm:mb-2.5 shrink-0 select-none">
+      {/* 1. TOP SECTION: STARS OF THE WEEK HONOR BAR (Responsive across Mobile/Tablet/Desktop) */}
+      <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 mb-2.5 shrink-0 select-none">
         
-        {/* Right side title: نجوم الأسبوع */}
-        <button
-          type="button"
-          onClick={() => setShowHonorModal(true)}
-          className="order-1 px-3 sm:px-3.5 xl:px-4 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold shrink-0 flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 transition-all border whitespace-nowrap
-            bg-amber-500/10 border-amber-400/80 text-amber-900 shadow-xs
-            dark:bg-[#0f172a]/90 dark:border-amber-500/70 dark:text-amber-300 dark:shadow-[0_0_15px_rgba(245,158,11,0.25)]"
-          title="عرض لوحة شرف المتميزين الكاملة"
-        >
-          <span className="text-sm">👑</span>
-          <span className="tracking-wide">نجوم الأسبوع</span>
-        </button>
+        {/* Titles Row on Mobile (Split cleanly side-by-side) */}
+        <div className="flex items-center justify-between gap-2 sm:contents">
+          <button
+            type="button"
+            onClick={() => setShowHonorModal(true)}
+            className="sm:order-1 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 flex items-center gap-1 cursor-pointer hover:scale-[1.02] transition-all border whitespace-nowrap
+              bg-amber-500/10 border-amber-400/80 text-amber-900 shadow-xs
+              dark:bg-[#0f172a]/90 dark:border-amber-500/70 dark:text-amber-300"
+            title="لوحة الشرف"
+          >
+            <span>👑</span>
+            <span>نجوم الأسبوع</span>
+          </button>
 
-        {/* Center 3 compact slim trainee cards */}
-        <div className="order-3 sm:order-2 w-full sm:w-auto grid grid-cols-3 gap-1.5 sm:gap-2.5 xl:gap-3 flex-1 max-w-3xl mx-auto justify-items-center">
+          <button
+            type="button"
+            onClick={() => setShowHonorModal(true)}
+            className="sm:order-3 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 flex items-center gap-1 cursor-pointer hover:scale-[1.02] transition-all border whitespace-nowrap
+              bg-purple-500/10 border-purple-400/80 text-purple-900 shadow-xs
+              dark:bg-[#0f172a]/90 dark:border-purple-500/70 dark:text-purple-300"
+            title="تكريم المتميزين"
+          >
+            <span>✨</span>
+            <span>دمتم متألقين</span>
+          </button>
+        </div>
+
+        {/* Center 3 compact contained trainee cards (zero overlap, clean scaling) */}
+        <div className="sm:order-2 w-full sm:flex-1 grid grid-cols-3 gap-1.5 sm:gap-2.5 max-w-3xl mx-auto min-w-0">
           {honorTrainees.length === 0 ? (
-            <div className="col-span-3 text-center text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-center gap-2 py-2">
-              <span>✨</span>
-              <span>لوحة شرف المتفوقين — رصد النقاط والنجوم تلقائياً لترتيب المراكز الأولى</span>
+            <div className="col-span-3 text-center text-[11px] font-bold text-amber-900 dark:text-amber-200 py-1.5">
+              لوحة شرف المتفوقين
             </div>
           ) : (
             honorTrainees.slice(0, 3).map((trainee, idx) => {
-              // Card styles: Exactly matching image.png in dark mode, and pure luminous white in light mode
               const cardStyles = idx === 0
-                ? "border-amber-400/80 bg-white hover:bg-amber-50/50 shadow-[0_4px_16px_rgba(245,158,11,0.12)] dark:bg-[#0f172a]/90 dark:border-amber-500/80 dark:shadow-[0_0_18px_rgba(245,158,11,0.3)] dark:hover:border-amber-400"
+                ? "border-amber-400/80 bg-white dark:bg-[#0f172a]/90 dark:border-amber-500/80"
                 : idx === 1
-                ? "border-sky-400/80 bg-white hover:bg-sky-50/50 shadow-[0_4px_16px_rgba(14,165,233,0.12)] dark:bg-[#0f172a]/90 dark:border-cyan-400/80 dark:shadow-[0_0_18px_rgba(6,182,212,0.3)] dark:hover:border-cyan-300"
-                : "border-purple-400/80 bg-white hover:bg-purple-50/50 shadow-[0_4px_16px_rgba(168,85,247,0.12)] dark:bg-[#0f172a]/90 dark:border-purple-500/80 dark:shadow-[0_0_18px_rgba(168,85,247,0.3)] dark:hover:border-purple-400";
+                ? "border-sky-400/80 bg-white dark:bg-[#0f172a]/90 dark:border-cyan-400/80"
+                : "border-purple-400/80 bg-white dark:bg-[#0f172a]/90 dark:border-purple-500/80";
 
-              const badgeBorder = idx === 0
-                ? "bg-amber-100 border-amber-300 text-amber-900 dark:bg-amber-950/90 dark:border-amber-500/70 dark:text-amber-300"
+              const rankIcon = idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉';
+              const pointsColor = idx === 0
+                ? "text-amber-700 dark:text-amber-300"
                 : idx === 1
-                ? "bg-sky-100 border-sky-300 text-sky-900 dark:bg-cyan-950/90 dark:border-cyan-500/70 dark:text-cyan-300"
-                : "bg-purple-100 border-purple-300 text-purple-900 dark:bg-purple-950/90 dark:border-purple-500/70 dark:text-purple-300";
-
-              const avatarBorder = idx === 0
-                ? "border-amber-400 text-amber-900 bg-amber-100 dark:border-amber-500/70 dark:bg-amber-500/20 dark:text-amber-300"
-                : idx === 1
-                ? "border-sky-400 text-sky-900 bg-sky-100 dark:border-cyan-400/70 dark:bg-cyan-500/20 dark:text-cyan-300"
-                : "border-purple-400 text-purple-900 bg-purple-100 dark:border-purple-500/70 dark:bg-purple-500/20 dark:text-purple-300";
-
-              const pointsChip = idx === 0
-                ? "bg-amber-50 border-amber-300 text-amber-900 dark:bg-slate-950/80 dark:border-amber-500/60 dark:text-amber-300"
-                : idx === 1
-                ? "bg-sky-50 border-sky-300 text-sky-900 dark:bg-slate-950/80 dark:border-cyan-500/60 dark:text-amber-300"
-                : "bg-purple-50 border-purple-300 text-purple-900 dark:bg-slate-950/80 dark:border-purple-500/60 dark:text-amber-300";
+                ? "text-sky-700 dark:text-cyan-300"
+                : "text-purple-700 dark:text-purple-300";
 
               return (
                 <div 
@@ -256,183 +257,120 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     setShowCelebration(true);
                     audioService.playChime([523, 659, 783, 1046, 1318]);
                   }}
-                  className={`w-full px-1.5 sm:px-2.5 xl:px-3 py-1 sm:py-1.5 rounded-2xl border-2 flex items-center justify-between gap-1 relative group/card hover:scale-[1.03] transition-all cursor-pointer backdrop-blur-xl min-w-0 ${cardStyles}`}
+                  className={`w-full px-1.5 sm:px-2.5 py-1.5 rounded-xl border flex flex-col sm:flex-row items-center justify-between gap-0.5 sm:gap-1.5 hover:scale-[1.02] transition-all cursor-pointer min-w-0 overflow-hidden shadow-xs ${cardStyles}`}
                 >
-                  {/* Medal pinned on top right */}
-                  <div className={`absolute -top-2 -right-1.5 sm:-top-2.5 sm:-right-2 text-[10px] sm:text-[11px] w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-md border ${badgeBorder}`}>
-                    {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}
-                  </div>
-
-                  {/* Avatar & Name */}
-                  <div className="flex items-center gap-1 sm:gap-2 min-w-0 pr-1.5 sm:pr-2">
-                    {trainee.avatar ? (
-                      <img 
-                        src={trainee.avatar} 
-                        alt={trainee.name} 
-                        className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full object-cover border shadow-xs shrink-0 ${avatarBorder}`}
-                      />
-                    ) : (
-                      <div className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full border flex items-center justify-center font-bold text-[9px] sm:text-[10px] shadow-xs shrink-0 ${avatarBorder}`}>
-                        {trainee.initial}
-                      </div>
-                    )}
+                  <div className="flex items-center gap-1 min-w-0 w-full sm:w-auto justify-center sm:justify-start">
+                    <span className="text-xs shrink-0">{rankIcon}</span>
                     <span className="text-[10px] sm:text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {trainee.name}
+                      {trainee.name.split(' ').slice(0, 2).join(' ')}
                     </span>
                   </div>
-
-                  {/* Points Pill */}
-                  <span className={`text-[10px] sm:text-[11px] font-mono font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full border shadow-xs shrink-0 flex items-center gap-0.5 sm:gap-1 ${pointsChip}`}>
-                    <span>{trainee.points}</span>
-                    <span className="text-amber-500">⭐</span>
+                  <span className={`text-[10px] sm:text-[11px] font-mono font-black shrink-0 ${pointsColor}`}>
+                    {trainee.points}★
                   </span>
                 </div>
               );
             })
           )}
         </div>
-
-        {/* Left side title: دمتم متألقين */}
-        <button
-          type="button"
-          onClick={() => setShowHonorModal(true)}
-          className="order-2 sm:order-3 px-3 sm:px-3.5 xl:px-4 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold shrink-0 flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 transition-all border whitespace-nowrap
-            bg-purple-500/10 border-purple-400/80 text-purple-900 shadow-xs
-            dark:bg-[#0f172a]/90 dark:border-purple-500/70 dark:text-purple-300 dark:shadow-[0_0_15px_rgba(168,85,247,0.25)]"
-          title="تكريم المتميزين"
-        >
-          <span className="text-sm">✨</span>
-          <span className="tracking-wide">دمتم متألقين</span>
-        </button>
       </div>
 
       {/* 2. MAIN 3-COLUMN LAYOUT: LEFT (FINANCE), CENTER (LOGO ORBIT STAGE), RIGHT (METRICS) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center flex-1 my-auto">
         
-        {/* LEFT COLUMN: 5 FINANCIAL & SYSTEM CARDS */}
-        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 order-2 lg:order-1">
+        {/* LEFT COLUMN: 5 FINANCIAL & SYSTEM CARDS (Auto-contained on every screen size) */}
+        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 order-2 lg:order-1 min-w-0">
 
-          {/* Revenue Card (Green Bar Graph) */}
+          {/* Revenue Card */}
           <div
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-emerald-300/80 dark:border-emerald-500/40 hover:border-emerald-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full min-w-0 text-right bg-white/95 dark:bg-slate-900/90 p-2.5 rounded-2xl border border-emerald-300/80 dark:border-emerald-500/40 hover:border-emerald-500 flex flex-col justify-between gap-1 relative overflow-hidden group transition-all shadow-xs cursor-pointer"
             onClick={() => onNavigate('finance')}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-emerald-700 dark:text-emerald-300 font-mono">
-                  {showRev ? displayRevenue.toLocaleString() : '*******'} <span className="text-[10px] text-slate-500 dark:text-slate-400">ج.م</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowRev(!showRev);
-                  }}
-                  className="w-5 h-5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/40 border border-emerald-500/50 text-[10px] text-emerald-700 dark:text-emerald-300 flex items-center justify-center transition-all"
-                  title={showRev ? 'إخفاء المبلغ' : 'إظهار المبلغ'}
-                >
-                  {showRev ? '👁️' : '🔒'}
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  الإيرادات
-                </span>
-                <div className="p-1 bg-emerald-100 dark:bg-emerald-500/25 rounded-lg text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40">
+            <div className="flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="p-1 bg-emerald-100 dark:bg-emerald-500/25 rounded-lg text-emerald-700 dark:text-emerald-300 shrink-0">
                   <Building className="w-3.5 h-3.5" />
                 </div>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  الإيرادات
+                </span>
               </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowRev(!showRev);
+                }}
+                className="w-5 h-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/40 text-[10px] flex items-center justify-center shrink-0 cursor-pointer"
+                title={showRev ? 'إخفاء' : 'إظهار'}
+              >
+                {showRev ? '👁️' : '🔒'}
+              </button>
             </div>
-            <div className="flex items-end gap-1 h-5 mt-1 w-full justify-between opacity-85 group-hover:opacity-100 transition-opacity">
-              <div className="w-1.5 bg-emerald-400/60 rounded-t h-[30%]"></div>
-              <div className="w-1.5 bg-emerald-500/70 rounded-t h-[50%]"></div>
-              <div className="w-1.5 bg-emerald-400/60 rounded-t h-[40%]"></div>
-              <div className="w-1.5 bg-emerald-600/80 rounded-t h-[70%]"></div>
-              <div className="w-1.5 bg-emerald-500/70 rounded-t h-[60%]"></div>
-              <div className="w-1.5 bg-emerald-600 rounded-t h-[90%]"></div>
-              <div className="w-1.5 bg-emerald-500/90 rounded-t h-[75%]"></div>
-              <div className="w-1.5 bg-emerald-400/60 rounded-t h-[40%]"></div>
-              <div className="w-1.5 bg-emerald-600 rounded-t h-[100%]"></div>
+            <div className="text-xs sm:text-sm font-black text-emerald-700 dark:text-emerald-300 font-mono truncate">
+              {showRev ? `${displayRevenue.toLocaleString()} ج.م` : '•••••• ج.م'}
             </div>
           </div>
 
-          {/* Expenses Card (Red Bar Graph) */}
+          {/* Expenses Card */}
           <div
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-rose-300/80 dark:border-rose-500/40 hover:border-rose-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full min-w-0 text-right bg-white/95 dark:bg-slate-900/90 p-2.5 rounded-2xl border border-rose-300/80 dark:border-rose-500/40 hover:border-rose-500 flex flex-col justify-between gap-1 relative overflow-hidden group transition-all shadow-xs cursor-pointer"
             onClick={() => onNavigate('expenses')}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-rose-700 dark:text-rose-300 font-mono">
-                  {showExp ? displayExpenses.toLocaleString() : '*******'} <span className="text-[10px] text-slate-500 dark:text-slate-400">ج.م</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowExp(!showExp);
-                  }}
-                  className="w-5 h-5 rounded-full bg-rose-500/20 hover:bg-rose-500/40 border border-rose-500/50 text-[10px] text-rose-700 dark:text-rose-300 flex items-center justify-center transition-all"
-                  title={showExp ? 'إخفاء المبلغ' : 'إظهار المبلغ'}
-                >
-                  {showExp ? '👁️' : '🔒'}
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  المصروفات
-                </span>
-                <div className="p-1 bg-rose-100 dark:bg-rose-500/25 rounded-lg text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/40">
+            <div className="flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="p-1 bg-rose-100 dark:bg-rose-500/25 rounded-lg text-rose-700 dark:text-rose-300 shrink-0">
                   <Receipt className="w-3.5 h-3.5" />
                 </div>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  المصروفات
+                </span>
               </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowExp(!showExp);
+                }}
+                className="w-5 h-5 rounded-full bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-[10px] flex items-center justify-center shrink-0 cursor-pointer"
+                title={showExp ? 'إخفاء' : 'إظهار'}
+              >
+                {showExp ? '👁️' : '🔒'}
+              </button>
             </div>
-            <div className="flex items-end gap-1 h-5 mt-1 w-full justify-between opacity-85 group-hover:opacity-100 transition-opacity">
-              <div className="w-1.5 bg-rose-400/50 rounded-t h-[20%]"></div>
-              <div className="w-1.5 bg-rose-500/60 rounded-t h-[45%]"></div>
-              <div className="w-1.5 bg-rose-400/50 rounded-t h-[35%]"></div>
-              <div className="w-1.5 bg-rose-600/80 rounded-t h-[80%]"></div>
-              <div className="w-1.5 bg-rose-500/70 rounded-t h-[55%]"></div>
-              <div className="w-1.5 bg-rose-600 rounded-t h-[95%]"></div>
-              <div className="w-1.5 bg-rose-600/90 rounded-t h-[75%]"></div>
+            <div className="text-xs sm:text-sm font-black text-rose-700 dark:text-rose-300 font-mono truncate">
+              {showExp ? `${displayExpenses.toLocaleString()} ج.م` : '•••••• ج.م'}
             </div>
           </div>
 
-          {/* Treasury Card (Gold Bar Graph) */}
+          {/* Treasury Card */}
           <div
-            className="w-full text-right bg-white/95 dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-500 flex flex-col justify-between h-[68px] sm:h-[74px] lg:h-[78px] relative overflow-hidden group transition-all shadow-xs dark:shadow-md backdrop-blur-md cursor-pointer"
+            className="w-full min-w-0 text-right bg-white/95 dark:bg-slate-900/90 p-2.5 rounded-2xl border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-500 flex flex-col justify-between gap-1 relative overflow-hidden group transition-all shadow-xs cursor-pointer"
             onClick={() => onNavigate('finance')}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-amber-700 dark:text-amber-300 font-mono">
-                  {showTres ? displayTreasury.toLocaleString() : '*******'} <span className="text-[10px] text-slate-500 dark:text-slate-400">ج.م</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowTres(!showTres);
-                  }}
-                  className="w-5 h-5 rounded-full bg-amber-500/20 hover:bg-amber-500/40 border border-amber-500/50 text-[10px] text-amber-700 dark:text-amber-300 flex items-center justify-center transition-all"
-                  title={showTres ? 'إخفاء المبلغ' : 'إظهار المبلغ'}
-                >
-                  {showTres ? '👁️' : '🔒'}
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  الخزينة
-                </span>
-                <div className="p-1 bg-amber-100 dark:bg-amber-500/25 rounded-lg text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40">
+            <div className="flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="p-1 bg-amber-100 dark:bg-amber-500/25 rounded-lg text-amber-700 dark:text-amber-300 shrink-0">
                   <PiggyBank className="w-3.5 h-3.5" />
                 </div>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  الخزينة
+                </span>
               </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowTres(!showTres);
+                }}
+                className="w-5 h-5 rounded-full bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] flex items-center justify-center shrink-0 cursor-pointer"
+                title={showTres ? 'إخفاء' : 'إظهار'}
+              >
+                {showTres ? '👁️' : '🔒'}
+              </button>
             </div>
-            <div className="flex items-end gap-1.5 h-5 mt-1 w-full justify-end opacity-85 group-hover:opacity-100 transition-opacity">
-              <div className="w-2.5 bg-amber-400 rounded-t h-[40%]"></div>
-              <div className="w-2.5 bg-amber-600 rounded-t h-[90%]"></div>
-              <div className="w-2.5 bg-amber-500 rounded-t h-[60%]"></div>
+            <div className="text-xs sm:text-sm font-black text-amber-700 dark:text-amber-300 font-mono truncate">
+              {showTres ? `${displayTreasury.toLocaleString()} ج.م` : '•••••• ج.م'}
             </div>
           </div>
 

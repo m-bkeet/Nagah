@@ -8,6 +8,9 @@ import { SessionCelebrationOverlay } from '../components/SessionCelebrationOverl
 import { AudioAutoplayUnlockBanner } from '../components/AudioAutoplayUnlockBanner';
 import { audioService } from '../services/audioService';
 import { LatestSessionSummaryCard, TraineeSessionSummary } from '../components/LatestSessionSummaryCard';
+import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
+import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
+import { getResolvedTraineePhoto } from '../utils/centerLogo';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { detectCurriculum, getGradeLessonsList } from '../domain/curriculumRegistry';
@@ -62,6 +65,7 @@ import {
   Heart,
   MessageCircle,
   Trash2,
+  TrendingUp,
   Settings,
   Globe,
   Play,
@@ -291,6 +295,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [isEmbeddedExternalModalOpen, setIsEmbeddedExternalModalOpen] = useState(false);
   const [copiedBroadcastPin, setCopiedBroadcastPin] = useState(false);
   const [activeExamOverlayId, setActiveExamOverlayId] = useState<string | null>(null);
+  const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
+  const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
 
   // Sync Active Live Lab Challenge / Interactive Exam via zero-quota RAM endpoint
   useEffect(() => {
@@ -306,6 +312,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           } else {
             setActiveExternalBroadcast(null);
           }
+
+          // Check live session ceremony broadcast
+          if (json?.activeCeremony && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
+            if (!dismissedCeremonyTimestamp || json.activeCeremony.timestamp !== dismissedCeremonyTimestamp) {
+              setActiveCeremony(json.activeCeremony);
+            }
+          } else {
+            setActiveCeremony(null);
+          }
         }
       } catch (err) {}
     };
@@ -315,7 +330,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       ? setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchBroadcast();
-        }, 3600000)
+        }, 4000)
       : null;
 
     const handleFocus = () => {
@@ -754,7 +769,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Tabs inside Student Portal
-  const [activeTab, setActiveTab] = useState<'submit' | 'history' | 'badges' | 'schedule' | 'certificates' | 'profile' | 'finance' | 'recap_tasks'>('submit');
+  const [activeTab, setActiveTab] = useState<'submit' | 'nagah_book' | 'history' | 'badges' | 'schedule' | 'certificates' | 'profile' | 'finance' | 'recap_tasks'>('submit');
 
   const [myPayments, setMyPayments] = useState<any[]>([]);
 
@@ -2635,6 +2650,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl shadow-xl shadow-indigo-950/5 backdrop-blur-2xl grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 sm:gap-2">
               <button
                 type="button"
+                onClick={() => setActiveTab('nagah_book')}
+                className={`p-2 sm:p-2.5 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                  activeTab === 'nagah_book'
+                    ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 font-black'
+                    : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200/80 dark:border-emerald-800/60'
+                }`}
+              >
+                <Globe className={`w-4 h-4 ${activeTab === 'nagah_book' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                <span className="text-[10px] text-center font-bold">النجاح بوك</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab('recap_tasks')}
                 className={`p-2 sm:p-2.5 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'recap_tasks'
@@ -2643,7 +2671,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 }`}
               >
                 <BookOpen className="w-4 h-4 text-indigo-500 dark:text-indigo-300" />
-                <span className="text-[10px] text-center font-bold">ملخص الحصة 📋</span>
+                <span className="text-[10px] text-center font-bold">ملخص الحصة</span>
               </button>
 
               <button
@@ -2737,6 +2765,29 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <span className="text-[10px] text-center font-bold">المساعدة</span>
               </button>
             </div>
+
+            {/* TAB: النجاح بوك (Student Personal Profile & Wall) */}
+            {activeTab === 'nagah_book' && student && (
+              <PublicExcellenceWall
+                mode="student"
+                currentUser={{
+                  role: 'student',
+                  name: student.fullName || student.name || 'متدرب',
+                  code: student.code,
+                  photo: getResolvedTraineePhoto(student),
+                  points: student.points ?? 0,
+                  groupName: student.groupName || '',
+                  subtitle: student.courseName || 'متدرب بالمركز'
+                }}
+                onProfileUpdated={(patch) => {
+                  if (patch.photoUrl !== undefined) {
+                    setStudent((prev: any) => prev ? { ...prev, photoUrl: patch.photoUrl } : prev);
+                  }
+                }}
+                onShowToast={showPortalToast}
+                onBackHome={() => setActiveTab('submit')}
+              />
+            )}
 
             {/* HELP, INQUIRIES & MESSAGES TAB */}
             {activeTab === ('help' as any) && (
@@ -4864,6 +4915,65 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         initialRole="student"
         allowedRoles={['student', 'parent']}
       />
+
+      {/* Live Interactive Ceremony & Winner Podium Broadcast */}
+      {activeCeremony && (
+        <StudentLabCeremonyModal
+          ceremony={activeCeremony}
+          currentStudentCode={student?.code || ''}
+          currentStudentName={student?.fullName || student?.name}
+          onClose={() => {
+            setDismissedCeremonyTimestamp(activeCeremony.timestamp || Date.now());
+            setActiveCeremony(null);
+          }}
+        />
+      )}
+
+      {/* Mobile Bottom Navigation Bar for Students */}
+      {student && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex justify-around py-1.5 px-1 shadow-lg md:hidden safe-bottom select-none">
+          <button
+            type="button"
+            onClick={() => setActiveTab('recap_tasks')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'recap_tasks' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span className="text-[10px]">الملخص</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('nagah_book')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'nagah_book' ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Globe className="w-4 h-4" />
+            <span className="text-[10px]">النجاح بوك</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('submit')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'submit' ? 'text-blue-600 dark:text-blue-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span className="text-[10px]">الواجب</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('certificates')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'certificates' ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Award className="w-4 h-4" />
+            <span className="text-[10px]">الشهادات</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedule')}
+            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'schedule' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
+          >
+            <Calendar className="w-4 h-4" />
+            <span className="text-[10px]">المواعيد</span>
+          </button>
+        </div>
+      )}
 
     </div>
   );

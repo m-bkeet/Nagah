@@ -7,8 +7,8 @@ import {
   Video,
   Sparkles,
   PartyPopper,
-  CheckCircle2,
-  AlertCircle
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { Group, Course, Trainer, Trainee } from '../../types';
 import { sessionEventsService } from '../../services/sessionEventsService';
@@ -32,11 +32,12 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
   onStartLive
 }) => {
   const [nextGroup, setNextGroup] = useState<Group | null>(null);
+  const [shortCountdown, setShortCountdown] = useState<string>('');
   const [countdownStr, setCountdownStr] = useState<string>('');
   const [isHappeningNow, setIsHappeningNow] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [isEndingSession, setIsEndingSession] = useState(false);
 
-  // Confirmation Modal state
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showCelebrationOverlay, setShowCelebrationOverlay] = useState(false);
   const [starWinner, setStarWinner] = useState<{ name: string; points: number } | undefined>(undefined);
@@ -60,9 +61,7 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
 
       const now = new Date();
       const currentDay = now.getDay();
-      const currentHour = now.getHours();
-      const currentMinute = now.getMinutes();
-      const currentTimeVal = currentHour * 60 + currentMinute;
+      const currentTimeVal = now.getHours() * 60 + now.getMinutes();
 
       let closestGroup: Group | null = null;
       let minDiffMinutes = Infinity;
@@ -91,7 +90,7 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
         gDays.forEach(dayName => {
           const targetDay = daysMap[dayName.trim()];
           if (targetDay !== undefined) {
-            let dayDiff = (targetDay - currentDay + 7) % 7;
+            const dayDiff = (targetDay - currentDay + 7) % 7;
             let diffMinutes = dayDiff * 24 * 60 + (slotStartMinutes - currentTimeVal);
 
             if (dayDiff === 0 && currentTimeVal >= slotStartMinutes && currentTimeVal <= slotEndMinutes) {
@@ -99,9 +98,7 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
               closestGroup = g;
               minDiffMinutes = 0;
             } else {
-              if (diffMinutes < 0) {
-                diffMinutes += 7 * 24 * 60;
-              }
+              if (diffMinutes < 0) diffMinutes += 7 * 24 * 60;
               if (diffMinutes < minDiffMinutes) {
                 minDiffMinutes = diffMinutes;
                 closestGroup = g;
@@ -111,12 +108,12 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
         });
       });
 
-      const activeSelectedGroup = closestGroup || groups[0];
-      setNextGroup(activeSelectedGroup);
+      setNextGroup(closestGroup || groups[0]);
       setIsHappeningNow(happening);
 
       if (happening) {
-        setCountdownStr('المحاضرة جارية الآن بالمعمل!');
+        setShortCountdown('جارية الآن');
+        setCountdownStr('المحاضرة جارية الآن بالمعمل');
       } else if (minDiffMinutes < Infinity) {
         const hours = Math.floor(minDiffMinutes / 60);
         const days = Math.floor(hours / 24);
@@ -124,13 +121,17 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
         const mins = minDiffMinutes % 60;
 
         if (days > 0) {
+          setShortCountdown(`متبقي ${days}ي ${remHours}س`);
           setCountdownStr(`متبقي ${days} يوم و ${remHours} ساعة`);
         } else if (hours > 0) {
+          setShortCountdown(`متبقي ${hours}س ${mins}د`);
           setCountdownStr(`متبقي ${hours} ساعة و ${mins} دقيقة`);
         } else {
+          setShortCountdown(`متبقي ${mins}د`);
           setCountdownStr(`متبقي ${mins} دقيقة`);
         }
       } else {
+        setShortCountdown('الجدول');
         setCountdownStr('وفقاً للجدول الأسبوعي');
       }
     };
@@ -139,24 +140,10 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       updateCountdown();
-    }, 30000);
-    const handleVisibility = () => {
-      if (typeof document !== 'undefined' && !document.hidden) {
-        updateCountdown();
-      }
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
-    return () => {
-      clearInterval(timer);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
-    };
+    }, 60000);
+    return () => clearInterval(timer);
   }, [groups]);
 
-  // Load group top student for star winner announcement from existing isolated props (0 extra reads)
   const loadStarWinner = (groupId: string) => {
     try {
       const groupTrainees = (trainees || []).filter(t => t.groupId === groupId);
@@ -170,9 +157,7 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
           points: top.points || top.totalPoints || 0
         });
       }
-    } catch (e) {
-      console.warn('[NextLectureCard] Failed to compute star winner:', e);
-    }
+    } catch {}
   };
 
   const handleOpenConfirm = () => {
@@ -191,7 +176,6 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
     const sessionId = `session_${nextGroup.id}_${new Date().toISOString().split('T')[0]}`;
     const course = courses.find(c => c.id === nextGroup.courseId);
 
-    // Dispatch Firestore Session Celebration Event
     await sessionEventsService.dispatchSessionEvent({
       sessionId,
       groupId: nextGroup.id,
@@ -212,136 +196,170 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
   if (!nextGroup) return null;
 
   const course = courses.find(c => c.id === nextGroup.courseId);
-  const locationName = nextGroup.hallName || nextGroup.roomName || 'معمل الحاسب الآلي 1 (Lab A)';
+  const locationName = nextGroup.hallName || nextGroup.roomName || 'قاعة 1';
   const daysStr = (nextGroup.days || nextGroup.scheduleDays || ['السبت', 'الثلاثاء']).join(' - ');
-  const timeStr = nextGroup.timeSlot 
-    ? nextGroup.timeSlot 
+  const timeStr = nextGroup.timeSlot
+    ? nextGroup.timeSlot
     : `${formatTimeAMPM(nextGroup.startTime || '16:00')} - ${formatTimeAMPM(nextGroup.endTime || '18:00')}`;
 
   return (
     <>
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-amber-600 via-amber-700 to-slate-900 p-5 md:p-6 text-white shadow-xl border border-amber-500/30">
-        {/* Background ambient pattern */}
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-48 h-48 rounded-full bg-amber-400/10 blur-2xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 -mb-8 -ml-8 w-48 h-48 rounded-full bg-blue-500/10 blur-2xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-slate-950 shadow-sm animate-pulse">
-                <Clock className="w-3.5 h-3.5" />
-                {isHappeningNow ? '🔴 جارية الآن' : 'موعد المحاضرة القادمة'}
-              </span>
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-slate-900/60 backdrop-blur-md text-amber-200 border border-amber-400/20">
-                <Sparkles className="w-3 h-3 text-amber-300" />
-                {countdownStr}
-              </span>
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden transition-colors">
+        {/* Compact single-row strip */}
+        <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4 sm:py-2.5">
+          <button
+            type="button"
+            onClick={() => setIsExpanded(prev => !prev)}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-right cursor-pointer group"
+            title="اضغط لعرض تفاصيل المحاضرة القادمة"
+          >
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+              isHappeningNow
+                ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-500/30'
+                : 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-500/30'
+            }`}>
+              <Clock className="w-4 h-4" />
             </div>
 
-            <div>
-              <h3 className="text-xl md:text-2xl font-black text-white flex items-center gap-2">
-                {nextGroup.name}
-                {nextGroup.grade && (
-                  <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-lg font-normal">
-                    {nextGroup.grade}
-                  </span>
-                )}
-              </h3>
-              {course && (
-                <p className="text-sm text-amber-100 font-medium mt-0.5 flex items-center gap-1.5">
-                  <span>{course.name}</span>
-                  <span className="text-amber-300/60">•</span>
-                  <span className="text-xs text-amber-200">{course.code}</span>
-                </p>
-              )}
-            </div>
-
-            {/* Details Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1">
-              <div className="flex items-center gap-2 text-xs text-slate-200 bg-slate-950/40 px-3 py-2 rounded-xl border border-white/10">
-                <MapPin className="w-4 h-4 text-amber-300 shrink-0" />
-                <div>
-                  <div className="text-[10px] text-slate-400">القاعة / المعمل</div>
-                  <div className="font-bold text-white truncate">{locationName}</div>
-                </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`text-xs font-black tabular-nums whitespace-nowrap shrink-0 ${
+                  isHappeningNow ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-300'
+                }`}>
+                  {shortCountdown}
+                </span>
+                <span className="text-slate-300 dark:text-slate-700 text-xs" aria-hidden="true">·</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  {nextGroup.name}
+                </span>
               </div>
-
-              <div className="flex items-center gap-2 text-xs text-slate-200 bg-slate-950/40 px-3 py-2 rounded-xl border border-white/10">
-                <Calendar className="w-4 h-4 text-amber-300 shrink-0" />
-                <div>
-                  <div className="text-[10px] text-slate-400">الأيام والمواعيد</div>
-                  <div className="font-bold text-white truncate">{daysStr} ({timeStr})</div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs text-slate-200 bg-slate-950/40 px-3 py-2 rounded-xl border border-white/10">
-                <Users className="w-4 h-4 text-amber-300 shrink-0" />
-                <div>
-                  <div className="text-[10px] text-slate-400">السعة المقررة</div>
-                  <div className="font-bold text-white">حد أقصى {nextGroup.maxCapacity || 25} طالب</div>
-                </div>
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                <span className="truncate">{locationName}</span>
+                <span aria-hidden="true">·</span>
+                <span className="hidden sm:inline truncate">{daysStr} ({timeStr})</span>
+                <span className="sm:hidden truncate">{timeStr}</span>
               </div>
             </div>
-          </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center gap-2 shrink-0">
+            <span className="p-1 rounded-lg text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 shrink-0">
+              {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </span>
+          </button>
+
+          {/* Compact inline action buttons */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
+              type="button"
               onClick={() => onStartLive(nextGroup)}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-950/90 hover:bg-slate-900 text-amber-300 hover:text-amber-200 border border-amber-500/40 font-black text-sm shadow-lg hover:shadow-amber-500/20 transition-all active:scale-95 cursor-pointer"
+              title="بدء بث المحاضرة مباشر"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Video className="w-4 h-4 text-red-400 animate-pulse" />
-              <span>بدء بث المحاضرة لايف (Zoom)</span>
+              <Video className="w-3.5 h-3.5 text-rose-500" />
+              <span className="hidden sm:inline">بث</span>
             </button>
-            
             <button
               id="btn-end-session-celebrate"
+              type="button"
               onClick={handleOpenConfirm}
               disabled={isEndingSession}
-              className={`flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-sm shadow-lg transition-all active:scale-95 cursor-pointer ${
-                isEndingSession 
-                  ? 'bg-emerald-900/50 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/30 shadow-emerald-500/20 hover:shadow-emerald-500/30'
-              }`}
+              title="إنهاء الحصة والاحتفال"
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
-              <PartyPopper className={`w-4 h-4 ${isEndingSession ? 'animate-bounce' : ''}`} />
-              <span>{isEndingSession ? 'جاري إنهاء الحصة...' : 'إنهاء الحصة والاحتفال 🎉'}</span>
+              <PartyPopper className="w-3.5 h-3.5" />
+              <span>إنهاء</span>
             </button>
           </div>
         </div>
+
+        {/* Expandable details drawer */}
+        {isExpanded && (
+          <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-3 sm:px-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <span>{countdownStr}</span>
+                {course && (
+                  <>
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{course.name}</span>
+                  </>
+                )}
+              </div>
+              {nextGroup.grade && (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">{nextGroup.grade}</span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate">{locationName}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate">{daysStr} ({timeStr})</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Users className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span>الحد الأقصى {nextGroup.maxCapacity || 25} طالب</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onStartLive(nextGroup)}
+                className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Video className="w-3.5 h-3.5 text-rose-400" />
+                <span>بدء بث المحاضرة مباشر</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenConfirm}
+                disabled={isEndingSession}
+                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <PartyPopper className="w-3.5 h-3.5" />
+                <span>{isEndingSession ? 'جاري الإنهاء...' : 'إنهاء الحصة والاحتفال'}</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Confirmation Dialog Modal */}
       {showConfirmModal && (
-        <div className="fixed inset-0 z-[99995] flex items-center justify-center p-4 bg-slate-950/70 dark:bg-slate-950/80 backdrop-blur-sm" dir="rtl">
-          <div className="bg-white dark:bg-slate-900 border-2 border-amber-500/50 rounded-3xl p-6 max-w-md w-full text-center space-y-4 shadow-2xl animate-fade-in">
-            <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-400/40 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
-              <PartyPopper className="w-8 h-8 animate-bounce" />
+        <div className="fixed inset-0 z-[99995] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm" dir="rtl">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 max-w-sm w-full text-center space-y-3.5 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+              <PartyPopper className="w-6 h-6" />
             </div>
-            <h3 className="text-lg font-black text-slate-900 dark:text-white">
-              تأكيد إنهاء المحاضرة والاحتفال بالطلاب 🎉
+            <h3 className="text-base font-black text-slate-900 dark:text-white">
+              إنهاء المحاضرة والاحتفال
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              هل أنت متأكد من إنهاء الحصة الآن؟ سيتم إرسال إشعار الاحتفال والتصفيق وإطلاق الألعاب النارية فوراً لجميع الطلاب وأولياء الأمور المرتبطين بهذه المجموعة.
+              سيتم إرسال نتيجة الحصة والاحتفال مباشرة للطلاب وأولياء الأمور ونشرها على النجاح بوك.
             </p>
 
             {starWinner && (
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-500/30 rounded-xl text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-2">
+              <div className="p-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-500/30 rounded-xl text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-amber-500" />
-                <span>سيتم إعلان البطل: {starWinner.name} (نجم الجلسة)</span>
+                <span>نجم الحصة: {starWinner.name}</span>
               </div>
             )}
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-2 pt-1">
               <button
+                type="button"
                 onClick={handleConfirmEndSession}
-                className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black text-xs shadow-lg active:scale-95 transition-all cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer transition-colors"
               >
-                نعم، إنهاء الحصة والاحتفال 🚀
+                تأكيد الإنهاء
               </button>
               <button
+                type="button"
                 onClick={() => setShowConfirmModal(false)}
-                className="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs border border-slate-200 dark:border-white/10 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer transition-colors"
               >
                 إلغاء
               </button>
@@ -350,7 +368,6 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
         </div>
       )}
 
-      {/* Visual Celebration Overlay */}
       <SessionCelebrationOverlay
         isOpen={showCelebrationOverlay}
         onClose={() => {

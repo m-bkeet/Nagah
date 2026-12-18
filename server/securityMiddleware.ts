@@ -120,8 +120,7 @@ export function getAllowedCorsOrigin(originHeader?: string, requestHost?: string
   if (
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
-    hostname.endsWith('.run.app') ||
-    hostname.endsWith('.vercel.app')
+    hostname === 'ngah.vercel.app'
   ) {
     return originHeader;
   }

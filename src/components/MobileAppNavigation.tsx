@@ -4,7 +4,7 @@ import {
   Menu, Sparkles, Award, Wallet, Shield, Settings,
   GraduationCap, UserCheck, X, FileText, Smartphone, Bell, 
   Share2, Search, HelpCircle, Bot, Calendar, QrCode,
-  Layers, HardDrive, RefreshCw
+  Layers, HardDrive, RefreshCw, Globe
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
@@ -27,15 +27,16 @@ export const MobileAppNavigation: React.FC<MobileAppNavigationProps> = ({
   // Primary Bottom Tabs
   const bottomTabs = [
     { id: 'dashboard', label: 'الرئيسية', icon: Home },
+    { id: 'nagah_book', label: 'النجاح بوك', icon: Globe },
     { id: 'trainees', label: 'الطلاب', icon: Users },
-    { id: 'student_portal', label: 'الطالب', icon: GraduationCap },
     { id: 'messages', label: 'المحادثات', icon: MessageSquare },
     { id: 'more_menu', label: 'القائمة', icon: Menu },
   ];
 
-  // All Menu Items (Facebook Menu Grid / Shortcuts Style)
+  // All Menu Items (Clean Shortcuts Grid)
   const allSections = [
     { id: 'dashboard', label: 'الرئيسية', cat: 'أساسي', icon: Home, color: 'bg-blue-500/20 text-blue-400 border-blue-500/30' },
+    { id: 'nagah_book', label: 'النجاح بوك', cat: 'تفاعل', icon: Globe, color: 'bg-emerald-500/20 text-emerald-500 border-emerald-500/30' },
     { id: 'trainees', label: 'المتدربون', cat: 'أكاديمي', icon: Users, color: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' },
     { id: 'trainers', label: 'المدربون', cat: 'أكاديمي', icon: GraduationCap, color: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30' },
     { id: 'programs', label: 'البرامج التدريبية', cat: 'أكاديمي', icon: BookOpen, color: 'bg-purple-500/20 text-purple-400 border-purple-500/30' },
@@ -52,7 +53,7 @@ export const MobileAppNavigation: React.FC<MobileAppNavigationProps> = ({
 
   const filteredSections = useMemo(() => {
     let list = allSections.filter(s => {
-      if (s.id === 'student_portal' || s.id === 'parent_portal') return true;
+      if (s.id === 'student_portal' || s.id === 'parent_portal' || s.id === 'nagah_book') return true;
       return hasPermission(user, settings, s.id);
     });
     if (!menuSearch.trim()) return list;

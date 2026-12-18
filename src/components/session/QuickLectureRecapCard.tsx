@@ -55,10 +55,10 @@ export const QuickLectureRecapCard: React.FC<QuickLectureRecapCardProps> = ({
   onShowToast
 }) => {
   const inferredTrack = useMemo<'languages' | 'arabic'>(() => {
-    const raw = `${effectiveGroup?.track || ''} ${effectiveGroup?.name || ''} ${activeCourse?.name || ''} ${trainerName || ''}`.toLowerCase();
-    if (/عربي|arabic|إيمان|ايمان/i.test(raw)) return 'arabic';
+    const raw = `${effectiveGroup?.track || ''} ${effectiveGroup?.name || ''} ${activeCourse?.name || ''}`.toLowerCase();
+    if (/عربي|arabic/i.test(raw)) return 'arabic';
     return 'languages';
-  }, [effectiveGroup?.track, effectiveGroup?.name, activeCourse?.name, trainerName]);
+  }, [effectiveGroup?.track, effectiveGroup?.name, activeCourse?.name]);
 
   const [track, setTrack] = useState<'languages' | 'arabic'>(inferredTrack);
   useEffect(() => {
@@ -112,10 +112,7 @@ export const QuickLectureRecapCard: React.FC<QuickLectureRecapCardProps> = ({
     );
   };
 
-  const trackMentorLabel =
-    track === 'languages'
-      ? 'مسار اللغات (د. محمد رمضان)'
-      : 'المسار العربي (د. إيمان)';
+  const trackMentorLabel = track === 'languages' ? 'لغات' : 'عربي';
 
   const handleAutoFormat = () => {
     const lessonTitles = selectedLessons.map((l) =>
@@ -266,7 +263,7 @@ export const QuickLectureRecapCard: React.FC<QuickLectureRecapCardProps> = ({
         groupName: effectiveGroup?.name || '',
         branchId: effectiveGroup?.branchId || branchId || '',
         trainerId: trainerId || effectiveGroup?.trainerId || '',
-        trainerName: trainerName || (track === 'languages' ? 'د. محمد رمضان' : 'د. إيمان'),
+        trainerName: trainerName || '',
         lectureDate: new Date().toISOString(),
         selectedLessonId: selectedLessons[0]?.id,
         selectedLessonTitle: selectedLessons.map((l) => l.titleAr).join(' + '),
@@ -361,7 +358,7 @@ export const QuickLectureRecapCard: React.FC<QuickLectureRecapCardProps> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              لغات (د. محمد)
+              لغات
             </button>
             <button
               type="button"
@@ -372,7 +369,7 @@ export const QuickLectureRecapCard: React.FC<QuickLectureRecapCardProps> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              عربي (د. إيمان)
+              عربي
             </button>
           </div>
 

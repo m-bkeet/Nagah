@@ -5,6 +5,7 @@ import { hasPermission } from '../utils/permissions';
 import {
   CheckSquare,
   LayoutDashboard,
+  Globe,
   Users,
   GraduationCap,
   BookOpen,
@@ -92,6 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // ⚙️ الإعدادات
   const allNavItems = [
     { id: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist'] },
+    { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist', 'trainer'] },
     { id: 'trainers', label: 'المدربون', icon: GraduationCap, roles: ['super_admin', 'branch_manager', 'admin_staff'] },
     { id: 'trainees', label: 'المتدربون', icon: Users, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
     { id: 'programs', label: 'البرامج التدريبية', icon: Layers, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
