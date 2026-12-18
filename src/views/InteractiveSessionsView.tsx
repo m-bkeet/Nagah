@@ -3208,7 +3208,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 text-slate-950 text-xs font-black shadow-xs">
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>منح نقاط جماعي (ClassPoint)</span>
+                      <span>منح نقاط جماعي</span>
                     </span>
                     <div className="flex items-center gap-1">
                       {[5, 10, 15, 20].map(preset => (

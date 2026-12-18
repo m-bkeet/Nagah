@@ -210,19 +210,8 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
           </span>
         </div>
 
-        {/* Tab Switcher: Portals vs Public Excellence Wall */}
+        {/* Tab Switcher: Wall first, then Portals */}
         <div className="flex items-center gap-2 px-1">
-          <button
-            type="button"
-            onClick={() => setActiveHomeTab('portals')}
-            className={`px-4 py-2 rounded-2xl text-xs font-black transition-all cursor-pointer ${
-              activeHomeTab === 'portals'
-                ? 'bg-amber-500 text-slate-950 shadow-md'
-                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            🏫 بوابات الخدمات الذكية والطلاب
-          </button>
           <button
             type="button"
             onClick={() => setActiveHomeTab('wall')}
@@ -232,7 +221,18 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
             }`}
           >
-            🏛️ حائط النجاح والتميز العام (المركز والفروع) 🌟
+            🏛️ حائط النجاح (النجاح بوك) 🌟
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveHomeTab('portals')}
+            className={`px-4 py-2 rounded-2xl text-xs font-black transition-all cursor-pointer ${
+              activeHomeTab === 'portals'
+                ? 'bg-amber-500 text-slate-950 shadow-md'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            🏫 بوابات الخدمات الذكية
           </button>
         </div>
 

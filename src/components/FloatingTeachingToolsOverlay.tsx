@@ -1371,7 +1371,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
               </div>
               <div>
                 <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <span>إسناد ومنح النقاط (ClassPoint ⭐)</span>
+                  <span>إسناد ومنح النقاط التفاعلية</span>
                   <span className="text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-full font-bold">
                     تفاعل فوري ⚡
                   </span>

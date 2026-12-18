@@ -890,7 +890,7 @@ export const StudentKioskView: React.FC = () => {
                   CP
                 </div>
                 <div>
-                  <h3 className="font-black text-slate-900 dark:text-white text-base">كلاس بوينت (ClassPoint)</h3>
+                  <h3 className="font-black text-slate-900 dark:text-white text-base">التفاعل المباشر</h3>
                   <p className="text-[11px] text-blue-700 dark:text-blue-300">السبورة التفاعلية واستطلاعات الرأي</p>
                 </div>
               </div>
@@ -905,7 +905,7 @@ export const StudentKioskView: React.FC = () => {
               rel="noopener noreferrer"
               className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-2xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/30 cursor-pointer"
             >
-              <span>فتح شاشة كلاس بوينت والانضمام للعرض</span>
+              <span>انضمام للتفاعل</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
