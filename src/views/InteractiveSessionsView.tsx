@@ -62,6 +62,7 @@ import {
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult } from '../types';
 import { formatArabicDate, formatArabicTime } from '../utils/timeFormat';
+import { connectLabWebSocket } from '../utils/labRealtimeClient';
 import { SmartWhiteboardModal } from '../components/SmartWhiteboardModal';
 import { SmartFortuneWheelModal } from '../components/SmartFortuneWheelModal';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
@@ -231,6 +232,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [externalPlatform, setExternalPlatform] = useState<'ClassPoint' | 'Kahoot' | 'Quizizz' | 'Other'>('ClassPoint');
   const [externalPin, setExternalPin] = useState<string>('');
   const [externalUrl, setExternalUrl] = useState<string>('https://www.classpoint.app');
+  const [externalMode, setExternalMode] = useState<'live' | 'assignment'>('live');
   const [activeBroadcast, setActiveBroadcast] = useState<any>(null);
   const [isBroadcastingExternal, setIsBroadcastingExternal] = useState(false);
 
@@ -391,6 +393,24 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } catch (e) {
       // silent
     }
+  }, [getStaffAuthHeaders]);
+
+  // Real-time WebSocket sync for trainer to see student joins & self-reported scores immediately
+  useEffect(() => {
+    const authHeader = getStaffAuthHeaders(false).Authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const conn = connectLabWebSocket({
+      role: 'trainer',
+      token: token || undefined,
+      onEvent: (event, data) => {
+        if (event === 'lab:external_activity') {
+          setActiveBroadcast(data || null);
+        } else if (event === 'lab:init' && data?.externalActivity) {
+          setActiveBroadcast(data.externalActivity);
+        }
+      }
+    });
+    return () => conn.close();
   }, [getStaffAuthHeaders]);
 
   useEffect(() => {
@@ -1291,14 +1311,6 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         return t;
       });
 
-    // 1. Instant local update for active session tab
-    setTrainees(updateFn);
-
-    // 2. Instant context & localStorage update so switching tabs never loses stars
-    if (setCtxTrainees) {
-      setCtxTrainees(updateFn);
-    }
-
     // Lightweight inline accumulating badge on the student's card (never blocks screen)
     setRecentPointFlash(prev => {
       const existing = prev[trainee.id];
@@ -1325,13 +1337,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
     try {
       if (!isTrainerScoped && addPointsOptimistic) {
+        // addPointsOptimistic updates CenterContext.trainees once (which syncs to local trainees via useEffect)
         await addPointsOptimistic([trainee.id], pVal, reason || 'تفاعل وتميز بالحصة التدريبية');
       } else {
-        await api.addPoints({
+        setTrainees(updateFn);
+        const res = await api.addPoints({
           traineeIds: [trainee.id],
           points: pVal,
           reason: reason || 'تفاعل وتميز بالحصة التدريبية'
         });
+        if (Array.isArray(res?.updatedTrainees) && res.updatedTrainees.length > 0) {
+          const ut = res.updatedTrainees[0];
+          setTrainees(prev =>
+            prev.map(t =>
+              t.id === ut.id || (ut.code && t.code && String(t.code).toUpperCase() === String(ut.code).toUpperCase())
+                ? { ...t, totalPoints: ut.totalPoints, points: ut.points, starsCount: ut.starsCount }
+                : t
+            )
+          );
+        }
       }
     } catch (err: any) {
       console.warn('Point award sync error:', err);
@@ -1408,11 +1432,6 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         return t;
       });
 
-    setTrainees(updateMassFn);
-    if (!isTrainerScoped && setCtxTrainees) {
-      setCtxTrainees(updateMassFn);
-    }
-
     audioService.playFanfare();
     setCelebrationOverlay({
       active: true,
@@ -1425,11 +1444,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (!isTrainerScoped && addPointsOptimistic) {
         await addPointsOptimistic(ids, pointsToAdd, effectiveReason);
       } else {
-        await api.addPoints({
+        setTrainees(updateMassFn);
+        const res = await api.addPoints({
           traineeIds: ids,
           points: pointsToAdd,
           reason: effectiveReason
         });
+        if (Array.isArray(res?.updatedTrainees) && res.updatedTrainees.length > 0) {
+          const byId = new Map(res.updatedTrainees.map(u => [u.id, u]));
+          setTrainees(prev =>
+            prev.map(t => {
+              const ut = byId.get(t.id);
+              return ut ? { ...t, totalPoints: ut.totalPoints, points: ut.points, starsCount: ut.starsCount } : t;
+            })
+          );
+        }
       }
     } catch (e) {}
   };
@@ -1453,17 +1482,28 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         method: 'POST',
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
-          title: `مسابقة ${externalPlatform} الحية`,
+          title:
+            externalMode === 'assignment'
+              ? `تكليف ${externalPlatform} (مفتوح 3 أيام)`
+              : `مسابقة ${externalPlatform} الحية`,
           platform: externalPlatform,
           url: defaultUrl,
-          gamePin: pin
+          gamePin: pin,
+          mode: externalMode
         })
       });
       const data = await res.json();
       if (data.success) {
         setActiveBroadcast(data.activity);
         audioService.playFanfare();
-        showToast(`🚀 تم بث كود ${externalPlatform} (${pin}) لجميع أجهزة وبوابات الطلاب بنجاح!`, 'success');
+        showToast(
+          externalMode === 'assignment'
+            ? `تم نشر تكليف ${externalPlatform} (${pin}) لمدة 3 أيام للمعمل والمنزل والنجاح بوك`
+            : `تم بث كود ${externalPlatform} (${pin}) لجميع أجهزة المعمل والنجاح بوك فوراً`,
+          'success'
+        );
+      } else {
+        showToast(data?.error || 'فشل بث الكود للطلاب', 'error');
       }
     } catch (e) {
       showToast('فشل بث الكود للطلاب', 'error');
@@ -2604,10 +2644,112 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   className="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>{isBroadcastingExternal ? 'جاري البث...' : `بث ${externalPlatform}`}</span>
+                  <span>
+                    {isBroadcastingExternal
+                      ? 'جاري البث...'
+                      : externalMode === 'assignment'
+                      ? `نشر تكليف ${externalPlatform}`
+                      : `بث ${externalPlatform}`}
+                  </span>
                 </button>
               </div>
             </div>
+
+            {/* Broadcast Mode Toggle: Live vs 3-Day Assignment */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="inline-flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setExternalMode('live')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer whitespace-nowrap ${
+                    externalMode === 'live'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  مسابقة لحظية
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExternalMode('assignment')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer whitespace-nowrap ${
+                    externalMode === 'assignment'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  تكليف 3 أيام
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                يُنشر تلقائياً على النجاح بوك — وعند ضغط الطالب «انضمام» أو تسجيل نتيجته تظهر أسماؤهم هنا مباشرة.
+              </p>
+            </div>
+
+            {/* Live Participants & Self-Reported Scores */}
+            {activeBroadcast && (
+              <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100">
+                    <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    <span>
+                      المشاركون المسجَّلون: {Array.isArray(activeBroadcast.participants) ? activeBroadcast.participants.length : 0}
+                    </span>
+                    {activeBroadcast.mode === 'assignment' && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                        تكليف مفتوح 3 أيام
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    متزامن لحظياً مع النجاح بوك
+                  </span>
+                </div>
+
+                {Array.isArray(activeBroadcast.participants) && activeBroadcast.participants.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {[...activeBroadcast.participants]
+                      .sort((a: any, b: any) => {
+                        if (a.rank && b.rank) return Number(a.rank) - Number(b.rank);
+                        if (a.rank) return -1;
+                        if (b.rank) return 1;
+                        return (Number(b.score) || 0) - (Number(a.score) || 0);
+                      })
+                      .map((p: any, idx: number) => (
+                        <div
+                          key={`${p.studentCode}-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 dark:text-white truncate">{p.studentName || p.studentCode}</p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{p.studentCode}</p>
+                          </div>
+                          <div className="text-left shrink-0">
+                            {p.rank !== undefined && p.rank !== null && (
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-black ml-1">
+                                #{p.rank}
+                              </span>
+                            )}
+                            {p.score !== undefined && p.score !== null ? (
+                              <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                {p.score} ن
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                انضم
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    بانتظار ضغط الطلاب على «انضمام الآن» أو تسجيل نقاطهم ومركزهم بعد المسابقة.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* SECTION B: LIVE PROJECTOR QUESTION COCKPIT */}

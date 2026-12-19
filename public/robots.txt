@@ -6,3 +6,5 @@ Disallow: /kiosk
 Disallow: /lab
 
 Allow: /
+
+Sitemap: https://ngah.vercel.app/sitemap.xml

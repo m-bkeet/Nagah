@@ -2,32 +2,44 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://ngah.vercel.app/</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://ngah.vercel.app/#courses</loc>
-    <lastmod>2026-12-18</lastmod>
+    <loc>https://ngah.vercel.app/student-portal</loc>
+    <lastmod>2026-12-19</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://ngah.vercel.app/parent-portal</loc>
+    <lastmod>2026-12-19</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://ngah.vercel.app/trainer-portal</loc>
+    <lastmod>2026-12-19</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://ngah.vercel.app/#programs</loc>
-    <lastmod>2026-12-18</lastmod>
+    <loc>https://ngah.vercel.app/interactive-exam</loc>
+    <lastmod>2026-12-19</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://ngah.vercel.app/#branches</loc>
-    <lastmod>2026-12-18</lastmod>
-    <changefreq>monthly</changefreq>
+    <loc>https://ngah.vercel.app/?view=register</loc>
+    <lastmod>2026-12-19</lastmod>
+    <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://ngah.vercel.app/#labs</loc>
-    <lastmod>2026-12-18</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
+    <loc>https://ngah.vercel.app/?view=register-trainer</loc>
+    <lastmod>2026-12-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
   </url>
 </urlset>

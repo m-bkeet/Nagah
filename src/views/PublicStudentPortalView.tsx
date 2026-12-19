@@ -330,7 +330,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       ? setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchBroadcast();
-        }, 4000)
+        }, 15000)
       : null;
 
     const handleFocus = () => {

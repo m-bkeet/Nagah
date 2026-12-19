@@ -33,12 +33,17 @@ const MIME_TO_EXT: Record<string, string> = {
   'image/gif': 'gif',
   'image/svg+xml': 'svg',
   'audio/webm': 'webm',
+  'video/webm': 'webm',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
   'audio/mpeg': 'mp3',
   'audio/mp3': 'mp3',
   'audio/ogg': 'ogg',
   'audio/wav': 'wav',
   'audio/mp4': 'm4a',
-  'application/pdf': 'pdf'
+  'application/pdf': 'pdf',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx'
 };
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -48,13 +53,19 @@ const EXT_TO_MIME: Record<string, string> = {
   webp: 'image/webp',
   gif: 'image/gif',
   svg: 'image/svg+xml',
-  webm: 'audio/webm',
+  webm: 'video/webm',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
   mp3: 'audio/mpeg',
   ogg: 'audio/ogg',
   wav: 'audio/wav',
   m4a: 'audio/mp4',
-  pdf: 'application/pdf'
+  pdf: 'application/pdf',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 };
+
+const SAFE_MEDIA_FILENAME_RE = /^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp4|mov|mp3|ogg|wav|m4a|pdf|ppt|pptx)$/i;
 
 const DATA_URI_RE = /^data:([a-zA-Z0-9.+\-\/]+);base64,([A-Za-z0-9+/=\s]+)$/;
 
@@ -110,7 +121,7 @@ export function extractBase64ToMediaDetailed(value: unknown, minBytes = 4096): E
 }
 
 export function writeMediaFileToDisk(filename: string, buffer: Buffer): string | null {
-  if (!filename || !/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(filename)) {
+  if (!filename || !SAFE_MEDIA_FILENAME_RE.test(filename)) {
     return null;
   }
   try {
@@ -125,6 +136,19 @@ export function writeMediaFileToDisk(filename: string, buffer: Buffer): string |
   } catch {
     return null;
   }
+}
+
+export function storeUploadedMediaBuffer(buffer: Buffer, extOrMime: string): { url: string; filename: string; mimeType: string } | null {
+  if (!buffer || buffer.length < 32) return null;
+  const normalized = String(extOrMime || '').toLowerCase().trim().replace(/^\./, '');
+  const ext = MIME_TO_EXT[normalized] || (EXT_TO_MIME[normalized] ? normalized : '');
+  if (!ext) return null;
+  const mimeType = EXT_TO_MIME[ext] || 'application/octet-stream';
+  const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 24);
+  const filename = `${hash}.${ext}`;
+  const written = writeMediaFileToDisk(filename, buffer);
+  if (!written) return null;
+  return { url: `/api/media/${filename}`, filename, mimeType };
 }
 
 export function extractBase64ToMediaUrl(value: unknown, minBytes = 4096): unknown {
@@ -179,7 +203,7 @@ export function optimizeEmbeddedMediaInObject(target: any, minBytes = 4096): { e
 }
 
 export function resolveSafeMediaFile(filename: string): { filePath: string; mimeType: string } | null {
-  if (!filename || !/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(filename)) {
+  if (!filename || !SAFE_MEDIA_FILENAME_RE.test(filename)) {
     return null;
   }
   const filePath = path.join(MEDIA_DIR, path.basename(filename));
@@ -213,7 +237,7 @@ export function listMediaFilesOnDisk(): Array<{ filename: string; filePath: stri
     const entries = fs.readdirSync(MEDIA_DIR);
     const out: Array<{ filename: string; filePath: string; mimeType: string; size: number }> = [];
     for (const f of entries) {
-      if (!/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/i.test(f)) continue;
+      if (!SAFE_MEDIA_FILENAME_RE.test(f)) continue;
       const fullPath = path.join(MEDIA_DIR, f);
       try {
         const st = fs.statSync(fullPath);

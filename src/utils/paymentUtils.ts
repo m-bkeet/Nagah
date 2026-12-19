@@ -497,21 +497,31 @@ export function getEffectiveNetAmount(trainee: any, courses: any[] = [], groups:
  */
 export function getTraineeStartMonthKey(trainee: any): string {
   if (!trainee) return ACADEMIC_MIN_MONTH_KEY;
-  if (trainee.startBillingMonth) {
-    const keys = extractAllYearMonthKeys(trainee.startBillingMonth);
-    if (keys.length > 0) {
-      return keys[0] < '2025-01' ? ACADEMIC_MIN_MONTH_KEY : keys[0];
-    }
-  }
-  const raw =
+  const rawDate =
     trainee.subscriptionStartDate ||
     trainee.registrationDate ||
     trainee.enrollmentDate ||
-    trainee.joinDate ||
-    trainee.createdAt;
-  const parsed = parseYearMonthKey(raw);
-  if (!parsed || parsed < '2025-01') return ACADEMIC_MIN_MONTH_KEY;
-  return parsed;
+    trainee.joinDate;
+  const dateParsed = parseYearMonthKey(rawDate);
+  const validDateKey = dateParsed && dateParsed >= '2025-01' ? dateParsed : null;
+
+  let explicitKey: string | null = null;
+  if (trainee.startBillingMonth) {
+    const keys = extractAllYearMonthKeys(trainee.startBillingMonth);
+    if (keys.length > 0) {
+      explicitKey = keys[0] < '2025-01' ? ACADEMIC_MIN_MONTH_KEY : keys[0];
+    }
+  }
+
+  if (explicitKey && validDateKey) {
+    return validDateKey > explicitKey ? validDateKey : explicitKey;
+  }
+  if (explicitKey) return explicitKey;
+  if (validDateKey) return validDateKey;
+
+  const createdParsed = parseYearMonthKey(trainee.createdAt);
+  if (!createdParsed || createdParsed < '2025-01') return ACADEMIC_MIN_MONTH_KEY;
+  return createdParsed;
 }
 
 export function isTraineeEnrolledInMonth(trainee: any, targetMonth: string): boolean {

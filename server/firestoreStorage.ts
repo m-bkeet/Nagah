@@ -241,7 +241,7 @@ let lastProfilesDeltaReadAt = 0;
 let cachedNotifsDelta: NotificationsDeltaPayload | null = null;
 let lastNotifsDeltaReadAt = 0;
 
-const SOCIAL_DELTA_CACHE_TTL_MS = 12000;
+const SOCIAL_DELTA_CACHE_TTL_MS = 2500;
 
 function stripOversizedDataUri(val: unknown): string {
   if (typeof val !== 'string') return '';
@@ -254,11 +254,88 @@ function stripOversizedDataUri(val: unknown): string {
 
 function compactWallPostForDelta(post: any): any {
   if (!post || !post.id) return null;
-  return {
+  const compacted: any = {
     ...post,
     authorPhoto: stripOversizedDataUri(post.authorPhoto) || undefined,
     imageUrl: stripOversizedDataUri(post.imageUrl) || undefined,
     comments: Array.isArray(post.comments) ? post.comments.slice(-30) : []
+  };
+  if (compacted.attachment && typeof compacted.attachment === 'object') {
+    const cleanAtt: any = { ...compacted.attachment };
+    const cleanUrl = stripOversizedDataUri(cleanAtt.url);
+    cleanAtt.url = cleanUrl || cleanAtt.url;
+    if (Array.isArray(cleanAtt.slideImages)) {
+      cleanAtt.slideImages = cleanAtt.slideImages
+        .map((s: any) => stripOversizedDataUri(s))
+        .filter(Boolean)
+        .slice(0, 20);
+    }
+    compacted.attachment = cleanAtt;
+  }
+  return compacted;
+}
+
+export function mergeWallPostSmart(existingPost: any, incomingPost: any): any {
+  if (!existingPost) return incomingPost;
+  if (!incomingPost) return existingPost;
+
+  const exEditTime = new Date(existingPost.editedAt || existingPost.updatedAt || existingPost.createdAt || 0).getTime();
+  const inEditTime = new Date(incomingPost.editedAt || incomingPost.updatedAt || incomingPost.createdAt || 0).getTime();
+  const preferIncomingBase = inEditTime >= exEditTime;
+
+  const base = preferIncomingBase ? { ...existingPost, ...incomingPost } : { ...incomingPost, ...existingPost };
+
+  // Merge comments by id without ever dropping either side's comments
+  const commentMap = new Map<string, any>();
+  const deletedCommentIds = new Set<string>([
+    ...(Array.isArray(existingPost.deletedCommentIds) ? existingPost.deletedCommentIds : []),
+    ...(Array.isArray(incomingPost.deletedCommentIds) ? incomingPost.deletedCommentIds : [])
+  ]);
+  for (const c of Array.isArray(existingPost.comments) ? existingPost.comments : []) {
+    if (c && c.id && !deletedCommentIds.has(c.id)) commentMap.set(c.id, c);
+  }
+  for (const c of Array.isArray(incomingPost.comments) ? incomingPost.comments : []) {
+    if (c && c.id && !deletedCommentIds.has(c.id)) commentMap.set(c.id, c);
+  }
+  const mergedComments = Array.from(commentMap.values()).sort(
+    (a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+  );
+
+  // Merge reaction counters & likes cleanly
+  const mergedReactions: Record<string, number> = {
+    ...(existingPost.reactions && typeof existingPost.reactions === 'object' ? existingPost.reactions : {})
+  };
+  if (incomingPost.reactions && typeof incomingPost.reactions === 'object') {
+    for (const [k, v] of Object.entries(incomingPost.reactions)) {
+      mergedReactions[k] = Math.max(Number(mergedReactions[k] || 0), Number(v || 0));
+    }
+  }
+  const maxLikes = Math.max(Number(existingPost.likesCount || 0), Number(incomingPost.likesCount || 0));
+
+  // Preserve attachment slideImages / imageUrl if one side lacks them
+  let mergedAttachment = base.attachment;
+  if (existingPost.attachment || incomingPost.attachment) {
+    const primaryAtt = preferIncomingBase ? (incomingPost.attachment || existingPost.attachment) : (existingPost.attachment || incomingPost.attachment);
+    const secondaryAtt = preferIncomingBase ? existingPost.attachment : incomingPost.attachment;
+    mergedAttachment = {
+      ...secondaryAtt,
+      ...primaryAtt,
+      slideImages:
+        Array.isArray(primaryAtt?.slideImages) && primaryAtt.slideImages.length > 0
+          ? primaryAtt.slideImages
+          : secondaryAtt?.slideImages
+    };
+  }
+
+  return {
+    ...base,
+    imageUrl: base.imageUrl || existingPost.imageUrl || incomingPost.imageUrl,
+    attachment: mergedAttachment,
+    likesCount: maxLikes,
+    ...(Object.keys(mergedReactions).length > 0 ? { reactions: mergedReactions } : {}),
+    comments: mergedComments,
+    commentsCount: mergedComments.length,
+    ...(deletedCommentIds.size > 0 ? { deletedCommentIds: Array.from(deletedCommentIds).slice(0, 60) } : {})
   };
 }
 
@@ -285,10 +362,15 @@ export async function readWallDeltaFromFirestore(force = false): Promise<WallDel
 export async function syncWallDeltaToFirestore(opts: {
   wallSettings?: WallDeltaPayload['wallSettings'];
   post?: any;
+  editPostId?: string;
+  editPatch?: any;
   likePostId?: string;
   likeCount?: number;
+  reactions?: Record<string, number>;
   commentPostId?: string;
   comment?: any;
+  deleteCommentPostId?: string;
+  deleteCommentId?: string;
   deletedPostId?: string;
 }): Promise<boolean> {
   if (isFirestoreBlocked()) return false;
@@ -329,9 +411,20 @@ export async function syncWallDeltaToFirestore(opts: {
       const compact = compactWallPostForDelta(opts.post);
       if (compact) {
         const idx = cachedWallDelta.posts.findIndex((p: any) => p && p.id === compact.id);
-        if (idx >= 0) cachedWallDelta.posts[idx] = { ...cachedWallDelta.posts[idx], ...compact };
+        if (idx >= 0) cachedWallDelta.posts[idx] = mergeWallPostSmart(cachedWallDelta.posts[idx], compact);
         else cachedWallDelta.posts.unshift(compact);
         cachedWallDelta.deletedPostIds = cachedWallDelta.deletedPostIds.filter(id => id !== compact.id);
+      }
+    }
+
+    if (opts.editPostId && opts.editPatch) {
+      const idx = cachedWallDelta.posts.findIndex((p: any) => p && p.id === opts.editPostId);
+      if (idx >= 0) {
+        const cleanPatch = compactWallPostForDelta({ ...cachedWallDelta.posts[idx], ...opts.editPatch, id: opts.editPostId });
+        if (cleanPatch) cachedWallDelta.posts[idx] = mergeWallPostSmart(cachedWallDelta.posts[idx], cleanPatch);
+      } else if (opts.editPatch.id) {
+        const cleanFull = compactWallPostForDelta(opts.editPatch);
+        if (cleanFull) cachedWallDelta.posts.unshift(cleanFull);
       }
     }
 
@@ -339,6 +432,9 @@ export async function syncWallDeltaToFirestore(opts: {
       const found = cachedWallDelta.posts.find((p: any) => p && p.id === opts.likePostId);
       if (found) {
         found.likesCount = typeof opts.likeCount === 'number' ? opts.likeCount : (Number(found.likesCount || 0) + 1);
+        if (opts.reactions && typeof opts.reactions === 'object') {
+          found.reactions = { ...(found.reactions || {}), ...opts.reactions };
+        }
       }
     }
 
@@ -353,12 +449,30 @@ export async function syncWallDeltaToFirestore(opts: {
       }
     }
 
+    if (opts.deleteCommentPostId && opts.deleteCommentId) {
+      const found = cachedWallDelta.posts.find((p: any) => p && p.id === opts.deleteCommentPostId);
+      if (found && Array.isArray(found.comments)) {
+        found.comments = found.comments.filter((c: any) => c && c.id !== opts.deleteCommentId);
+        found.commentsCount = found.comments.length;
+        found.deletedCommentIds = Array.from(new Set([...(found.deletedCommentIds || []), opts.deleteCommentId])).slice(0, 60);
+      }
+    }
+
     if (cachedWallDelta.posts.length > 50) {
       cachedWallDelta.posts = cachedWallDelta.posts.slice(0, 50);
     }
+    // Enforce Firestore 900KB store payload ceiling by trimming oldest tail posts if needed
+    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 830000) {
+      cachedWallDelta.posts.pop();
+    }
     cachedWallDelta.updatedAt = new Date().toISOString();
     lastWallDeltaReadAt = Date.now();
-    return await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
+    let ok = await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
+    if (!ok && !isFirestoreBlocked()) {
+      await new Promise((r) => setTimeout(r, 600));
+      ok = await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
+    }
+    return ok;
   } catch (err) {
     handleQuotaExceeded(err);
     return false;
@@ -776,8 +890,8 @@ export async function syncTraineeDeltaToFirestore(trainee: any): Promise<boolean
     } else {
       baseList.unshift(stampedTrainee);
     }
-    if (baseList.length > 250) {
-      baseList = baseList.slice(0, 250);
+    if (baseList.length > 45) {
+      baseList = baseList.slice(0, 45);
     }
     cachedTraineesDelta = baseList;
     return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, 'sync_deltas');
@@ -1009,7 +1123,7 @@ export async function syncGradesDeltaToFirestore(opts: {
   }
 }
 
-export async function loadLiveDeltasFromFirestore(): Promise<{
+export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Promise<{
   traineePointsOverrides: Record<string, { totalPoints: number; points: number; updatedAt: string }> | null;
   ptDelta: any[] | null;
   traineesDelta: any[] | null;
@@ -1035,17 +1149,19 @@ export async function loadLiveDeltasFromFirestore(): Promise<{
       notificationsDelta: null
     };
   }
+  const shouldLoad = (docId: string) => !changedDocs || changedDocs.has(docId);
+
   const [tp, pt, tr, pay, att, grd, wall, certs, profs, notifs] = await Promise.all([
-    readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null),
-    readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null),
-    readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null),
-    readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null),
-    readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null),
-    readDeltaDoc(DELTA_DOC_GRADES).catch(() => null),
-    readWallDeltaFromFirestore(true).catch(() => null),
-    readCertificatesDeltaFromFirestore(true).catch(() => null),
-    readProfilesDeltaFromFirestore(true).catch(() => null),
-    readNotificationsDeltaFromFirestore(true).catch(() => null)
+    shouldLoad(DELTA_DOC_TRAINEE_POINTS) ? readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_POINTS_TX) ? readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_TRAINEES) ? readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_PAYMENTS) ? readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_ATTENDANCE) ? readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_GRADES) ? readDeltaDoc(DELTA_DOC_GRADES).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_WALL) ? readWallDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_CERTIFICATES) ? readCertificatesDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_PROFILES) ? readProfilesDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_NOTIFICATIONS) ? readNotificationsDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null)
   ]);
 
   if (tp && typeof tp === 'object' && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
@@ -1076,9 +1192,9 @@ export async function loadLiveDeltasFromFirestore(): Promise<{
     traineePointsOverrides: (tp && typeof tp === 'object' && !Array.isArray(tp)) ? tp : null,
     ptDelta: Array.isArray(pt) ? pt : null,
     traineesDelta: Array.isArray(tr) ? tr : null,
-    paymentsDelta: cachedPaymentsDelta,
-    attendanceDelta: cachedAttendanceDelta,
-    gradesDelta: cachedGradesDelta,
+    paymentsDelta: shouldLoad(DELTA_DOC_PAYMENTS) ? cachedPaymentsDelta : null,
+    attendanceDelta: shouldLoad(DELTA_DOC_ATTENDANCE) ? cachedAttendanceDelta : null,
+    gradesDelta: shouldLoad(DELTA_DOC_GRADES) ? cachedGradesDelta : null,
     wallDelta: wall,
     certificatesDelta: certs,
     profilesDelta: profs,
@@ -1682,7 +1798,10 @@ export async function loadFullDbFromFirestore(): Promise<any> {
           if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
         }
         for (const dp of deltas.wallDelta.posts) {
-          if (dp && dp.id && !delPosts.has(dp.id)) pMap.set(dp.id, dp);
+          if (dp && dp.id && !delPosts.has(dp.id)) {
+            const existing = pMap.get(dp.id);
+            pMap.set(dp.id, existing ? mergeWallPostSmart(existing, dp) : dp);
+          }
         }
         result.wallPosts = Array.from(pMap.values()).sort(
           (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
@@ -1778,33 +1897,158 @@ export function getFirestoreQuotaMetrics() {
 }
 
 const missingMediaNegCache = new Map<string, number>();
+const knownCloudMediaSet = new Set<string>();
 
 function toMediaFirestoreDocId(filename: string): string | null {
   const clean = String(filename || '').trim().toLowerCase();
-  if (!/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp3|ogg|wav|m4a|pdf)$/.test(clean)) {
+  if (!/^[a-f0-9]{16,64}\.(jpg|jpeg|png|webp|gif|svg|webm|mp4|mov|mp3|ogg|wav|m4a|pdf|ppt|pptx)$/.test(clean)) {
     return null;
   }
   return `media_${clean.replace(/[^a-z0-9]/g, '_')}`;
 }
 
+const MEDIA_SPLIT_CHUNK_CHARS = 540000;
+const MAX_CLOUD_MEDIA_PARTS = 48;
+
 export async function saveMediaToFirestore(filename: string, buffer: Buffer, mimeType: string): Promise<boolean> {
-  if (isFirestoreBlocked() || !buffer || buffer.length === 0) return false;
   const docId = toMediaFirestoreDocId(filename);
-  if (!docId) return false;
+  if (!docId || !buffer || buffer.length === 0) return false;
+  if (knownCloudMediaSet.has(docId)) return true;
+  if (isFirestoreBlocked()) return false;
+  const resolvedMime = mimeType || 'image/jpeg';
+  const cleanName = filename.toLowerCase();
   try {
-    const dataUri = `data:${mimeType || 'image/jpeg'};base64,${buffer.toString('base64')}`;
-    const serialized = JSON.stringify({ filename: filename.toLowerCase(), mimeType: mimeType || 'image/jpeg', dataUri });
-    if (serialized.length > 650000) {
+    const b64 = buffer.toString('base64');
+    // Fast single-doc path for small files (<= ~460 KB binary)
+    if (b64.length <= MEDIA_SPLIT_CHUNK_CHARS) {
+      const dataUri = `data:${resolvedMime};base64,${b64}`;
+      const serialized = JSON.stringify({ filename: cleanName, mimeType: resolvedMime, dataUri });
+      if (serialized.length <= 850000) {
+        missingMediaNegCache.delete(docId);
+        await restWriteDoc(docId, {
+          payload: { stringValue: serialized },
+          isDelta: { booleanValue: true },
+          isSplit: { booleanValue: false },
+          itemCount: { integerValue: '1' },
+          updatedAt: { integerValue: String(Date.now()) }
+        }, 8000);
+        recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
+        knownCloudMediaSet.add(docId);
+        return true;
+      }
+    }
+
+    // Multi-part chunked path for large videos, PowerPoints, and PDFs (up to ~18 MB)
+    const totalParts = Math.ceil(b64.length / MEDIA_SPLIT_CHUNK_CHARS);
+    if (totalParts > MAX_CLOUD_MEDIA_PARTS) {
       return false;
     }
+
+    const partIndices = Array.from({ length: totalParts }, (_, i) => i);
+    for (let i = 0; i < partIndices.length; i += 5) {
+      const batch = partIndices.slice(i, i + 5);
+      await Promise.all(
+        batch.map(async (idx) => {
+          const partNum = idx + 1;
+          const chunk = b64.slice(idx * MEDIA_SPLIT_CHUNK_CHARS, (idx + 1) * MEDIA_SPLIT_CHUNK_CHARS);
+          const partDocId = `${docId}_p${partNum}`;
+          await restWriteDoc(partDocId, {
+            payload: { stringValue: chunk },
+            isDelta: { booleanValue: true },
+            isSplit: { booleanValue: true },
+            part: { integerValue: String(partNum) },
+            totalParts: { integerValue: String(totalParts) },
+            updatedAt: { integerValue: String(Date.now()) }
+          }, 9000);
+          recordFirestoreWrite(Math.max(1, Math.ceil(chunk.length / 1024)));
+        })
+      );
+    }
+
+    const manifest = JSON.stringify({
+      filename: cleanName,
+      mimeType: resolvedMime,
+      isSplit: true,
+      totalParts,
+      byteLength: buffer.length
+    });
     missingMediaNegCache.delete(docId);
     await restWriteDoc(docId, {
-      payload: { stringValue: serialized },
+      payload: { stringValue: manifest },
       isDelta: { booleanValue: true },
-      itemCount: { integerValue: '1' },
+      isSplit: { booleanValue: true },
+      totalParts: { integerValue: String(totalParts) },
+      part: { integerValue: '1' },
+      itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8000);
-    recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
+    recordFirestoreWrite(1);
+    return true;
+  } catch (err: any) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+export async function saveMediaPartToFirestore(
+  filename: string,
+  partNumber: number,
+  totalParts: number,
+  chunkBase64: string
+): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  const docId = toMediaFirestoreDocId(filename);
+  if (!docId || partNumber < 1 || partNumber > MAX_CLOUD_MEDIA_PARTS || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) {
+    return false;
+  }
+  if (!chunkBase64 || chunkBase64.length > 850000) return false;
+  try {
+    const partDocId = `${docId}_p${partNumber}`;
+    await restWriteDoc(partDocId, {
+      payload: { stringValue: chunkBase64 },
+      isDelta: { booleanValue: true },
+      isSplit: { booleanValue: true },
+      part: { integerValue: String(partNumber) },
+      totalParts: { integerValue: String(totalParts) },
+      updatedAt: { integerValue: String(Date.now()) }
+    }, 9000);
+    recordFirestoreWrite(Math.max(1, Math.ceil(chunkBase64.length / 1024)));
+    return true;
+  } catch (err: any) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+export async function finalizeSplitMediaInFirestore(
+  filename: string,
+  mimeType: string,
+  totalParts: number,
+  byteLength?: number
+): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  const docId = toMediaFirestoreDocId(filename);
+  if (!docId || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) return false;
+  try {
+    const manifest = JSON.stringify({
+      filename: filename.toLowerCase(),
+      mimeType: mimeType || 'application/octet-stream',
+      isSplit: true,
+      totalParts,
+      ...(typeof byteLength === 'number' ? { byteLength } : {})
+    });
+    missingMediaNegCache.delete(docId);
+    await restWriteDoc(docId, {
+      payload: { stringValue: manifest },
+      isDelta: { booleanValue: true },
+      isSplit: { booleanValue: true },
+      totalParts: { integerValue: String(totalParts) },
+      part: { integerValue: '1' },
+      itemCount: { integerValue: String(totalParts) },
+      updatedAt: { integerValue: String(Date.now()) }
+    }, 8000);
+    recordFirestoreWrite(1);
+    knownCloudMediaSet.add(docId);
     return true;
   } catch (err: any) {
     handleQuotaExceeded(err);
@@ -1817,7 +2061,7 @@ export async function loadMediaFromFirestore(filename: string): Promise<{ buffer
   if (!docId || isFirestoreBlocked()) return null;
 
   const negTs = missingMediaNegCache.get(docId);
-  if (negTs && Date.now() - negTs < 5 * 60 * 1000) {
+  if (negTs && Date.now() - negTs < 2 * 60 * 1000) {
     return null;
   }
 
@@ -1832,11 +2076,42 @@ export async function loadMediaFromFirestore(filename: string): Promise<{ buffer
     const rawPayload = res.fields?.payload?.stringValue;
     if (!rawPayload) return null;
     const parsed = JSON.parse(rawPayload);
+
+    // Multi-part split media (videos, PowerPoints, large PDFs)
+    if (parsed?.isSplit && Number(parsed?.totalParts) >= 1) {
+      const totalParts = Math.min(MAX_CLOUD_MEDIA_PARTS, Math.max(1, Number(parsed.totalParts)));
+      const chunks: string[] = new Array(totalParts);
+      const partIndices = Array.from({ length: totalParts }, (_, i) => i);
+      for (let i = 0; i < partIndices.length; i += 6) {
+        const batch = partIndices.slice(i, i + 6);
+        const batchResults = await Promise.all(
+          batch.map(async (idx) => {
+            const pRes = await restReadDoc(`${docId}_p${idx + 1}`, 8000);
+            if (pRes.status !== 'ok') return null;
+            return pRes.fields?.payload?.stringValue || null;
+          })
+        );
+        for (let j = 0; j < batch.length; j++) {
+          const val = batchResults[j];
+          if (!val) return null;
+          chunks[batch[j]] = val;
+        }
+      }
+      const buffer = Buffer.from(chunks.join(''), 'base64');
+      if (buffer.length === 0) return null;
+      knownCloudMediaSet.add(docId);
+      return {
+        buffer,
+        mimeType: String(parsed?.mimeType || 'application/octet-stream')
+      };
+    }
+
     const dataUri = String(parsed?.dataUri || '');
     const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUri);
     if (!m) return null;
     const buffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
     if (buffer.length === 0) return null;
+    knownCloudMediaSet.add(docId);
     return {
       buffer,
       mimeType: String(parsed?.mimeType || m[1] || 'image/jpeg')

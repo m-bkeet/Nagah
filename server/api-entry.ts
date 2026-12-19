@@ -85,14 +85,14 @@ app.use(cors({
   origin: true,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-id', 'x-branch-id', 'x-trainer-id', 'x-trainee-id', '*']
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-id', 'x-branch-id', 'x-trainer-id', 'x-trainee-id', 'x-fresh', 'X-Requested-With']
 }));
 
-app.use(express.json({ limit: '50mb' }));
-app.use(express.text({ limit: '50mb', type: ['application/json', 'text/plain', '*/*'] }));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.text({ limit: '15mb', type: ['application/json', 'text/plain', '*/*'] }));
 
 app.use((req: any, res: any, next: any) => {
-  if (req.method === 'POST' || req.method === 'PUT') {
+  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
     if (typeof req.body === 'string' && req.body.trim().startsWith('{')) {
       try {
         req.body = JSON.parse(req.body);
@@ -104,7 +104,7 @@ app.use((req: any, res: any, next: any) => {
   next();
 });
 
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
 // Verify cryptographic session tokens before protected handlers
 app.use(authMiddleware);

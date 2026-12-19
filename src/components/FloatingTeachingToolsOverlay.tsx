@@ -1043,7 +1043,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* FLOATING ACTION TOOLBAR BUTTON & RADIAL CIRCULAR MENU */}
       {/* ---------------------------------------------------- */}
       <div
-        className={`fixed z-[60] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
+        className={`fixed z-[135] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
         style={
           isPoppedOut 
             ? { right: '40px', bottom: '40px', left: 'auto', top: 'auto' } 

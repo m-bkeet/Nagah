@@ -665,7 +665,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // ----------------------------------------------------
   if (phase === 'lobby') {
     return (
-      <div className={`min-h-[100dvh] w-full overflow-y-auto ${containerClasses} flex flex-col items-center justify-start py-6 px-3 sm:px-6 transition-colors dir-rtl relative font-sans`} dir="rtl">
+      <div className={`min-h-screen w-full ${containerClasses} flex flex-col items-center justify-start py-6 px-3 sm:px-6 transition-colors dir-rtl relative font-sans`} dir="rtl">
         {renderTopCloseButton()}
 
         {/* Top Controls */}
@@ -1007,7 +1007,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
   if (phase === 'testing' && currentQ) {
     return (
-      <div className={`min-h-[100dvh] w-full overflow-y-auto overscroll-y-contain ${containerClasses} flex flex-col transition-colors dir-rtl relative`}>
+      <div className={`min-h-screen w-full ${containerClasses} flex flex-col transition-colors dir-rtl relative`}>
         {/* Top Fixed Header with integrated X Close button */}
         <header className={`sticky top-0 z-40 ${headerClasses} backdrop-blur-md border-b px-3 sm:px-4 py-2.5 sm:py-3 shadow-xs`}>
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">

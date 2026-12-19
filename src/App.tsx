@@ -249,6 +249,71 @@ const AppContent: React.FC = () => {
     }
   }, [isAuthenticated, activeTab]);
 
+  // Keep SEO title, canonical URL, and meta description accurate per public route
+  useEffect(() => {
+    const PUBLIC_SEO: Record<string, { title: string; description: string; path: string }> = {
+      public_home: {
+        title: 'النجاح للتدريب والاستشارات',
+        description: 'النجاح للتدريب والاستشارات — منصة تعليمية وتدريبية عالمية عبر الإنترنت لبرامج التدريب وتكنولوجيا المعلومات ICT واللغات والاختبارات التفاعلية والشهادات الرقمية.',
+        path: '/'
+      },
+      'student-portal': {
+        title: 'بوابة الطلاب | النجاح للتدريب والاستشارات',
+        description: 'بوابة الطلاب في النجاح للتدريب والاستشارات لمتابعة الحصص والواجبات والاختبارات التفاعلية والنقاط والشهادات الرقمية.',
+        path: '/student-portal'
+      },
+      student_portal: {
+        title: 'بوابة الطلاب | النجاح للتدريب والاستشارات',
+        description: 'بوابة الطلاب في النجاح للتدريب والاستشارات لمتابعة الحصص والواجبات والاختبارات التفاعلية والنقاط والشهادات الرقمية.',
+        path: '/student-portal'
+      },
+      'parent-portal': {
+        title: 'بوابة أولياء الأمور | النجاح للتدريب والاستشارات',
+        description: 'بوابة أولياء الأمور في النجاح للتدريب والاستشارات لمتابعة حضور الأبناء ونتائجهم وتقاريرهم التدريبية لحظياً.',
+        path: '/parent-portal'
+      },
+      parent_portal: {
+        title: 'بوابة أولياء الأمور | النجاح للتدريب والاستشارات',
+        description: 'بوابة أولياء الأمور في النجاح للتدريب والاستشارات لمتابعة حضور الأبناء ونتائجهم وتقاريرهم التدريبية لحظياً.',
+        path: '/parent-portal'
+      },
+      'trainer-portal': {
+        title: 'بوابة المدربين | النجاح للتدريب والاستشارات',
+        description: 'بوابة المدربين في النجاح للتدريب والاستشارات لإدارة الجلسات التفاعلية والحضور والتقييمات والواجبات.',
+        path: '/trainer-portal'
+      },
+      trainer_portal: {
+        title: 'بوابة المدربين | النجاح للتدريب والاستشارات',
+        description: 'بوابة المدربين في النجاح للتدريب والاستشارات لإدارة الجلسات التفاعلية والحضور والتقييمات والواجبات.',
+        path: '/trainer-portal'
+      },
+      'interactive-exam': {
+        title: 'الاختبارات التفاعلية | النجاح للتدريب والاستشارات',
+        description: 'الاختبارات التفاعلية في النجاح للتدريب والاستشارات للتدريب والتقييم الفوري في تكنولوجيا المعلومات ICT واللغات.',
+        path: '/interactive-exam'
+      },
+      register: {
+        title: 'تسجيل طالب جديد | النجاح للتدريب والاستشارات',
+        description: 'التسجيل الإلكتروني في برامج ودورات النجاح للتدريب والاستشارات عبر الإنترنت.',
+        path: '/?view=register'
+      },
+      'register-trainer': {
+        title: 'انضمام المدربين | النجاح للتدريب والاستشارات',
+        description: 'نموذج انضمام المدربين والخبراء إلى فريق النجاح للتدريب والاستشارات.',
+        path: '/?view=register-trainer'
+      }
+    };
+
+    const meta = PUBLIC_SEO[activeTab];
+    if (!meta) return;
+
+    document.title = meta.title;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) descEl.setAttribute('content', meta.description);
+    const canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (canonicalEl) canonicalEl.setAttribute('href', `https://ngah.vercel.app${meta.path}`);
+  }, [activeTab]);
+
   // Helper to render public/standalone views without duplicated wrappers
   const renderPublicView = () => {
     switch (activeTab) {
@@ -473,8 +538,8 @@ const AppContent: React.FC = () => {
         onClose={() => setIsAiModalOpen(false)} 
         initialTab={aiModalTab} 
       />
-      {/* Conditional Floating Tools (Dashboard, Trainer Portal, and Interactive Sessions / Attendance) */}
-      {(activeTab === 'dashboard' || activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
+      {/* Conditional Floating Tools (Trainer Portal and Interactive Sessions / Attendance only) */}
+      {(activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
         <FloatingTeachingToolsOverlay />
       )}
       <AudioAutoplayUnlockBanner />

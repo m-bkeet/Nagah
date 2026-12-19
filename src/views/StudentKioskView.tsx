@@ -1,35 +1,35 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { api } from '../services/api';
-import { isTrainerSessionActive } from '../utils/labSecurity';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { connectLabWebSocket } from '../utils/labRealtimeClient';
-import { 
-  Award, 
-  CheckCircle2, 
-  Star, 
-  Trophy, 
-  Sparkles, 
-  Clock, 
-  BookOpen, 
-  LogOut, 
-  Play, 
-  Gamepad2, 
-  Send,
+import { audioService } from '../services/audioService';
+import {
+  CheckCircle2,
+  Star,
+  Trophy,
+  Clock,
+  BookOpen,
+  LogOut,
+  Gamepad2,
   Zap,
   Check,
   X,
-  Volume2,
   RefreshCw,
   ExternalLink,
   Globe,
   FileText,
   Monitor,
+  Download,
+  Lock,
+  Radio,
+  Link2,
+  Copy,
   Maximize2,
-  Minimize2
+  Minimize2,
+  ChevronUp
 } from 'lucide-react';
 
 interface QuickQuestionState {
@@ -45,9 +45,116 @@ interface QuickQuestionState {
   answers: Record<string, { studentCode: string; studentName: string; answer: string; isCorrect: boolean; timestamp: string }>;
 }
 
+interface PushedFileItem {
+  id?: string;
+  fileName: string;
+  fileUrl?: string;
+  fileBase64?: string;
+  fileType?: string;
+  courseName?: string;
+  timestamp?: number;
+}
+
+interface PushedLinkItem {
+  url: string;
+  title?: string;
+  timestamp?: number;
+}
+
+const isPowerPointFile = (file: PushedFileItem) => {
+  const name = (file.fileName || '').toLowerCase();
+  const type = (file.fileType || '').toLowerCase();
+  return (
+    name.endsWith('.ppt') ||
+    name.endsWith('.pptx') ||
+    type.includes('powerpoint') ||
+    type.includes('presentationml')
+  );
+};
+
+const isImageFile = (file: PushedFileItem) => {
+  const name = (file.fileName || '').toLowerCase();
+  const type = (file.fileType || '').toLowerCase();
+  return (
+    type.startsWith('image/') ||
+    Boolean(file.fileBase64?.startsWith('data:image/')) ||
+    /\.(png|jpe?g|webp|gif)$/i.test(name)
+  );
+};
+
+const formatNowTime = () => {
+  try {
+    return new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+};
+
+const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
+
+const computeRemainingSessionInfo = (
+  lectureWindow: any,
+  nowMs: number
+): { text: string; isUrgent: boolean; isWarning: boolean; progressPct: number } => {
+  const now = new Date(nowMs);
+  let targetMs: number | null = null;
+  let startMs: number | null = null;
+
+  if (lectureWindow?.isTodayLecture && lectureWindow?.endTime) {
+    const endParts = String(lectureWindow.endTime).split(':').map(Number);
+    if (!Number.isNaN(endParts[0])) {
+      const end = new Date(now);
+      end.setHours(endParts[0], Number.isNaN(endParts[1]) ? 0 : endParts[1], 0, 0);
+      const diff = end.getTime() - nowMs;
+      if (diff <= 0 && lectureWindow.hasEndedToday) {
+        return { text: 'انتهت الحصة', isUrgent: true, isWarning: true, progressPct: 100 };
+      }
+      if (diff > 0 && diff <= 6 * 60 * 60 * 1000) {
+        targetMs = end.getTime();
+        if (lectureWindow?.startTime) {
+          const startParts = String(lectureWindow.startTime).split(':').map(Number);
+          if (!Number.isNaN(startParts[0])) {
+            const start = new Date(now);
+            start.setHours(startParts[0], Number.isNaN(startParts[1]) ? 0 : startParts[1], 0, 0);
+            if (start.getTime() < end.getTime()) startMs = start.getTime();
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback to end of the current hourly lab slot when no active scheduled endTime applies
+  if (targetMs === null) {
+    const nextHour = new Date(now);
+    nextHour.setHours(now.getHours() + 1, 0, 0, 0);
+    targetMs = nextHour.getTime();
+    const prevHour = new Date(now);
+    prevHour.setMinutes(0, 0, 0);
+    startMs = prevHour.getTime();
+  }
+
+  if (startMs === null) startMs = targetMs - 60 * 60 * 1000;
+  const totalSpan = Math.max(1, targetMs - startMs);
+  const elapsed = Math.min(totalSpan, Math.max(0, nowMs - startMs));
+  const progressPct = Math.round((elapsed / totalSpan) * 100);
+
+  const remainingSec = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+  const hrs = Math.floor(remainingSec / 3600);
+  const mins = Math.floor((remainingSec % 3600) / 60);
+  const secs = remainingSec % 60;
+
+  return {
+    text: hrs > 0 ? `${hrs}:${pad2(mins)}:${pad2(secs)}` : `${pad2(mins)}:${pad2(secs)}`,
+    isUrgent: remainingSec > 0 && remainingSec <= 5 * 60,
+    isWarning: remainingSec > 5 * 60 && remainingSec <= 15 * 60,
+    progressPct
+  };
+};
+
 export const StudentKioskView: React.FC = () => {
   const [studentCodeInput, setStudentCodeInput] = useState('');
   const [currentTrainee, setCurrentTrainee] = useState<any>(null);
+  const [checkInTime, setCheckInTime] = useState<string>('');
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [traineeGroup, setTraineeGroup] = useState<any>(null);
@@ -58,40 +165,102 @@ export const StudentKioskView: React.FC = () => {
   const [isSubmittingAnswer, setIsSubmittingAnswer] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
   const [isEmbeddedGameOpen, setIsEmbeddedGameOpen] = useState(false);
-  const [copiedPin, setCopiedPin] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState<string>('');
 
-  // Kahoot PIN input & Live Broadcasts (including NagahExam)
+  // Kahoot & ClassPoint codes + Live Broadcasts (including NagahExam)
   const [kahootPin, setKahootPin] = useState('');
+  const [classPointCode, setClassPointCode] = useState('');
   const [activeExternalActivity, setActiveExternalActivity] = useState<{
+    id?: string;
     title?: string;
     platform?: string;
     url?: string;
     gamePin?: string;
     examId?: string;
     groupId?: string;
+    mode?: 'live' | 'assignment';
+    expiresAt?: number;
+    participants?: Array<{
+      studentCode: string;
+      studentName: string;
+      score?: number;
+      rank?: number;
+      joinedAt?: string;
+    }>;
     shuffleQuestions?: boolean;
     shuffleOptions?: boolean;
   } | null>(null);
+  const [labAssignments, setLabAssignments] = useState<any[]>([]);
+  const [wallRefreshSignal, setWallRefreshSignal] = useState<number>(0);
+  const [resultScoreMap, setResultScoreMap] = useState<Record<string, string>>({});
+  const [resultRankMap, setResultRankMap] = useState<Record<string, string>>({});
+  const [savingResultMap, setSavingResultMap] = useState<Record<string, boolean>>({});
+  const [joinedActivityMap, setJoinedActivityMap] = useState<Record<string, boolean>>({});
   const [activeLabExamId, setActiveLabExamId] = useState<string | null>(null);
 
-  // Master Lab Lock & Access Control State (Defaults to open and available)
+  // Master Lab Lock & Ceremony State
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
   const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
   const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
 
-  // Real-time Zero-Quota WebSocket State (PowerPoint/Screen mirror, Pushed PDF/Link, Instant Points, Wall Tab)
-  const [kioskTab, setKioskTab] = useState<'lab' | 'nagah_book'>('lab');
+  // Real-time Lab State (Screen/PPT/PDF share, Files, Links, Nagah Book)
   const [wsConnected, setWsConnected] = useState(false);
-  const [liveScreenState, setLiveScreenState] = useState<{ isSharing: boolean; sourceType?: string | null; title?: string; trainerName?: string; slideIndex?: number; totalSlides?: number } | null>(null);
+  const [liveScreenState, setLiveScreenState] = useState<{
+    isSharing: boolean;
+    sourceType?: string | null;
+    title?: string;
+    trainerName?: string;
+    slideIndex?: number;
+    totalSlides?: number;
+  } | null>(null);
   const [liveScreenFrame, setLiveScreenFrame] = useState<string>('');
-  const [isScreenExpanded, setIsScreenExpanded] = useState<boolean>(false);
-  const [pushedFile, setPushedFile] = useState<{ id?: string; fileName: string; fileUrl?: string; fileBase64?: string; fileType?: string; courseName?: string; timestamp?: number } | null>(null);
-  const [isPushedPdfOpen, setIsPushedPdfOpen] = useState<boolean>(false);
-  const [pushedUrl, setPushedUrl] = useState<{ url: string; title?: string; timestamp?: number } | null>(null);
+
+  const [pushedFile, setPushedFile] = useState<PushedFileItem | null>(null);
+  const [sharedFilesHistory, setSharedFilesHistory] = useState<PushedFileItem[]>([]);
+  const [viewerFile, setViewerFile] = useState<PushedFileItem | null>(null);
+
+  const [pushedUrl, setPushedUrl] = useState<PushedLinkItem | null>(null);
+  const [sharedLinksHistory, setSharedLinksHistory] = useState<PushedLinkItem[]>([]);
+
   const [pointsAwardBanner, setPointsAwardBanner] = useState<{ points: number; reason?: string } | null>(null);
   const [wallToast, setWallToast] = useState<string>('');
+  const [attendanceFeedback, setAttendanceFeedback] = useState<any>(null);
+  const [lectureWindow, setLectureWindow] = useState<any>(null);
+  const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
+  const [isShareFullscreen, setIsShareFullscreen] = useState<boolean>(false);
+  const [isBadgeCollapsed, setIsBadgeCollapsed] = useState<boolean>(false);
+  const shareContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastAwardTimestampRef = useRef<number>(0);
 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
+  const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'متدرب';
+
+  const copyNameWithNotice = useCallback((textToCopy: string, notice: string) => {
+    try {
+      navigator.clipboard?.writeText(textToCopy);
+    } catch {}
+    setCopiedNotice(notice);
+    setTimeout(() => setCopiedNotice(''), 3500);
+  }, []);
+
+  const recordSharedFile = useCallback((file: PushedFileItem | null) => {
+    setPushedFile(file);
+    if (!file || !file.fileName) return;
+    setSharedFilesHistory((prev) => {
+      const key = file.id || `${file.fileName}-${file.timestamp || ''}`;
+      if (prev.some((f) => (f.id || `${f.fileName}-${f.timestamp || ''}`) === key)) return prev;
+      return [file, ...prev].slice(0, 12);
+    });
+  }, []);
+
+  const recordSharedLink = useCallback((link: PushedLinkItem | null) => {
+    setPushedUrl(link);
+    if (!link || !link.url) return;
+    setSharedLinksHistory((prev) => {
+      if (prev.some((l) => l.url === link.url && l.timestamp === link.timestamp)) return prev;
+      return [link, ...prev].slice(0, 12);
+    });
+  }, []);
 
   const fetchKioskPulse = useCallback(async (studentCodeForSync?: string) => {
     try {
@@ -120,7 +289,6 @@ export const StudentKioskView: React.FC = () => {
         setSubmittedAnswer(null);
       }
 
-      // Check active ceremony broadcast from trainer
       if (json.activeCeremony && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
         if (!dismissedCeremonyTimestamp || json.activeCeremony.timestamp !== dismissedCeremonyTimestamp) {
           setActiveCeremony(json.activeCeremony);
@@ -131,28 +299,164 @@ export const StudentKioskView: React.FC = () => {
 
       if (json.sessionExpired) {
         setCurrentTrainee(null);
-        setActiveStudentCode('');
         setActiveQuestion(null);
         setSubmittedAnswer(null);
+        setAttendanceFeedback(null);
+        setCheckInTime('');
         return;
       }
 
       if (json.externalActivity && (json.externalActivity.gamePin || json.externalActivity.examId || json.externalActivity.title)) {
         setActiveExternalActivity(json.externalActivity);
-        if (json.externalActivity.gamePin) setKahootPin(json.externalActivity.gamePin);
+        const plat = String(json.externalActivity.platform || '').toLowerCase();
+        if (json.externalActivity.gamePin) {
+          if (plat.includes('classpoint')) setClassPointCode(json.externalActivity.gamePin);
+          else setKahootPin(json.externalActivity.gamePin);
+        }
       } else {
         setActiveExternalActivity(null);
       }
 
-      if (json.pushedFile) setPushedFile(json.pushedFile);
-      if (json.activeUrl) setPushedUrl(json.activeUrl);
-      if (json.screenState) setLiveScreenState(json.screenState);
+      if (json.pushedFile) recordSharedFile(json.pushedFile);
+      if (json.activeUrl) recordSharedLink(json.activeUrl);
+      if (json.screenState) {
+        setLiveScreenState(json.screenState);
+        if (!json.screenState.isSharing) {
+          setLiveScreenFrame('');
+        } else if (json.latestFrame) {
+          setLiveScreenFrame(json.latestFrame);
+        }
+      }
+
+      if (json.studentPoints && typeof json.studentPoints === 'object') {
+        setCurrentTrainee((prev: any) => {
+          if (!prev) return prev;
+          const nextPts = Number(json.studentPoints.totalPoints ?? json.studentPoints.points ?? prev.totalPoints ?? prev.points ?? 0);
+          const nextStars = Number(json.studentPoints.starsCount ?? prev.starsCount ?? 0);
+          if (
+            Number(prev.totalPoints ?? prev.points ?? 0) === nextPts &&
+            Number(prev.starsCount ?? 0) === nextStars
+          ) {
+            return prev;
+          }
+          return { ...prev, points: nextPts, totalPoints: nextPts, starsCount: nextStars };
+        });
+      }
+
+      if (json.lastPointsAwarded && Number(json.lastPointsAwarded.timestamp || 0) > lastAwardTimestampRef.current) {
+        const award = json.lastPointsAwarded;
+        const myId = String(currentTrainee?.id || '');
+        const myCodeUpper = String(currentTrainee?.code || currentTrainee?.studentCode || '').trim().toUpperCase();
+        const awardIds: string[] = Array.isArray(award.traineeIds) ? award.traineeIds.map(String) : [];
+        const awardCodes: string[] = Array.isArray(award.studentCodes) ? award.studentCodes.map((c: string) => String(c).toUpperCase()) : [];
+        if ((myId && awardIds.includes(myId)) || (myCodeUpper && awardCodes.includes(myCodeUpper))) {
+          lastAwardTimestampRef.current = Number(award.timestamp || Date.now());
+          const pts = Number(award.points || 0);
+          if (pts !== 0) {
+            setPointsAwardBanner({ points: pts, reason: award.reason || 'تميز وتفاعل في الحصة' });
+            if (pts > 0) audioService.playStarSuccess();
+            setTimeout(() => setPointsAwardBanner(null), 5000);
+          }
+        }
+      }
+
+      // Also refresh active 3-day assignments (open for both Lab and Home)
+      try {
+        const aRes = await fetch('/api/lab/assignments');
+        const aJson = await aRes.json();
+        if (aJson?.success && Array.isArray(aJson.assignments)) {
+          setLabAssignments(aJson.assignments);
+        }
+      } catch {
+        // silent
+      }
     } catch {
       // silent
     }
-  }, [currentTrainee?.studentCode, currentTrainee?.code, currentTrainee?.id, dismissedCeremonyTimestamp]);
+  }, [currentTrainee?.studentCode, currentTrainee?.code, currentTrainee?.id, dismissedCeremonyTimestamp, recordSharedFile, recordSharedLink]);
 
-  // Real-time Zero-Quota WebSocket connection (0ms delivery, zero Firestore polling!)
+  const fetchLabAssignments = useCallback(async () => {
+    try {
+      const res = await fetch('/api/lab/assignments');
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.assignments)) {
+        setLabAssignments(json.assignments);
+      }
+    } catch {
+      // silent
+    }
+  }, []);
+
+  const handleJoinExternalActivity = useCallback(async (activity: any) => {
+    const code = String(activeStudentCode || currentTrainee?.code || currentTrainee?.studentCode || '').trim();
+    const name = String(studentDisplayName || currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
+    if (!code || !activity) return;
+    const key = String(activity.id || activity.gamePin || 'active');
+    setJoinedActivityMap((prev) => ({ ...prev, [key]: true }));
+    try {
+      const res = await fetch('/api/lab/active-activity/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentCode: code, studentName: name, activityId: activity.id })
+      });
+      const json = await res.json();
+      if (json?.activity && activeExternalActivity?.id === json.activity.id) {
+        setActiveExternalActivity(json.activity);
+      }
+      fetchLabAssignments();
+      setWallRefreshSignal((v) => v + 1);
+    } catch {
+      // silent
+    }
+  }, [activeStudentCode, currentTrainee, studentDisplayName, activeExternalActivity?.id, fetchLabAssignments]);
+
+  const handleReportActivityResult = useCallback(async (activity: any) => {
+    const key = String(activity?.id || activity?.gamePin || 'active');
+    const code = String(activeStudentCode || currentTrainee?.code || currentTrainee?.studentCode || '').trim();
+    const name = String(studentDisplayName || currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
+    const scoreVal = (resultScoreMap[key] || '').trim();
+    const rankVal = (resultRankMap[key] || '').trim();
+    if (!code || (!scoreVal && !rankVal)) {
+      setWallToast('أدخل نقاطك أو مركزك أولاً ثم اضغط حفظ');
+      setTimeout(() => setWallToast(''), 3000);
+      return;
+    }
+    setSavingResultMap((prev) => ({ ...prev, [key]: true }));
+    try {
+      const res = await fetch('/api/lab/active-activity/report-result', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentCode: code,
+          studentName: name,
+          score: scoreVal === '' ? undefined : Number(scoreVal),
+          rank: rankVal === '' ? undefined : Number(rankVal),
+          activityId: activity?.id
+        })
+      });
+      const json = await res.json();
+      if (json?.success) {
+        if (json.activity && activeExternalActivity?.id === json.activity.id) {
+          setActiveExternalActivity(json.activity);
+        }
+        setJoinedActivityMap((prev) => ({ ...prev, [key]: true }));
+        setWallToast('تم تسجيل نتيجتك وتحديث منشور النجاح بوك بنجاح');
+        setTimeout(() => setWallToast(''), 3500);
+        fetchLabAssignments();
+        setWallRefreshSignal((v) => v + 1);
+      } else {
+        setWallToast(json?.error || 'تعذر حفظ النتيجة حالياً');
+        setTimeout(() => setWallToast(''), 3500);
+      }
+    } catch {
+      setWallToast('حدث خطأ أثناء الاتصال بالسيرفر');
+      setTimeout(() => setWallToast(''), 3500);
+    } finally {
+      setSavingResultMap((prev) => ({ ...prev, [key]: false }));
+    }
+  }, [activeStudentCode, currentTrainee, studentDisplayName, resultScoreMap, resultRankMap, activeExternalActivity?.id, fetchLabAssignments]);
+
+  // Real-time WebSocket connection (0ms sync for Screen, PowerPoint, PDF, Questions, Points)
   useEffect(() => {
     const conn = connectLabWebSocket({
       role: 'student',
@@ -163,8 +467,8 @@ export const StudentKioskView: React.FC = () => {
         if (event === 'lab:init') {
           if (data?.screenState) setLiveScreenState(data.screenState);
           if (data?.latestFrame) setLiveScreenFrame(data.latestFrame);
-          if (data?.pushedFile) setPushedFile(data.pushedFile);
-          if (data?.activeUrl) setPushedUrl(data.activeUrl);
+          if (data?.pushedFile) recordSharedFile(data.pushedFile);
+          if (data?.activeUrl) recordSharedLink(data.activeUrl);
           if (data?.quickQuestion) setActiveQuestion(data.quickQuestion);
           if (data?.externalActivity) setActiveExternalActivity(data.externalActivity);
           if (data?.activeCeremony?.top3?.length) setActiveCeremony(data.activeCeremony);
@@ -173,7 +477,6 @@ export const StudentKioskView: React.FC = () => {
           setLiveScreenState(data);
           if (!data?.isSharing) {
             setLiveScreenFrame('');
-            setIsScreenExpanded(false);
           }
         } else if (event === 'lab:screen_frame' && data?.frame) {
           setLiveScreenFrame(data.frame);
@@ -194,33 +497,59 @@ export const StudentKioskView: React.FC = () => {
             setActiveCeremony(null);
           }
         } else if (event === 'lab:file_push') {
-          setPushedFile(data || null);
-          if (data?.openImmediately && (data?.fileBase64 || data?.fileUrl)) {
-            setIsPushedPdfOpen(true);
+          recordSharedFile(data || null);
+          if (data?.openImmediately && !isPowerPointFile(data) && (data?.fileBase64 || data?.fileUrl)) {
+            setViewerFile(data);
           }
         } else if (event === 'lab:url_open') {
-          setPushedUrl(data || null);
+          recordSharedLink(data || null);
         } else if (event === 'lab:external_activity') {
           setActiveExternalActivity(data || null);
+          fetchLabAssignments();
+          setWallRefreshSignal((v) => v + 1);
+        } else if (event === 'wall:updated') {
+          setWallRefreshSignal((v) => v + 1);
         } else if (event === 'lab:status' && typeof data?.isOpen === 'boolean') {
           setIsLabLocked(!data.isOpen);
         } else if (event === 'lab:points_awarded') {
           const codes: string[] = Array.isArray(data?.studentCodes) ? data.studentCodes.map((c: string) => String(c).toUpperCase()) : [];
+          const ids: string[] = Array.isArray(data?.traineeIds) ? data.traineeIds.map(String) : [];
           const myUpper = String(activeStudentCode || '').toUpperCase();
-          if (myUpper && codes.includes(myUpper)) {
+          const myId = String(currentTrainee?.id || '');
+          if ((myUpper && codes.includes(myUpper)) || (myId && ids.includes(myId))) {
+            const evTs = Number(data?.timestamp || Date.now());
+            const isFreshEvent = evTs > lastAwardTimestampRef.current;
+            if (isFreshEvent) lastAwardTimestampRef.current = evTs;
             const pts = Number(data?.points || 0);
-            setPointsAwardBanner({ points: pts, reason: data?.reason || 'إجابة صحيحة' });
-            setCurrentTrainee((prev: any) =>
-              prev ? { ...prev, points: (Number(prev.points ?? prev.totalPoints) || 0) + pts, totalPoints: (Number(prev.totalPoints ?? prev.points) || 0) + pts } : prev
-            );
-            setTimeout(() => setPointsAwardBanner(null), 5000);
+            const authoritativeTotal =
+              (myId && data?.traineeTotals && data.traineeTotals[myId] !== undefined
+                ? Number(data.traineeTotals[myId])
+                : undefined) ??
+              (myUpper && data?.codeTotals && data.codeTotals[myUpper] !== undefined
+                ? Number(data.codeTotals[myUpper])
+                : undefined);
+
+            setCurrentTrainee((prev: any) => {
+              if (!prev) return prev;
+              const nextTotal =
+                authoritativeTotal !== undefined && Number.isFinite(authoritativeTotal)
+                  ? authoritativeTotal
+                  : Math.max(0, (Number(prev.totalPoints ?? prev.points) || 0) + (isFreshEvent ? pts : 0));
+              return { ...prev, points: nextTotal, totalPoints: nextTotal };
+            });
+
+            if (isFreshEvent && pts !== 0) {
+              setPointsAwardBanner({ points: pts, reason: data?.reason || 'إجابة صحيحة وتفاعل متميز' });
+              if (pts > 0) audioService.playStarSuccess();
+              setTimeout(() => setPointsAwardBanner(null), 5000);
+            }
           }
         }
       }
     });
 
     return () => conn.close();
-  }, [activeStudentCode, currentTrainee?.fullName, currentTrainee?.name]);
+  }, [activeStudentCode, currentTrainee?.id, currentTrainee?.fullName, currentTrainee?.name, recordSharedFile, recordSharedLink, fetchLabAssignments]);
 
   useEffect(() => {
     fetchKioskPulse();
@@ -232,12 +561,13 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Zero-quota mode: gentle 30s backup check ONLY (WebSocket handles instant 0ms events!)
+    // Faster backup sync ONLY when screen sharing is active without WebSocket; otherwise gentle 25s check
+    const intervalMs = !wsConnected && liveScreenState?.isSharing ? 3000 : 25000;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (wsConnected) return;
       fetchKioskPulse();
-    }, 30000);
+    }, intervalMs);
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
@@ -255,7 +585,7 @@ export const StudentKioskView: React.FC = () => {
       }
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse, isLabLocked, wsConnected]);
+  }, [fetchKioskPulse, isLabLocked, wsConnected, liveScreenState?.isSharing]);
 
   const handleRefreshStats = useCallback(async () => {
     if (!activeStudentCode) return;
@@ -267,17 +597,24 @@ export const StudentKioskView: React.FC = () => {
       const refJson = await refRes.json();
       if (refJson.sessionExpired) {
         setCurrentTrainee(null);
-        setActiveStudentCode('');
+        setAttendanceFeedback(null);
+        setCheckInTime('');
         return;
       }
       if (refJson.success && refJson.trainee) {
         setCurrentTrainee(refJson.trainee);
       }
+      if (refJson.lectureWindow) {
+        setLectureWindow(refJson.lectureWindow);
+        try {
+          sessionStorage.setItem(`nagah_lab_window_${String(activeStudentCode).toUpperCase()}`, JSON.stringify(refJson.lectureWindow));
+        } catch {}
+      }
       await fetchKioskPulse(activeStudentCode);
     } catch {}
   }, [activeStudentCode, fetchKioskPulse]);
 
-  // Real-time Instant Points & Stars Synchronization (LocalStorage + Focus Server Refresh)
+  // Real-time Instant Points & Photo Synchronization
   useEffect(() => {
     if (!currentTrainee) return;
     const syncPoints = () => {
@@ -291,7 +628,7 @@ export const StudentKioskView: React.FC = () => {
             (t.code && String(t.code).trim().toUpperCase() === myCode)
           );
           if (found) {
-            setCurrentTrainee(prev => prev ? { ...prev, ...found, points: found.totalPoints ?? found.points, totalPoints: found.totalPoints ?? found.points } : null);
+            setCurrentTrainee((prev: any) => prev ? { ...prev, ...found, points: found.totalPoints ?? found.points, totalPoints: found.totalPoints ?? found.points } : null);
           }
         }
       } catch {}
@@ -302,15 +639,10 @@ export const StudentKioskView: React.FC = () => {
       handleRefreshStats();
     };
 
-    const handlePointEvent = () => {
-      syncPoints();
-      handleRefreshStats();
-    };
-
     const handlePhotoEvent = (e: any) => {
       const { traineeId, code, photoUrl } = e?.detail || {};
       if (!photoUrl) return;
-      setCurrentTrainee(prev => {
+      setCurrentTrainee((prev: any) => {
         if (!prev) return prev;
         if (prev.id === traineeId || (code && prev.code === code) || prev.code === traineeId) {
           return { ...prev, photoUrl, photo: photoUrl };
@@ -328,7 +660,7 @@ export const StudentKioskView: React.FC = () => {
           if (msg?.type === 'photo_updated' && msg.photoUrl) {
             handlePhotoEvent({ detail: msg });
           } else if (msg?.type === 'trainee_mutated') {
-            handlePointEvent();
+            handleFocusRefresh();
           }
         };
       }
@@ -336,23 +668,20 @@ export const StudentKioskView: React.FC = () => {
 
     window.addEventListener('storage', syncPoints);
     window.addEventListener('focus', handleFocusRefresh);
-    window.addEventListener('nagah_points_mutated', handlePointEvent);
-    window.addEventListener('nagah_trainee_mutated', handlePointEvent);
+    window.addEventListener('nagah_points_mutated', handleFocusRefresh);
+    window.addEventListener('nagah_trainee_mutated', handleFocusRefresh);
     window.addEventListener('nagah_photo_updated', handlePhotoEvent);
 
     return () => {
       try { syncChannel?.close(); } catch {}
       window.removeEventListener('storage', syncPoints);
       window.removeEventListener('focus', handleFocusRefresh);
-      window.removeEventListener('nagah_points_mutated', handlePointEvent);
-      window.removeEventListener('nagah_trainee_mutated', handlePointEvent);
+      window.removeEventListener('nagah_points_mutated', handleFocusRefresh);
+      window.removeEventListener('nagah_trainee_mutated', handleFocusRefresh);
       window.removeEventListener('nagah_photo_updated', handlePhotoEvent);
     };
   }, [currentTrainee?.id, activeStudentCode, handleRefreshStats]);
 
-  const [attendanceFeedback, setAttendanceFeedback] = useState<any>(null);
-
-  // Handle Login & Auto Check-in synchronized with Lecture Schedule
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = studentCodeInput
@@ -391,18 +720,108 @@ export const StudentKioskView: React.FC = () => {
       }
 
       setCurrentTrainee(data.trainee);
+      if (data.token) {
+        try {
+          sessionStorage.setItem('nagah_student_portal_token', data.token);
+          localStorage.setItem('nagah_student_portal_token', data.token);
+        } catch {}
+      }
+      const stamped = formatNowTime();
+      setCheckInTime(stamped);
+      try {
+        const keyCode = String(data.trainee?.code || data.trainee?.id || code).toUpperCase();
+        sessionStorage.setItem(`nagah_lab_checkin_${keyCode}`, stamped);
+      } catch {}
       setAttendanceFeedback(data.attendanceResult || { status: 'present', message: data.message });
+      if (data.lectureWindow) {
+        setLectureWindow(data.lectureWindow);
+        try {
+          const keyCode = String(data.trainee?.code || data.trainee?.id || code).toUpperCase();
+          sessionStorage.setItem(`nagah_lab_window_${keyCode}`, JSON.stringify(data.lectureWindow));
+        } catch {}
+      }
       if (data.trainee?.groupName) {
         setTraineeGroup({ name: data.trainee.groupName });
       }
-    } catch (err) {
+    } catch {
       setLoginError('تعذر الاتصال بالنظام، يرجى المحاولة مرة أخرى.');
     } finally {
       setIsLoggingIn(false);
     }
   };
 
-  // Submit Answer to Trainer's Quick Challenge
+  useEffect(() => {
+    if (!activeStudentCode || checkInTime) return;
+    try {
+      const saved = sessionStorage.getItem(`nagah_lab_checkin_${String(activeStudentCode).toUpperCase()}`);
+      setCheckInTime(saved || formatNowTime());
+    } catch {
+      setCheckInTime(formatNowTime());
+    }
+  }, [activeStudentCode, checkInTime]);
+
+  // Restore saved lectureWindow on reload if available
+  useEffect(() => {
+    if (!activeStudentCode || lectureWindow) return;
+    try {
+      const saved = sessionStorage.getItem(`nagah_lab_window_${String(activeStudentCode).toUpperCase()}`);
+      if (saved) setLectureWindow(JSON.parse(saved));
+    } catch {}
+  }, [activeStudentCode, lectureWindow]);
+
+  // Live 1-second session countdown ticker ONLY while trainer is sharing screen
+  const isSharingActive = Boolean(liveScreenState?.isSharing && liveScreenFrame);
+  useEffect(() => {
+    if (!isSharingActive) return;
+    setNowTickMs(Date.now());
+    const id = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [isSharingActive]);
+
+  // Sync Escape / browser fullscreen exit with local state
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsShareFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  // Automatically leave fullscreen when trainer stops sharing
+  useEffect(() => {
+    if (!isSharingActive && isShareFullscreen) {
+      setIsShareFullscreen(false);
+      setIsBadgeCollapsed(false);
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+  }, [isSharingActive, isShareFullscreen]);
+
+  const toggleShareFullscreen = useCallback(async () => {
+    if (!isShareFullscreen) {
+      setIsShareFullscreen(true);
+      setIsBadgeCollapsed(false);
+      try {
+        if (shareContainerRef.current?.requestFullscreen && !document.fullscreenElement) {
+          await shareContainerRef.current.requestFullscreen();
+        }
+      } catch {
+        // Fallback keeps full-viewport fixed mode active even if Fullscreen API is blocked
+      }
+    } else {
+      setIsShareFullscreen(false);
+      setIsBadgeCollapsed(false);
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen?.();
+        }
+      } catch {}
+    }
+  }, [isShareFullscreen]);
+
   const handleAnswerSubmit = async (selectedOptionKey: string) => {
     if (!currentTrainee || !activeQuestion || isSubmittingAnswer) return;
     setIsSubmittingAnswer(true);
@@ -431,142 +850,486 @@ export const StudentKioskView: React.FC = () => {
     }
   };
 
-  // If Lab is locked by trainer, prevent any student entry or interaction!
+  const handleLogout = () => {
+    const devId = localStorage.getItem('nagah_lab_device_id');
+    fetch('/api/agent/leave', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: devId || undefined,
+        studentCode: activeStudentCode || undefined,
+        traineeId: currentTrainee?.id || undefined
+      })
+    }).catch(() => {});
+    setCurrentTrainee(null);
+    setActiveQuestion(null);
+    setSubmittedAnswer(null);
+    setAttendanceFeedback(null);
+    setCheckInTime('');
+    setLectureWindow(null);
+    setIsShareFullscreen(false);
+  };
+
+  const openFileItem = (file: PushedFileItem) => {
+    if (isPowerPointFile(file)) {
+      const href = file.fileBase64 || file.fileUrl;
+      if (href) {
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = file.fileName;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      return;
+    }
+    setViewerFile(file);
+  };
+
+  // Locked Lab Screen
   if (isLabLocked) {
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-center items-center p-6 text-center select-none font-sans" dir="rtl">
-        <div className="max-w-md w-full bg-slate-900/95 border-2 border-rose-500/50 rounded-3xl p-8 shadow-2xl backdrop-blur-xl space-y-6 animate-in fade-in zoom-in-95 duration-200">
-          <div className="w-20 h-20 rounded-3xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center text-4xl mx-auto shadow-inner">
-            🔒
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-center items-center p-6 text-center select-none font-sans" dir="rtl">
+        <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm space-y-6">
+          <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+            <Lock className="w-8 h-8" />
           </div>
           <div className="space-y-2">
-            <span className="px-3 py-1 bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-black rounded-full inline-block">
-              المعمل مغلق حالياً
-            </span>
-            <h2 className="text-xl sm:text-2xl font-black text-white">
-              تم إغلاق المعمل بقرار المحاضر المشرف
+            <p className="text-xs font-bold text-rose-600 dark:text-rose-400">المعمل مغلق حالياً</p>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+              تم إغلاق الشاشات مؤقتاً بواسطة المدرب
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              وفقاً لقواعد الجلسة، تم حظر الدخول وقفل شاشات الأجهزة. سيعمل الجهاز تلقائياً فور قيام المحاضر بفتح المعمل من جهازه بالقاعة.
+            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+              سيفتح الجهاز تلقائياً فور بدء الجلسة أو فتح المعمل من جهاز المدرب بالقاعة.
             </p>
           </div>
-          <div className="pt-4 border-t border-slate-800 flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span>في انتظار فتح المعمل من قبل المحاضر...</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => fetchKioskPulse()}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer transition-all"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>تحديث حالة المعمل الآن</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => fetchKioskPulse()}
+            className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>تحديث حالة المعمل</span>
+          </button>
         </div>
       </div>
     );
   }
 
-  // If not logged in, show the clean, welcoming Lab Check-in Screen
+  // Check-in / Login Screen
   if (!currentTrainee) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white flex flex-col justify-between p-6 select-none font-sans" dir="rtl">
-        {/* Top Header */}
-        <div className="flex justify-between items-center max-w-4xl mx-auto w-full pt-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/30 dark:border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400 font-black text-2xl shadow-md">
-              💻
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
+        <header className="w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src="/icon-192.png?v=2"
+                alt="النجاح للتدريب والاستشارات"
+                className="w-9 h-9 rounded-lg object-cover shrink-0"
+              />
+              <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
+                النجاح للتدريب والاستشارات
+              </span>
             </div>
-            <div>
-              <h1 className="text-xl font-black text-slate-900 dark:text-white tracking-wide">معمل نجاح الذكي</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">بوابة الحضور والتفاعل اللحظي بأجهزة المعمل</p>
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                {wsConnected ? 'متصل بالمعمل لحظياً' : 'بوابة أجهزة المعمل'}
+              </span>
+              <ThemeQuickSwitcher />
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <ThemeQuickSwitcher />
-            <div className="hidden sm:flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-1.5 rounded-2xl text-xs text-slate-700 dark:text-slate-300 shadow-xs">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-              <span>المعمل متصل بالسيرفر</span>
-            </div>
-          </div>
-        </div>
+        </header>
 
-        {/* Center Login Card */}
-        <div className="max-w-md w-full mx-auto my-auto">
-          <div className="bg-white dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl dark:shadow-2xl space-y-6 text-center">
-            
-            <div className="relative mx-auto w-20 h-20">
-              <div className="absolute inset-0 bg-amber-500/20 rounded-full blur-xl"></div>
-              <div className="relative w-20 h-20 bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 rounded-3xl flex items-center justify-center font-black text-3xl shadow-xl shadow-amber-500/25">
-                🎓
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+            <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex flex-col justify-between space-y-6">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">معمل التدريب التفاعلي</p>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white leading-snug text-balance">
+                  منصة الطالب داخل المعمل
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  سجّل حضورك بكودك الشخصي لمتابعة بث شاشة المدرب وعروض باوربوينت وملفات PDF، وكاهوت، وكلاس بوينت، ومنصة النجاح بوك.
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-right">
+                <div className="space-y-1">
+                  <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">بث مباشر</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">شاشة وPDF</div>
+                </div>
+                <div className="space-y-1">
+                  <Gamepad2 className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">كاهوت وكلاس بوينت</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">دخول سريع</div>
+                </div>
+                <div className="space-y-1">
+                  <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">النجاح بوك</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">أسفل الأدوات</div>
+                </div>
               </div>
             </div>
 
-            <div>
-              <h2 className="text-2xl font-black text-slate-900 dark:text-white">تسجيل حضور المتدرب</h2>
-              <p className="text-slate-500 dark:text-slate-400 text-sm mt-1.5">
-                أدخل كودك الخاص لبدء الجلسة وتفعيل التفاعل الفوري
-              </p>
-            </div>
+            <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex flex-col justify-center space-y-6">
+              <div className="space-y-1.5">
+                <h2 className="text-xl font-bold text-slate-900 dark:text-white">تسجيل حضور المتدرب</h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  أدخل كودك الشخصي أو رقم الهاتف لبدء الجلسة
+                </p>
+              </div>
 
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div className="relative">
+              <form onSubmit={handleLogin} className="space-y-4">
                 <input
                   type="text"
                   autoFocus
-                  placeholder="كود الطالب (مثال: STD-101)"
+                  placeholder="كود الطالب (مثال: C055)"
                   value={studentCodeInput}
                   onChange={(e) => setStudentCodeInput(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950/80 border-2 border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 focus:border-amber-500 dark:focus:border-amber-400 text-slate-900 dark:text-white rounded-2xl px-5 py-4 text-center font-black text-xl tracking-widest placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none transition-all shadow-inner"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 text-slate-900 dark:text-white rounded-xl px-4 py-3.5 text-center font-bold text-lg tracking-wider tabular-nums placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none transition-colors"
                 />
-              </div>
 
-              {loginError && (
-                <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-bold animate-shake">
-                  {loginError}
-                </div>
-              )}
+                {loginError && (
+                  <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                    {loginError}
+                  </div>
+                )}
 
-              <button
-                type="submit"
-                disabled={isLoggingIn || !studentCodeInput.trim()}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-2xl transition-all shadow-lg shadow-blue-600/25 active:scale-[0.98] disabled:opacity-50 text-base cursor-pointer border border-blue-500"
-              >
-                {isLoggingIn ? 'جاري التحقق وتسجيل الحضور...' : 'تسجيل حضور وبدء الجلسة 🚀'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={isLoggingIn || !studentCodeInput.trim()}
+                  className="w-full bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 font-bold py-3.5 px-6 rounded-xl transition-colors disabled:opacity-50 text-sm cursor-pointer"
+                >
+                  {isLoggingIn ? 'جاري التحقق...' : 'دخول المعمل وتسجيل الحضور'}
+                </button>
+              </form>
 
-            <div className="pt-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
-              <span>💡 يتم تسجيل الحضور في قاعدة بيانات المعمل تلقائياً</span>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                يتم تسجيل حضورك تلقائياً في سجل مجموعتك فور الدخول.
+              </p>
             </div>
           </div>
-        </div>
+        </main>
 
-        {/* Footer */}
-        <div className="max-w-4xl mx-auto w-full text-center text-xs text-slate-500 dark:text-slate-600 py-3">
-          منظومة معامل سنتر النجاح التعليمي الذكية &bull; الإصدار السريع الخفيف
-        </div>
+        <footer className="max-w-[1440px] mx-auto w-full px-6 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+          النجاح للتدريب والاستشارات
+        </footer>
       </div>
     );
   }
 
-  // LOGGED-IN LAB SCREEN: Clean, Joyful, Highly Interactive
-  const currentPoints = currentTrainee.totalPoints || currentTrainee.points || 120;
-  const studentName = currentTrainee.name || currentTrainee.fullName || 'بطل المعمل';
+  const currentPoints = Number(currentTrainee.totalPoints ?? currentTrainee.points ?? 0);
+  const studentName = currentTrainee.name || currentTrainee.fullName || 'متدرب';
   const studentCode = currentTrainee.code || currentTrainee.studentCode || currentTrainee.id;
   const studentPhoto = getResolvedTraineePhoto(currentTrainee);
+  const attendanceLabel =
+    attendanceFeedback?.status === 'present'
+      ? attendanceFeedback?.alreadyRecorded
+        ? 'مسجل حاضر'
+        : 'تم تسجيل الحضور (+5)'
+      : attendanceFeedback?.status === 'not_scheduled'
+      ? 'تدريب حر'
+      : 'حساب نشط';
 
+  // FULLSCREEN SHARE TAKEOVER:
+  // When the trainer shares Screen / PowerPoint / PDF, hide EVERYTHING else.
+  // Normal share state shows a slim top strip with a Maximize button.
+  // Maximized fullscreen fills 100% of the monitor (native Fullscreen API) with ONLY a compact
+  // floating circular badge showing name, code, points, remaining session time, and Minimize.
+  if (liveScreenState?.isSharing && liveScreenFrame) {
+    const sourceLabel =
+      liveScreenState.sourceType === 'powerpoint'
+        ? 'عرض باوربوينت مباشر'
+        : liveScreenState.sourceType === 'pdf'
+        ? 'عرض ملف PDF مباشر'
+        : 'شاشة المدرب المباشرة';
+    const remaining = computeRemainingSessionInfo(lectureWindow, nowTickMs);
+
+    return (
+      <div
+        ref={shareContainerRef}
+        className={`fixed inset-0 bg-black text-white flex flex-col select-none font-sans overflow-hidden ${isShareFullscreen ? 'z-[200]' : 'z-[130]'}`}
+        dir="rtl"
+      >
+        {isShareFullscreen ? (
+          /* Compact floating focus badge (ONLY visible element on top of the fullscreen share) */
+          <div
+            className={`fixed top-3 z-[210] transition-all duration-200 flex flex-col items-center gap-2 ${
+              isBadgeCollapsed ? 'right-3' : 'left-1/2 -translate-x-1/2 max-w-[96vw]'
+            }`}
+          >
+            {isBadgeCollapsed ? (
+              /* Ultra-compact collapsed corner circle (click to expand) */
+              <button
+                type="button"
+                onClick={() => setIsBadgeCollapsed(false)}
+                title={`${studentName} — اضغط لإظهار التفاصيل`}
+                className="relative w-11 h-11 rounded-full bg-slate-950/85 hover:bg-slate-950 border-2 border-amber-400/70 shadow-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
+              >
+                <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center text-amber-300 font-extrabold text-xs">
+                  <span>{studentName[0] || 'ط'}</span>
+                  {studentPhoto && (
+                    <img
+                      src={studentPhoto}
+                      alt={studentName}
+                      onError={handleTraineePhotoError}
+                      className="absolute inset-0 w-full h-full object-cover rounded-full"
+                    />
+                  )}
+                </div>
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-950 ${
+                    wsConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                  }`}
+                />
+                <span className="absolute -top-1.5 -left-2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black tabular-nums leading-none shadow">
+                  {currentPoints}
+                </span>
+              </button>
+            ) : (
+              /* Full sleek floating focus capsule */
+              <div className="relative overflow-hidden rounded-full bg-slate-950/80 hover:bg-slate-950/95 backdrop-blur-md border border-white/15 shadow-2xl px-2 py-1.5 transition-colors">
+                <div className="flex items-center gap-2 sm:gap-2.5">
+                  {/* Circular student avatar / initial with live connection dot */}
+                  <div className="relative w-8 h-8 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 flex items-center justify-center font-extrabold text-xs shrink-0">
+                    <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                      <span>{studentName[0] || 'ط'}</span>
+                      {studentPhoto && (
+                        <img
+                          src={studentPhoto}
+                          alt={studentName}
+                          onError={handleTraineePhotoError}
+                          className="absolute inset-0 w-full h-full object-cover rounded-full"
+                        />
+                      )}
+                    </div>
+                    <span
+                      title={wsConnected ? 'متصل لحظياً بالمعمل' : 'جاري المزامنة'}
+                      className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-950 ${
+                        wsConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                      }`}
+                    />
+                  </div>
+
+                  {/* Name & Code */}
+                  <div className="flex items-center gap-1.5 min-w-0 text-xs whitespace-nowrap">
+                    <span className="font-bold text-white truncate max-w-[130px] sm:max-w-[200px]">
+                      {studentName}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-300/90 tabular-nums shrink-0" dir="ltr">
+                      {studentCode}
+                    </span>
+                  </div>
+
+                  <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
+
+                  {/* Points (+ live award flash) */}
+                  <div className="flex items-center gap-1 text-xs font-extrabold text-amber-400 tabular-nums shrink-0 whitespace-nowrap">
+                    <Star className={`w-3.5 h-3.5 fill-amber-400 ${pointsAwardBanner ? 'animate-bounce' : ''}`} />
+                    <span>{currentPoints}</span>
+                    {pointsAwardBanner && (
+                      <span className="text-[10px] font-black text-emerald-300 ms-0.5">
+                        +{pointsAwardBanner.points}
+                      </span>
+                    )}
+                  </div>
+
+                  <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
+
+                  {/* Remaining Session Countdown */}
+                  <div
+                    className={`flex items-center gap-1 text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                      remaining.isUrgent ? 'text-rose-400' : remaining.isWarning ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                    title="الوقت المتبقي على نهاية الحصة"
+                  >
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    {remaining.text === 'انتهت الحصة' ? (
+                      <span>{remaining.text}</span>
+                    ) : (
+                      <>
+                        <span className="hidden sm:inline text-slate-300 font-medium">متبقي</span>
+                        <span className="tabular-nums font-mono" dir="ltr">{remaining.text}</span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Collapse badge into mini corner circle */}
+                  <button
+                    type="button"
+                    onClick={() => setIsBadgeCollapsed(true)}
+                    title="طي الشارة لدائرة صغيرة بالزاوية"
+                    className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/25 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </button>
+
+                  {/* Minimize / Exit Fullscreen */}
+                  <button
+                    type="button"
+                    onClick={toggleShareFullscreen}
+                    title="تصغير الشاشة"
+                    className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Razor-thin live session progress bar */}
+                <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10">
+                  <div
+                    className={`h-full transition-all duration-1000 ${
+                      remaining.isUrgent ? 'bg-rose-400' : remaining.isWarning ? 'bg-amber-400' : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${remaining.progressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Instant live question alert pill (only appears when trainer launches an active unanswered question) */}
+            {activeQuestion && !activeQuestion.closed && !submittedAnswer && (
+              <button
+                type="button"
+                onClick={toggleShareFullscreen}
+                className="px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-xl flex items-center gap-1.5 cursor-pointer animate-pulse"
+              >
+                <Zap className="w-3.5 h-3.5 fill-slate-950" />
+                <span>سؤال مباشر من المدرب — اضغط للإجابة</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          /* Minimal top info strip (before clicking Maximize) */
+          <div className="h-11 px-3 sm:px-4 bg-slate-950/95 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-xs">
+              <Radio className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="font-bold text-white truncate">{studentName}</span>
+              <span className="text-slate-400 tabular-nums shrink-0" dir="ltr">{studentCode}</span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="flex items-center gap-1 font-bold text-amber-400 tabular-nums shrink-0">
+                <Star className="w-3.5 h-3.5 fill-amber-400" />
+                <span>{currentPoints}</span>
+              </span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span
+                className={`flex items-center gap-1 font-semibold shrink-0 whitespace-nowrap ${
+                  remaining.isUrgent ? 'text-rose-400' : remaining.isWarning ? 'text-amber-300' : 'text-emerald-300'
+                }`}
+                title="الوقت المتبقي على نهاية الحصة"
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                {remaining.text === 'انتهت الحصة' ? (
+                  <span>{remaining.text}</span>
+                ) : (
+                  <span className="tabular-nums font-mono" dir="ltr">{remaining.text}</span>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="hidden md:inline text-[11px] text-slate-400 whitespace-nowrap truncate max-w-[220px]">
+                {liveScreenState.title || sourceLabel}
+                {liveScreenState.slideIndex ? ` (${liveScreenState.slideIndex}${liveScreenState.totalSlides ? `/${liveScreenState.totalSlides}` : ''})` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={toggleShareFullscreen}
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                title="تكبير لملء الشاشة بالكامل"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>تكبير</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Full shared screen frame */}
+        <div
+          className={`flex-1 flex items-center justify-center bg-black overflow-hidden ${isShareFullscreen ? 'cursor-default' : 'cursor-zoom-in'}`}
+          onDoubleClick={toggleShareFullscreen}
+        >
+          <img
+            src={liveScreenFrame}
+            alt={liveScreenState.title || sourceLabel}
+            className="w-full h-full object-contain"
+          />
+        </div>
+
+        {/* FULLSCREEN LIVE QUESTION TAKEOVER: Appears right on top of shared screen/PPT/PDF when trainer launches a question */}
+        {activeQuestion && !activeQuestion.closed && !submittedAnswer && (
+          <div className="fixed inset-0 z-[240] bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4 sm:p-8" dir="rtl">
+            <div className="w-full max-w-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                    <Zap className="w-5 h-5 fill-slate-950" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-black">سؤال مباشر من المدرب</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">اختر الإجابة الصحيحة الآن للعودة إلى الشرح</p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-extrabold tabular-nums">
+                  {studentCode}
+                </span>
+              </div>
+
+              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 text-center space-y-4">
+                {activeQuestion.questionImage && (
+                  <img
+                    src={activeQuestion.questionImage}
+                    alt="توضيح السؤال"
+                    className="max-h-64 mx-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white object-contain"
+                  />
+                )}
+                {activeQuestion.questionText ? (
+                  <p className="text-xl sm:text-2xl font-extrabold leading-relaxed text-balance">
+                    {activeQuestion.questionText}
+                  </p>
+                ) : (
+                  <p className="text-lg font-bold text-slate-700 dark:text-slate-200">
+                    اختر الإجابة الصحيحة من الاختيارات بالأسفل
+                  </p>
+                )}
+              </div>
+
+              <div className={`grid gap-3.5 ${activeQuestion.type === 'true_false' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                {(activeQuestion.options || []).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    disabled={isSubmittingAnswer}
+                    onClick={() => handleAnswerSubmit(opt.key)}
+                    className={`p-5 sm:p-6 rounded-2xl font-extrabold text-lg sm:text-xl transition-transform active:scale-[0.98] flex items-center justify-center gap-2.5 cursor-pointer shadow-md hover:brightness-110 ${opt.color} text-white`}
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-black/20 flex items-center justify-center text-sm font-mono font-black shrink-0">
+                      {opt.key}
+                    </span>
+                    <span className="text-balance">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // NORMAL LAB VIEW (Shown automatically when trainer is NOT sharing screen):
+  // Tools, points, logout, تحدي الحصة, كاهوت, كلاس بوينت, pushed files/links, AND النجاح بوك right underneath!
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white p-4 sm:p-6 md:p-8 select-none flex flex-col justify-between font-sans" dir="rtl">
-      
-      {/* Top Banner: Student Welcome & Attendance Confirmation */}
-      <div className="max-w-5xl mx-auto w-full space-y-5">
-        
-        <header className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-sm dark:shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-4 w-full sm:w-auto">
-            <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-blue-500/20 shrink-0 overflow-hidden border-2 border-white dark:border-slate-700">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
+      {/* Top Bar: Student Info, Points, Check-in Time, Tools, Logout */}
+      <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
+        <div className="w-full px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Student identity */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-9 h-9 rounded-lg bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
               <span>{studentName[0] || 'ط'}</span>
               {studentPhoto && (
                 <img
@@ -577,476 +1340,347 @@ export const StudentKioskView: React.FC = () => {
                 />
               )}
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 px-2.5 py-0.5 rounded-lg font-black tracking-wider">
-                  {studentCode}
-                </span>
-
-                {attendanceFeedback?.status === 'present' ? (
-                  <span className="text-xs bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> 
-                    {attendanceFeedback?.alreadyRecorded ? 'مسجل حاضر مسبقاً' : 'تم تسجيل الحضور (+5 نقاط)'}
-                  </span>
-                ) : attendanceFeedback?.status === 'not_scheduled' ? (
-                  <span className="text-xs bg-cyan-50 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30 px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" /> تدريب حر (خارج موعد المحاضرة)
-                  </span>
-                ) : (
-                  <span className="text-xs bg-rose-50 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1">
-                    انتهى موعد المحاضرة
-                  </span>
-                )}
-
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{studentName}</div>
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="tabular-nums">{studentCode}</span>
                 {traineeGroup?.name && (
-                  <span className="text-xs bg-purple-50 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300 px-2.5 py-0.5 rounded-lg font-bold border border-purple-200 dark:border-purple-500/30">
-                    {traineeGroup.name}
-                  </span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{traineeGroup.name}</span>
+                  </>
+                )}
+                {checkInTime && (
+                  <>
+                    <span aria-hidden="true" className="hidden sm:inline">·</span>
+                    <span className="hidden sm:inline tabular-nums">حضور {checkInTime}</span>
+                  </>
                 )}
               </div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
-                مرحباً بك يا {studentName} 🌟
-              </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-            <ThemeQuickSwitcher />
-
-            {/* Group Ranking */}
+          {/* Right tools: Rank, Points, Theme, Refresh, Logout */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {currentTrainee.stats?.rankInGroup && (
-              <div className="bg-slate-50 dark:bg-slate-950 border border-purple-200 dark:border-purple-500/30 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-xs">
-                <Trophy className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                <div className="text-right">
-                  <div className="text-lg font-black text-purple-600 dark:text-purple-400 leading-none">
-                    #{currentTrainee.stats.rankInGroup}
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">
-                    من {currentTrainee.stats.totalInGroup || 1} بمجموعتك
-                  </div>
-                </div>
+              <div className="hidden md:flex items-center gap-1 text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                <Trophy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span>#{currentTrainee.stats.rankInGroup}</span>
               </div>
             )}
-
-            {/* Stars Counter */}
-            <div className="bg-slate-50 dark:bg-slate-950 border border-amber-200 dark:border-blue-500/30 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-xs">
-              <Star className="w-5 h-5 text-amber-500 dark:text-blue-400 fill-amber-500 dark:fill-blue-400" />
-              <div className="text-right">
-                <div className="text-lg font-black text-amber-600 dark:text-blue-400 leading-none">{currentPoints}</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">نجمة تميز ⭐</div>
-              </div>
+            <div className="flex items-center gap-1 text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30">
+              <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+              <span>{currentPoints}</span>
             </div>
-
-            {/* Refresh Stats Button */}
+            <ThemeQuickSwitcher />
             <button
+              type="button"
               onClick={handleRefreshStats}
-              className="p-3 rounded-2xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 transition-all cursor-pointer shadow-xs flex items-center justify-center"
-              title="تحديث الرصيد والنقاط"
+              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+              title="تحديث النقاط والحالة"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
-
-            {/* Logout button */}
-            <button
-              onClick={() => {
-                const devId = localStorage.getItem('nagah_lab_device_id');
-                fetch('/api/agent/leave', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    deviceId: devId || undefined,
-                    studentCode: activeStudentCode || undefined,
-                    traineeId: currentTrainee?.id || undefined
-                  })
-                }).catch(() => {});
-                setCurrentTrainee(null);
-                setActiveQuestion(null);
-                setSubmittedAnswer(null);
-                setAttendanceFeedback(null);
-              }}
-              title="خروج لتبديل الطالب"
-              className="p-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-2xl border border-slate-300 dark:border-slate-700 transition-all cursor-pointer"
-            >
-              <LogOut className="w-5 h-5" />
-            </button>
-          </div>
-        </header>
-
-        {/* Clean Lab Tab Switcher: المعمل | النجاح بوك */}
-        <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 rounded-2xl shadow-xs">
-          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setKioskTab('lab')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-                kioskTab === 'lab'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              onClick={handleLogout}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              title="تسجيل الخروج"
             >
-              <Zap className="w-3.5 h-3.5" />
-              <span>المعمل</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setKioskTab('nagah_book')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-                kioskTab === 'nagah_book'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>النجاح بوك</span>
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">خروج</span>
             </button>
           </div>
-          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${wsConnected ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}`}>
-            {wsConnected ? 'متصل لحظياً' : 'احتياطي'}
-          </span>
         </div>
+      </header>
 
-        {/* Instant Points Celebration Toast */}
+      <main className="flex-1 w-full px-4 sm:px-6 py-5 space-y-6">
+        {/* Points celebration toast */}
         {pointsAwardBanner && (
-          <div className="bg-gradient-to-l from-amber-500 to-emerald-500 text-slate-950 px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between gap-2 font-black text-sm animate-bounce">
-            <span className="flex items-center gap-2">
-              <Star className="w-5 h-5 fill-slate-950" />
-              <span>مبروك! حصلت على +{pointsAwardBanner.points} نقطة ({pointsAwardBanner.reason})</span>
-            </span>
+          <div className="bg-amber-500 text-slate-950 px-5 py-3 rounded-xl shadow-sm flex items-center gap-2 font-bold text-sm">
+            <Star className="w-5 h-5 fill-slate-950" />
+            <span>حصلت على +{pointsAwardBanner.points} نقطة — {pointsAwardBanner.reason}</span>
           </div>
         )}
 
-        {/* In-Lab النجاح بوك Tab */}
-        {kioskTab === 'nagah_book' && (
-          <div className="space-y-2">
-            {wallToast && (
-              <div className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
-                {wallToast}
-              </div>
-            )}
-            <PublicExcellenceWall
-              mode="student"
-              currentUser={{
-                role: 'student',
-                name: currentTrainee?.fullName || currentTrainee?.name || 'متدرب',
-                code: activeStudentCode,
-                photo: getResolvedTraineePhoto(currentTrainee),
-                points: Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0),
-                groupName: traineeGroup?.name || currentTrainee?.groupName
-              }}
-              onShowToast={(msg) => {
-                setWallToast(msg);
-                setTimeout(() => setWallToast(''), 3000);
-              }}
-              onBackHome={() => setKioskTab('lab')}
-            />
+        {/* Copied name helper toast for Kahoot / ClassPoint */}
+        {copiedNotice && (
+          <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-sm flex items-center justify-center gap-2 text-xs font-bold">
+            <Copy className="w-4 h-4" />
+            <span>{copiedNotice}</span>
           </div>
         )}
 
-        {/* Live Trainer PowerPoint / Screen / PDF Broadcast Viewer */}
-        {kioskTab === 'lab' && liveScreenState?.isSharing && liveScreenFrame && (
-          <div className={`${isScreenExpanded ? 'fixed inset-0 z-[130] bg-slate-950 p-3 flex flex-col' : 'bg-slate-950 border-2 border-orange-500/60 rounded-3xl overflow-hidden shadow-xl'}`}>
-            <div className="px-3.5 py-2 bg-slate-900 text-white flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
-                <Monitor className="w-4 h-4 text-orange-400 shrink-0" />
-                <span className="text-xs font-black truncate">
-                  {liveScreenState.title || 'عرض المعلم المباشر'}
-                  {liveScreenState.slideIndex ? ` (${liveScreenState.slideIndex}/${liveScreenState.totalSlides || ''})` : ''}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsScreenExpanded((v) => !v)}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                title={isScreenExpanded ? 'تصغير' : 'ملء الشاشة'}
-              >
-                {isScreenExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
-            </div>
-            <div className="flex-1 flex items-center justify-center bg-black overflow-hidden">
-              <img src={liveScreenFrame} alt="شاشة المدرب" className={`${isScreenExpanded ? 'max-h-full max-w-full' : 'w-full max-h-[55vh]'} object-contain`} />
-            </div>
-          </div>
-        )}
-
-        {/* Pushed File (PDF/Image) Card from Trainer */}
-        {kioskTab === 'lab' && pushedFile && (
-          <div className="bg-indigo-50 dark:bg-indigo-950/60 border-2 border-indigo-300 dark:border-indigo-500/50 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <FileText className="w-6 h-6 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-black text-indigo-900 dark:text-white truncate">{pushedFile.fileName}</p>
-                <p className="text-[11px] text-indigo-700 dark:text-indigo-300">ملف مرسل من المدرب الآن</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPushedPdfOpen(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer"
-              >
-                فتح الملف
-              </button>
-              <button
-                type="button"
-                onClick={() => setPushedFile(null)}
-                className="p-1.5 rounded-lg hover:bg-indigo-200/60 dark:hover:bg-white/10 text-indigo-700 dark:text-indigo-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Pushed Link Card from Trainer */}
-        {kioskTab === 'lab' && pushedUrl?.url && (
-          <div className="bg-emerald-50 dark:bg-emerald-950/60 border-2 border-emerald-300 dark:border-emerald-500/50 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ExternalLink className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-black text-emerald-900 dark:text-white truncate">{pushedUrl.title || 'رابط مرسل من المدرب'}</p>
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 truncate max-w-[260px]" dir="ltr">{pushedUrl.url}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <a
-                href={pushedUrl.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
-              >
-                <span>فتح الرابط</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              <button
-                type="button"
-                onClick={() => setPushedUrl(null)}
-                className="p-1.5 rounded-lg hover:bg-emerald-200/60 dark:hover:bg-white/10 text-emerald-700 dark:text-emerald-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Schedule & Attendance Message Banner if applicable */}
-        {kioskTab === 'lab' && attendanceFeedback?.message && (
-          <div className={`p-4 rounded-2xl border text-sm font-bold flex items-center gap-3 ${
-            attendanceFeedback.status === 'present'
-              ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-              : attendanceFeedback.status === 'not_scheduled'
-              ? 'bg-cyan-50 dark:bg-cyan-500/10 border-cyan-200 dark:border-cyan-500/30 text-cyan-800 dark:text-cyan-300'
-              : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-300'
-          }`}>
-            <Sparkles className="w-5 h-5 shrink-0" />
-            <p className="flex-1 leading-relaxed">{attendanceFeedback.message}</p>
-          </div>
-        )}
-
-        {/* ACTIVE LIVE CHALLENGE OR INTERACTIVE LAB EXAM */}
-        {kioskTab === 'lab' && activeExternalActivity && (
+        {/* Active External Challenge or Interactive Lab Exam Banner */}
+        {activeExternalActivity && (
           activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (
-            <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-indigo-950 border-2 border-emerald-400 rounded-3xl p-6 shadow-2xl relative overflow-hidden animate-fadeIn space-y-3 text-white">
-              <div className="flex items-center justify-between flex-wrap gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/25 border border-emerald-400 flex items-center justify-center text-2xl shrink-0">
-                    📝
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs bg-emerald-400 text-slate-950 font-black px-2.5 py-0.5 rounded-full">
-                        اختبار تفاعلي مرسل للمعمل الآن
-                      </span>
-                      <span className="text-xs bg-white/15 text-emerald-100 px-2.5 py-0.5 rounded-full font-bold">
-                        نموذج عشوائي مخصص لكل جهاز
-                      </span>
-                    </div>
-                    <h3 className="text-lg sm:text-xl font-black text-white mt-1">
-                      {activeExternalActivity.title || 'اختبار إلكتروني أطلقه المعلم'}
-                    </h3>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeExternalActivity.examId) {
-                      setActiveLabExamId(activeExternalActivity.examId);
-                    }
-                  }}
-                  className="px-6 py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm rounded-2xl flex items-center gap-2 shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <span>دخول وحل الاختبار الآن 🚀</span>
-                </button>
+            <div className="bg-emerald-950 text-white border border-emerald-700 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-emerald-300">اختبار تفاعلي مرسل الآن</p>
+                <h2 className="text-lg font-bold">
+                  {activeExternalActivity.title || 'اختبار إلكتروني أطلقه المدرب'}
+                </h2>
               </div>
+              <button
+                type="button"
+                onClick={() => activeExternalActivity.examId && setActiveLabExamId(activeExternalActivity.examId)}
+                className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+              >
+                بدء الاختبار الآن
+              </button>
             </div>
           ) : (
-            <div className="bg-gradient-to-r from-purple-950 via-indigo-900 to-purple-900 border-2 border-purple-400 rounded-3xl p-6 shadow-2xl relative overflow-hidden animate-fadeIn space-y-4 text-white">
-              <div className="flex items-center justify-between flex-wrap gap-4">
-                <div className="flex items-center gap-3">
-                  <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 shrink-0" />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs bg-purple-500 text-white font-black px-2.5 py-0.5 rounded-full uppercase shadow-sm">
-                        {activeExternalActivity.platform || 'Kahoot'} 🎮
+            <div className="bg-slate-900 text-white border border-slate-700 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-xs font-semibold text-amber-400">
+                      {activeExternalActivity.platform || 'مسابقة تفاعلية مباشرة'}
+                    </p>
+                    {activeExternalActivity.mode === 'assignment' && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                        تكليف مفتوح 3 أيام
                       </span>
-                      <h3 className="text-lg sm:text-xl font-black text-white">
-                        {activeExternalActivity.title || 'مسابقة تفاعلية أطلقها المعلم الآن!'}
-                      </h3>
-                    </div>
-                    {activeExternalActivity.gamePin && (
-                      <div className="flex items-center gap-3 flex-wrap mt-2">
-                        <div className="flex items-center gap-1.5 bg-purple-900/80 border border-purple-400/50 px-3 py-1 rounded-xl">
-                          <span className="text-xs text-purple-200">كود الانضمام (PIN):</span>
-                          <span className="font-mono text-xl font-black text-amber-300 tracking-wider">
-                            {activeExternalActivity.gamePin}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(activeExternalActivity.gamePin || '');
-                              setCopiedPin(true);
-                              setTimeout(() => setCopiedPin(false), 2000);
-                            }}
-                            className="px-2 py-0.5 bg-purple-700 hover:bg-purple-600 rounded-lg text-xs font-bold transition-all text-purple-200 cursor-pointer"
-                          >
-                            {copiedPin ? 'تم النسخ ✓' : 'نسخ الكود'}
-                          </button>
-                        </div>
-                        <p className="text-xs text-emerald-300 bg-emerald-500/20 px-3 py-1 rounded-xl border border-emerald-500/30">
-                          اسمك المسجل: <strong className="text-white">{studentName}</strong>
-                        </p>
-                      </div>
+                    )}
+                    {Array.isArray(activeExternalActivity.participants) && activeExternalActivity.participants.length > 0 && (
+                      <span className="text-[11px] text-emerald-300 font-semibold">
+                        ({activeExternalActivity.participants.length} مشارك)
+                      </span>
                     )}
                   </div>
+                  <h2 className="text-lg font-bold">
+                    {activeExternalActivity.title || 'تحدي أطلقه المدرب الآن'}
+                  </h2>
+                  {activeExternalActivity.gamePin && (
+                    <p className="text-xs text-slate-300 tabular-nums">
+                      كود الانضمام: <strong className="text-amber-400 font-mono text-sm">{activeExternalActivity.gamePin}</strong>
+                    </p>
+                  )}
                 </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
                   <button
                     type="button"
-                    onClick={() => setIsEmbeddedGameOpen(true)}
-                    className="px-4 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
+                    onClick={() => {
+                      handleJoinExternalActivity(activeExternalActivity);
+                      setIsEmbeddedGameOpen(true);
+                    }}
+                    className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl cursor-pointer whitespace-nowrap"
                   >
-                    <span>📱 فتح داخل المنصة</span>
+                    فتح هنا
                   </button>
-
                   <a
                     href={
                       (activeExternalActivity.platform || '').toLowerCase().includes('kahoot')
-                        ? (activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it')
-                        : (activeExternalActivity.platform || '').toLowerCase().includes('quizizz')
-                        ? (activeExternalActivity.gamePin ? `https://quizizz.com/join?gc=${activeExternalActivity.gamePin}` : 'https://quizizz.com/join')
+                        ? activeExternalActivity.gamePin
+                          ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}`
+                          : 'https://kahoot.it'
+                        : (activeExternalActivity.platform || '').toLowerCase().includes('classpoint')
+                        ? 'https://www.classpoint.app'
                         : activeExternalActivity.url || 'https://www.classpoint.app'
                     }
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => {
-                      try {
-                        navigator.clipboard.writeText(studentName);
-                      } catch {}
+                      copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName}) — الصقه عند الدخول`);
+                      handleJoinExternalActivity(activeExternalActivity);
                     }}
-                    className="px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm rounded-2xl flex items-center gap-2 shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                    className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <span>الانضمام للمسابقة فوراً 🚀</span>
-                    <ExternalLink className="w-4 h-4" />
+                    <span>انضمام الآن</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
               </div>
+
+              {/* Inline Self-Report Score & Rank (auto-updates Nagah Book) */}
+              {activeStudentCode && (() => {
+                const actKey = String(activeExternalActivity.id || activeExternalActivity.gamePin || 'active');
+                const myEntry = Array.isArray(activeExternalActivity.participants)
+                  ? activeExternalActivity.participants.find((p) => String(p.studentCode).toUpperCase() === String(activeStudentCode).toUpperCase())
+                  : null;
+                return (
+                  <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="text-[11px] text-slate-300">
+                      {myEntry?.score !== undefined || myEntry?.rank !== undefined ? (
+                        <span className="text-emerald-300 font-bold">
+                          تم حفظ نتيجتك: {myEntry?.rank ? `المركز #${myEntry.rank}` : ''} {myEntry?.score !== undefined ? `— ${myEntry.score} نقطة` : ''}
+                        </span>
+                      ) : joinedActivityMap[actKey] ? (
+                        <span className="text-sky-300 font-semibold">تم تسجيل انضمامك — بعد الانتهاء أدخل نقاطك ومركزك لتظهر في النجاح بوك:</span>
+                      ) : (
+                        <span>بعد إنهاء المسابقة أدخل نقاطك ومركزك لتحديث النجاح بوك تلقائياً:</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="النقاط"
+                        value={resultScoreMap[actKey] ?? ''}
+                        onChange={(e) => setResultScoreMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
+                        className="w-24 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs text-white text-center font-bold focus:outline-none"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        placeholder="المركز"
+                        value={resultRankMap[actKey] ?? ''}
+                        onChange={(e) => setResultRankMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
+                        className="w-20 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs text-white text-center font-bold focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={Boolean(savingResultMap[actKey])}
+                        onClick={() => handleReportActivityResult(activeExternalActivity)}
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        {savingResultMap[actKey] ? 'جاري الحفظ...' : 'حفظ نتيجتي'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )
         )}
 
-        {/* Embedded Game Modal for Kiosk */}
-        {isEmbeddedGameOpen && activeExternalActivity && (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
-            <div className="bg-slate-900 border-2 border-purple-500/60 rounded-3xl w-full max-w-4xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-              <div className="p-4 bg-purple-950/90 border-b border-purple-800 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <span className="text-2xl">🎮</span>
-                  <div>
-                    <h3 className="text-white font-black text-sm sm:text-base">
-                      {activeExternalActivity.title || 'مسابقة كاهوت التفاعلية'}
-                    </h3>
-                    <p className="text-xs text-purple-300">
-                      كود اللعبة (PIN): <strong className="text-amber-300 font-mono font-black">{activeExternalActivity.gamePin}</strong> | اسمك: <strong className="text-emerald-300">{studentName}</strong>
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white rounded-xl text-xs font-bold flex items-center gap-1"
-                  >
-                    <span>فتح بنافذة كاملة</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <button
-                    onClick={() => setIsEmbeddedGameOpen(false)}
-                    className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/10"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
+        {/* Open 3-Day Assignments (available in Lab and from Home) */}
+        {(() => {
+          const extraAssignments = labAssignments.filter(
+            (a) => !activeExternalActivity || (a.id !== activeExternalActivity.id && a.gamePin !== activeExternalActivity.gamePin)
+          );
+          if (extraAssignments.length === 0) return null;
+          return (
+            <section aria-label="التكليفات المفتوحة" className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-amber-500" />
+                  <span>التكليفات المفتوحة (3 أيام)</span>
+                </h2>
+                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  متاحة من المعمل والمنزل
+                </span>
               </div>
-              <div className="flex-1 bg-slate-950 relative">
-                <iframe
-                  src={activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it'}
-                  className="w-full h-full border-0"
-                  title="Live Kahoot Game"
-                  allow="fullscreen; clipboard-read; clipboard-write"
-                />
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {extraAssignments.map((assignment: any) => {
+                  const actKey = String(assignment.id || assignment.gamePin);
+                  const joinHref = (assignment.platform || '').toLowerCase().includes('kahoot')
+                    ? assignment.gamePin
+                      ? `https://kahoot.it/?pin=${assignment.gamePin}`
+                      : 'https://kahoot.it'
+                    : assignment.url || 'https://www.classpoint.app';
+                  const myEntry = Array.isArray(assignment.participants) && activeStudentCode
+                    ? assignment.participants.find((p: any) => String(p.studentCode).toUpperCase() === String(activeStudentCode).toUpperCase())
+                    : null;
+                  const hoursLeft = assignment.expiresAt
+                    ? Math.max(1, Math.ceil((Number(assignment.expiresAt) - Date.now()) / (60 * 60 * 1000)))
+                    : null;
+                  return (
+                    <div
+                      key={actKey}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-slate-900 dark:text-white truncate">
+                            {assignment.title || `تكليف ${assignment.platform}`}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {assignment.platform}
+                            {assignment.gamePin ? ` — كود: ${assignment.gamePin}` : ''}
+                            {hoursLeft ? ` — متبقي ${hoursLeft} ساعة` : ''}
+                          </p>
+                        </div>
+                        <a
+                          href={joinHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName})`);
+                            handleJoinExternalActivity(assignment);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1"
+                        >
+                          <span>انضمام</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                      {activeStudentCode && (
+                        <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="النقاط"
+                            value={resultScoreMap[actKey] ?? ''}
+                            onChange={(e) => setResultScoreMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
+                            className="w-20 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white text-center"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            placeholder="المركز"
+                            value={resultRankMap[actKey] ?? ''}
+                            onChange={(e) => setResultRankMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
+                            className="w-16 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white text-center"
+                          />
+                          <button
+                            type="button"
+                            disabled={Boolean(savingResultMap[actKey])}
+                            onClick={() => handleReportActivityResult(assignment)}
+                            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            {savingResultMap[actKey] ? '...' : 'حفظ النتيجة'}
+                          </button>
+                          {(myEntry?.score !== undefined || myEntry?.rank !== undefined) && (
+                            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                              محفوظ: {myEntry?.rank ? `#${myEntry.rank} ` : ''}{myEntry?.score !== undefined ? `${myEntry.score} ن` : ''}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-          </div>
-        )}
+            </section>
+          );
+        })()}
 
-        {kioskTab === 'lab' && (
-          <>
-            {/* ACTIVE LIVE QUESTION / QUICK TOOL (أداة المنكش السريع) */}
-            {activeQuestion ? (
-          <div className="bg-white dark:bg-gradient-to-b dark:from-purple-900/40 dark:to-slate-900 border-2 border-indigo-200 dark:border-purple-500/50 rounded-3xl p-6 shadow-md dark:shadow-2xl space-y-6 relative overflow-hidden animate-fadeIn">
-            <div className="flex items-center justify-between flex-wrap gap-2">
+        {/* Active Live Quick Question (تحدي الحصة المباشر) */}
+        {activeQuestion && (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-rose-500"></span>
-                <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-purple-200 flex items-center gap-2">
-                  <Zap className="w-6 h-6 text-amber-500 fill-amber-500" />
-                  تحدي المعمل اللحظي (التصويت والسؤال المباشر)!
+                <Zap className="w-5 h-5 text-amber-500 fill-amber-500" />
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  تحدي الحصة المباشر
                 </h2>
               </div>
-              <span className="text-xs bg-purple-100 dark:bg-purple-500/30 text-purple-800 dark:text-purple-200 px-3 py-1 rounded-full font-bold border border-purple-200 dark:border-purple-500/40">
-                {activeQuestion.closed ? '🔒 التصويت مغلق' : 'سؤال مباشر من المعلم ⚡'}
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {activeQuestion.closed ? 'التصويت مغلق' : 'اختر إجابتك الآن'}
               </span>
             </div>
 
-            {/* Question Text & Optional Cropped Image from PDF/PowerPoint */}
-            <div className="bg-slate-50 dark:bg-slate-950/80 border border-indigo-100 dark:border-purple-500/30 rounded-2xl p-4 sm:p-6 text-center space-y-3">
+            <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-5 text-center space-y-3">
               {activeQuestion.questionImage && (
                 <img
                   src={activeQuestion.questionImage}
                   alt="صورة السؤال"
-                  className="max-h-56 mx-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white object-contain"
+                  className="max-h-60 mx-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white object-contain"
                 />
               )}
               {activeQuestion.questionText ? (
-                <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-relaxed">
+                <p className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-relaxed">
                   {activeQuestion.questionText}
                 </p>
               ) : !activeQuestion.questionImage ? (
-                <div className="space-y-1">
-                  <p className="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-300">
-                    🎧 استمع لسؤال المعلم شفوياً في القاعة أو انظر لشاشة العرض
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    اختر إجابتك فوراً من الأزرار الملونة بالأسفل!
-                  </p>
-                </div>
+                <p className="text-base font-bold text-slate-800 dark:text-slate-200">
+                  تابع سؤال المدرب واختر الإجابة الصحيحة من الأسفل
+                </p>
               ) : null}
             </div>
 
-            {/* Large Interactive Buttons (Supports Single OR Multiple Correct Options) */}
-            <div className={`grid gap-4 ${activeQuestion.type === 'true_false' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`}>
+            <div className={`grid gap-3 ${activeQuestion.type === 'true_false' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`}>
               {(activeQuestion.options || []).map((opt) => {
                 const isSelected = submittedAnswer === opt.key;
                 const isRevealed = !!activeQuestion.revealed;
@@ -1056,109 +1690,95 @@ export const StudentKioskView: React.FC = () => {
                     : activeQuestion.correctAnswer
                     ? [activeQuestion.correctAnswer]
                     : []
-                  ).map(k => String(k).toLowerCase())
+                  ).map((k) => String(k).toLowerCase())
                 );
                 const isCorrectOption = isRevealed && correctSet.has(String(opt.key).toLowerCase());
 
                 let extraClasses = opt.color;
                 if (isRevealed) {
-                  if (isCorrectOption) {
-                    extraClasses = 'bg-emerald-600 ring-4 ring-emerald-300 text-white';
-                  } else if (isSelected) {
-                    extraClasses = 'bg-rose-700 opacity-60 text-white';
-                  } else {
-                    extraClasses = 'bg-slate-200 dark:bg-slate-800 opacity-40 text-slate-700 dark:text-slate-300';
-                  }
+                  if (isCorrectOption) extraClasses = 'bg-emerald-600 ring-2 ring-emerald-300 text-white';
+                  else if (isSelected) extraClasses = 'bg-rose-700 opacity-75 text-white';
+                  else extraClasses = 'bg-slate-200 dark:bg-slate-800 opacity-45 text-slate-700 dark:text-slate-300';
                 } else if (isSelected) {
-                  extraClasses = 'ring-4 ring-blue-400 dark:ring-white/40 shadow-2xl ' + opt.color + ' text-white';
+                  extraClasses = `ring-2 ring-slate-900 dark:ring-white ${opt.color} text-white`;
                 }
 
                 return (
                   <button
                     key={opt.key}
+                    type="button"
                     disabled={isSubmittingAnswer || activeQuestion.closed}
                     onClick={() => handleAnswerSubmit(opt.key)}
-                    className={`p-6 sm:p-8 rounded-3xl font-black text-xl sm:text-2xl transition-all shadow-xl flex items-center justify-center gap-3 cursor-pointer border-2 ${
-                      isSelected ? 'border-indigo-600 dark:border-white scale-[1.02]' : 'border-transparent'
-                    } ${extraClasses} text-white`}
+                    className={`p-5 sm:p-6 rounded-xl font-bold text-lg sm:text-xl transition-transform active:scale-[0.99] flex items-center justify-center gap-2.5 cursor-pointer ${extraClasses} text-white`}
                   >
-                    {isSelected && <Check className="w-7 h-7" />}
+                    {isSelected && <Check className="w-5 h-5" />}
                     <span>{opt.label}</span>
-                    {isRevealed && isCorrectOption && <span className="text-sm bg-black/40 px-2.5 py-1 rounded-full">✅ الإجابة الصحيحة</span>}
+                    {isRevealed && isCorrectOption && <span className="text-xs opacity-90">(صحيحة)</span>}
                   </button>
                 );
               })}
             </div>
 
-            {/* Status indicator */}
             {submittedAnswer && (
-              <div className="p-4 bg-emerald-50 dark:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/40 rounded-2xl text-center space-y-1">
-                <p className="text-emerald-800 dark:text-emerald-300 font-black text-sm flex items-center justify-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" /> تم استلام اختيارك بنجاح!
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {activeQuestion.revealed
-                    ? 'تم إعلان النتيجة وتوزيع النجوم على أصحاب الإجابات الصحيحة 🌟'
-                    : 'في انتظار قيام المعلم بكشف الإجابة الصحيحة على شاشة العرض (البروجكتور)'}
-                </p>
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-xl text-center text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                {activeQuestion.revealed
+                  ? 'تم كشف الإجابة الصحيحة وتحديث النقاط.'
+                  : 'تم تسجيل إجابتك — في انتظار إعلان المدرب.'}
               </div>
             )}
-          </div>
-        ) : (
-          /* Waiting Standby State */
-          <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80 rounded-3xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right shadow-sm">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20 flex items-center justify-center text-xl shrink-0">
-                <Clock className="w-6 h-6 animate-spin" style={{ animationDuration: '6s' }} />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-slate-900 dark:text-slate-200">في انتظار بدء تحدي الحصة</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  شاشتك جاهزة لاستقبال أسئلة ومسابقات المعلم اللحظية فور إطلاقها 🚀
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-400 px-3 py-1.5 rounded-xl font-bold border border-slate-200 dark:border-slate-700">
-                الجهاز نشط بالمعمل
-              </span>
-            </div>
-          </div>
+          </section>
         )}
 
-        {/* Quick Launchers: Kahoot & ClassPoint */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          
-          {/* Kahoot Quick Card */}
-          <div className="bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-500/30 rounded-3xl p-5 space-y-4 hover:border-purple-300 dark:hover:border-purple-500/60 transition-all shadow-sm dark:shadow-lg">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-purple-600 flex items-center justify-center font-black text-lg text-white">
-                  K!
-                </div>
-                <div>
-                  <h3 className="font-black text-slate-900 dark:text-white text-base">تحدي كاهوت (Kahoot)</h3>
-                  <p className="text-[11px] text-purple-700 dark:text-purple-300">مسابقات الألعاب التفاعلية المباشرة</p>
-                </div>
+        {/* LAB TOOLS ROW: تحدي الحصة | كاهوت | كلاس بوينت */}
+        <section aria-label="أدوات المعمل" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* 1. تحدي الحصة */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">تحدي الحصة</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {activeQuestion
+                    ? 'يوجد سؤال مباشر متاح الآن بالأعلى'
+                    : 'في انتظار إطلاق تحدي أو سؤال من المدرب'}
+                </p>
               </div>
-              <span className="text-xs bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300 px-2.5 py-0.5 rounded-full font-bold">
-                مباشر
-              </span>
+              <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Zap className="w-5 h-5" />
+              </div>
             </div>
+            <div className="flex items-center justify-between text-xs pt-3 border-t border-slate-100 dark:border-slate-800">
+              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{attendanceLabel}</span>
+              <span className="text-slate-500 dark:text-slate-400">{wsConnected ? 'متصل لحظياً' : 'متصل تلقائياً'}</span>
+            </div>
+          </div>
 
+          {/* 2. كاهوت */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">كاهوت</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  أدخل الكود وسيُنسخ اسمك تلقائياً للصقه عند الدخول
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-purple-600 text-white font-black text-sm flex items-center justify-center shrink-0">
+                K!
+              </div>
+            </div>
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder="أدخل كود اللعبة PIN"
+                placeholder="كود كاهوت (PIN)"
                 value={kahootPin}
                 onChange={(e) => setKahootPin(e.target.value)}
-                className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-center font-black text-base text-slate-900 dark:text-white focus:outline-none focus:border-purple-500"
+                className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-center font-bold text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-purple-500"
               />
               <a
-                href={kahootPin.trim() ? `https://kahoot.it/?pin=${kahootPin.trim()}` : "https://kahoot.it"}
+                href={kahootPin.trim() ? `https://kahoot.it/?pin=${encodeURIComponent(kahootPin.trim())}` : 'https://kahoot.it'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-5 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-black text-xs rounded-2xl flex items-center gap-1.5 transition-all shadow-lg shadow-purple-600/30 cursor-pointer whitespace-nowrap"
+                onClick={() => copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName}) — الصقه في كاهوت`)}
+                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >
                 <span>دخول</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -1166,47 +1786,185 @@ export const StudentKioskView: React.FC = () => {
             </div>
           </div>
 
-          {/* ClassPoint Quick Card */}
-          <div className="bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-500/30 rounded-3xl p-5 space-y-4 hover:border-blue-300 dark:hover:border-blue-500/60 transition-all shadow-sm dark:shadow-lg">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-black text-lg text-white">
-                  CP
-                </div>
-                <div>
-                  <h3 className="font-black text-slate-900 dark:text-white text-base">التفاعل المباشر</h3>
-                  <p className="text-[11px] text-blue-700 dark:text-blue-300">السبورة التفاعلية واستطلاعات الرأي</p>
-                </div>
+          {/* 3. كلاس بوينت */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">كلاس بوينت</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  أدخل كود الفصل وسيُنسخ اسمك تلقائياً للصقه عند الدخول
+                </p>
               </div>
-              <span className="text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300 px-2.5 py-0.5 rounded-full font-bold">
-                تفاعلي
-              </span>
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0">
+                CP
+              </div>
             </div>
-
-            <a
-              href="https://www.classpoint.app"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-2xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/30 cursor-pointer"
-            >
-              <span>انضمام للتفاعل</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="كود كلاس بوينت"
+                value={classPointCode}
+                onChange={(e) => setClassPointCode(e.target.value)}
+                className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-center font-bold text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+              />
+              <a
+                href="https://www.classpoint.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  const trimmed = classPointCode.trim();
+                  copyNameWithNotice(
+                    studentDisplayName,
+                    trimmed
+                      ? `تم نسخ اسمك (${studentDisplayName}) — كود الفصل: ${trimmed}`
+                      : `تم نسخ اسمك (${studentDisplayName}) — الصقه في كلاس بوينت`
+                  );
+                }}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <span>دخول</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
+        </section>
 
-        </div>
-          </>
+        {/* Pushed Files (PDF / PowerPoint / Images) & Links */}
+        {(pushedFile || pushedUrl?.url || sharedFilesHistory.length > 0 || sharedLinksHistory.length > 0) && (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">الملفات والروابط المرسلة من المدرب</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {sharedFilesHistory.map((f, idx) => (
+                <div key={f.id || idx} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{f.fileName}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {isPowerPointFile(f) ? 'ملف PowerPoint' : isImageFile(f) ? 'صورة' : 'ملف PDF'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openFileItem(f)}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {isPowerPointFile(f) ? <Download className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                    <span>{isPowerPointFile(f) ? 'تحميل' : 'فتح'}</span>
+                  </button>
+                </div>
+              ))}
+              {sharedLinksHistory.map((lnk, idx) => (
+                <div key={`${lnk.url}-${idx}`} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Link2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{lnk.title || 'رابط تعليمي'}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">{lnk.url}</p>
+                    </div>
+                  </div>
+                  <a
+                    href={lnk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                  >
+                    فتح
+                  </a>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
-      </div>
-
-      {/* Joyful Celebration Balloon / Star Effect */}
-      {showCelebration && (
-        <div className="fixed inset-0 pointer-events-none z-50 flex items-center justify-center">
-          <div className="bg-amber-500 text-slate-950 px-6 py-3 rounded-2xl font-black text-lg shadow-2xl flex items-center gap-2 animate-bounce">
-            <Star className="w-6 h-6 fill-current" />
-            <span>تم تسجيل إجابتك بنجاح! أحسنت ⭐</span>
+        {/* النجاح بوك — Directly BELOW the lab tools on the SAME page */}
+        <section aria-label="النجاح بوك" className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">النجاح بوك</h2>
           </div>
+          {wallToast && (
+            <div className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
+              {wallToast}
+            </div>
+          )}
+          <PublicExcellenceWall
+            mode="student"
+            fullWidth
+            refreshSignal={wallRefreshSignal}
+            currentUser={{
+              role: 'student',
+              name: studentDisplayName,
+              code: activeStudentCode,
+              photo: studentPhoto,
+              points: currentPoints,
+              groupName: traineeGroup?.name || currentTrainee?.groupName
+            }}
+            onProfileUpdated={(patch) => {
+              if (patch?.photoUrl !== undefined) {
+                setCurrentTrainee((prev: any) => prev ? { ...prev, photoUrl: patch.photoUrl, photo: patch.photoUrl } : prev);
+              }
+            }}
+            onShowToast={(msg) => {
+              setWallToast(msg);
+              setTimeout(() => setWallToast(''), 3000);
+            }}
+          />
+        </section>
+      </main>
+
+      {/* Embedded Game Modal */}
+      {isEmbeddedGameOpen && activeExternalActivity && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-white font-bold text-sm truncate">
+                  {activeExternalActivity.title || 'مسابقة تفاعلية'}
+                </h3>
+                {activeExternalActivity.gamePin && (
+                  <p className="text-xs text-slate-400 tabular-nums">
+                    كود الانضمام: <strong className="text-amber-400">{activeExternalActivity.gamePin}</strong>
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
+                >
+                  <span>نافذة كاملة</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setIsEmbeddedGameOpen(false)}
+                  className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-950">
+              <iframe
+                src={activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it'}
+                className="w-full h-full border-0"
+                title="Live Challenge"
+                allow="fullscreen; clipboard-read; clipboard-write"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Answer Celebration Toast */}
+      {showCelebration && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 pointer-events-none z-50 bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 px-5 py-2.5 rounded-xl font-bold text-sm shadow-lg flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>تم تسجيل إجابتك بنجاح</span>
         </div>
       )}
 
@@ -1225,39 +1983,44 @@ export const StudentKioskView: React.FC = () => {
       )}
 
       {/* Inline Viewer for Pushed PDF / Image File */}
-      {isPushedPdfOpen && pushedFile && (
-        <div className="fixed inset-0 z-[140] bg-slate-950/90 flex flex-col p-3">
-          <div className="flex items-center justify-between text-white pb-2">
+      {viewerFile && (
+        <div className="fixed inset-0 z-[140] bg-slate-950/90 flex flex-col p-3 sm:p-4">
+          <div className="flex items-center justify-between text-white pb-3 gap-3">
             <div className="flex items-center gap-2 min-w-0">
-              <FileText className="w-5 h-5 text-indigo-400 shrink-0" />
-              <span className="text-sm font-black truncate">{pushedFile.fileName}</span>
+              <FileText className="w-5 h-5 text-sky-400 shrink-0" />
+              <span className="text-sm font-bold truncate">{viewerFile.fileName}</span>
             </div>
-            <div className="flex items-center gap-2">
-              {(pushedFile.fileBase64 || pushedFile.fileUrl) && (
+            <div className="flex items-center gap-2 shrink-0">
+              {(viewerFile.fileBase64 || viewerFile.fileUrl) && (
                 <a
-                  href={pushedFile.fileBase64 || pushedFile.fileUrl}
-                  download={pushedFile.fileName}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-black"
+                  href={viewerFile.fileBase64 || viewerFile.fileUrl}
+                  download={viewerFile.fileName}
+                  className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold flex items-center gap-1"
                 >
-                  تحميل
+                  <Download className="w-3.5 h-3.5" />
+                  <span>تحميل</span>
                 </a>
               )}
               <button
                 type="button"
-                onClick={() => setIsPushedPdfOpen(false)}
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer"
+                onClick={() => setViewerFile(null)}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
-          <div className="flex-1 bg-white rounded-2xl overflow-hidden flex items-center justify-center">
-            {pushedFile.fileType?.startsWith('image/') || (pushedFile.fileBase64?.startsWith('data:image/')) ? (
-              <img src={pushedFile.fileBase64 || pushedFile.fileUrl} alt={pushedFile.fileName} className="max-h-full max-w-full object-contain" />
+          <div className="flex-1 bg-white rounded-xl overflow-hidden flex items-center justify-center">
+            {isImageFile(viewerFile) ? (
+              <img
+                src={viewerFile.fileBase64 || viewerFile.fileUrl}
+                alt={viewerFile.fileName}
+                className="max-h-full max-w-full object-contain"
+              />
             ) : (
               <iframe
-                src={pushedFile.fileBase64 || pushedFile.fileUrl}
-                title={pushedFile.fileName}
+                src={viewerFile.fileBase64 || viewerFile.fileUrl}
+                title={viewerFile.fileName}
                 className="w-full h-full border-0"
               />
             )}
@@ -1270,7 +2033,7 @@ export const StudentKioskView: React.FC = () => {
         <StudentLabCeremonyModal
           ceremony={activeCeremony}
           currentStudentCode={activeStudentCode}
-          currentStudentName={currentTrainee?.fullName || currentTrainee?.name}
+          currentStudentName={studentDisplayName}
           onClose={() => {
             setDismissedCeremonyTimestamp(activeCeremony.timestamp || Date.now());
             setActiveCeremony(null);
@@ -1278,9 +2041,9 @@ export const StudentKioskView: React.FC = () => {
         />
       )}
 
-      {/* Footer */}
-      <footer className="max-w-5xl mx-auto w-full text-center text-xs text-slate-500 py-3">
-        سنتر النجاح التعليمي &bull; منصة المعمل التفاعلية الذكية
+      <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <span>النجاح للتدريب والاستشارات</span>
+        <span>{wsConnected ? 'متصل لحظياً بالمعمل' : 'مزامنة تلقائية'}</span>
       </footer>
     </div>
   );

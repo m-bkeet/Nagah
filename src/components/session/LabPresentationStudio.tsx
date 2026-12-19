@@ -28,7 +28,11 @@ import {
   Loader2,
   Zap,
   Eye,
-  Upload
+  Upload,
+  MousePointer2,
+  Undo2,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import {
   saveLocalCourseFile,
@@ -97,10 +101,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
   // Live Screen / PowerPoint Share state
   const [isSharingScreen, setIsSharingScreen] = useState(false);
+  const [isScreenFullscreen, setIsScreenFullscreen] = useState(false);
   const [shareSourceType, setShareSourceType] = useState<'screen' | 'powerpoint'>('powerpoint');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const screenDrawCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isScreenDrawingRef = useRef(false);
   const relayTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // PDF Local Course Library & Slideshow Viewer
@@ -111,20 +118,27 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [totalPages, setTotalPages] = useState(0);
   const [isPdfLoading, setIsPdfLoading] = useState(false);
   const [isSlideshowFullscreen, setIsSlideshowFullscreen] = useState(false);
+  const [pdfZoom, setPdfZoom] = useState<number>(1);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [isNativePdfView, setIsNativePdfView] = useState<boolean>(false);
   const pdfContainerRef = useRef<HTMLDivElement | null>(null);
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const pushPdfInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Annotation Drawing Layer (Pen / Highlighter / Eraser)
+  // Annotation Drawing Layer (Pointer / Pen / Highlighter / Eraser + Undo Stack)
   const [drawTool, setDrawTool] = useState<'none' | 'pen' | 'highlighter' | 'eraser'>('none');
   const [penColor, setPenColor] = useState('#ef4444');
   const drawCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawHistoryRef = useRef<ImageData[]>([]);
+  const [canUndoDraw, setCanUndoDraw] = useState(false);
   const isDrawingRef = useRef(false);
 
   // AI Snip-to-MCQ Crop Mode
   const [isSnipMode, setIsSnipMode] = useState(false);
   const [snipSnapshot, setSnipSnapshot] = useState<string | null>(null);
+  const [snipRawCrop, setSnipRawCrop] = useState<string | null>(null);
+  const [attachSnipImage, setAttachSnipImage] = useState(false);
   const [snipStart, setSnipStart] = useState<{ x: number; y: number } | null>(null);
   const [snipRect, setSnipRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [isAnalyzingSnip, setIsAnalyzingSnip] = useState(false);
@@ -216,7 +230,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     };
   }, [branchId]);
 
-  // Clean up screen stream on unmount
+  // Clean up screen stream & PDF blob URL on unmount
   useEffect(() => {
     return () => {
       if (relayTimerRef.current) clearInterval(relayTimerRef.current);
@@ -225,6 +239,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       }
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
+    };
+  }, [pdfBlobUrl]);
 
   const normalizeServerQuestion = (q: any): LabQuestionState => ({
     id: q.id,
@@ -243,33 +263,48 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     answers: q.answers || {}
   });
 
-  // Sync rendered PDF page + optional broadcast frame over WebSocket
+  // Sync rendered PDF page at crisp HiDPI resolution + proper white background + optional broadcast frame
   const renderPdfPage = useCallback(
     async (doc: any, pNum: number, broadcastToLab = false) => {
-      if (!doc || !pdfCanvasRef.current) return;
+      if (!doc || !pdfCanvasRef.current || isNativePdfView) return;
       try {
         const page = await doc.getPage(pNum);
         const baseViewport = page.getViewport({ scale: 1 });
-        const containerW = pdfContainerRef.current?.clientWidth || 860;
-        const targetW = Math.min(Math.max(containerW - 24, 320), isSlideshowFullscreen ? 1400 : 980);
-        const scale = targetW / baseViewport.width;
-        const viewport = page.getViewport({ scale });
+        const containerW = pdfContainerRef.current?.clientWidth || 960;
+        const fitW = Math.min(Math.max(containerW - 40, 320), isSlideshowFullscreen ? 1440 : 1120);
+        const cssScale = (fitW / baseViewport.width) * pdfZoom;
+        const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+        const viewport = page.getViewport({ scale: cssScale });
 
         const canvas = pdfCanvasRef.current;
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
+        canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
+        canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.direction = 'ltr';
 
-        // Match annotation canvas size
+        await page.render({
+          canvasContext: ctx,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
+        }).promise;
+
+        // Match annotation canvas resolution & reset history for fresh page
         if (drawCanvasRef.current) {
           drawCanvasRef.current.width = canvas.width;
           drawCanvasRef.current.height = canvas.height;
+          drawHistoryRef.current = [];
+          setCanUndoDraw(false);
         }
 
         if (broadcastToLab && wsRef.current?.isConnected()) {
-          const frame = composeAnnotatedCanvasDataUrl(canvas, drawCanvasRef.current, 0.72);
+          const frame = composeAnnotatedCanvasDataUrl(canvas, drawCanvasRef.current, 0.78);
           if (frame) {
             wsRef.current.send('trainer:screen_start', {
               sourceType: 'pdf',
@@ -281,16 +316,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             wsRef.current.send('trainer:screen_frame', { frame });
           }
         }
-      } catch {}
+      } catch (err) {
+        console.warn('[PDF Render]', err);
+      }
     },
-    [isSlideshowFullscreen, activeFileMeta?.fileName, courseName, trainerName]
+    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.fileName, courseName, trainerName]
   );
 
   useEffect(() => {
-    if (pdfDoc && studioMode === 'pdf') {
+    if (pdfDoc && studioMode === 'pdf' && !isNativePdfView) {
       renderPdfPage(pdfDoc, pageNumber, isSharingScreen);
     }
-  }, [pdfDoc, pageNumber, studioMode, isSlideshowFullscreen, renderPdfPage, isSharingScreen]);
+  }, [pdfDoc, pageNumber, studioMode, isSlideshowFullscreen, isNativePdfView, pdfZoom, renderPdfPage, isSharingScreen]);
 
   const composeAnnotatedCanvasDataUrl = (
     baseCanvas: HTMLCanvasElement,
@@ -352,6 +389,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
       if (relayTimerRef.current) clearInterval(relayTimerRef.current);
       // Relay crisp compressed frames over LAN WebSocket (~1.5 FPS — light, fast, zero quota!)
+      // Composites trainer's live marker/highlighter strokes onto the video frame for students.
       relayTimerRef.current = setInterval(() => {
         const video = videoRef.current;
         const canvas = captureCanvasRef.current;
@@ -360,10 +398,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         const ratio = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         canvas.width = Math.max(1, Math.floor(video.videoWidth * ratio));
         canvas.height = Math.max(1, Math.floor(video.videoHeight * ratio));
+        const overlay = screenDrawCanvasRef.current;
+        if (overlay && (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) && video.videoWidth > 0) {
+          overlay.width = video.videoWidth;
+          overlay.height = video.videoHeight;
+        }
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const frame = canvas.toDataURL('image/jpeg', 0.62);
+        if (overlay && overlay.width > 0 && overlay.height > 0) {
+          ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
+        }
+        const frame = canvas.toDataURL('image/jpeg', 0.65);
         wsRef.current?.send('trainer:screen_frame', { frame });
       }, 650);
 
@@ -420,7 +466,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     e.target.value = '';
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-      onShowToast('يرجى اختيار ملف PDF فقط للعرض التفاعلي', 'warning');
+      if (/\.(ppt|pptx)$/i.test(file.name)) {
+        setStudioMode('screen');
+        onShowToast('لعرض PowerPoint بالقلم العائم والتقاط الأسئلة تلقائياً: اضغط «بث باوربوينت» الآن أو احفظ الملف كـ PDF', 'info');
+      } else {
+        onShowToast('يرجى اختيار ملف PDF للعرض التفاعلي أو استخدام بث باوربوينت المباشر', 'warning');
+      }
       return;
     }
 
@@ -447,13 +498,28 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const openLocalPdfBlob = async (blob: Blob, meta: LocalCourseFileMeta) => {
     setIsPdfLoading(true);
     try {
+      const nextBlobUrl = URL.createObjectURL(blob);
+      setPdfBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return nextBlobUrl;
+      });
       const buf = await blob.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
+      const loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(buf),
+        cMapUrl: '/pdfjs/cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: '/pdfjs/standard_fonts/',
+        wasmUrl: '/pdfjs/wasm/',
+        useSystemFonts: true,
+        isEvalSupported: false
+      } as any);
       const doc = await loadingTask.promise;
       setPdfDoc(doc);
       setActiveFileMeta(meta);
       setTotalPages(doc.numPages);
       setPageNumber(1);
+      setPdfZoom(1);
+      setIsNativePdfView(false);
       setStudioMode('pdf');
       clearDrawingLayer();
     } catch {
@@ -496,10 +562,16 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
   const startDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (drawTool === 'none' || !drawCanvasRef.current) return;
-    isDrawingRef.current = true;
-    const ctx = drawCanvasRef.current.getContext('2d');
+    const canvas = drawCanvasRef.current;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const pt = getCanvasPoint(e, drawCanvasRef.current);
+    try {
+      drawHistoryRef.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      if (drawHistoryRef.current.length > 20) drawHistoryRef.current.shift();
+      setCanUndoDraw(true);
+    } catch {}
+    isDrawingRef.current = true;
+    const pt = getCanvasPoint(e, canvas);
     ctx.beginPath();
     ctx.moveTo(pt.x, pt.y);
   };
@@ -513,15 +585,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     ctx.lineJoin = 'round';
     if (drawTool === 'eraser') {
       ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 26;
+      ctx.lineWidth = 34;
       ctx.strokeStyle = 'rgba(0,0,0,1)';
     } else if (drawTool === 'highlighter') {
       ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = 18;
+      ctx.lineWidth = 26;
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
     } else {
       ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4.5;
       ctx.strokeStyle = penColor;
     }
     ctx.lineTo(pt.x, pt.y);
@@ -532,7 +604,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
-      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, drawCanvasRef.current, 0.72);
+      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, drawCanvasRef.current, 0.78);
+      if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
+    }
+  };
+
+  const undoDraw = () => {
+    const canvas = drawCanvasRef.current;
+    if (!canvas || drawHistoryRef.current.length === 0) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const prev = drawHistoryRef.current.pop();
+    if (prev) ctx.putImageData(prev, 0, 0);
+    setCanUndoDraw(drawHistoryRef.current.length > 0);
+    if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
+      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, drawCanvasRef.current, 0.78);
       if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
     }
   };
@@ -542,13 +628,75 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const ctx = drawCanvasRef.current.getContext('2d');
       ctx?.clearRect(0, 0, drawCanvasRef.current.width, drawCanvasRef.current.height);
     }
+    drawHistoryRef.current = [];
+    setCanUndoDraw(false);
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
-      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, null, 0.72);
+      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, null, 0.78);
       if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
     }
   };
 
-  // Capture Snapshot for AI Snip-to-MCQ from EITHER live PowerPoint/Screen OR PDF!
+  // Live Annotation Drawing Handlers over Shared PowerPoint / Screen Video
+  const syncScreenOverlaySize = () => {
+    const video = videoRef.current;
+    const overlay = screenDrawCanvasRef.current;
+    if (!overlay) return;
+    const targetW = video?.videoWidth || 1280;
+    const targetH = video?.videoHeight || 720;
+    if (overlay.width !== targetW || overlay.height !== targetH) {
+      overlay.width = targetW;
+      overlay.height = targetH;
+    }
+  };
+
+  const startScreenDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    if (drawTool === 'none' || !screenDrawCanvasRef.current) return;
+    syncScreenOverlaySize();
+    isScreenDrawingRef.current = true;
+    const ctx = screenDrawCanvasRef.current.getContext('2d');
+    if (!ctx) return;
+    const pt = getCanvasPoint(e, screenDrawCanvasRef.current);
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+  };
+
+  const moveScreenDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    if (!isScreenDrawingRef.current || drawTool === 'none' || !screenDrawCanvasRef.current) return;
+    const ctx = screenDrawCanvasRef.current.getContext('2d');
+    if (!ctx) return;
+    const pt = getCanvasPoint(e, screenDrawCanvasRef.current);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (drawTool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = 34;
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+    } else if (drawTool === 'highlighter') {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineWidth = 24;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.38)';
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = penColor;
+    }
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+  };
+
+  const endScreenDraw = () => {
+    if (!isScreenDrawingRef.current) return;
+    isScreenDrawingRef.current = false;
+  };
+
+  const clearScreenDrawingLayer = () => {
+    if (screenDrawCanvasRef.current) {
+      const ctx = screenDrawCanvasRef.current.getContext('2d');
+      ctx?.clearRect(0, 0, screenDrawCanvasRef.current.width, screenDrawCanvasRef.current.height);
+    }
+  };
+
+  // Capture Snapshot for AI Snip-to-MCQ from EITHER live PowerPoint/Screen (+ marker strokes) OR PDF!
   const openSnipFromActiveSource = () => {
     let dataUrl = '';
     if (studioMode === 'pdf' && pdfCanvasRef.current) {
@@ -560,6 +708,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const ctx = c.getContext('2d');
       if (ctx) {
         ctx.drawImage(videoRef.current, 0, 0, c.width, c.height);
+        if (screenDrawCanvasRef.current && screenDrawCanvasRef.current.width > 0) {
+          ctx.drawImage(screenDrawCanvasRef.current, 0, 0, c.width, c.height);
+        }
         dataUrl = c.toDataURL('image/png');
       }
     }
@@ -636,10 +787,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const data = await res.json();
 
       if (data?.success) {
+        const cleanCrop = croppedBase64.length < 380000 ? croppedBase64 : null;
+        setSnipRawCrop(cleanCrop);
+        // Send ONLY the clean converted question & options by default (not the raw cropped screenshot!)
+        setAttachSnipImage(Boolean(data.fallback && cleanCrop));
         setDraftQuestion({
           type: data.type === 'true_false' ? 'true_false' : 'choices',
-          questionText: data.questionText || '',
-          questionImage: croppedBase64.length < 380000 ? croppedBase64 : undefined,
+          questionText: data.fallback ? '' : (data.questionText || ''),
+          questionImage: data.fallback && cleanCrop ? cleanCrop : undefined,
           options: Array.isArray(data.options) && data.options.length >= 2
             ? data.options
             : [
@@ -656,12 +811,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         });
         setIsSnipMode(false);
         setShowQuestionDrawer(true);
-        onShowToast(
-          data.fallback
-            ? 'تم التقاط الصورة! يمكنك تعديل النص والإطلاق فوراً'
-            : 'تم تحويل السؤال بالذكاء الاصطناعي بنجاح ✨',
-          'success'
-        );
+        if (data.fallback) {
+          onShowToast('تعذر قراءة النص تلقائياً الآن — عدّل السؤال والاختيارات ثم اضغط إرسال للمعمل', 'warning');
+        } else {
+          onShowToast('تم تحويل المحتوى إلى سؤال تفاعلي بنجاح ✨ — راجعه ثم اضغط إرسال للمعمل', 'success');
+        }
       } else {
         throw new Error(data?.error || 'فشل تحليل الصورة');
       }
@@ -930,7 +1084,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 <span>بث نافذة الباوربوينت أو الشاشة (بدون رفع)</span>
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                شغّل PowerPoint (أو F5) واختر نافذته ليظهر فوراً عند الطلاب بدون استهلاك مساحة أو كوتا.
+                اختر نافذة PowerPoint (ليس الشاشة كاملة لتفادي تكرار الماوس) — ولشرح داخل المنصة بدون تكرار ماوس احفظ الملف كـ PDF وافتح تبويب «PDF وشرائح».
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -976,14 +1130,40 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             </div>
           </div>
 
-          <div className="relative bg-slate-950 aspect-video max-h-[52vh] w-full flex items-center justify-center overflow-hidden">
-            <video
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
-              className={`w-full h-full object-contain ${isSharingScreen ? 'block' : 'hidden'}`}
-            />
+          <div
+            className={`${
+              isScreenFullscreen
+                ? 'fixed inset-0 z-[120] bg-slate-950 flex flex-col'
+                : 'relative bg-slate-950 aspect-video max-h-[58vh] w-full'
+            } flex items-center justify-center overflow-hidden`}
+          >
+            <div className="relative w-full h-full flex items-center justify-center">
+              <video
+                ref={videoRef}
+                autoPlay
+                muted
+                playsInline
+                onLoadedMetadata={syncScreenOverlaySize}
+                className={`w-full h-full object-contain ${isSharingScreen ? 'block' : 'hidden'}`}
+              />
+              {/* Live Transparent Marker / Annotation Canvas directly over PowerPoint / Screen Share */}
+              {isSharingScreen && (
+                <canvas
+                  ref={screenDrawCanvasRef}
+                  onMouseDown={startScreenDraw}
+                  onMouseMove={moveScreenDraw}
+                  onMouseUp={endScreenDraw}
+                  onMouseLeave={endScreenDraw}
+                  onTouchStart={startScreenDraw}
+                  onTouchMove={moveScreenDraw}
+                  onTouchEnd={endScreenDraw}
+                  className={`absolute inset-0 w-full h-full object-contain touch-none ${
+                    drawTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair'
+                  }`}
+                />
+              )}
+            </div>
+
             {!isSharingScreen && (
               <div className="text-center px-6 py-10 space-y-2">
                 <div className="w-12 h-12 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
@@ -991,15 +1171,104 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </div>
                 <p className="text-sm font-black text-slate-200">جاهز للبث المباشر لشاشات المعمل</p>
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  اختر نافذة PowerPoint في وضع عرض الشرائح أو شاشة الكمبيوتر كاملة، والتقط أي سؤال بضغطة واحدة ليحوّله الذكاء الاصطناعي فوراً لاختيارات تفاعلية.
+                  اختر نافذة PowerPoint في وضع عرض الشرائح أو الشاشة كاملة — سيظهر شريط الماركر العائم والتقاط السؤال تلقائياً فوق العرض.
                 </p>
               </div>
             )}
+
             {isSharingScreen && (
-              <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center gap-1.5 shadow-lg">
-                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                <span>{shareSourceType === 'powerpoint' ? 'بث باوربوينت مباشر' : 'بث الشاشة مباشر'}</span>
-              </div>
+              <>
+                <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center gap-1.5 shadow-lg pointer-events-none">
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                  <span>{shareSourceType === 'powerpoint' ? 'بث باوربوينت مباشر' : 'بث الشاشة مباشر'}</span>
+                </div>
+
+                {/* Floating Marker & Snip-to-Question Toolbar over shared PowerPoint/Screen */}
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 backdrop-blur-md border border-white/15 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 flex-wrap justify-center max-w-[96%]">
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'pen' ? 'none' : 'pen'))}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                      drawTool === 'pen' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                    title="قلم ماركر فوق الباوربوينت"
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">قلم</span>
+                  </button>
+                  {drawTool === 'pen' && (
+                    <div className="flex items-center gap-1 px-1">
+                      {['#ef4444', '#2563eb', '#10b981', '#facc15'].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setPenColor(c)}
+                          className={`w-4 h-4 rounded-full border cursor-pointer ${
+                            penColor === c ? 'border-white scale-110' : 'border-slate-500'
+                          }`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'highlighter' ? 'none' : 'highlighter'))}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                      drawTool === 'highlighter' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                    title="تظليل هايلايتر"
+                  >
+                    <Highlighter className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">تظليل</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'eraser' ? 'none' : 'eraser'))}
+                    className={`p-1.5 rounded-xl cursor-pointer ${
+                      drawTool === 'eraser' ? 'bg-slate-200 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                    title="ممحاة"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearScreenDrawingLayer}
+                    className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
+                  >
+                    مسح
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openSnipFromActiveSource}
+                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-black text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    <span>التقاط سؤال</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsScreenFullscreen((v) => !v)}
+                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+                    title={isScreenFullscreen ? 'تصغير' : 'ملء الشاشة'}
+                  >
+                    {isScreenFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsScreenFullscreen(false);
+                      clearScreenDrawingLayer();
+                      stopScreenShare();
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-black text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    <MonitorOff className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">إيقاف</span>
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -1095,124 +1364,221 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs'
             }`}
           >
-            {/* ClassPoint-Style Bottom/Top Floating Toolbar */}
-            <div className="bg-slate-900 text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 rounded-t-xl">
-              <div className="flex items-center gap-1.5">
+            {/* Clean 3-Group Presentation Studio Toolbar */}
+            <div className="bg-slate-900 text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10">
+              {/* Group 1: Navigation & Zoom */}
+              <div className="flex items-center gap-1.5 bg-slate-800/80 rounded-xl p-1">
                 <button
                   type="button"
-                  disabled={!pdfDoc || pageNumber <= 1}
+                  disabled={!pdfDoc || isNativePdfView || pageNumber <= 1}
                   onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                  title="الشريحة السابقة"
+                  className="p-1.5 rounded-lg hover:bg-slate-700 disabled:opacity-35 cursor-pointer transition-colors"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-mono font-bold px-2">
-                  {pdfDoc ? `${pageNumber} / ${totalPages}` : '—'}
-                </span>
+                <div className="flex items-center gap-1 px-1 text-xs font-mono font-bold tabular-nums" dir="ltr">
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, totalPages)}
+                    disabled={!pdfDoc || isNativePdfView}
+                    value={pdfDoc ? pageNumber : ''}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (val >= 1 && val <= totalPages) setPageNumber(val);
+                    }}
+                    className="w-9 bg-slate-950/70 border border-white/15 rounded-md px-1 py-0.5 text-center text-xs focus:outline-none focus:border-amber-400"
+                  />
+                  <span className="text-slate-400">/ {totalPages || '—'}</span>
+                </div>
                 <button
                   type="button"
-                  disabled={!pdfDoc || pageNumber >= totalPages}
+                  disabled={!pdfDoc || isNativePdfView || pageNumber >= totalPages}
                   onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                  title="الشريحة التالية"
+                  className="p-1.5 rounded-lg hover:bg-slate-700 disabled:opacity-35 cursor-pointer transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-              </div>
-
-              <div className="flex items-center gap-1 flex-wrap">
+                <span className="w-px h-4 bg-white/15 mx-0.5" aria-hidden="true" />
                 <button
                   type="button"
-                  onClick={() => setDrawTool((t) => (t === 'pen' ? 'none' : 'pen'))}
-                  className={`px-2 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                    drawTool === 'pen' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  }`}
+                  disabled={!pdfDoc || isNativePdfView || pdfZoom <= 0.75}
+                  onClick={() => setPdfZoom((z) => Math.max(0.75, Math.round((z - 0.15) * 100) / 100))}
+                  title="تصغير"
+                  className="p-1.5 rounded-lg hover:bg-slate-700 disabled:opacity-35 cursor-pointer transition-colors"
                 >
-                  <PenTool className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">قلم</span>
+                  <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                {drawTool === 'pen' && (
-                  <div className="flex items-center gap-1 px-1">
-                    {['#ef4444', '#2563eb', '#10b981', '#111827'].map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setPenColor(c)}
-                        className={`w-4 h-4 rounded-full border cursor-pointer ${
-                          penColor === c ? 'border-white scale-110' : 'border-slate-500'
-                        }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
+                <span className="text-[11px] font-mono text-slate-300 w-9 text-center tabular-nums">
+                  {Math.round(pdfZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  disabled={!pdfDoc || isNativePdfView || pdfZoom >= 1.8}
+                  onClick={() => setPdfZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
+                  title="تكبير"
+                  className="p-1.5 rounded-lg hover:bg-slate-700 disabled:opacity-35 cursor-pointer transition-colors"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Group 2: Drawing & Annotation Tools */}
+              {!isNativePdfView && (
+                <div className="flex items-center gap-1 bg-slate-800/80 rounded-xl p-1 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool('none')}
+                    title="مؤشر عادي"
+                    className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      drawTool === 'none' ? 'bg-slate-100 text-slate-950' : 'text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    <MousePointer2 className="w-3.5 h-3.5" />
+                    <span className="hidden xl:inline">مؤشر</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'pen' ? 'none' : 'pen'))}
+                    title="قلم للرسم"
+                    className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      drawTool === 'pen' ? 'bg-rose-600 text-white' : 'text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">قلم</span>
+                  </button>
+                  {drawTool === 'pen' && (
+                    <div className="flex items-center gap-1 px-1.5">
+                      {['#ef4444', '#2563eb', '#10b981', '#facc15', '#111827'].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setPenColor(c)}
+                          className={`w-4 h-4 rounded-full border cursor-pointer transition-transform ${
+                            penColor === c ? 'border-white scale-115 ring-1 ring-white/50' : 'border-slate-500'
+                          }`}
+                          style={{ backgroundColor: c }}
+                          title="اختيار لون القلم"
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'highlighter' ? 'none' : 'highlighter'))}
+                    title="تظليل أصفر"
+                    className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      drawTool === 'highlighter' ? 'bg-amber-400 text-slate-950' : 'text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    <Highlighter className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">تظليل</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'eraser' ? 'none' : 'eraser'))}
+                    title="ممحاة"
+                    className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      drawTool === 'eraser' ? 'bg-slate-200 text-slate-950' : 'text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">ممحاة</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canUndoDraw}
+                    onClick={undoDraw}
+                    title="تراجع عن آخر خطوة"
+                    className="p-1.5 rounded-lg text-slate-200 hover:bg-slate-700 disabled:opacity-30 cursor-pointer transition-colors"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearDrawingLayer}
+                    title="مسح كل الرسومات"
+                    className="px-2 py-1.5 rounded-lg text-slate-200 hover:bg-rose-600/30 hover:text-rose-200 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    مسح
+                  </button>
+                </div>
+              )}
+
+              {/* Group 3: AI Snip, Native Fidelity Toggle, Broadcast, Fullscreen */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {!isNativePdfView && (
+                  <button
+                    type="button"
+                    onClick={openSnipFromActiveSource}
+                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-black text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+                    title="حدد أي جزء من الشريحة لتحويله تلقائياً إلى سؤال للطلاب"
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    <span>التقاط سؤال</span>
+                  </button>
+                )}
+                {pdfBlobUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setIsNativePdfView((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors border ${
+                      isNativePdfView
+                        ? 'bg-sky-600 border-sky-400 text-white'
+                        : 'bg-slate-800 border-white/10 text-slate-200 hover:bg-slate-700'
+                    }`}
+                    title="التبديل إلى عارض المتصفح الأصلي لعرض الخطوط والجداول كما هي تماماً"
+                  >
+                    {isNativePdfView ? 'وضع القلم' : 'عرض أصلي'}
+                  </button>
+                )}
+                {!isNativePdfView && (
+                  <button
+                    type="button"
+                    onClick={togglePdfBroadcast}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isSharingScreen && studioMode === 'pdf'
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    }`}
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>{isSharingScreen && studioMode === 'pdf' ? 'إيقاف البث' : 'بث للطلاب'}</span>
+                  </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => setDrawTool((t) => (t === 'highlighter' ? 'none' : 'highlighter'))}
-                  className={`px-2 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                    drawTool === 'highlighter' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  }`}
-                >
-                  <Highlighter className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">تظليل</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawTool((t) => (t === 'eraser' ? 'none' : 'eraser'))}
-                  className={`px-2 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                    drawTool === 'eraser' ? 'bg-slate-200 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  }`}
-                >
-                  <Eraser className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={clearDrawingLayer}
-                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
-                >
-                  مسح
-                </button>
-                <button
-                  type="button"
-                  onClick={openSnipFromActiveSource}
-                  className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-xs font-black text-white flex items-center gap-1 cursor-pointer"
-                >
-                  <Crop className="w-3.5 h-3.5" />
-                  <span>التقاط سؤال</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePdfBroadcast}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer ${
-                    isSharingScreen && studioMode === 'pdf'
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  }`}
-                >
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>{isSharingScreen && studioMode === 'pdf' ? 'إيقاف البث' : 'بث للطلاب'}</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setIsSlideshowFullscreen((v) => !v)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
-                  title="وضع عرض الشرائح"
+                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white cursor-pointer transition-colors"
+                  title={isSlideshowFullscreen ? 'خروج من ملء الشاشة' : 'تكبير ملء الشاشة'}
                 >
-                  {isSlideshowFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  {isSlideshowFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            {/* Canvas Stage */}
-            <div className="relative bg-slate-100 dark:bg-slate-950 flex-1 min-h-[300px] overflow-auto flex items-center justify-center p-2 sm:p-4">
+            {/* Canvas Stage — Explicit dir="ltr" so mixed English/HTML/Arabic glyphs NEVER scramble or invert! */}
+            <div className="relative bg-slate-100 dark:bg-slate-950 flex-1 min-h-[420px] overflow-auto flex items-start justify-center p-3 sm:p-5">
               {isPdfLoading && (
                 <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center z-20 text-white gap-2 text-xs font-bold">
                   <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
-                  <span>جاري فتح الشريحة...</span>
+                  <span>جاري فتح الشريحة بدقة عالية...</span>
                 </div>
               )}
-              {pdfDoc ? (
-                <div className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block">
-                  <canvas ref={pdfCanvasRef} className="block max-w-full h-auto" />
+              {pdfDoc && isNativePdfView && pdfBlobUrl ? (
+                <iframe
+                  src={pdfBlobUrl}
+                  title={activeFileMeta?.fileName || 'PDF'}
+                  className={`w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white ${
+                    isSlideshowFullscreen ? 'h-[calc(100vh-88px)]' : 'h-[72vh]'
+                  }`}
+                />
+              ) : pdfDoc ? (
+                <div dir="ltr" className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block border border-slate-200 dark:border-slate-700">
+                  <canvas ref={pdfCanvasRef} className="block" />
                   <canvas
                     ref={drawCanvasRef}
                     onMouseDown={startDraw}
@@ -1222,15 +1588,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     onTouchStart={startDraw}
                     onTouchMove={moveDraw}
                     onTouchEnd={endDraw}
-                    className={`absolute inset-0 w-full h-full ${drawTool !== 'none' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
+                    className={`absolute inset-0 w-full h-full touch-none ${drawTool !== 'none' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
                   />
                 </div>
               ) : (
-                <div className="text-center py-12 px-4 space-y-2">
-                  <FileText className="w-10 h-10 text-slate-400 mx-auto" />
+                <div className="text-center py-16 px-4 space-y-2 my-auto">
+                  <FileText className="w-12 h-12 text-slate-400 mx-auto" />
                   <p className="text-sm font-black text-slate-700 dark:text-slate-200">افتح كتاب PDF أو عرض شرائح</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    يُحفظ على جهازك فقط ويظهر تلقائياً عند فتح أي مجموعة لنفس الدورة ({courseName}).
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    اضغط «إضافة PDF» لعرض الشرائح بدقة كاملة مع القلم والتظليل والتقاط الأسئلة والبث اللحظي لكل أجهزة المعمل ({courseName}).
                   </p>
                 </div>
               )}
@@ -1469,7 +1835,31 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               onMouseMove={handleSnipMouseMove}
               onMouseUp={handleSnipMouseUp}
               onMouseLeave={handleSnipMouseUp}
-              className="relative inline-block select-none cursor-crosshair max-w-full"
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                if (!t) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = t.clientX - rect.left;
+                const y = t.clientY - rect.top;
+                setSnipStart({ x, y });
+                setSnipRect({ x, y, w: 0, h: 0 });
+              }}
+              onTouchMove={(e) => {
+                if (!snipStart) return;
+                const t = e.touches[0];
+                if (!t) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const curX = Math.max(0, Math.min(rect.width, t.clientX - rect.left));
+                const curY = Math.max(0, Math.min(rect.height, t.clientY - rect.top));
+                setSnipRect({
+                  x: Math.min(snipStart.x, curX),
+                  y: Math.min(snipStart.y, curY),
+                  w: Math.abs(curX - snipStart.x),
+                  h: Math.abs(curY - snipStart.y)
+                });
+              }}
+              onTouchEnd={handleSnipMouseUp}
+              className="relative inline-block select-none touch-none cursor-crosshair max-w-full"
             >
               <img
                 ref={snipImgRef}
@@ -1511,6 +1901,25 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {snipRawCrop && (
+              <label className="flex items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={attachSnipImage}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAttachSnipImage(checked);
+                    setDraftQuestion((prev) => ({
+                      ...prev,
+                      questionImage: checked ? snipRawCrop : undefined
+                    }));
+                  }}
+                  className="rounded border-slate-300"
+                />
+                <span>إرفاق صورة اللقطة مع السؤال (اختياري للرسومات)</span>
+              </label>
+            )}
 
             {draftQuestion.questionImage && (
               <img

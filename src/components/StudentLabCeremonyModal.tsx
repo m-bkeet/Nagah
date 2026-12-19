@@ -130,7 +130,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             {ceremony.sessionName || 'تتويج أبطال ونجوم اليوم 🌟'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            مؤسسة النجاح للتدريب والاستشارات • فرع مركز بدر • فرع النجاح
+            النجاح للتدريب والاستشارات • فرع مركز بدر • فرع النجاح
           </p>
         </div>
 

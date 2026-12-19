@@ -26,10 +26,13 @@ import {
   broadcastLabQuestion,
   setLabPushedFile,
   setLabActiveUrl,
+  setLabScreenState,
+  relayLabScreenFrame,
   registerLabStateProvider,
   getLabCurrentPushedFile,
   getLabCurrentActiveUrl,
-  getLabScreenState
+  getLabScreenState,
+  getLabLatestScreenFrame
 } from './labWs.ts';
 import {
   resolveSafeMediaFile,
@@ -37,7 +40,8 @@ import {
   optimizeEmbeddedMediaInObject,
   extractBase64ToMediaDetailed,
   writeMediaFileToDisk,
-  listMediaFilesOnDisk
+  listMediaFilesOnDisk,
+  storeUploadedMediaBuffer
 } from './mediaStorage';
 import { 
   TraineeRepo, BranchRepo, CourseRepo, ProgramRepo, GroupRepo, TrainerRepo, 
@@ -57,6 +61,8 @@ import {
   syncAttendanceDeltaToFirestore,
   syncGradesDeltaToFirestore,
   saveMediaToFirestore,
+  saveMediaPartToFirestore,
+  finalizeSplitMediaInFirestore,
   loadMediaFromFirestore,
   readWallDeltaFromFirestore,
   syncWallDeltaToFirestore,
@@ -65,7 +71,8 @@ import {
   readProfilesDeltaFromFirestore,
   syncProfileDeltaToFirestore,
   readNotificationsDeltaFromFirestore,
-  syncNotificationDeltaToFirestore
+  syncNotificationDeltaToFirestore,
+  mergeWallPostSmart
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -251,19 +258,50 @@ apiRouter.get('/portal/session-summary/:traineeId', requireAuth, (req: Authentic
   });
 });
 
-// Serve extracted media assets (homework photos, templates, logos) with immutable cache headers & Firestore fallback
+// Serve extracted media assets (images, videos with HTTP Range seeking, PDFs, PowerPoint files)
 apiRouter.get('/media/:filename', async (req: Request, res: Response) => {
   const resolved = resolveSafeMediaFile(req.params.filename);
   if (resolved) {
     res.setHeader('Content-Type', resolved.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    const range = req.headers.range;
+    if (range) {
+      try {
+        const stat = fs.statSync(resolved.filePath);
+        const total = stat.size;
+        const parts = range.replace(/bytes=/, '').split('-');
+        const start = Math.max(0, parseInt(parts[0], 10) || 0);
+        const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
+        if (start < total && end >= start) {
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+          res.setHeader('Content-Length', String(end - start + 1));
+          return fs.createReadStream(resolved.filePath, { start, end }).pipe(res);
+        }
+      } catch {}
+    }
     return res.sendFile(resolved.filePath);
   }
   const cloudMedia = await loadMediaFromFirestore(req.params.filename).catch(() => null);
   if (cloudMedia) {
     writeMediaFileToDisk(req.params.filename, cloudMedia.buffer);
     res.setHeader('Content-Type', cloudMedia.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    const range = req.headers.range;
+    if (range) {
+      const total = cloudMedia.buffer.length;
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = Math.max(0, parseInt(parts[0], 10) || 0);
+      const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
+      if (start < total && end >= start) {
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        return res.send(cloudMedia.buffer.subarray(start, end + 1));
+      }
+    }
     return res.send(cloudMedia.buffer);
   }
   return res.status(404).json({ error: 'الملف غير موجود' });
@@ -6061,7 +6099,8 @@ apiRouter.post('/finance/payments/migrate-october-to-september', requireRole(ADM
         tUpdates.paidMonths = Array.from(new Set(t.paidMonths.map((m: string) => m.includes('أكتوبر') ? 'سبتمبر 2026' : m)));
         tModified = true;
       }
-      if (t.startBillingMonth && t.startBillingMonth.includes('أكتوبر')) {
+      const rawSubYm = String(t.subscriptionStartDate || t.registrationDate || '').slice(0, 7);
+      if (t.startBillingMonth && t.startBillingMonth.includes('أكتوبر') && (!rawSubYm || rawSubYm < '2026-10')) {
         tUpdates.startBillingMonth = 'سبتمبر 2026';
         tModified = true;
       }
@@ -7933,6 +7972,27 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), async (req: Au
     await db.saveLocalOnly();
     TraineeRepo.invalidateCache();
 
+    // Instant real-time WebSocket push to connected lab students so stars arrive immediately
+    const awardedStudentCodes = affectedTrainees.map((t: any) => String(t.code || '').toUpperCase()).filter(Boolean);
+    const awardedIds = affectedTrainees.map((t: any) => t.id).filter(Boolean);
+    const traineeTotals = Object.fromEntries(
+      affectedTrainees.map((t: any) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])
+    );
+    const codeTotals = Object.fromEntries(
+      affectedTrainees
+        .filter((t: any) => t.code)
+        .map((t: any) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])
+    );
+    broadcastLabEvent('lab:points_awarded', {
+      studentCodes: awardedStudentCodes,
+      traineeIds: awardedIds,
+      traineeTotals,
+      codeTotals,
+      points: pVal,
+      reason: reason || 'نشاط تدريبي وتفاعل متميز',
+      timestamp: Date.now()
+    });
+
     // Compact Cloud Delta sync (~1–3 KB) so lab kiosks & student portal see updated points immediately
     try {
       await syncPointsDeltaToFirestore(affectedTrainees, createdList);
@@ -7948,7 +8008,17 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), async (req: Au
       details: `تم منح/تعديل ${pVal} نقطة لعدد ${traineeIds.length} متدرب - السبب: ${reason}`
     });
 
-    res.json({ success: true, modifiedCount: createdList.length });
+    res.json({
+      success: true,
+      modifiedCount: createdList.length,
+      updatedTrainees: affectedTrainees.map((t: any) => ({
+        id: t.id,
+        code: t.code,
+        totalPoints: Number(t.totalPoints ?? t.points ?? 0),
+        points: Number(t.totalPoints ?? t.points ?? 0),
+        starsCount: Math.max(0, Math.floor(Number(t.totalPoints ?? t.points ?? 0) / 10))
+      }))
+    });
   } catch (err: any) {
     console.error('[Points] Error in /points/add:', err);
     res.status(500).json({ success: false, error: err?.message || 'فشل منح النقاط' });
@@ -10577,17 +10647,33 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
     if (existingCert) {
       const updatedFields: any = {
         traineeCode: certData.traineeCode || existingCert.traineeCode || matchedTr?.code || '',
+        traineeName: certData.traineeName || existingCert.traineeName,
+        traineeNameEn: certData.traineeNameEn || existingCert.traineeNameEn,
+        courseName: certData.courseName || existingCert.courseName,
+        courseNameEn: certData.courseNameEn || existingCert.courseNameEn,
         groupId: certData.groupId || existingCert.groupId || matchedTr?.groupId || '',
         groupName: certData.groupName || existingCert.groupName || matchedTr?.groupName || '',
+        language: certData.language || existingCert.language || 'ar',
+        isEnglish: Boolean(certData.isEnglish ?? (certData.language === 'en') ?? existingCert.isEnglish ?? (existingCert.language === 'en')),
         templateTheme: certData.templateTheme || existingCert.templateTheme || 'royal_gold',
+        customAccentColor: certData.customAccentColor || existingCert.customAccentColor,
         awardTitle: certData.awardTitle || existingCert.awardTitle || certData.grade || '',
+        awardTitleEn: certData.awardTitleEn || existingCert.awardTitleEn,
         grade: certData.grade || existingCert.grade || '',
+        gradeEn: certData.gradeEn || existingCert.gradeEn,
         customPraise: certData.customPraise !== undefined ? certData.customPraise : existingCert.customPraise,
+        customPraiseEn: certData.customPraiseEn !== undefined ? certData.customPraiseEn : existingCert.customPraiseEn,
         certificateText: certData.certificateText !== undefined ? certData.certificateText : (certData.customPraise ?? existingCert.certificateText),
         certificateTitle: certData.certificateTitle || existingCert.certificateTitle,
         certificateTitleEn: certData.certificateTitleEn || existingCert.certificateTitleEn,
+        durationText: certData.durationText !== undefined ? certData.durationText : existingCert.durationText,
+        durationTextEn: certData.durationTextEn !== undefined ? certData.durationTextEn : existingCert.durationTextEn,
+        lectureTitle: certData.lectureTitle !== undefined ? certData.lectureTitle : existingCert.lectureTitle,
+        lectureTitleEn: certData.lectureTitleEn !== undefined ? certData.lectureTitleEn : existingCert.lectureTitleEn,
         trainerName: certData.trainerName || existingCert.trainerName,
+        trainerNameEn: certData.trainerNameEn || existingCert.trainerNameEn,
         managerName: certData.managerName || existingCert.managerName,
+        managerNameEn: certData.managerNameEn || existingCert.managerNameEn,
         pointsEarned: certData.pointsEarned !== undefined ? Number(certData.pointsEarned) : existingCert.pointsEarned,
         starsCount: certData.starsCount !== undefined ? Number(certData.starsCount) : existingCert.starsCount,
         updatedAt: new Date().toISOString()
@@ -10607,31 +10693,44 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
       traineeId: targetTraineeId,
       traineeCode: certData.traineeCode || matchedTr?.code || '',
       traineeName: certData.traineeName || certData.studentName || matchedTr?.fullName || 'المتدرب',
+      traineeNameEn: certData.traineeNameEn || matchedTr?.englishTraineeName || '',
       courseId: incomingCourseId,
       courseName: certData.courseName || '',
+      courseNameEn: certData.courseNameEn || '',
       groupId: certData.groupId || matchedTr?.groupId || '',
       groupName: certData.groupName || matchedTr?.groupName || '',
       branchId: effectiveBranchId,
       issueDate: incomingDate,
+      language: certData.language || (certData.isEnglish ? 'en' : 'ar'),
+      isEnglish: Boolean(certData.isEnglish || certData.language === 'en'),
       grade: certData.grade || (isMedal ? 'وسام تميز وتفوق' : 'امتياز'),
+      gradeEn: certData.gradeEn || '',
       awardTitle: certData.awardTitle || certData.grade || '',
+      awardTitleEn: certData.awardTitleEn || '',
       customPraise: certData.customPraise || certData.certificateText || '',
+      customPraiseEn: certData.customPraiseEn || '',
       certificateText: certData.certificateText || certData.customPraise || '',
       lectureTitle: certData.lectureTitle || certData.durationText || '',
+      lectureTitleEn: certData.lectureTitleEn || certData.durationTextEn || '',
       pointsEarned: certData.pointsEarned !== undefined ? Number(certData.pointsEarned) : undefined,
       starsCount: certData.starsCount !== undefined ? Number(certData.starsCount) : undefined,
       certificateNumber: incomingSerial || 'CERT-' + Math.floor(100000 + Math.random() * 900000),
       serialNumber: incomingSerial || certData.certificateNumber || '',
       durationText: certData.durationText || '',
+      durationTextEn: certData.durationTextEn || '',
       trainerName: certData.trainerName || '',
+      trainerNameEn: certData.trainerNameEn || '',
       managerName: certData.managerName || 'د. محمد رمضان بخيت',
+      managerNameEn: certData.managerNameEn || 'Dr. M. Ramadan Bkeet',
       certificateTitle: certData.certificateTitle || (isMedal ? 'وسام تميز' : 'شهادة تقدير'),
       certificateTitleEn: certData.certificateTitleEn || (isMedal ? 'Medal of Excellence' : 'Certificate of Appreciation'),
       templateTheme: certData.templateTheme || 'royal_gold',
+      customAccentColor: certData.customAccentColor || undefined,
       qrPayload: certData.qrPayload || incomingSerial || certData.certificateNumber || '',
       status: certData.status || 'issued',
       qrCode: certData.qrCode || '',
       type: certData.type || (isMedal ? 'excellence' : 'appreciation'),
+      certificateType: certData.certificateType || undefined,
       templateId: certData.templateId || 'default',
       notes: certData.notes || '',
       score: certData.score !== undefined ? Number(certData.score) : undefined,
@@ -11063,20 +11162,36 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
   res.json({ success: true, count });
 });
 
-async function persistWallImageToCloudMedia(raw: unknown): Promise<string | undefined> {
-  if (typeof raw !== 'string') return undefined;
+async function persistWallImageToCloudMedia(raw: unknown): Promise<{ url?: string; cloudSaved: boolean }> {
+  if (typeof raw !== 'string') return { url: undefined, cloudSaved: true };
   const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
+  if (!trimmed) return { url: undefined, cloudSaved: true };
+  const dataMatch = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (dataMatch) {
+    const mimeType = dataMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataMatch[1].toLowerCase();
+    const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : mimeType === 'image/gif' ? 'gif' : 'jpg';
+    const cleanB64 = dataMatch[2].replace(/\s+/g, '');
+    let buffer: Buffer | null = null;
+    try {
+      buffer = Buffer.from(cleanB64, 'base64');
+    } catch {}
+    // Try disk extraction first (works on Dev / Cloud Run); mirror to Firestore for cross-instance durability
     const extracted = extractBase64ToMediaDetailed(trimmed, 256);
-    if (extracted.url) {
-      if (extracted.filename && extracted.buffer && extracted.mimeType) {
-        await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
-      }
-      return extracted.url;
+    if (extracted.url && extracted.filename && extracted.buffer && extracted.mimeType) {
+      const saved = await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
+      return { url: extracted.url, cloudSaved: Boolean(saved) };
     }
+    if (buffer && buffer.length >= 256) {
+      const cryptoMod = await import('crypto');
+      const hash = cryptoMod.createHash('sha256').update(buffer).digest('hex').slice(0, 24);
+      const filename = `${hash}.${ext}`;
+      const saved = await saveMediaToFirestore(filename, buffer, mimeType).catch(() => false);
+      return { url: saved ? `/api/media/${filename}` : (trimmed.length <= 220000 ? trimmed : undefined), cloudSaved: Boolean(saved) };
+    }
+    return { url: undefined, cloudSaved: false };
   }
-  return isSafeWallImageUrl(trimmed);
+  const safe = isSafeWallImageUrl(trimmed);
+  return { url: safe, cloudSaved: Boolean(safe) };
 }
 
 // Helper to merge live cloud wall/certificates/profiles deltas into in-memory db on demand
@@ -11102,10 +11217,17 @@ async function mergeSocialDeltasIntoMemory(force = false) {
       if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
     }
     for (const dp of (wallDelta.posts || [])) {
-      if (dp && dp.id && !delPosts.has(dp.id)) pMap.set(dp.id, dp);
+      if (dp && dp.id && !delPosts.has(dp.id)) {
+        const existing = pMap.get(dp.id);
+        pMap.set(dp.id, existing ? mergeWallPostSmart(existing, dp) : dp);
+      }
     }
     dbData.wallPosts = Array.from(pMap.values()).sort(
-      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      (a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      }
     ).slice(0, 80);
   }
 
@@ -11209,56 +11331,100 @@ apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
         photoDriveFileId: t.photoDriveFileId || ''
       }));
 
-    // 1. Transform real issued certificates into appreciation posts WITH verification link
+    // 1. Transform ALL issued certificates into full-fidelity bilingual certificate posts
     const certificates: any[] = Array.isArray(dbData.certificates) ? dbData.certificates : [];
+    const settingsObj: any = dbData.settings || {};
     const certPosts: any[] = [...certificates]
       .sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime())
-      .slice(0, 15)
       .map((c, idx) => {
         const serial = c.serialNumber || c.certificateNumber || c.id || '';
         const matchedTrainee = trainees.find((t: any) =>
           (c.traineeId && t.id === c.traineeId) ||
           (c.traineeCode && t.code && String(t.code).toUpperCase() === String(c.traineeCode).toUpperCase())
         );
-        const traineeName = c.traineeName || c.studentName || matchedTrainee?.fullName || 'المتدرب المتميز';
-        const trainerDisplay = c.trainerName || 'إدارة المركز وفريق التدريب';
-        const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}` : '';
+        const isEn = Boolean(c.isEnglish || c.language === 'en');
+        const traineeName = isEn
+          ? (c.traineeNameEn || (/[\u0600-\u06FF]/.test(c.traineeName || '') ? (matchedTrainee?.englishTraineeName || c.traineeName) : c.traineeName) || 'Distinguished Trainee')
+          : (c.traineeName || c.studentName || matchedTrainee?.fullName || 'المتدرب المتميز');
+        const trainerDisplay = isEn
+          ? (c.trainerNameEn || c.trainerName || 'Course Instructor')
+          : (c.trainerName || 'إدارة المركز وفريق التدريب');
+        const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}${c.traineeCode || matchedTrainee?.code ? `&code=${encodeURIComponent(c.traineeCode || matchedTrainee?.code)}` : ''}` : '';
+        const certComments: any[] = Array.isArray(c.wallComments) ? c.wallComments : [];
+        const certLikes = typeof c.wallLikesCount === 'number'
+          ? c.wallLikesCount
+          : (typeof c.likesCount === 'number' ? c.likesCount : 0);
+
         return {
           id: `cert-post-${c.id || idx}`,
-          authorName: dbData.settings?.centerName || 'النجاح للتدريب والاستشارات',
+          authorName: settingsObj.centerName || 'النجاح للتدريب والاستشارات',
           authorRole: 'admin',
           type: 'certificate',
-          tag: 'شهادة معتمدة',
-          content: `مبارك للمتدرب/ة (${traineeName}) لحصوله/ا على ${c.certificateTitle || 'شهادة تقدير وتفوق'} في دورة ${c.courseName || 'التدريب'}${c.grade || c.awardTitle ? ` بتقدير ${c.grade || c.awardTitle}` : ''}.`,
+          tag: isEn ? 'Accredited Certificate' : 'شهادة معتمدة',
+          content: isEn
+            ? `Congratulations to ${traineeName} on earning "${c.certificateTitleEn || 'Certificate of Appreciation'}" in ${c.courseNameEn || c.courseName || 'Training Program'}${c.awardTitleEn || c.grade ? ` — ${c.awardTitleEn || c.grade}` : ''}.`
+            : `مبارك للمتدرب/ة (${traineeName}) لحصوله/ا على ${c.certificateTitle || 'شهادة تقدير وتفوق'} في دورة ${c.courseName || 'التدريب'}${c.grade || c.awardTitle ? ` بتقدير ${c.grade || c.awardTitle}` : ''}.`,
           certificateData: {
             id: c.id,
             serialNumber: serial,
+            certificateNumber: c.certificateNumber || serial,
             verifyUrl,
-            issueDate: c.issueDate || c.createdAt || new Date().toISOString().split('T')[0],
+            issueDate: c.issueDate || (c.createdAt ? String(c.createdAt).split('T')[0] : new Date().toISOString().split('T')[0]),
+            language: isEn ? 'en' : 'ar',
+            isEnglish: isEn,
+            type: c.type || 'appreciation',
+            certificateType: c.certificateType,
+            templateTheme: c.templateTheme || 'royal_gold',
+            customAccentColor: c.customAccentColor,
             certificateTitle: c.certificateTitle || 'شهادة تقدير وتفوق',
-            certificateText: c.certificateText || c.customPraise || 'تقديراً للالتزام والتفوق والتميز العلمي خلال الدورة التدريبية.',
-            awardTitle: c.awardTitle || c.grade || 'ممتاز',
-            grade: c.grade || c.awardTitle || 'ممتاز',
+            certificateTitleEn: c.certificateTitleEn || 'Certificate of Appreciation',
+            certificateText: isEn
+              ? (c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : ''))
+              : (c.certificateText || c.customPraise || ''),
+            customPraise: isEn
+              ? (c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : ''))
+              : (c.customPraise || c.certificateText || ''),
+            durationText: isEn
+              ? (c.durationTextEn || (c.durationText && !/[\u0600-\u06FF]/.test(c.durationText) ? c.durationText : ''))
+              : (c.durationText || ''),
+            lectureTitle: isEn
+              ? (c.lectureTitleEn || (c.lectureTitle && !/[\u0600-\u06FF]/.test(c.lectureTitle) ? c.lectureTitle : ''))
+              : (c.lectureTitle || ''),
+            awardTitle: isEn
+              ? (c.awardTitleEn || (c.awardTitle && !/[\u0600-\u06FF]/.test(c.awardTitle) ? c.awardTitle : ''))
+              : (c.awardTitle || c.grade || ''),
+            grade: isEn
+              ? (c.gradeEn || (c.grade && !/[\u0600-\u06FF]/.test(c.grade) ? c.grade : 'Distinction'))
+              : (c.grade || c.awardTitle || ''),
             traineeName,
             traineeCode: c.traineeCode || matchedTrainee?.code || '',
             traineePhoto: matchedTrainee?.photoUrl || matchedTrainee?.photo || c.traineePhoto || '',
-            courseName: c.courseName || 'برنامج تدريبي معتمد',
+            courseName: isEn ? (c.courseNameEn || c.courseName || 'Accredited Training Program') : (c.courseName || 'برنامج تدريبي معتمد'),
+            groupName: c.groupName || matchedTrainee?.groupName || '',
             trainerName: trainerDisplay,
-            managerName: c.managerName || dbData.settings?.managerName || 'إدارة المركز',
-            pointsEarned: c.pointsEarned || 50
+            managerName: isEn ? (c.managerNameEn || 'Dr. M. Ramadan Bkeet') : (c.managerName || settingsObj.managerName || 'د. محمد رمضان بخيت'),
+            logoUrl: c.logoUrl || settingsObj.logoUrl || '/icon-512.png',
+            signatureImageUrl: c.signatureImageUrl || settingsObj.signatureImageUrl || '',
+            trainerSignatureUrl: c.trainerSignatureUrl || settingsObj.trainerSignatureUrl || '',
+            sealImageUrl: c.sealImageUrl || settingsObj.sealImageUrl || '',
+            centerName: settingsObj.centerName || 'النجاح للتدريب والاستشارات',
+            pointsEarned: c.pointsEarned,
+            starsCount: c.starsCount || 5
           },
-          likesCount: c.likesCount ?? (12 + ((idx * 5) % 18)),
-          commentsCount: 1 + (idx % 3),
-          comments: [
-            { id: `c-cert-${idx}`, authorName: 'إدارة المركز', text: 'ألف مبروك ومزيد من التميز والتألق دائماً 🌟', createdAt: c.createdAt || new Date().toISOString() }
-          ],
+          likesCount: certLikes,
+          commentsCount: certComments.length,
+          comments: certComments,
           createdAt: c.createdAt || c.issueDate || new Date().toISOString()
         };
       });
 
-    // 2. Combine real posts: User community posts + Cert posts
+    // 2. Combine real posts: Pinned posts first, then Community & Cert posts newest-first
     const allPosts = [...rawWallPosts, ...certPosts];
-    allPosts.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    allPosts.sort((a, b) => {
+      const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
 
     const wallSettings = dbData.settings?.wallProfile || {
       coverTheme: 'emerald',
@@ -11304,9 +11470,15 @@ apiRouter.post('/wall/settings', requireRole(STAFF_ROLES), async (req: Request, 
     const { coverTheme, coverImage, tagline, accentColor } = req.body || {};
     const dbData = db.getData();
     if (!dbData.settings) dbData.settings = {} as any;
-    const safeCoverImage = coverImage === '' ? '' : await persistWallImageToCloudMedia(coverImage);
+    const coverRes = coverImage === '' ? { url: '', cloudSaved: true } : await persistWallImageToCloudMedia(coverImage);
+    const safeCoverImage = coverRes.url;
     if (coverImage !== undefined && coverImage !== '' && !safeCoverImage) {
-      return res.status(400).json({ success: false, error: 'رابط أو صيغة صورة الغلاف غير مدعومة' });
+      return res.status(400).json({
+        success: false,
+        error: coverRes.cloudSaved === false
+          ? 'تعذر رفع صورة الغلاف للسحابة (جرب صورة أصغر حجماً أو أعد المحاولة)'
+          : 'رابط أو صيغة صورة الغلاف غير مدعومة'
+      });
     }
     const allowedThemes = new Set(['emerald', 'indigo', 'amber', 'slate', 'rose']);
     const safeTheme = coverTheme !== undefined && allowedThemes.has(String(coverTheme)) ? String(coverTheme) : undefined;
@@ -11315,10 +11487,11 @@ apiRouter.post('/wall/settings', requireRole(STAFF_ROLES), async (req: Request, 
       ...(safeTheme ? { coverTheme: safeTheme } : {}),
       ...(coverImage !== undefined ? { coverImage: safeCoverImage ?? '' } : {}),
       ...(tagline !== undefined ? { tagline: String(tagline).slice(0, 180) } : {}),
-      ...(accentColor !== undefined && allowedThemes.has(String(accentColor)) ? { accentColor: String(accentColor) } : {})
+      ...(accentColor !== undefined && allowedThemes.has(String(accentColor)) ? { accentColor: String(accentColor) } : {}),
+      updatedAt: new Date().toISOString()
     };
     dbData.settings.wallProfile = nextWallProfile;
-    db.saveLocalOnly().catch(() => {});
+    await db.saveLocalOnly().catch(() => {});
     const synced = await syncWallDeltaToFirestore({ wallSettings: nextWallProfile });
     broadcastLabEvent('wall:updated', { reason: 'settings', wallSettings: nextWallProfile });
     res.json({ success: true, wallSettings: nextWallProfile, synced });
@@ -11336,14 +11509,14 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
     const allowedThemes = new Set(['emerald', 'indigo', 'amber', 'slate', 'rose']);
     const safeTheme = coverTheme !== undefined && allowedThemes.has(String(coverTheme)) ? String(coverTheme) : undefined;
     const safeBio = bio !== undefined ? String(bio).trim().slice(0, 180) : undefined;
-    const safePhoto = photoUrl === '' ? '' : (photoUrl !== undefined ? await persistWallImageToCloudMedia(photoUrl) : undefined);
-    const safeCover = coverImage === '' ? '' : (coverImage !== undefined ? await persistWallImageToCloudMedia(coverImage) : undefined);
+    const safePhoto = photoUrl === '' ? '' : (photoUrl !== undefined ? (await persistWallImageToCloudMedia(photoUrl)).url : undefined);
+    const safeCover = coverImage === '' ? '' : (coverImage !== undefined ? (await persistWallImageToCloudMedia(coverImage)).url : undefined);
 
     if (photoUrl !== undefined && photoUrl !== '' && !safePhoto) {
-      return res.status(400).json({ success: false, error: 'صيغة الصورة الشخصية غير مدعومة' });
+      return res.status(400).json({ success: false, error: 'تعذر رفع الصورة الشخصية للسحابة أو صيغتها غير مدعومة' });
     }
     if (coverImage !== undefined && coverImage !== '' && !safeCover) {
-      return res.status(400).json({ success: false, error: 'صيغة صورة الغلاف غير مدعومة' });
+      return res.status(400).json({ success: false, error: 'تعذر رفع صورة الغلاف للسحابة أو صيغتها غير مدعومة' });
     }
 
     const patch: { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string } = {
@@ -11362,7 +11535,7 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
         dbData.trainers[idx] = { ...dbData.trainers[idx], ...patch, updatedAt: new Date().toISOString() };
         try { await TrainerRepo.update(effectiveId, patch); } catch {}
       }
-      db.saveLocalOnly().catch(() => {});
+      await db.saveLocalOnly().catch(() => {});
       const synced = await syncProfileDeltaToFirestore('trainers', effectiveId, patch);
       broadcastLabEvent('profile:avatar_updated', { role: 'trainer', id: effectiveId, ...patch });
       return res.json({ success: true, profile: patch, synced });
@@ -11376,17 +11549,19 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
       if (idx >= 0) {
         dbData.trainees[idx] = { ...dbData.trainees[idx], ...patch, updatedAt: new Date().toISOString() };
         try { await TraineeRepo.update(effectiveId, patch); } catch {}
-        syncTraineeDeltaToFirestore(dbData.trainees[idx]).catch(() => {});
       }
-      db.saveLocalOnly().catch(() => {});
+      await db.saveLocalOnly().catch(() => {});
       const synced = await syncProfileDeltaToFirestore('trainees', effectiveId, patch);
+      if (traineeCode && traineeCode !== effectiveId) {
+        syncProfileDeltaToFirestore('trainees', traineeCode, patch).catch(() => {});
+      }
       broadcastLabEvent('profile:avatar_updated', { role: 'student', id: effectiveId, code: traineeCode, ...patch });
       return res.json({ success: true, profile: patch, synced });
     }
 
     if (userRole === 'parent') {
       const key = String(req.user?.id || req.user?.username || 'parent');
-      db.saveLocalOnly().catch(() => {});
+      await db.saveLocalOnly().catch(() => {});
       const synced = await syncProfileDeltaToFirestore('parents', key, patch);
       return res.json({ success: true, profile: patch, synced });
     }
@@ -11400,7 +11575,7 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
         ...(safeBio !== undefined ? { tagline: safeBio } : {})
       };
       dbData.settings.wallProfile = nextWall;
-      db.saveLocalOnly().catch(() => {});
+      await db.saveLocalOnly().catch(() => {});
       const synced = await syncWallDeltaToFirestore({ wallSettings: nextWall });
       broadcastLabEvent('wall:updated', { reason: 'settings', wallSettings: nextWall });
       return res.json({ success: true, wallSettings: nextWall, profile: patch, synced });
@@ -11412,12 +11587,205 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
   }
 });
 
-// POST /api/wall/posts - Create post (immediate cloud media upload + Firestore delta sync + WS push)
+// POST /api/wall/upload-media - Upload image, video, PDF, or PowerPoint file for Nagah Book
+apiRouter.post('/wall/upload-media', async (req: Request, res: Response) => {
+  try {
+    const { dataUrl, fileName, mimeType } = req.body || {};
+    if (!dataUrl || typeof dataUrl !== 'string') {
+      return res.status(400).json({ success: false, error: 'بيانات الملف مطلوبة' });
+    }
+    const match = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl.trim());
+    if (!match) {
+      return res.status(400).json({ success: false, error: 'صيغة الملف غير صالحة' });
+    }
+    const detectedMime = String(mimeType || match[1] || '').toLowerCase();
+    const cleanName = String(fileName || 'file').slice(0, 180);
+    const extFromName = path.extname(cleanName).slice(1).toLowerCase();
+    const allowedExts = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'mov', 'pdf', 'ppt', 'pptx']);
+    const mimeOrExt = allowedExts.has(extFromName) ? extFromName : detectedMime;
+
+    const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+    if (buffer.length === 0) {
+      return res.status(400).json({ success: false, error: 'الملف فارغ' });
+    }
+    if (buffer.length > 35 * 1024 * 1024) {
+      return res.status(413).json({ success: false, error: 'حجم الملف أكبر من الحد المسموح (35 ميجابايت)' });
+    }
+
+    const stored = storeUploadedMediaBuffer(buffer, mimeOrExt);
+    if (!stored) {
+      return res.status(400).json({ success: false, error: 'نوع الملف غير مدعوم — يُسمح بالصور والفيديو وPDF وPowerPoint فقط' });
+    }
+
+    let cloudSaved = false;
+    if (buffer.length <= 18 * 1024 * 1024) {
+      cloudSaved = await saveMediaToFirestore(stored.filename, buffer, stored.mimeType).catch(() => false);
+    }
+
+    const resolvedExt = path.extname(stored.filename).slice(1).toLowerCase();
+    const mediaType: 'image' | 'video' | 'pdf' | 'ppt' =
+      ['mp4', 'webm', 'mov'].includes(resolvedExt)
+        ? 'video'
+        : resolvedExt === 'pdf'
+        ? 'pdf'
+        : ['ppt', 'pptx'].includes(resolvedExt)
+        ? 'ppt'
+        : 'image';
+
+    res.json({
+      success: true,
+      url: stored.url,
+      mediaType,
+      fileName: cleanName,
+      fileSize: buffer.length,
+      mimeType: stored.mimeType,
+      cloudSaved
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'فشل رفع الملف' });
+  }
+});
+
+// Stateless chunked media upload for large videos & PowerPoints (<= 18MB, Vercel 4.5MB-safe)
+apiRouter.post('/wall/upload-media-part', async (req: Request, res: Response) => {
+  try {
+    const { hash, ext, partNumber, totalParts, chunkBase64 } = req.body || {};
+    const cleanHash = String(hash || '').toLowerCase().trim();
+    const cleanExt = String(ext || '').toLowerCase().trim().replace(/^\./, '');
+    if (!/^[a-f0-9]{16,64}$/.test(cleanHash)) {
+      return res.status(400).json({ success: false, error: 'معرف الملف غير صالح' });
+    }
+    const allowedExts = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'mov', 'pdf', 'ppt', 'pptx']);
+    if (!allowedExts.has(cleanExt)) {
+      return res.status(400).json({ success: false, error: 'نوع الملف غير مدعوم' });
+    }
+    const pNum = Number(partNumber);
+    const tParts = Number(totalParts);
+    if (!Number.isInteger(pNum) || !Number.isInteger(tParts) || pNum < 1 || pNum > 48 || tParts < 1 || tParts > 48 || pNum > tParts) {
+      return res.status(400).json({ success: false, error: 'بيانات الجزء غير صالحة' });
+    }
+    const cleanChunk = String(chunkBase64 || '').replace(/\s+/g, '');
+    if (!cleanChunk || cleanChunk.length > 850000) {
+      return res.status(400).json({ success: false, error: 'حجم الجزء غير صالح' });
+    }
+    const filename = `${cleanHash}.${cleanExt}`;
+    const saved = await saveMediaPartToFirestore(filename, pNum, tParts, cleanChunk);
+    if (!saved) {
+      return res.status(503).json({ success: false, error: 'تعذر حفظ جزء الملف في السحابة' });
+    }
+    res.json({ success: true, filename, partNumber: pNum, totalParts: tParts });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'فشل رفع جزء الملف' });
+  }
+});
+
+apiRouter.post('/wall/upload-media-finalize', async (req: Request, res: Response) => {
+  try {
+    const { hash, ext, fileName, mimeType, totalParts, fileSize } = req.body || {};
+    const cleanHash = String(hash || '').toLowerCase().trim();
+    const cleanExt = String(ext || '').toLowerCase().trim().replace(/^\./, '');
+    if (!/^[a-f0-9]{16,64}$/.test(cleanHash)) {
+      return res.status(400).json({ success: false, error: 'معرف الملف غير صالح' });
+    }
+    const allowedExts = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'mov', 'pdf', 'ppt', 'pptx']);
+    if (!allowedExts.has(cleanExt)) {
+      return res.status(400).json({ success: false, error: 'نوع الملف غير مدعوم' });
+    }
+    const tParts = Number(totalParts);
+    if (!Number.isInteger(tParts) || tParts < 1 || tParts > 48) {
+      return res.status(400).json({ success: false, error: 'عدد الأجزاء غير صالح' });
+    }
+    const filename = `${cleanHash}.${cleanExt}`;
+    const extMimeMap: Record<string, string> = {
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+      mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+      pdf: 'application/pdf', ppt: 'application/vnd.ms-powerpoint',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    };
+    const resolvedMime = String(mimeType || extMimeMap[cleanExt] || 'application/octet-stream');
+    const ok = await finalizeSplitMediaInFirestore(filename, resolvedMime, tParts, typeof fileSize === 'number' ? fileSize : undefined);
+    if (!ok) {
+      return res.status(503).json({ success: false, error: 'تعذر تأكيد حفظ الملف في السحابة' });
+    }
+    // Warm local disk cache in background if possible (non-blocking)
+    loadMediaFromFirestore(filename).then((m) => {
+      if (m?.buffer) writeMediaFileToDisk(filename, m.buffer);
+    }).catch(() => {});
+
+    const mediaType: 'image' | 'video' | 'pdf' | 'ppt' =
+      ['mp4', 'webm', 'mov'].includes(cleanExt)
+        ? 'video'
+        : cleanExt === 'pdf'
+        ? 'pdf'
+        : ['ppt', 'pptx'].includes(cleanExt)
+        ? 'ppt'
+        : 'image';
+
+    res.json({
+      success: true,
+      url: `/api/media/${filename}`,
+      mediaType,
+      fileName: String(fileName || filename).slice(0, 180),
+      fileSize: typeof fileSize === 'number' ? fileSize : 0,
+      mimeType: resolvedMime,
+      cloudSaved: true
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'فشل تأكيد رفع الملف' });
+  }
+});
+
+// GET /api/wall/mention-candidates - Zero-Firestore-read list of students & trainers for @mentions & tags
+apiRouter.get('/wall/mention-candidates', (req: Request, res: Response) => {
+  try {
+    const dbData = db.getData();
+    const candidates: Array<{ id: string; name: string; code?: string; role: 'trainer' | 'student'; photoUrl?: string; subtitle?: string }> = [];
+    const seen = new Set<string>();
+
+    for (const tr of Array.isArray(dbData.trainers) ? dbData.trainers : []) {
+      if (!tr?.name) continue;
+      const key = `trainer:${tr.id || tr.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({
+        id: tr.id || key,
+        name: tr.name,
+        code: tr.code || '',
+        role: 'trainer',
+        photoUrl: tr.photoUrl || '',
+        subtitle: tr.specialty || 'مدرب بالمركز'
+      });
+    }
+
+    for (const st of Array.isArray(dbData.trainees) ? dbData.trainees : []) {
+      if (!st?.fullName || st.status === 'withdrawn' || st.status === 'stopped' || st.isSuspended) continue;
+      const key = `student:${st.code || st.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({
+        id: st.id || key,
+        name: st.fullName,
+        code: st.code || st.studentCode || '',
+        role: 'student',
+        photoUrl: st.photoUrl || (st as any).photo || '',
+        subtitle: st.groupName || st.courseName || 'متدرب'
+      });
+    }
+
+    res.json({ success: true, candidates });
+  } catch {
+    res.status(500).json({ success: false, candidates: [] });
+  }
+});
+
+// POST /api/wall/posts - Create post (supports text, mentions, image, video, PDF, PowerPoint + Firestore delta sync + WS push)
 apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { authorName, authorCode, authorPhoto, content, imageUrl } = req.body || {};
-    if (!content || typeof content !== 'string' || !content.trim()) {
-      return res.status(400).json({ error: 'محتوى المنشور لا يمكن أن يكون فارغاً' });
+    const { authorName, authorCode, authorPhoto, content, imageUrl, attachment, mentions } = req.body || {};
+    const trimmedContent = typeof content === 'string' ? content.trim() : '';
+    const hasAttachment = Boolean(attachment && typeof attachment === 'object' && (attachment.url || attachment.dataUrl));
+    if (!trimmedContent && !imageUrl && !hasAttachment) {
+      return res.status(400).json({ error: 'اكتب محتوى المنشور أو أرفق صورة أو ملفاً أولاً' });
     }
 
     const dbData = db.getData();
@@ -11436,8 +11804,8 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
 
     let finalName = typeof authorName === 'string' ? authorName.trim().slice(0, 80) : '';
     const verifiedCode = typeof authorCode === 'string' ? authorCode.trim().toUpperCase().slice(0, 32) : '';
-    let finalPhoto = (await persistWallImageToCloudMedia(authorPhoto)) || '';
-    const safeImageUrl = await persistWallImageToCloudMedia(imageUrl);
+    let finalPhoto = (await persistWallImageToCloudMedia(authorPhoto)).url || '';
+    const safeImageUrl = (await persistWallImageToCloudMedia(imageUrl)).url;
     let authorId: string | undefined;
 
     if (effectiveRole === 'trainer' && req.user) {
@@ -11473,6 +11841,53 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
         : 'متدرب';
     }
 
+    // Sanitize mentions list (Facebook-style people tags)
+    const safeMentions = Array.isArray(mentions)
+      ? mentions
+          .filter((m: any) => m && typeof m.name === 'string' && m.name.trim())
+          .slice(0, 15)
+          .map((m: any) => ({
+            id: m.id ? String(m.id).slice(0, 64) : undefined,
+            name: String(m.name).trim().slice(0, 80),
+            code: m.code ? String(m.code).trim().toUpperCase().slice(0, 32) : undefined,
+            role: ['trainer', 'student', 'admin'].includes(String(m.role)) ? String(m.role) : 'student'
+          }))
+      : undefined;
+
+    // Sanitize & persist optional video / PDF / PowerPoint attachment + extracted slide cover previews
+    let safeAttachment: any = undefined;
+    if (hasAttachment) {
+      const attUrl = isSafeWallImageUrl(attachment.url) || (String(attachment.url || '').startsWith('/api/media/') ? String(attachment.url) : undefined);
+      const rawSlides: string[] = Array.isArray(attachment.slideImages) ? attachment.slideImages.slice(0, 20) : [];
+      const persistedSlides: string[] = [];
+      for (let i = 0; i < rawSlides.length; i += 5) {
+        const batch = rawSlides.slice(i, i + 5);
+        const batchRes = await Promise.all(batch.map((s) => persistWallImageToCloudMedia(s)));
+        for (const r of batchRes) {
+          if (r.url) persistedSlides.push(r.url);
+        }
+      }
+      if (attUrl || persistedSlides.length > 0) {
+        const allowedAttTypes = new Set(['image', 'video', 'pdf', 'ppt']);
+        safeAttachment = {
+          url: attUrl || persistedSlides[0],
+          mediaType: allowedAttTypes.has(String(attachment.mediaType)) ? String(attachment.mediaType) : 'pdf',
+          fileName: String(attachment.fileName || 'ملف مرفق').slice(0, 180),
+          fileSize: typeof attachment.fileSize === 'number' ? attachment.fileSize : undefined,
+          pageCount: typeof attachment.pageCount === 'number' ? attachment.pageCount : (persistedSlides.length || undefined),
+          slideImages: persistedSlides.length > 0 ? persistedSlides : undefined
+        };
+      }
+    }
+
+    const fallbackContent = safeAttachment
+      ? (safeAttachment.mediaType === 'video'
+          ? `مشاركة فيديو: ${safeAttachment.fileName}`
+          : safeAttachment.mediaType === 'ppt'
+          ? `عرض PowerPoint: ${safeAttachment.fileName}`
+          : `ملف PDF: ${safeAttachment.fileName}`)
+      : 'مشاركة صورة';
+
     const newPost = {
       id: `post-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       authorId,
@@ -11482,16 +11897,19 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
       authorRole: effectiveRole,
       type: 'user_post',
       tag: effectiveRole === 'admin' ? 'إعلان رسمي' : effectiveRole === 'trainer' ? 'مدرب' : effectiveRole === 'student' ? 'طالب' : effectiveRole === 'parent' ? 'ولي أمر' : 'زائر',
-      content: content.trim().slice(0, 2000),
+      content: (trimmedContent || fallbackContent).slice(0, 2000),
+      mentions: safeMentions && safeMentions.length > 0 ? safeMentions : undefined,
       imageUrl: safeImageUrl,
-      likesCount: 1,
+      attachment: safeAttachment,
+      likesCount: 0,
+      reactions: {},
       commentsCount: 0,
       comments: [],
       createdAt: new Date().toISOString()
     };
 
     dbData.wallPosts.unshift(newPost);
-    db.saveLocalOnly().catch(() => {});
+    await db.saveLocalOnly().catch(() => {});
     const synced = await syncWallDeltaToFirestore({ post: newPost });
     broadcastLabEvent('wall:updated', { reason: 'new_post', postId: newPost.id });
 
@@ -11501,30 +11919,162 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
   }
 });
 
-// POST /api/wall/like - Like a post (immediate Firestore sync)
+// Helper: Check if caller owns or can moderate a wall post
+function canModifyWallPost(req: AuthenticatedRequest, post: any): boolean {
+  if (!post) return false;
+  if (req.user) {
+    if (STAFF_ROLES.includes(req.user.role) || req.user.role === 'trainer') return true;
+    const reqId = (req.user as any).traineeId || req.user.id;
+    const reqCode = String((req.user as any).code || req.user.username || '').trim().toUpperCase();
+    if (post.authorId && reqId && post.authorId === reqId) return true;
+    if (post.authorCode && reqCode && String(post.authorCode).trim().toUpperCase() === reqCode) return true;
+  }
+  return false;
+}
+
+// PATCH /api/wall/posts/:postId - Edit post content, mentions, or pin status (Facebook-style 3-dots menu)
+apiRouter.patch('/wall/posts/:postId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { postId } = req.params;
+    const { content, mentions, pinned } = req.body || {};
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+    const idx = dbData.wallPosts.findIndex((p: any) => p && p.id === postId);
+    if (idx < 0) {
+      return res.status(404).json({ success: false, error: 'المنشور غير موجود' });
+    }
+    const existing = dbData.wallPosts[idx];
+    if (!canModifyWallPost(req, existing)) {
+      return res.status(403).json({ success: false, error: 'غير مصرح بتعديل هذا المنشور' });
+    }
+
+    const patch: any = {
+      editedAt: new Date().toISOString()
+    };
+    if (typeof content === 'string') {
+      const cleanContent = content.trim().slice(0, 2000);
+      if (!cleanContent && !existing.imageUrl && !existing.attachment) {
+        return res.status(400).json({ success: false, error: 'محتوى المنشور لا يمكن أن يكون فارغاً' });
+      }
+      patch.content = cleanContent;
+    }
+    if (Array.isArray(mentions)) {
+      patch.mentions = mentions
+        .filter((m: any) => m && typeof m.name === 'string' && m.name.trim())
+        .slice(0, 15)
+        .map((m: any) => ({
+          id: m.id ? String(m.id).slice(0, 64) : undefined,
+          name: String(m.name).trim().slice(0, 80),
+          code: m.code ? String(m.code).trim().toUpperCase().slice(0, 32) : undefined,
+          role: ['trainer', 'student', 'admin'].includes(String(m.role)) ? String(m.role) : 'student'
+        }));
+    }
+    if (typeof pinned === 'boolean' && (STAFF_ROLES.includes(req.user?.role || '') || req.user?.role === 'trainer')) {
+      patch.pinned = pinned;
+    }
+
+    const updatedPost = { ...existing, ...patch };
+    dbData.wallPosts[idx] = updatedPost;
+    await db.saveLocalOnly().catch(() => {});
+    const synced = await syncWallDeltaToFirestore({ editPostId: postId, editPatch: updatedPost }).catch(() => false);
+    broadcastLabEvent('wall:updated', { reason: 'edit_post', postId });
+
+    res.json({ success: true, post: updatedPost, synced });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'فشل تعديل المنشور' });
+  }
+});
+
+// DELETE /api/wall/posts/:postId - Delete post (Owner, Trainer, or Admin)
+apiRouter.delete('/wall/posts/:postId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { postId } = req.params;
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+    const existing = dbData.wallPosts.find((p: any) => p && p.id === postId);
+    if (!existing) {
+      return res.json({ success: true, deleted: true, synced: true });
+    }
+    if (!canModifyWallPost(req, existing)) {
+      return res.status(403).json({ success: false, error: 'غير مصرح بحذف هذا المنشور' });
+    }
+
+    dbData.wallPosts = dbData.wallPosts.filter((p: any) => p && p.id !== postId);
+    await db.saveLocalOnly().catch(() => {});
+    const synced = await syncWallDeltaToFirestore({ deletedPostId: postId }).catch(() => false);
+    broadcastLabEvent('wall:updated', { reason: 'delete_post', postId });
+
+    res.json({ success: true, deleted: true, synced });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'فشل حذف المنشور' });
+  }
+});
+
+// POST /api/wall/like - Toggle like / Facebook-style reaction on a post or certificate post
 apiRouter.post('/wall/like', async (req: Request, res: Response) => {
   try {
-    const { postId } = req.body;
+    const { postId, delta, reaction, prevReaction } = req.body || {};
+    const step = Number(delta) === -1 ? -1 : Number(delta) === 0 ? 0 : 1;
+    const allowedReactions = new Set(['like', 'love', 'star', 'clap', 'fire']);
+    const cleanReaction = reaction && allowedReactions.has(String(reaction)) ? String(reaction) : 'like';
+    const cleanPrevReaction = prevReaction && allowedReactions.has(String(prevReaction)) ? String(prevReaction) : '';
+
     const dbData = db.getData();
     if (!dbData.wallPosts) dbData.wallPosts = [];
 
     const found = dbData.wallPosts.find((p: any) => p.id === postId);
     if (found) {
-      found.likesCount = (found.likesCount || 0) + 1;
-      db.saveLocalOnly().catch(() => {});
-      await syncWallDeltaToFirestore({ likePostId: postId, likeCount: found.likesCount }).catch(() => false);
-      return res.json({ success: true, likesCount: found.likesCount });
+      found.likesCount = Math.max(0, (Number(found.likesCount) || 0) + step);
+      if (!found.reactions || typeof found.reactions !== 'object') found.reactions = {};
+      if (cleanPrevReaction && cleanPrevReaction !== cleanReaction) {
+        found.reactions[cleanPrevReaction] = Math.max(0, Number(found.reactions[cleanPrevReaction] || 0) - 1);
+      }
+      if (step > 0) {
+        found.reactions[cleanReaction] = Math.max(1, Number(found.reactions[cleanReaction] || 0) + 1);
+      } else if (step < 0) {
+        found.reactions[cleanReaction] = Math.max(0, Number(found.reactions[cleanReaction] || 0) - 1);
+      } else if (reaction) {
+        found.reactions[cleanReaction] = Math.max(1, Number(found.reactions[cleanReaction] || 0) + 1);
+      }
+      await db.saveLocalOnly().catch(() => {});
+      await syncWallDeltaToFirestore({ likePostId: postId, likeCount: found.likesCount, reactions: found.reactions }).catch(() => false);
+      broadcastLabEvent('wall:updated', { reason: 'like', postId, likesCount: found.likesCount, reactions: found.reactions });
+      return res.json({ success: true, likesCount: found.likesCount, reactions: found.reactions });
     }
-    res.json({ success: true, likesCount: 1 });
+
+    if (typeof postId === 'string' && postId.startsWith('cert-post-')) {
+      const certId = postId.replace(/^cert-post-/, '');
+      const cert = (dbData.certificates || []).find((c: any) => String(c.id) === certId);
+      if (cert) {
+        const cur = typeof (cert as any).wallLikesCount === 'number' ? (cert as any).wallLikesCount : (Number((cert as any).likesCount) || 0);
+        const nextLikes = Math.max(0, cur + step);
+        (cert as any).wallLikesCount = nextLikes;
+        if (!(cert as any).reactions || typeof (cert as any).reactions !== 'object') (cert as any).reactions = {};
+        if (cleanPrevReaction && cleanPrevReaction !== cleanReaction) {
+          (cert as any).reactions[cleanPrevReaction] = Math.max(0, Number((cert as any).reactions[cleanPrevReaction] || 0) - 1);
+        }
+        if (step > 0 || (step === 0 && reaction)) {
+          (cert as any).reactions[cleanReaction] = Math.max(1, Number((cert as any).reactions[cleanReaction] || 0) + 1);
+        } else if (step < 0) {
+          (cert as any).reactions[cleanReaction] = Math.max(0, Number((cert as any).reactions[cleanReaction] || 0) - 1);
+        }
+        await db.saveLocalOnly().catch(() => {});
+        await syncCertificateDeltaToFirestore(cert).catch(() => false);
+        broadcastLabEvent('wall:updated', { reason: 'like', postId, likesCount: nextLikes, reactions: (cert as any).reactions });
+        return res.json({ success: true, likesCount: nextLikes, reactions: (cert as any).reactions });
+      }
+    }
+
+    res.json({ success: true, likesCount: step > 0 ? 1 : 0 });
   } catch (err: any) {
     res.status(500).json({ success: false, error: 'فشل تسجيل الإعجاب' });
   }
 });
 
-// POST /api/wall/comment - Add comment (immediate Firestore sync)
+// POST /api/wall/comment - Add comment on a post or certificate post (immediate Firestore sync + live WS push)
 apiRouter.post('/wall/comment', async (req: Request, res: Response) => {
   try {
-    const { postId, authorName, text } = req.body;
+    const { postId, authorName, authorCode, text } = req.body;
     if (!text || !text.trim()) {
       return res.status(400).json({ error: 'نص التعليق مطلوب' });
     }
@@ -11534,8 +12084,9 @@ apiRouter.post('/wall/comment', async (req: Request, res: Response) => {
 
     const found = dbData.wallPosts.find((p: any) => p.id === postId);
     const newComment = {
-      id: `c-${Date.now()}`,
+      id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       authorName: (authorName || 'عضو مميز').trim().slice(0, 80),
+      ...(authorCode ? { authorCode: String(authorCode).trim().toUpperCase().slice(0, 32) } : {}),
       text: text.trim().slice(0, 1000),
       createdAt: new Date().toISOString()
     };
@@ -11544,14 +12095,70 @@ apiRouter.post('/wall/comment', async (req: Request, res: Response) => {
       if (!found.comments) found.comments = [];
       found.comments.push(newComment);
       found.commentsCount = found.comments.length;
-      db.saveLocalOnly().catch(() => {});
+      await db.saveLocalOnly().catch(() => {});
       await syncWallDeltaToFirestore({ commentPostId: postId, comment: newComment }).catch(() => false);
       broadcastLabEvent('wall:updated', { reason: 'comment', postId });
+    } else if (typeof postId === 'string' && postId.startsWith('cert-post-')) {
+      const certId = postId.replace(/^cert-post-/, '');
+      const cert = (dbData.certificates || []).find((c: any) => String(c.id) === certId);
+      if (cert) {
+        if (!Array.isArray((cert as any).wallComments)) (cert as any).wallComments = [];
+        (cert as any).wallComments.push(newComment);
+        await db.saveLocalOnly().catch(() => {});
+        await syncCertificateDeltaToFirestore(cert).catch(() => false);
+        broadcastLabEvent('wall:updated', { reason: 'comment', postId });
+      }
     }
 
     res.json({ success: true, comment: newComment });
   } catch (err: any) {
     res.status(500).json({ success: false, error: 'فشل إضافة التعليق' });
+  }
+});
+
+// DELETE /api/wall/comment - Remove comment on a post (Staff/Trainer or Comment Author)
+apiRouter.delete('/wall/comment', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { postId, commentId } = req.body || {};
+    if (!postId || !commentId) {
+      return res.status(400).json({ success: false, error: 'بيانات التعليق مطلوبة' });
+    }
+    const dbData = db.getData();
+    const isModerator = STAFF_ROLES.includes(req.user?.role || '') || req.user?.role === 'trainer';
+    const reqCode = String((req.user as any)?.code || req.user?.username || '').trim().toUpperCase();
+
+    const found = (dbData.wallPosts || []).find((p: any) => p.id === postId);
+    if (found && Array.isArray(found.comments)) {
+      const target = found.comments.find((c: any) => c.id === commentId);
+      if (!target) return res.json({ success: true });
+      const isCommentOwner = Boolean(reqCode && target.authorCode && String(target.authorCode).toUpperCase() === reqCode);
+      if (!isModerator && !isCommentOwner && !canModifyWallPost(req, found)) {
+        return res.status(403).json({ success: false, error: 'غير مصرح بحذف هذا التعليق' });
+      }
+      found.comments = found.comments.filter((c: any) => c.id !== commentId);
+      found.commentsCount = found.comments.length;
+      found.deletedCommentIds = Array.from(new Set([...(found.deletedCommentIds || []), commentId])).slice(0, 60);
+      await db.saveLocalOnly().catch(() => {});
+      await syncWallDeltaToFirestore({ deleteCommentPostId: postId, deleteCommentId: commentId }).catch(() => false);
+      broadcastLabEvent('wall:updated', { reason: 'delete_comment', postId });
+      return res.json({ success: true });
+    }
+
+    if (typeof postId === 'string' && postId.startsWith('cert-post-')) {
+      const certId = postId.replace(/^cert-post-/, '');
+      const cert = (dbData.certificates || []).find((c: any) => String(c.id) === certId);
+      if (cert && Array.isArray((cert as any).wallComments)) {
+        if (!isModerator) return res.status(403).json({ success: false, error: 'غير مصرح بالحذف' });
+        (cert as any).wallComments = (cert as any).wallComments.filter((c: any) => c.id !== commentId);
+        await db.saveLocalOnly().catch(() => {});
+        await syncCertificateDeltaToFirestore(cert).catch(() => false);
+        broadcastLabEvent('wall:updated', { reason: 'delete_comment', postId });
+      }
+    }
+
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'فشل حذف التعليق' });
   }
 });
 
@@ -11598,16 +12205,23 @@ apiRouter.post('/interactive-sessions/broadcast-external', requireRole(LAB_OPERA
   const { title, platform, url, gamePin } = req.body;
   if (!url) return res.status(400).json({ error: 'رابط المنصة الخارجية مطلوب' });
 
-  const sessionObj = {
-    title: title || 'مسابقة حية عبر ' + (platform || 'كاهوت'),
+  const mode = req.body?.mode === 'assignment' ? 'assignment' : 'live';
+  const sessionObj: any = {
+    id: 'ext-' + Date.now(),
+    title: title || (mode === 'assignment' ? `تكليف ${platform || 'كاهوت'} (مفتوح 3 أيام)` : 'مسابقة حية عبر ' + (platform || 'كاهوت')),
     platform: platform || 'Kahoot',
     url: url.trim(),
     gamePin: gamePin ? String(gamePin).trim() : '',
+    mode,
+    expiresAt: mode === 'assignment' ? Date.now() + 3 * 24 * 60 * 60 * 1000 : undefined,
+    participants: [],
     updatedAt: Date.now()
   };
 
+  activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = new Date().toISOString();
+  broadcastLabEvent('lab:external_activity', sessionObj);
 
   const devices = db.getData().devices || [];
   let count = 0;
@@ -12015,13 +12629,23 @@ let projectorState = {
 // Master Screen Broadcast & Relay
 // ----------------------------------------------------
 apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { trainerName, initialFrame, activeUrl, message } = req.body;
+  const { trainerName, initialFrame, activeUrl, message, sourceType, title } = req.body;
   masterBroadcast.isBroadcasting = true;
   masterBroadcast.trainerName = trainerName || 'المدرب';
   if (initialFrame) masterBroadcast.streamFrame = initialFrame;
   if (activeUrl) masterBroadcast.activeUrl = activeUrl;
   if (message) masterBroadcast.activeMessage = message;
   masterBroadcast.updatedAt = new Date().toISOString();
+
+  setLabScreenState({
+    isSharing: true,
+    sourceType: sourceType || 'screen',
+    title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'بث المدرب المباشر',
+    trainerName: String(masterBroadcast.trainerName).slice(0, 80)
+  });
+  if (typeof initialFrame === 'string' && /^data:image\/(jpeg|webp|png);base64,/i.test(initialFrame)) {
+    relayLabScreenFrame(initialFrame);
+  }
 
   // Send broadcast command to all online devices
   const devices = db.getData().devices;
@@ -12042,7 +12666,15 @@ apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), (re
 
 apiRouter.post('/agent/broadcast/frame', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { frame, audioChunk, activeUrl } = req.body;
-  if (frame) masterBroadcast.streamFrame = frame;
+  if (frame) {
+    masterBroadcast.streamFrame = frame;
+    if (typeof frame === 'string' && /^data:image\/(jpeg|webp|png);base64,/i.test(frame)) {
+      if (!getLabScreenState().isSharing) {
+        setLabScreenState({ isSharing: true });
+      }
+      relayLabScreenFrame(frame);
+    }
+  }
   if (audioChunk !== undefined) masterBroadcast.streamAudioChunk = audioChunk;
   if (activeUrl !== undefined) masterBroadcast.activeUrl = activeUrl;
   masterBroadcast.updatedAt = new Date().toISOString();
@@ -12057,6 +12689,14 @@ apiRouter.post('/agent/broadcast/stop', requireRole(LAB_OPERATIONAL_ROLES), (req
   masterBroadcast.activeMessage = '';
   masterBroadcast.pushedFile = null;
   masterBroadcast.updatedAt = new Date().toISOString();
+
+  setLabScreenState({
+    isSharing: false,
+    sourceType: null,
+    title: '',
+    slideIndex: undefined,
+    totalSlides: undefined
+  });
 
   res.json({ success: true, broadcast: masterBroadcast });
 });
@@ -12093,7 +12733,7 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Req
   if (typeof fileBase64 === 'string' && fileBase64.trim()) {
     const trimmedB64 = fileBase64.trim();
     if (
-      /^data:(application\/pdf|image\/(png|jpeg|jpg|webp|gif)|text\/plain);base64,/i.test(trimmedB64) ||
+      /^data:(application\/pdf|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|image\/(png|jpeg|jpg|webp|gif)|text\/plain);base64,/i.test(trimmedB64) ||
       !/^data:/i.test(trimmedB64)
     ) {
       safeFileBase64 = trimmedB64;
@@ -13176,8 +13816,11 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
     activeDev.currentTraineePhoto = trainee.photoUrl || (trainee as any).photo || activeDev.currentTraineePhoto || '';
   }
   const stats = getTraineeRankAndStats(trainee.id);
+  const group = trainee.groupId ? (db.getData().groups || []).find((g: any) => g.id === trainee.groupId) : null;
+  const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
   res.json({
     success: true,
+    lectureWindow,
     trainee: {
       ...trainee,
       code: trainee.code,
@@ -13392,9 +14035,19 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     await db.saveLocalOnly();
 
     const stats = getTraineeRankAndStats(trainee.id);
+    const labToken = signSessionToken({
+      id: trainee.id,
+      username: trainee.code || trainee.id,
+      role: 'student',
+      branchId: trainee.branchId || 'branch-1',
+      traineeId: trainee.id,
+      allowedTraineeIds: [trainee.id],
+      fullName: trainee.fullName || 'طالب متميز'
+    });
 
     res.json({
       success: true,
+      token: labToken,
       message: attendanceMessage,
       attendanceResult: {
         status: attendanceResultStatus,
@@ -13488,9 +14141,11 @@ apiRouter.post('/agent/send-reinforcement', requireRole(LAB_OPERATIONAL_ROLES), 
   matchedTraineeIds.forEach(tId => {
     const tr = trainees.find(t => t.id === tId);
     if (tr) {
-      tr.points = (tr.points || 0) + pts;
-      tr.totalPoints = (tr.totalPoints || 0) + pts;
-      tr.starsCount = Math.max(0, Math.floor((tr.totalPoints || 0) / 10));
+      const cur = Number(tr.totalPoints !== undefined ? tr.totalPoints : (tr.points || 0));
+      const next = Math.max(0, cur + pts);
+      tr.points = next;
+      tr.totalPoints = next;
+      tr.starsCount = Math.max(0, Math.floor(next / 10));
       tr.updatedAt = new Date().toISOString();
       affectedTrainees.push(tr);
 
@@ -13548,7 +14203,25 @@ apiRouter.post('/agent/send-reinforcement', requireRole(LAB_OPERATIONAL_ROLES), 
     });
   });
 
+  masterBroadcast.lastPointsAwarded = {
+    traineeIds: affectedTrainees.map((t: any) => t.id),
+    points: pts,
+    reason: `${tTitle}${tMsg ? ` - ${tMsg}` : ''}`,
+    timestamp: Date.now()
+  };
+  masterBroadcast.updatedAt = new Date().toISOString();
+
   await db.saveLocalOnly();
+  broadcastLabEvent('lab:points_awarded', {
+    studentCodes: affectedTrainees.map((t: any) => String(t.code || '').toUpperCase()).filter(Boolean),
+    traineeIds: affectedTrainees.map((t: any) => t.id).filter(Boolean),
+    traineeTotals: Object.fromEntries(affectedTrainees.map((t: any) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])),
+    codeTotals: Object.fromEntries(affectedTrainees.filter((t: any) => t.code).map((t: any) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])),
+    points: pts,
+    reason: tTitle || 'تعزيز وتحفيز بالمعمل',
+    timestamp: Date.now()
+  });
+
   const createdReinfTxs = db.getData().pointTransactions.slice(0, affectedTrainees.length);
   await syncPointsDeltaToFirestore(affectedTrainees, createdReinfTxs).catch(() => {});
 
@@ -13704,6 +14377,27 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
   }
   const activeCeremony = masterBroadcast.activeCeremony || null;
 
+  let studentPoints: { id: string; code?: string; points: number; totalPoints: number; starsCount: number } | null = null;
+  if (qStudentCode) {
+    const allTrainees = db.getData().trainees || [];
+    const matchedStudent = allTrainees.find(
+      (t: any) =>
+        (t.code && String(t.code).trim().toUpperCase() === qStudentCode) ||
+        (t.studentCode && String(t.studentCode).trim().toUpperCase() === qStudentCode) ||
+        String(t.id).trim().toUpperCase() === qStudentCode
+    );
+    if (matchedStudent) {
+      const pts = Number(matchedStudent.totalPoints !== undefined ? matchedStudent.totalPoints : (matchedStudent.points || 0));
+      studentPoints = {
+        id: matchedStudent.id,
+        code: matchedStudent.code,
+        points: pts,
+        totalPoints: pts,
+        starsCount: Math.max(0, Math.floor(pts / 10))
+      };
+    }
+  }
+
   res.json({
     success: true,
     sessionExpired,
@@ -13711,9 +14405,12 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
     quickQuestion,
     externalActivity,
     activeCeremony,
+    studentPoints,
+    lastPointsAwarded: masterBroadcast.lastPointsAwarded || null,
     pushedFile: getLabCurrentPushedFile(),
     activeUrl: getLabCurrentActiveUrl(),
     screenState: getLabScreenState(),
+    latestFrame: getLabLatestScreenFrame() || masterBroadcast.streamFrame || '',
     timestamp: Date.now()
   });
 });
@@ -13856,25 +14553,42 @@ apiRouter.post('/ai/snip-question', requireRole(LAB_OPERATIONAL_ROLES), async (r
       required: ['questionText', 'type', 'options']
     };
 
-    const prompt = `اقرأ السؤال الظاهر في هذه الصورة بدقة (عربي أو إنجليزي) واستخرجه بصيغة JSON:
-- questionText: رأس السؤال كاملاً كما هو واضح.
+    const prompt = `اقرأ المحتوى الظاهر في هذه الصورة بدقة (عربي أو إنجليزي) وحوّله إلى سؤال تفاعلي جاهز للطلاب بصيغة JSON:
+- إذا كانت الصورة تحتوي بالفعل على سؤال واختيارات، انقل نص السؤال والاختيارات الحقيقية بدقة.
+- إذا كانت الصورة تحتوي على فقرة شرح أو جدول أو معلومة أو تعريف بدون اختيارات، أنشئ منها سؤال اختيار من متعدد (أو صح/خطأ) واضحاً وذكياً يختبر فهم الطالب لنفس المحتوى واللغة الأصلية (عربي إن كان عربياً، أو إنجليزي إن كان إنجليزياً).
+- questionText: رأس السؤال كاملاً وواضحاً (ممنوع كتابة عنوان عام مثل "سؤال من شاشة العرض").
 - type: "true_false" إذا كان صح/خطأ، وإلا "choices".
-- options: قائمة الاختيارات (إذا كانت الاختيارات واضحة استخدم نصها الحقيقي مع مفاتيح A, B, C, D بالترتيب، وإذا كان صح/خطأ استخدم A="صح" و B="خطأ"، وإذا لم توجد اختيارات واضحة ضع 4 اختيارات قياسية A,B,C,D).
-- suggestedCorrectKeys: إن كنت متأكداً من الإجابة الصحيحة ضع مفتاحها (أو أكثر إن كانت متعددة)، وإلا مصفوفة فارغة [].`;
+- options: قائمة الاختيارات (4 اختيارات حقيقية وواقعية بمفاتيح A, B, C, D، أو A="صح" و B="خطأ" في حال true_false).
+- suggestedCorrectKeys: مصفوفة تحتوي مفتاح الإجابة الصحيحة (أو أكثر إن كانت متعددة).`;
 
-    const interaction: any = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: [
-        { type: 'image', mime_type: mimeType, data: base64Data },
-        { type: 'text', text: prompt }
-      ],
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema
-      },
-      store: false
-    });
+    const modelChain = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+    let interaction: any = null;
+    let lastErr: any = null;
+    for (const modelName of modelChain) {
+      try {
+        interaction = await ai.interactions.create({
+          model: modelName,
+          input: [
+            { type: 'image', mime_type: mimeType, data: base64Data },
+            { type: 'text', text: prompt }
+          ],
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema
+          },
+          store: false
+        });
+        if (interaction?.output_text) break;
+      } catch (e: any) {
+        lastErr = e;
+        console.warn(`[AI Snip Question] Model ${modelName} failed:`, e?.status || '', e?.message || e);
+      }
+    }
+
+    if (!interaction?.output_text) {
+      throw lastErr || new Error('لم يصل رد من نماذج الذكاء الاصطناعي');
+    }
 
     const rawText = interaction?.output_text || '';
     let parsed: any = {};
@@ -13901,9 +14615,14 @@ apiRouter.post('/ai/snip-question', requireRole(LAB_OPERATIONAL_ROLES), async (r
       color: colorPalette[idx % colorPalette.length]
     }));
 
+    const cleanedQuestionText = String(parsed.questionText || '').trim();
+    if (!cleanedQuestionText) {
+      throw new Error('تعذر استخراج نص السؤال من اللقطة');
+    }
+
     res.json({
       success: true,
-      questionText: String(parsed.questionText || '').trim(),
+      questionText: cleanedQuestionText,
       type: parsed.type === 'true_false' ? 'true_false' : 'choices',
       options: normalizedOpts,
       suggestedCorrectKeys: Array.isArray(parsed.suggestedCorrectKeys)
@@ -14081,15 +14800,112 @@ apiRouter.post('/lab/quick-question/answer', (req: Request, res: Response) => {
   res.json({ success: true, isCorrect, revealed: activeLabQuickQuestion.revealed });
 });
 
-// Get / Broadcast active external lab session (Kahoot PIN, ClassPoint, etc.)
-apiRouter.get('/lab/active-activity', (req: Request, res: Response) => {
+// Helper: Build clean Arabic Nagah Book post text for an external competition/assignment (Kahoot / ClassPoint / Quizizz)
+function formatExternalActivityWallContent(act: any): string {
+  const isAssign = act.mode === 'assignment';
+  const participants: any[] = Array.isArray(act.participants) ? act.participants : [];
+  const lines: string[] = [
+    isAssign
+      ? `📝 تكليف تفاعلي جديد عبر ${act.platform}: ${act.title}`
+      : `🏆 مسابقة تفاعلية مباشرة عبر ${act.platform}: ${act.title}`,
+    act.gamePin ? `🔑 كود الانضمام: ${act.gamePin}` : '',
+    isAssign && act.expiresAt
+      ? `⏳ متاح للمشاركة من المعمل والمنزل حتى ${new Date(act.expiresAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}`
+      : ''
+  ].filter(Boolean);
+
+  if (participants.length > 0) {
+    const namesList = participants.map((p) => p.studentName || p.studentCode).filter(Boolean).join('، ');
+    lines.push(`👥 الطلاب المشاركون (${participants.length}): ${namesList}`);
+    const reported = participants
+      .filter((p) => p.score !== undefined || p.rank !== undefined)
+      .sort((a, b) => (Number(a.rank) || 9999) - (Number(b.rank) || 9999) || (Number(b.score) || 0) - (Number(a.score) || 0));
+    if (reported.length > 0) {
+      const resultsLines = reported.slice(0, 10).map((p) => {
+        const parts = [p.studentName || p.studentCode];
+        if (p.rank) parts.push(`المركز #${p.rank}`);
+        if (p.score !== undefined && p.score !== null) parts.push(`${p.score} نقطة`);
+        return `• ${parts.join(' — ')}`;
+      });
+      lines.push('📊 النتائج المسجلة:\n' + resultsLines.join('\n'));
+    }
+  } else {
+    lines.push('في انتظار مشاركة الطلاب وتسجيل نتائجهم بعد الانتهاء 🌟');
+  }
+
+  return lines.join('\n');
+}
+
+function upsertExternalActivityWallPost(act: any) {
+  try {
+    if (!act || act.platform === 'NagahExam') return;
+    const dbData = db.getData();
+    if (!dbData.wallPosts) dbData.wallPosts = [];
+    const content = formatExternalActivityWallContent(act);
+    let post = act.wallPostId ? dbData.wallPosts.find((p: any) => p.id === act.wallPostId) : null;
+    if (post) {
+      post.content = content;
+      post.updatedAt = new Date().toISOString();
+    } else {
+      post = {
+        id: `wall-ext-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        authorName: 'النجاح للتدريب والاستشارات',
+        authorRole: 'admin',
+        type: 'notice',
+        tag: act.mode === 'assignment' ? `تكليف ${act.platform}` : `مسابقة ${act.platform}`,
+        content,
+        likesCount: 0,
+        commentsCount: 0,
+        comments: [],
+        createdAt: new Date().toISOString()
+      };
+      act.wallPostId = post.id;
+      dbData.wallPosts.unshift(post);
+      if (dbData.wallPosts.length > 80) dbData.wallPosts.length = 80;
+    }
+    db.saveLocalOnly().catch(() => {});
+    syncWallDeltaToFirestore({ post }).catch(() => false);
+    broadcastLabEvent('wall:updated', { reason: 'external_activity', postId: post.id });
+  } catch (err) {
+    console.warn('[Wall Auto-Post External]', err);
+  }
+}
+
+function saveExternalAssignmentRecord(act: any) {
+  try {
+    if (!act || act.mode !== 'assignment') return;
+    const dbData = db.getData();
+    if (!Array.isArray((dbData as any).labAssignments)) (dbData as any).labAssignments = [];
+    const list: any[] = (dbData as any).labAssignments;
+    const existingIdx = list.findIndex((a) => a.gamePin && act.gamePin && a.gamePin === act.gamePin && a.platform === act.platform);
+    if (existingIdx >= 0) {
+      list[existingIdx] = { ...list[existingIdx], ...act };
+    } else {
+      list.unshift(act);
+      if (list.length > 40) list.length = 40;
+    }
+    db.saveLocalOnly().catch(() => {});
+  } catch {}
+}
+
+// Get active non-expired external lab assignments (open for 3 days for home + lab)
+apiRouter.get('/lab/assignments', (_req: Request, res: Response) => {
+  const dbData = db.getData();
+  const list: any[] = Array.isArray((dbData as any).labAssignments) ? (dbData as any).labAssignments : [];
+  const now = Date.now();
+  const active = list.filter((a) => !a.expiresAt || Number(a.expiresAt) > now);
+  res.json({ success: true, assignments: active });
+});
+
+// Get / Broadcast active external lab session (Kahoot PIN, ClassPoint, Quizizz, NagahExam)
+apiRouter.get('/lab/active-activity', (_req: Request, res: Response) => {
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
   res.json({ success: true, activity: external });
 });
 
 apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, clear } = req.body;
-  
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, mode, clear } = req.body || {};
+
   if (clear || (!url && !gamePin && !examId)) {
     activeLabExternalActivity = null;
     masterBroadcast.activeExternalSession = null;
@@ -14098,14 +14914,36 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     return res.json({ success: true, activity: null });
   }
 
+  const effectivePlatform = platform || (examId ? 'NagahExam' : 'Kahoot');
   const effectivePin = gamePin ? String(gamePin).trim() : (examId ? String(examId).trim() : '');
+  const activityMode = mode === 'assignment' ? 'assignment' : 'live';
   const sessionObj: any = {
-    title: title || (examId ? 'اختبار المعمل التفاعلي' : 'مسابقة المعمل الحية'),
-    platform: platform || (examId ? 'NagahExam' : 'Kahoot'),
-    url: url || (examId ? `/?view=interactive-exam&examId=${examId}` : (platform === 'Kahoot' ? 'https://kahoot.it' : 'https://www.classpoint.app')),
+    id: `ext-${Date.now()}`,
+    title:
+      title ||
+      (examId
+        ? 'اختبار المعمل التفاعلي'
+        : activityMode === 'assignment'
+        ? `تكليف ${effectivePlatform} (مفتوح 3 أيام)`
+        : `مسابقة ${effectivePlatform} الحية`),
+    platform: effectivePlatform,
+    url:
+      url ||
+      (examId
+        ? `/?view=interactive-exam&examId=${examId}`
+        : effectivePlatform === 'Kahoot'
+        ? effectivePin
+          ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}`
+          : 'https://kahoot.it'
+        : effectivePlatform === 'Quizizz'
+        ? 'https://quizizz.com/join'
+        : 'https://www.classpoint.app'),
     gamePin: effectivePin,
     examId: examId ? String(examId).trim() : undefined,
     groupId: groupId ? String(groupId).trim() : undefined,
+    mode: activityMode,
+    expiresAt: activityMode === 'assignment' ? Date.now() + 3 * 24 * 60 * 60 * 1000 : undefined,
+    participants: [],
     shuffleQuestions: shuffleQuestions !== false,
     shuffleOptions: shuffleOptions !== false,
     updatedAt: Date.now()
@@ -14115,8 +14953,96 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = new Date().toISOString();
 
-  console.log(`[LIVE_BROADCAST] Active broadcast launched: ${sessionObj.platform} ID/PIN: ${sessionObj.examId || sessionObj.gamePin}`);
+  // Save 3-day assignment record + auto-post announcement to Nagah Book + push immediately to ALL lab screens over WS!
+  if (activityMode === 'assignment') saveExternalAssignmentRecord(sessionObj);
+  upsertExternalActivityWallPost(sessionObj);
+  broadcastLabEvent('lab:external_activity', sessionObj);
+
+  console.log(`[LIVE_BROADCAST] Active broadcast pushed live: ${sessionObj.platform} (${activityMode}) PIN: ${sessionObj.examId || sessionObj.gamePin}`);
   res.json({ success: true, activity: activeLabExternalActivity });
+});
+
+// Student joins a live Kahoot / ClassPoint / Quizizz session or 3-day assignment
+apiRouter.post('/lab/active-activity/join', (req: Request, res: Response) => {
+  const { studentCode, studentName, activityId } = req.body || {};
+  const code = String(studentCode || '').trim().toUpperCase();
+  const name = String(studentName || code || 'متدرب').trim();
+  if (!code) return res.status(400).json({ success: false, error: 'كود الطالب مطلوب' });
+
+  const dbData = db.getData();
+  const assignments: any[] = Array.isArray((dbData as any).labAssignments) ? (dbData as any).labAssignments : [];
+  let target: any =
+    (activityId && activeLabExternalActivity?.id === activityId ? activeLabExternalActivity : null) ||
+    (activityId ? assignments.find((a) => a.id === activityId) : null) ||
+    activeLabExternalActivity;
+
+  if (!target) return res.json({ success: true });
+  if (!Array.isArray(target.participants)) target.participants = [];
+
+  const existing = target.participants.find((p: any) => String(p.studentCode).toUpperCase() === code);
+  if (!existing) {
+    target.participants.push({
+      studentCode: code,
+      studentName: name,
+      joinedAt: new Date().toISOString()
+    });
+    target.updatedAt = Date.now();
+    if (target.mode === 'assignment') saveExternalAssignmentRecord(target);
+    upsertExternalActivityWallPost(target);
+    if (activeLabExternalActivity && target.id === activeLabExternalActivity.id) {
+      activeLabExternalActivity = target;
+      broadcastLabEvent('lab:external_activity', target);
+    }
+  }
+
+  res.json({ success: true, activity: target });
+});
+
+// Student self-reports their Kahoot / Quizizz / ClassPoint score & rank after finishing
+apiRouter.post('/lab/active-activity/report-result', (req: Request, res: Response) => {
+  const { studentCode, studentName, score, rank, activityId } = req.body || {};
+  const code = String(studentCode || '').trim().toUpperCase();
+  const name = String(studentName || code || 'متدرب').trim();
+  if (!code) return res.status(400).json({ success: false, error: 'كود الطالب مطلوب' });
+
+  const parsedScore = score !== undefined && score !== '' ? Math.max(0, Number(score) || 0) : undefined;
+  const parsedRank = rank !== undefined && rank !== '' ? Math.max(1, Math.floor(Number(rank) || 1)) : undefined;
+
+  const dbData = db.getData();
+  const assignments: any[] = Array.isArray((dbData as any).labAssignments) ? (dbData as any).labAssignments : [];
+  let target: any =
+    (activityId && activeLabExternalActivity?.id === activityId ? activeLabExternalActivity : null) ||
+    (activityId ? assignments.find((a) => a.id === activityId) : null) ||
+    activeLabExternalActivity;
+
+  if (!target) return res.status(404).json({ success: false, error: 'لا توجد مسابقة نشطة حالياً' });
+  if (!Array.isArray(target.participants)) target.participants = [];
+
+  const existing = target.participants.find((p: any) => String(p.studentCode).toUpperCase() === code);
+  if (existing) {
+    existing.studentName = name;
+    if (parsedScore !== undefined) existing.score = parsedScore;
+    if (parsedRank !== undefined) existing.rank = parsedRank;
+    existing.reportedAt = new Date().toISOString();
+  } else {
+    target.participants.push({
+      studentCode: code,
+      studentName: name,
+      joinedAt: new Date().toISOString(),
+      score: parsedScore,
+      rank: parsedRank,
+      reportedAt: new Date().toISOString()
+    });
+  }
+  target.updatedAt = Date.now();
+  if (target.mode === 'assignment') saveExternalAssignmentRecord(target);
+  upsertExternalActivityWallPost(target);
+  if (activeLabExternalActivity && target.id === activeLabExternalActivity.id) {
+    activeLabExternalActivity = target;
+    broadcastLabEvent('lab:external_activity', target);
+  }
+
+  res.json({ success: true, activity: target });
 });
 
 // Lab / Community Social Posts

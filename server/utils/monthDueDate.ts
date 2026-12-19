@@ -349,21 +349,31 @@ export function resolvePaymentNextDueDate(
 
 export function getTraineeStartMonthKeyServer(trainee: any): string {
   if (!trainee) return ACADEMIC_MIN_MONTH_KEY;
-  if (trainee.startBillingMonth) {
-    const explicitKeys = extractAllYearMonthKeys(trainee.startBillingMonth);
-    if (explicitKeys.length > 0) {
-      return explicitKeys[0] < '2025-01' ? ACADEMIC_MIN_MONTH_KEY : explicitKeys[0];
-    }
-  }
-  const raw =
+  const rawDate =
     trainee.subscriptionStartDate ||
     trainee.registrationDate ||
     trainee.enrollmentDate ||
-    trainee.joinDate ||
-    trainee.createdAt;
-  const keys = extractAllYearMonthKeys(raw ? String(raw) : '');
-  const parsed = keys[0] || ACADEMIC_MIN_MONTH_KEY;
-  return parsed < '2025-01' ? ACADEMIC_MIN_MONTH_KEY : parsed;
+    trainee.joinDate;
+  const dateKeys = extractAllYearMonthKeys(rawDate ? String(rawDate) : '');
+  const validDateKey = dateKeys[0] && dateKeys[0] >= '2025-01' ? dateKeys[0] : null;
+
+  let explicitKey: string | null = null;
+  if (trainee.startBillingMonth) {
+    const explicitKeys = extractAllYearMonthKeys(trainee.startBillingMonth);
+    if (explicitKeys.length > 0) {
+      explicitKey = explicitKeys[0] < '2025-01' ? ACADEMIC_MIN_MONTH_KEY : explicitKeys[0];
+    }
+  }
+
+  if (explicitKey && validDateKey) {
+    return validDateKey > explicitKey ? validDateKey : explicitKey;
+  }
+  if (explicitKey) return explicitKey;
+  if (validDateKey) return validDateKey;
+
+  const createdKeys = extractAllYearMonthKeys(trainee.createdAt ? String(trainee.createdAt) : '');
+  const createdParsed = createdKeys[0] || ACADEMIC_MIN_MONTH_KEY;
+  return createdParsed < '2025-01' ? ACADEMIC_MIN_MONTH_KEY : createdParsed;
 }
 
 export interface TraineeMonthlyLedgerResult {

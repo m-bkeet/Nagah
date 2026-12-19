@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
-import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat } from './firestoreStorage';
+import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart } from './firestoreStorage';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
 import {
   buildGroupSessionCountsByTrainer,
@@ -4455,9 +4455,9 @@ class DatabaseManager {
       return;
     }
 
-    // Fast 1-doc sync_meta heartbeat (10s on Vercel serverless, 15s on Cloud Run/Dev):
-    // keeps cross-environment updates near-real-time with only 1 tiny read per check!
-    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 1000 : 15 * 1000;
+    // Balanced 1-doc sync_meta heartbeat (25s across runtimes):
+    // keeps cross-environment updates responsive while reducing heartbeat reads under traffic
+    const CACHE_TTL_MS = 25 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
@@ -4484,8 +4484,20 @@ class DatabaseManager {
 
         // Fast delta-only hydration when local/bundled disk already has the DB or remote changed via compact sync_deltas
         if (this.hasLocalDbFile || (this.isFirestoreHydrated && !force && meta?.lastCollection === 'sync_deltas')) {
+          let changedDocs: Set<string> | undefined;
+          if (this.hasSyncedDeltasSinceBoot && !force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions) {
+            const deltaKeys = Object.keys(meta.colVersions).filter(k => k.endsWith('_delta'));
+            if (deltaKeys.length > 0) {
+              changedDocs = new Set<string>();
+              for (const dk of deltaKeys) {
+                if (Number(meta.colVersions[dk] || 0) > this.lastRemoteSyncMetaTime) {
+                  changedDocs.add(dk);
+                }
+              }
+            }
+          }
           const [deltas, remoteDeletedIds] = await Promise.all([
-            loadLiveDeltasFromFirestore(),
+            loadLiveDeltasFromFirestore(changedDocs),
             (!this.hasSyncedDeltasSinceBoot || Number(meta?.colVersions?.deletedTraineeIds || 0) > this.lastRemoteSyncMetaTime)
               ? loadCollectionFromFirestore('deletedTraineeIds').catch(() => null)
               : Promise.resolve(null)
@@ -4631,7 +4643,10 @@ class DatabaseManager {
                 if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
               }
               for (const dp of deltas.wallDelta.posts) {
-                if (dp && dp.id && !delPosts.has(dp.id)) pMap.set(dp.id, dp);
+                if (dp && dp.id && !delPosts.has(dp.id)) {
+                  const existing = pMap.get(dp.id);
+                  pMap.set(dp.id, existing ? mergeWallPostSmart(existing, dp) : dp);
+                }
               }
               (this.data as any).wallPosts = Array.from(pMap.values()).sort(
                 (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
@@ -4950,7 +4965,19 @@ class DatabaseManager {
                 paidAmount: effectivePaid,
                 remainingAmount: remaining,
                 paidMonths: preservedMonths,
-                startBillingMonth: t.startBillingMonth || (t.registrationDate && String(t.registrationDate).slice(0, 7) >= '2026-10' ? 'أكتوبر 2026' : 'سبتمبر 2026')
+                startBillingMonth: (() => {
+                  const subRef = String(t.subscriptionStartDate || t.registrationDate || '').slice(0, 7);
+                  const monthLabels: Record<string, string> = {
+                    '2026-09': 'سبتمبر 2026', '2026-10': 'أكتوبر 2026', '2026-11': 'نوفمبر 2026', '2026-12': 'ديسمبر 2026',
+                    '2027-01': 'يناير 2027', '2027-02': 'فبراير 2027', '2027-03': 'مارس 2027', '2027-04': 'أبريل 2027', '2027-05': 'مايو 2027'
+                  };
+                  if (t.startBillingMonth) {
+                    const m = String(t.startBillingMonth);
+                    if (subRef >= '2026-10' && m.includes('سبتمبر')) return monthLabels[subRef] || 'أكتوبر 2026';
+                    return t.startBillingMonth;
+                  }
+                  return monthLabels[subRef] || (subRef >= '2026-10' ? 'أكتوبر 2026' : 'سبتمبر 2026');
+                })()
               };
             });
 

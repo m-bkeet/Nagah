@@ -890,7 +890,11 @@ export const api = {
       ...data,
       traineeIds: data.traineeIds || (data.traineeId ? [data.traineeId] : [])
     };
-    return request<{ success: boolean; modifiedCount: number }>('/points/add', {
+    return request<{
+      success: boolean;
+      modifiedCount?: number;
+      updatedTrainees?: Array<{ id: string; code?: string; totalPoints: number; points: number; starsCount: number }>;
+    }>('/points/add', {
       method: 'POST',
       body: JSON.stringify(payload)
     });

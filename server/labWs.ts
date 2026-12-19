@@ -81,6 +81,10 @@ export function getLabScreenState(): LabScreenState {
   return currentScreenState;
 }
 
+export function getLabLatestScreenFrame(): string {
+  return currentScreenState.isSharing ? latestScreenFrame : '';
+}
+
 export function getLabCurrentPushedFile() {
   return currentPushedFile;
 }

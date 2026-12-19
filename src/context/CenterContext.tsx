@@ -577,12 +577,34 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast(pVal > 0 ? `تمت إضافة ${pVal} نقطة بنجاح! 🌟` : `تم خصم ${Math.abs(pVal)} نقطة بنجاح`, 'success');
 
     try {
-      await api.addPoints({
+      const result = await api.addPoints({
         traineeIds,
         points: pVal,
         reason: reason || 'نشاط تدريبي وتفاعل متميز',
         ...meta
       });
+      if (Array.isArray(result?.updatedTrainees) && result.updatedTrainees.length > 0) {
+        const byId = new Map<string, { totalPoints: number; points: number; starsCount: number }>();
+        const byCode = new Map<string, { totalPoints: number; points: number; starsCount: number }>();
+        for (const ut of result.updatedTrainees) {
+          if (ut.id) byId.set(ut.id, ut);
+          if (ut.code) byCode.set(String(ut.code).toUpperCase(), ut);
+        }
+        setTrainees(prev => {
+          const syncedList = prev.map(t => {
+            const match = byId.get(t.id) || (t.code ? byCode.get(String(t.code).toUpperCase()) : undefined);
+            if (!match) return t;
+            return {
+              ...t,
+              totalPoints: match.totalPoints,
+              points: match.points,
+              starsCount: match.starsCount
+            };
+          });
+          try { localStorage.setItem('nagah_trainees', JSON.stringify(syncedList)); } catch {}
+          return syncedList;
+        });
+      }
       traineeIds.forEach(id => pendingUpdatesRef.current.delete(id));
       return true;
     } catch (err: any) {
