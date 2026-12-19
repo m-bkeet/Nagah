@@ -6084,8 +6084,8 @@ apiRouter.post('/finance/payments/migrate-october-to-september', requireRole(ADM
 
 // Alias for /api/payments POST
 apiRouter.post('/payments', requireRole(FINANCE_OPS_ROLES), async (req: Request, res: Response) => {
-  // Delegate to finance payments handler logic
-  const handleUrl = '/api/finance/payments';
+  // Delegate to finance payments handler logic (apiRouter is mounted at /api)
+  const handleUrl = '/finance/payments';
   req.url = handleUrl;
   return (apiRouter as any).handle(req, res);
 });

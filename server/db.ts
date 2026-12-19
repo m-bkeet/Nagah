@@ -4451,13 +4451,13 @@ class DatabaseManager {
     const now = Date.now();
     const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     // Protect recent local mutations against immediate stale reads from background replication
-    if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 8000) {
+    if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 3000) {
       return;
     }
 
-    // Quota-safe 1-doc sync_meta heartbeat (60s on Vercel serverless, 120s on Cloud Run/Dev):
-    // cuts Firestore heartbeat reads by 6x while local mutations already update immediately!
-    const CACHE_TTL_MS = isServerlessRuntime ? 60 * 1000 : 120 * 1000;
+    // Fast 1-doc sync_meta heartbeat (10s on Vercel serverless, 15s on Cloud Run/Dev):
+    // keeps cross-environment updates near-real-time with only 1 tiny read per check!
+    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 1000 : 15 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }

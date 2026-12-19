@@ -98,7 +98,6 @@ import {
   CertificateThemeId
 } from '../utils/certificatePrintHelper';
 import { RevisionBookletStudioModal } from '../components/curriculum/RevisionBookletStudioModal';
-import { GoogleDriveBookImporterModal } from '../components/curriculum/GoogleDriveBookImporterModal';
 import { mapQuestionsToFourSections, printStandardizedPaperExam, resolvePaperExamGradeLabel } from '../utils/examPrintHelper';
 import { PrintableInteractiveExamPaper } from '../components/exams/PrintableInteractiveExamPaper';
 
@@ -173,7 +172,6 @@ export const ExamsView: React.FC = () => {
   const [isAddExamModalOpen, setIsAddExamModalOpen] = useState(false);
   const [isAddQuestionModalOpen, setIsAddQuestionModalOpen] = useState(false);
   const [isAiGeneratorModalOpen, setIsAiGeneratorModalOpen] = useState(false);
-  const [isBookReaderOpen, setIsBookReaderOpen] = useState(false);
   const [isAiScannerModalOpen, setIsAiScannerModalOpen] = useState(false);
   const [isAiExamUploadOpen, setIsAiExamUploadOpen] = useState(false);
   const [isGroupManualGradeOpen, setIsGroupManualGradeOpen] = useState(false);
@@ -1012,15 +1010,6 @@ export const ExamsView: React.FC = () => {
           >
             <Sparkles className="w-4 h-4 text-amber-300" />
             <span>تحويل صورة / PDF لاختبار تفاعلي 🤖📄</span>
-          </button>
-
-          <button
-            onClick={() => setIsBookReaderOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700/60 rounded-xl text-sm font-bold transition-all cursor-pointer"
-            title="اقرأ كتاب PDF كبير (حتى 65MB+) من جهازك أو Google Drive دون حفظه بقاعدة البيانات"
-          >
-            <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>قارئ كتاب PDF كبير (بدون تخزين)</span>
           </button>
 
           <button
@@ -4053,16 +4042,6 @@ export const ExamsView: React.FC = () => {
           </div>
         </div>
       )}
-      <GoogleDriveBookImporterModal
-        isOpen={isBookReaderOpen}
-        onClose={() => setIsBookReaderOpen(false)}
-        mode="exam"
-        onExtractedForExam={({ fileName, extracted }) => {
-          setAiGenTopic(`${fileName} (ص${extracted.startPage}–${extracted.endPage}): ${extracted.combinedText.slice(0, 1500)}`);
-          setIsAiGeneratorModalOpen(true);
-          showToast(`تمت قراءة الصفحات (${extracted.startPage}–${extracted.endPage}) من "${fileName}" دون تخزين الملف! اضغط توليد الأسئلة الآن.`, 'success');
-        }}
-      />
     </div>
   );
 };
