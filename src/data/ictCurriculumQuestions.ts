@@ -158,6 +158,46 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
         correctAnswer: 'مجموع القيم في نطاق محدد',
         marks: 10,
         explanation: 'دالة SUM هي الدالة القياسية لجمع الأرقام في مجموعة من الخلايا المحددة.'
+      },
+      {
+        id: 'p6-q11',
+        questionType: 'fill_blanks',
+        questionText: 'يربط جهاز ........... الشبكة المحلية بالإنترنت عبر مزود الخدمة (ISP).',
+        options: ['المودم', 'الراوتر', 'الواقع الافتراضي', 'OneDrive'],
+        correctAnswer: 'المودم',
+        keywords: ['مودم', 'المودم', 'modem'],
+        marks: 10,
+        explanation: 'المودم يحول إشارات مزود الخدمة إلى بيانات رقمية.'
+      },
+      {
+        id: 'p6-q12',
+        questionType: 'fill_blanks',
+        questionText: 'يستخدم جهاز ........... لتوجيه البيانات وربط الشبكات المختلفة بالإنترنت.',
+        options: ['المودم', 'الراوتر', 'الواقع الافتراضي', 'OneDrive'],
+        correctAnswer: 'الراوتر',
+        keywords: ['راوتر', 'الراوتر', 'router'],
+        marks: 10,
+        explanation: 'الراوتر يعمل كبوابة لربط الشبكة بالإنترنت.'
+      },
+      {
+        id: 'p6-q13',
+        questionType: 'fill_blanks',
+        questionText: 'يضع ........... المستخدم داخل بيئة ثلاثية الأبعاد كاملة عبر نظارة خاصة.',
+        options: ['المودم', 'الراوتر', 'الواقع الافتراضي', 'OneDrive'],
+        correctAnswer: 'الواقع الافتراضي',
+        keywords: ['الواقع الافتراضي', 'vr'],
+        marks: 10,
+        explanation: 'الواقع الافتراضي (VR) يحاكي عالماً رقمياً متكاملاً.'
+      },
+      {
+        id: 'p6-q14',
+        questionType: 'fill_blanks',
+        questionText: 'تُعد خدمة ........... من مايكروسوفت أشهر تطبيقات التخزين السحابي لحفظ ومشاركة الملفات.',
+        options: ['المودم', 'الراوتر', 'الواقع الافتراضي', 'OneDrive'],
+        correctAnswer: 'OneDrive',
+        keywords: ['onedrive', 'ون درايف'],
+        marks: 10,
+        explanation: 'تتيح خدمة OneDrive حفظ الملفات على السحابة والوصول إليها من أي مكان.'
       }
     ]
   },
@@ -266,6 +306,46 @@ export const ICT_CURRICULUM_DATA: ICTCurriculumPackage[] = [
         correctAnswer: 'إخبار ولي الأمر أو المعلم وحظر الشخص المتنمر',
         marks: 10,
         explanation: 'يجب دائماً استشارة الكبار الموثوقين وحظر الحساب المتنمر لحماية سلامتك النفسية والرقمية.'
+      },
+      {
+        id: 'p45-q6',
+        questionType: 'fill_blanks',
+        questionText: 'تُقاس سعة التخزين الأساسية للحرف الواحد بوحدة ........... .',
+        options: ['البايت', 'الإنترانت', 'Word', 'Excel'],
+        correctAnswer: 'البايت',
+        keywords: ['بايت', 'البايت', 'byte'],
+        marks: 10,
+        explanation: 'البايت الواحد يساوي 8 بت ويخزن حرفاً واحداً.'
+      },
+      {
+        id: 'p45-q7',
+        questionType: 'fill_blanks',
+        questionText: 'تُستخدم شبكة ........... لمشاركة الملفات بأمان داخل مدرسة أو مؤسسة مغلقة.',
+        options: ['البايت', 'الإنترانت', 'Word', 'Excel'],
+        correctAnswer: 'الإنترانت',
+        keywords: ['إنترانت', 'انترانت', 'الإنترانت', 'intranet'],
+        marks: 10,
+        explanation: 'الإنترانت شبكة خاصة مغلقة على أفراد مؤسسة محددة.'
+      },
+      {
+        id: 'p45-q8',
+        questionType: 'fill_blanks',
+        questionText: 'يُستخدم برنامج ........... لكتابة التقارير والأبحاث الرسمية وتنسيق النصوص.',
+        options: ['البايت', 'الإنترانت', 'Word', 'Excel'],
+        correctAnswer: 'Word',
+        keywords: ['word', 'وورد'],
+        marks: 10,
+        explanation: 'برنامج Microsoft Word مخصص لمعالجة الكلمات وكتابة التقارير.'
+      },
+      {
+        id: 'p45-q9',
+        questionType: 'fill_blanks',
+        questionText: 'يُستخدم برنامج ........... لإنشاء الجداول الحسابية والرسوم البيانية.',
+        options: ['البايت', 'الإنترانت', 'Word', 'Excel'],
+        correctAnswer: 'Excel',
+        keywords: ['excel', 'إكسل', 'اكسل'],
+        marks: 10,
+        explanation: 'برنامج Excel مخصص للجداول الحسابية والمعادلات والمخططات.'
       }
     ]
   },
@@ -517,10 +597,10 @@ export function getCurriculumExamQuestions(
     return getGrade4ExamQuestions(examId, opts?.unitNumber, opts?.questionCount || 16);
   }
   if (targetPkg.id === 'ict-primary-5-en') {
-    return getGrade5ExamQuestions(examId, opts?.questionCount || 15, opts?.lessonId);
+    return getGrade5ExamQuestions(examId, opts?.questionCount || 17, opts?.lessonId);
   }
   if (targetPkg.id === 'ict-primary-6-en') {
-    return getGrade6ExamQuestions(examId, opts?.questionCount || 14, opts?.lessonId);
+    return getGrade6ExamQuestions(examId, opts?.questionCount || 16, opts?.lessonId);
   }
   if (targetPkg.id === 'ict-prep1-en') {
     return getPrep1ExamQuestions(examId, opts?.questionCount || 16);

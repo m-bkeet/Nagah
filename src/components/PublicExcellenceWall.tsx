@@ -60,6 +60,7 @@ import {
   getWallMediaObjectUrl,
   loadWallFeedSnapshot,
   mergeWallFeedWithLocalCache,
+  recordServerDeletedWallPostIds,
   removeOutboxPost,
   removePendingComment,
   removePendingDelete,
@@ -71,6 +72,7 @@ import {
   setPendingReaction,
   toggleSavedWallPostId
 } from '../utils/wallLocalCache';
+import { connectLabWebSocket } from '../utils/labRealtimeClient';
 import {
   WallCertificateFrame,
   WallDocumentFlipper,
@@ -530,6 +532,28 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     }
   }, [refreshSignal]);
 
+  useEffect(() => {
+    const conn = connectLabWebSocket({
+      role: mode === 'admin' || mode === 'trainer' ? 'trainer' : 'student',
+      studentCode: currentUser?.code,
+      studentName: currentUser?.name,
+      onEvent: (event, data) => {
+        if (event === 'wall:updated') {
+          if (data?.reason === 'delete_post' && data?.postId) {
+            recordServerDeletedWallPostIds([String(data.postId)]).catch(() => {});
+            setPosts(prev => {
+              const next = prev.filter(p => p.id !== String(data.postId));
+              saveWallFeedSnapshot(next).catch(() => {});
+              return next;
+            });
+          }
+          fetchPosts(false);
+        }
+      }
+    });
+    return () => conn.close();
+  }, [mode, currentUser?.code, currentUser?.name]);
+
   const fetchPosts = async (fresh = false) => {
     try {
       if (fresh) setIsRefreshing(true);
@@ -537,8 +561,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       const res = await fetch(fresh ? '/api/wall/posts?fresh=1' : '/api/wall/posts');
       const data = await res.json();
       if (data.success) {
+        const deletedIds: string[] = Array.isArray(data.deletedPostIds) ? data.deletedPostIds : [];
         if (Array.isArray(data.posts)) {
-          const merged = await mergeWallFeedWithLocalCache(data.posts);
+          const merged = await mergeWallFeedWithLocalCache(data.posts, deletedIds);
           setPosts(merged);
         }
         if (Array.isArray(data.topChampions)) setChampions(data.topChampions.slice(0, 3));
@@ -1349,7 +1374,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     const myCode = String(currentUser?.code || '').trim().toUpperCase();
     const postCode = String(post.authorCode || '').trim().toUpperCase();
     if (myCode && postCode && myCode === postCode) return true;
-    if (currentUser?.name && post.authorName && currentUser.name.trim() === post.authorName.trim()) return true;
+    const norm = (s?: string) => String(s || '').trim().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+    if (norm(currentUser?.name) && norm(post.authorName) && norm(currentUser?.name) === norm(post.authorName)) return true;
     return false;
   };
 
@@ -1434,6 +1460,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     });
     await removeOutboxPost(targetId);
     await addPendingDelete(targetId);
+    await recordServerDeletedWallPostIds([targetId]);
 
     try {
       const res = await fetch(`/api/wall/posts/${encodeURIComponent(targetId)}`, {
@@ -1443,12 +1470,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       const data = await res.json();
       if (res.ok && data?.success) {
         await removePendingDelete(targetId);
-        onShowToast('تم حذف المنشور بنجاح', 'success');
+        onShowToast('تم حذف المنشور نهائياً من عند الجميع ✅', 'success');
       } else {
-        onShowToast(data?.error || 'تم الحذف محلياً', 'warning');
+        onShowToast(data?.error || 'تعذر الحذف من الخادم — تأكد من الصلاحية', 'warning');
       }
     } catch {
-      onShowToast('تم حذف المنشور من جهازك وسيُحذف من السحابة تلقائياً', 'warning');
+      onShowToast('تم حذف المنشور من جهازك وسيُحذف من السحابة والجميع تلقائياً', 'warning');
     }
   };
 
@@ -2158,7 +2185,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           {confirmDeletePostId === post.id ? (
                             <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 space-y-2">
                               <p className="text-[11px] font-black text-rose-700 dark:text-rose-300">
-                                تأكيد حذف هذا المنشور نهائياً؟
+                                {(mode === 'admin' || mode === 'trainer') ? 'حذف هذا المنشور نهائياً من عند الجميع؟' : 'تأكيد حذف منشورك نهائياً؟'}
                               </p>
                               <div className="flex items-center gap-1.5">
                                 <button
@@ -2166,7 +2193,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                                   onClick={() => handleDeletePost(post)}
                                   className="flex-1 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
                                 >
-                                  حذف
+                                  حذف نهائي
                                 </button>
                                 <button
                                   type="button"
@@ -2184,7 +2211,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                               className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                             >
                               <Trash2 className="w-4 h-4 shrink-0" />
-                              <span>حذف المنشور</span>
+                              <span>{(mode === 'admin' || mode === 'trainer') ? 'حذف المنشور من عند الجميع' : 'حذف المنشور'}</span>
                             </button>
                           )}
                         </div>

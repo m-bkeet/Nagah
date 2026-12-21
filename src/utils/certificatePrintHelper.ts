@@ -4,6 +4,16 @@
  * and genuinely distinct visual layouts, banners, frames, and corner ornaments.
  */
 
+import {
+  translateCourseToEnglish,
+  translateTrainerToEnglish,
+  translateHoursToEnglish,
+  translateGradeToEnglish,
+  transliterateArabicToEnglish
+} from './certificateHelpers';
+
+const hasArabicChars = (s: unknown): boolean => /[\u0600-\u06FF]/.test(String(s || ''));
+
 export type CertificateThemeId =
   | 'royal_gold'
   | 'sapphire_luxury'
@@ -702,19 +712,26 @@ export interface PortalCertificatePrintInput {
   language?: 'ar' | 'en' | string;
   isEnglish?: boolean;
   traineeName: string;
+  traineeNameEn?: string;
+  studentNameEn?: string;
   traineeCode?: string;
   courseName?: string;
+  courseNameEn?: string;
   groupName?: string;
   grade?: string;
+  gradeEn?: string;
   awardTitle?: string;
   customPraise?: string;
+  customPraiseEn?: string;
   certificateText?: string;
   durationText?: string;
+  durationTextEn?: string;
   lectureTitle?: string;
   issueDate?: string;
   serialNumber?: string;
   certificateNumber?: string;
   trainerName?: string;
+  trainerNameEn?: string;
   managerName?: string;
   logoUrl?: string;
   signatureImageUrl?: string;
@@ -775,13 +792,18 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
       ? 'CERTIFICATE OF COMPLETION'
       : 'CERTIFICATE OF APPRECIATION & EXCELLENCE';
 
-  const customPraiseText = cert.customPraise || cert.certificateText || '';
-  const certStatement = customPraiseText
-    ? customPraiseText
-    : isEn
-    ? isAppreciation
+  const customPraiseRaw = cert.customPraiseEn || cert.customPraise || cert.certificateText || '';
+  const safeEnglishPraise =
+    customPraiseRaw && !hasArabicChars(customPraiseRaw)
+      ? customPraiseRaw
+      : isAppreciation
       ? 'In recognition of outstanding performance, exceptional dedication, and successful evaluations.'
-      : 'In recognition of successfully completing all training program requirements and practical assessments with distinction.'
+      : 'In recognition of successfully completing all training program requirements and practical assessments with distinction.';
+
+  const certStatement = isEn
+    ? safeEnglishPraise
+    : customPraiseRaw
+    ? customPraiseRaw
     : isAppreciation
     ? 'وذلك تقديراً لأدائه المتميز وتفوقه الاستثنائي واجتيازه التقييمات المقررة، متمنين له دوام التوفيق والنجاح.'
     : 'قد أتم/ت بنجاح متطلبات البرنامج التدريبي التخصصي واجتاز كافة التقييمات العملية بكفاءة.';
@@ -793,6 +815,48 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
       ? 'Nagah Training & Consulting Center extends sincere appreciation to the distinguished trainee:'
       : 'Nagah Training & Consulting Center proudly certifies that the trainee:'
     : 'تتقدم إدارة مركز النجاح للتدريب والاستشارات بخالص الشكر والتقدير إلى المتدرب:';
+
+  const resolvedTraineeNameDisplay = isEn
+    ? (cert.traineeNameEn && !hasArabicChars(cert.traineeNameEn)
+        ? cert.traineeNameEn
+        : cert.studentNameEn && !hasArabicChars(cert.studentNameEn)
+        ? cert.studentNameEn
+        : hasArabicChars(cert.traineeName)
+        ? transliterateArabicToEnglish(cert.traineeName)
+        : cert.traineeName)
+    : cert.traineeName;
+
+  const resolvedCourseDisplay = isEn
+    ? (cert.courseNameEn && !hasArabicChars(cert.courseNameEn)
+        ? cert.courseNameEn
+        : translateCourseToEnglish(cert.courseName || 'Information & Communication Technology (ICT)'))
+    : (cert.courseName || 'البرنامج التدريبي المعتمد');
+
+  const resolvedGroupDisplay = cert.groupName
+    ? isEn && hasArabicChars(cert.groupName)
+      ? transliterateArabicToEnglish(cert.groupName)
+      : cert.groupName
+    : '';
+
+  const resolvedAwardDisplay = (cert.awardTitle || cert.grade)
+    ? isEn
+      ? (cert.gradeEn && !hasArabicChars(cert.gradeEn)
+          ? cert.gradeEn
+          : hasArabicChars(cert.awardTitle || cert.grade)
+          ? translateGradeToEnglish(String(cert.awardTitle || cert.grade))
+          : String(cert.awardTitle || cert.grade))
+      : String(cert.awardTitle || cert.grade)
+    : '';
+
+  const resolvedDetailsDisplay = isEn
+    ? (cert.durationTextEn && !hasArabicChars(cert.durationTextEn)
+        ? cert.durationTextEn
+        : cert.lectureTitle && !hasArabicChars(cert.lectureTitle)
+        ? cert.lectureTitle
+        : cert.durationText
+        ? translateHoursToEnglish(cert.durationText)
+        : resolvedAwardDisplay || 'Academic Excellence & Distinction')
+    : (cert.lectureTitle || cert.durationText || cert.grade || 'تفوق وتميز');
 
   const serial = cert.serialNumber || cert.certificateNumber || cert.id || 'NAGAH-CERT';
   const issueDate = cert.issueDate || new Date().toISOString().split('T')[0];
@@ -820,17 +884,17 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
 
   const headerHtml = hasTopBanner
     ? `
-      <div style="position: relative; z-index: 2; background: ${th.bannerBg}; color: ${th.bannerText}; padding: 14px 26px; display: flex; align-items: center; justify-content: space-between; border-radius: ${th.layoutVariant === 'amethyst_creative' ? '14px 14px 28px 28px' : '4px'}; box-shadow: 0 4px 14px rgba(15,23,42,0.12);">
+      <div style="position: relative; z-index: 2; background: ${th.bannerBg}; color: ${th.bannerText}; padding: 12px 26px; display: flex; align-items: center; justify-content: space-between; border-radius: ${th.layoutVariant === 'amethyst_creative' ? '14px 14px 28px 28px' : '4px'}; box-shadow: 0 4px 14px rgba(15,23,42,0.12);">
         <div style="text-align: ${brandAlign}; font-family: Georgia, serif; font-size: 11px; font-weight: 900; line-height: 1.35; color: ${th.bannerText};">
           <div>Nagah</div>
           <div>Training &amp; Consulting</div>
           <div style="color: ${th.bannerSubText};">Nagah-TC</div>
         </div>
         <div style="text-align: center; padding: 0 14px;">
-          <h1 style="margin: 0; font-size: 32px; font-weight: 900; color: ${th.bannerText}; font-family: ${titleFontFamily}; line-height: 1.15;">${escapeHtml(certTitle)}</h1>
+          <h1 style="margin: 0; font-size: 31px; font-weight: 900; color: ${th.bannerText}; font-family: ${titleFontFamily}; line-height: 1.15;">${escapeHtml(certTitle)}</h1>
           <div style="font-size: 10px; letter-spacing: 2.8px; font-weight: 800; color: ${th.bannerSubText}; margin-top: 3px; font-family: monospace;">${resolvedSubEn}</div>
         </div>
-        <img src="${escapeHtml(cert.logoUrl || '/icon-512.png')}" alt="${escapeHtml(cert.centerName || 'Nagah Center')}" onerror="this.src='/icon-512.png'" style="width: 62px; height: 62px; border-radius: 50%; object-fit: contain; background: #ffffff; padding: 4px; border: 3px solid ${th.bannerSubText};" />
+        <img src="${escapeHtml(cert.logoUrl || '/icon-512.png')}" alt="${escapeHtml(isEn ? 'Nagah Training Center' : (cert.centerName || 'مركز النجاح'))}" onerror="this.src='/icon-512.png'" style="width: 60px; height: 60px; border-radius: 50%; object-fit: contain; background: #ffffff; padding: 4px; border: 3px solid ${th.bannerSubText};" />
       </div>
     `
     : `
@@ -841,21 +905,28 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
           <div style="color: ${th.headerSub};">Nagah-TC</div>
         </div>
         <div style="text-align: center; ${isVipMat ? `background: ${th.bannerBg}; padding: 8px 34px; border-radius: 999px; border: 2px solid #f59e0b;` : th.layoutVariant === 'crimson_medallion' ? `background: ${th.bannerBg}; padding: 8px 36px; border-radius: 8px; border: 2px solid #f59e0b;` : isRoseBlossom ? `background: linear-gradient(90deg, #fff1f5 0%, #fce7f3 50%, #fff1f5 100%); padding: 8px 36px; border-radius: 999px; border: 2px solid ${th.innerBorder};` : ''}">
-          <h1 style="margin: 0; font-size: 32px; font-weight: 900; color: ${isVipMat || th.layoutVariant === 'crimson_medallion' ? th.bannerText : th.titleText}; font-family: ${titleFontFamily}; line-height: 1.15;">${isRoseBlossom ? `✿ ${escapeHtml(certTitle)} ✿` : escapeHtml(certTitle)}</h1>
+          <h1 style="margin: 0; font-size: 31px; font-weight: 900; color: ${isVipMat || th.layoutVariant === 'crimson_medallion' ? th.bannerText : th.titleText}; font-family: ${titleFontFamily}; line-height: 1.15;">${isRoseBlossom ? `✿ ${escapeHtml(certTitle)} ✿` : escapeHtml(certTitle)}</h1>
           <div style="font-size: 10px; letter-spacing: 2.5px; font-weight: 800; color: ${isVipMat || th.layoutVariant === 'crimson_medallion' ? th.bannerSubText : th.titleSub}; margin-top: 2px; font-family: monospace;">${resolvedSubEn}</div>
         </div>
-        <img src="${escapeHtml(cert.logoUrl || '/icon-512.png')}" alt="${escapeHtml(cert.centerName || 'Nagah Center')}" onerror="this.src='/icon-512.png'" style="width: 62px; height: 62px; border-radius: 50%; object-fit: contain; background: #ffffff; padding: 3px; border: 2px solid ${th.outerBorder};" />
+        <img src="${escapeHtml(cert.logoUrl || '/icon-512.png')}" alt="${escapeHtml(isEn ? 'Nagah Training Center' : (cert.centerName || 'مركز النجاح'))}" onerror="this.src='/icon-512.png'" style="width: 60px; height: 60px; border-radius: 50%; object-fit: contain; background: #ffffff; padding: 3px; border: 2px solid ${th.outerBorder};" />
       </div>
     `;
 
-  const resolvedTrainerDisplay = cert.trainerName || (isEn ? 'Course Instructor' : 'المحاضر المشرف');
+  const resolvedTrainerDisplay = isEn
+    ? (cert.trainerNameEn && !hasArabicChars(cert.trainerNameEn)
+        ? cert.trainerNameEn
+        : cert.trainerName
+        ? translateTrainerToEnglish(cert.trainerName)
+        : 'Certified Instructor')
+    : (cert.trainerName || 'المحاضر المشرف');
+
   const resolvedManagerDisplay = isEn
-    ? (cert.managerName && !/[\u0600-\u06FF]/.test(cert.managerName) ? cert.managerName : 'Dr. M. Ramadan Bkeet')
+    ? (cert.managerName && !hasArabicChars(cert.managerName) ? cert.managerName : 'Dr. M. Ramadan Bkeet')
     : (cert.managerName || 'د. محمد رمضان بخيت');
 
   return `
     <div class="certificate-print-sheet" dir="${isEn ? 'ltr' : 'rtl'}" style="width: 297mm; height: 210mm; padding: ${outerPadding}; background: ${outerBackground}; box-sizing: border-box; position: relative; font-family: ${bodyFontFamily};">
-      <div style="width: 100%; height: 100%; border: ${hasTopBanner ? `3px solid ${th.outerBorder}` : `6px double ${th.outerBorder}`}; border-radius: ${isRoseBlossom ? '18px' : '4px'}; background: ${th.paperGradient}; color: ${th.nameColor}; padding: ${hasSidePillar ? '20px 44px' : '22px 34px'}; display: flex; flex-direction: column; justify-content: space-between; text-align: center; position: relative; box-sizing: border-box; overflow: hidden;">
+      <div style="width: 100%; height: 100%; border: ${hasTopBanner ? `3px solid ${th.outerBorder}` : `6px double ${th.outerBorder}`}; border-radius: ${isRoseBlossom ? '18px' : '4px'}; background: ${th.paperGradient}; color: ${th.nameColor}; padding: ${hasSidePillar ? '18px 42px' : '20px 34px'}; display: flex; flex-direction: column; justify-content: space-between; text-align: center; position: relative; box-sizing: border-box; overflow: hidden;">
         ${hasSidePillar ? `
           <div style="position: absolute; top: 0; bottom: 0; right: 0; width: 16px; background: ${th.bannerBg}; border-left: 3px solid ${th.innerBorder};"></div>
           <div style="position: absolute; top: 0; bottom: 0; left: 0; width: 16px; background: ${th.bannerBg}; border-right: 3px solid ${th.innerBorder};"></div>
@@ -868,66 +939,70 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
 
         ${headerHtml}
 
-        <div style="position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; padding: 8px 20px;">
+        <div style="position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; padding: 6px 20px;">
           ${cert.traineePhoto ? `
-            <div style="position: absolute; top: 8px; right: 20px; z-index: 10; display: flex; flex-direction: column; align-items: center;">
-              <div style="width: 66px; height: 80px; border-radius: 10px; overflow: hidden; border: 2.5px solid ${th.rosetteColor}; background: #ffffff; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
-                <img src="${escapeHtml(cert.traineePhoto)}" alt="" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.parentElement.parentElement.style.display='none'" />
+            <div style="display: flex; align-items: center; justify-content: center; gap: 18px; width: 100%; max-width: 760px;">
+              <div style="flex: 1; height: 1.5px; background: linear-gradient(${isEn ? 'to right' : 'to left'}, transparent, ${th.innerBorder}); opacity: 0.65;"></div>
+              <div style="position: relative; width: 82px; height: 82px; border-radius: 50%; padding: 3px; background: linear-gradient(135deg, ${th.rosetteColor}, #f59e0b, ${th.innerBorder}); box-shadow: 0 6px 16px rgba(15,23,42,0.16); flex-shrink: 0;">
+                <div style="width: 100%; height: 100%; border-radius: 50%; overflow: hidden; border: 2px solid #ffffff; background: #ffffff;">
+                  <img src="${escapeHtml(cert.traineePhoto)}" alt="" style="width: 100%; height: 100%; object-fit: cover; object-position: center top;" onerror="this.parentElement.parentElement.parentElement.style.display='none'" />
+                </div>
               </div>
+              <div style="flex: 1; height: 1.5px; background: linear-gradient(${isEn ? 'to left' : 'to right'}, transparent, ${th.innerBorder}); opacity: 0.65;"></div>
             </div>
           ` : ''}
-          <p style="margin: 0; font-size: 16px; font-weight: 800; color: ${th.introText};">${escapeHtml(introLine)}</p>
+          <p style="margin: 0; font-size: ${cert.traineePhoto ? '14.5px' : '16px'}; font-weight: 800; color: ${th.introText};">${escapeHtml(introLine)}</p>
           <div>
-            <div style="font-size: 38px; font-weight: 900; font-family: ${titleFontFamily}; color: ${th.nameColor}; border-bottom: 3px solid ${th.nameRule}; display: inline-block; margin: 0 auto; padding: 2px 38px;">
-              ${escapeHtml(cert.traineeName)}
+            <div style="font-size: ${cert.traineePhoto ? '34px' : '38px'}; font-weight: 900; font-family: ${titleFontFamily}; color: ${th.nameColor}; border-bottom: 3px solid ${th.nameRule}; display: inline-block; margin: 0 auto; padding: 2px 38px;">
+              ${escapeHtml(resolvedTraineeNameDisplay)}
             </div>
-            <div style="font-size: 13px; font-weight: 700; color: ${th.metaText}; margin-top: 6px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: ${th.metaText}; margin-top: 5px;">
               ${cert.traineeCode ? `${isEn ? 'Trainee ID' : 'كود المتدرب'}: <strong style="color: ${th.metaStrong}; font-family: monospace;">${escapeHtml(cert.traineeCode)}</strong>` : ''}
-              ${cert.traineeCode && cert.groupName ? '&nbsp;&nbsp;|&nbsp;&nbsp;' : ''}
-              ${cert.groupName ? `${isEn ? 'Group' : 'المجموعة'}: <strong style="color: ${th.metaStrong};">${escapeHtml(cert.groupName)}</strong>` : ''}
+              ${cert.traineeCode && resolvedGroupDisplay ? '&nbsp;&nbsp;|&nbsp;&nbsp;' : ''}
+              ${resolvedGroupDisplay ? `${isEn ? 'Group' : 'المجموعة'}: <strong style="color: ${th.metaStrong};">${escapeHtml(resolvedGroupDisplay)}</strong>` : ''}
             </div>
           </div>
-          <p style="margin: 0 auto; max-width: 820px; font-size: 15px; font-weight: 700; line-height: 1.7; color: ${th.praiseText};">${escapeHtml(certStatement)}</p>
-          ${(cert.awardTitle || cert.grade) ? `
-            <div style="margin: 0 auto; padding: 9px 40px; border: 2px solid ${th.plaqueBorder}; background: ${th.plaqueBg}; font-size: 17px; font-weight: 900; color: ${th.plaqueText}; display: inline-block; border-radius: ${th.layoutVariant === 'amethyst_creative' || isVipMat || isRoseBlossom ? '999px' : '6px'}; box-shadow: 0 3px 10px rgba(0,0,0,0.06);">
-              ${isRoseBlossom ? '✿' : '★'} &nbsp; ${escapeHtml(cert.awardTitle || cert.grade)} &nbsp; ${isRoseBlossom ? '✿' : '★'}
+          <p style="margin: 0 auto; max-width: 820px; font-size: ${cert.traineePhoto ? '14px' : '15px'}; font-weight: 700; line-height: 1.65; color: ${th.praiseText};">${escapeHtml(certStatement)}</p>
+          ${resolvedAwardDisplay ? `
+            <div style="margin: 0 auto; padding: 7px 36px; border: 2px solid ${th.plaqueBorder}; background: ${th.plaqueBg}; font-size: 16px; font-weight: 900; color: ${th.plaqueText}; display: inline-block; border-radius: ${th.layoutVariant === 'amethyst_creative' || isVipMat || isRoseBlossom ? '999px' : '6px'}; box-shadow: 0 3px 10px rgba(0,0,0,0.06);">
+              ${isRoseBlossom ? '✿' : '★'} &nbsp; ${escapeHtml(resolvedAwardDisplay)} &nbsp; ${isRoseBlossom ? '✿' : '★'}
             </div>` : ''}
           <div style="margin: 0 auto; width: 100%; max-width: 860px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
-            <div style="padding: 8px 12px; border: 1.5px solid ${th.cardBorder}; background: ${th.cardBg}; border-radius: 10px;">
-              <div style="font-size: 11px; color: ${th.cardLabel}; font-weight: 800;">${isEn ? 'Training Program' : 'الدورة التدريبية'}</div>
-              <div style="font-size: 14px; color: ${th.cardValue}; font-weight: 900; margin-top: 2px;">${escapeHtml(cert.courseName || (isEn ? 'Accredited Training Program' : 'البرنامج التدريبي المعتمد'))}</div>
+            <div style="padding: 7px 12px; border: 1.5px solid ${th.cardBorder}; background: ${th.cardBg}; border-radius: 10px;">
+              <div style="font-size: 10.5px; color: ${th.cardLabel}; font-weight: 800;">${isEn ? 'Training Program' : 'الدورة التدريبية'}</div>
+              <div style="font-size: 13.5px; color: ${th.cardValue}; font-weight: 900; margin-top: 2px;">${escapeHtml(resolvedCourseDisplay)}</div>
             </div>
-            <div style="padding: 8px 12px; border: 1.5px solid ${th.cardBorder}; background: ${th.cardBg}; border-radius: 10px;">
-              <div style="font-size: 11px; color: ${th.cardLabel}; font-weight: 800;">${isEn ? 'Assessment & Details' : 'التفاصيل والاستحقاق'}</div>
-              <div style="font-size: 13px; color: ${th.cardValue}; font-weight: 900; margin-top: 2px;">${escapeHtml(cert.lectureTitle || cert.durationText || cert.grade || (isEn ? 'Academic Excellence' : 'تفوق وتميز'))}</div>
+            <div style="padding: 7px 12px; border: 1.5px solid ${th.cardBorder}; background: ${th.cardBg}; border-radius: 10px;">
+              <div style="font-size: 10.5px; color: ${th.cardLabel}; font-weight: 800;">${isEn ? 'Assessment & Details' : 'التفاصيل والاستحقاق'}</div>
+              <div style="font-size: 12.5px; color: ${th.cardValue}; font-weight: 900; margin-top: 2px;">${escapeHtml(resolvedDetailsDisplay)}</div>
             </div>
-            <div style="padding: 8px 12px; border: 1.5px solid ${th.cardBorder}; background: ${th.cardBg}; border-radius: 10px;">
-              <div style="font-size: 11px; color: ${th.cardLabel}; font-weight: 800;">${isEn ? 'Rating & Distinction' : 'التقييم والتميز'}</div>
-              <div style="font-size: 14px; color: #f59e0b; font-weight: 900; margin-top: 2px;">${'★'.repeat(stars)} <span style="font-size: 11px; color: ${th.cardValue}; margin-${isEn ? 'left' : 'right'}: 4px;">${escapeHtml(pointsLabel)}</span></div>
+            <div style="padding: 7px 12px; border: 1.5px solid ${th.cardBorder}; background: ${th.cardBg}; border-radius: 10px;">
+              <div style="font-size: 10.5px; color: ${th.cardLabel}; font-weight: 800;">${isEn ? 'Rating & Distinction' : 'التقييم والتميز'}</div>
+              <div style="font-size: 13.5px; color: #f59e0b; font-weight: 900; margin-top: 2px;">${'★'.repeat(stars)} <span style="font-size: 11px; color: ${th.cardValue}; margin-${isEn ? 'left' : 'right'}: 4px;">${escapeHtml(pointsLabel)}</span></div>
             </div>
           </div>
         </div>
 
-        <div style="position: relative; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1.2fr; align-items: end; padding-top: 10px; border-top: 2px solid ${th.footerBorder};">
+        <div style="position: relative; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1.2fr; align-items: end; padding-top: 9px; border-top: 2px solid ${th.footerBorder};">
           <div style="text-align: center;">
             <div style="font-size: 11px; color: ${th.footerLabel}; font-weight: 700;">${isEn ? 'Course Instructor' : 'المدرب المشرف'}</div>
-            <div style="font-size: 14px; font-weight: 900; color: ${th.footerSign}; margin-top: 2px;">${escapeHtml(resolvedTrainerDisplay)}</div>
-            ${cert.trainerSignatureUrl ? `<img src="${escapeHtml(cert.trainerSignatureUrl)}" style="height: 30px; margin: 3px auto 0; object-fit: contain; mix-blend-mode: multiply;" />` : '<div style="width: 110px; border-bottom: 1px solid #cbd5e1; margin: 16px auto 0;"></div>'}
+            <div style="font-size: 13.5px; font-weight: 900; color: ${th.footerSign}; margin-top: 2px;">${escapeHtml(resolvedTrainerDisplay)}</div>
+            ${cert.trainerSignatureUrl ? `<img src="${escapeHtml(cert.trainerSignatureUrl)}" style="height: 28px; margin: 3px auto 0; object-fit: contain; mix-blend-mode: multiply;" />` : '<div style="width: 110px; border-bottom: 1px solid #cbd5e1; margin: 14px auto 0;"></div>'}
           </div>
           <div style="display: flex; flex-direction: column; align-items: center; gap: 3px;">
-            <img src="${qrImgSrc}" alt="QR" style="width: 58px; height: 58px; background: #fff; padding: 2px; border: 1.5px solid ${th.innerBorder}; border-radius: 6px;" />
+            <img src="${qrImgSrc}" alt="QR" style="width: 56px; height: 56px; background: #fff; padding: 2px; border: 1.5px solid ${th.innerBorder}; border-radius: 6px;" />
             <div style="font-size: 10px; color: ${th.footerLabel}; font-weight: 700; font-family: monospace;">${escapeHtml(serial)} &bull; ${escapeHtml(issueDate)}</div>
           </div>
           <div style="display: flex; align-items: flex-end; justify-content: center; gap: 14px;">
             <div style="text-align: center;">
               <div style="font-size: 11px; color: ${th.footerLabel}; font-weight: 700;">${isEn ? 'Approved by' : 'يعتمد / مدير عام المركز'}</div>
-              <div style="font-size: 14px; font-weight: 900; color: ${th.footerSign}; margin-top: 2px;">${escapeHtml(resolvedManagerDisplay)}</div>
-              ${cert.signatureImageUrl ? `<img src="${escapeHtml(cert.signatureImageUrl)}" style="height: 30px; margin: 3px auto 0; object-fit: contain; mix-blend-mode: multiply;" />` : '<div style="width: 110px; border-bottom: 1px solid #cbd5e1; margin: 16px auto 0;"></div>'}
+              <div style="font-size: 13.5px; font-weight: 900; color: ${th.footerSign}; margin-top: 2px;">${escapeHtml(resolvedManagerDisplay)}</div>
+              ${cert.signatureImageUrl ? `<img src="${escapeHtml(cert.signatureImageUrl)}" style="height: 28px; margin: 3px auto 0; object-fit: contain; mix-blend-mode: multiply;" />` : '<div style="width: 110px; border-bottom: 1px solid #cbd5e1; margin: 14px auto 0;"></div>'}
             </div>
             ${cert.sealImageUrl ? `
-              <img src="${escapeHtml(cert.sealImageUrl)}" alt="Seal" style="width: 66px; height: 66px; object-fit: contain; mix-blend-mode: multiply;" />
+              <img src="${escapeHtml(cert.sealImageUrl)}" alt="Seal" style="width: 64px; height: 64px; object-fit: contain; mix-blend-mode: multiply;" />
             ` : `
-              <div style="width: 66px; height: 66px; border-radius: 50%; border: 2px dashed ${th.rosetteColor}; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(255,255,255,0.85);">
+              <div style="width: 64px; height: 64px; border-radius: 50%; border: 2px dashed ${th.rosetteColor}; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(255,255,255,0.85);">
                 <span style="font-size: 18px; color: ${th.rosetteColor}; line-height: 1;">${th.cornerSymbol}</span>
                 <span style="font-size: 8px; color: ${th.footerLabel}; font-weight: 900; margin-top: 2px;">${isEn ? 'VERIFIED' : 'معتمد'}</span>
               </div>

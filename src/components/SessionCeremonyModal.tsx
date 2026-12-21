@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { audioService } from '../services/audioService';
 import { captureElementToCanvas } from '../utils/captureUtils';
-import { getResolvedTraineePhoto } from '../utils/centerLogo';
+import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import confetti from 'canvas-confetti';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from './LectureExcellenceCertificateModal';
 
@@ -256,6 +256,10 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
   const handleCloseModal = () => {
     try { audioService.stopAll(); } catch (e) {}
+    if (ceremonyStep > 0) {
+      api.broadcastCeremony({ step: 0, top3: [], sessionName, isFinished: true, isCleared: true }).catch(() => {});
+      api.forceCeremony(false).catch(() => {});
+    }
     if (onClose) onClose();
   };
 
@@ -479,7 +483,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/50 dark:bg-slate-950/90 backdrop-blur-md overflow-hidden" dir="rtl">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-4 bg-slate-900/50 dark:bg-slate-950/90 backdrop-blur-md overflow-hidden" dir="rtl">
       <div className="bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-500/50 rounded-3xl shadow-2xl max-w-4xl w-full max-h-[94vh] flex flex-col text-slate-900 dark:text-slate-100 relative overflow-hidden transition-colors">
         
         {/* Ambient Subtle Shimmers in Header */}

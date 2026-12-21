@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Clock,
   Award,
@@ -19,15 +19,20 @@ import {
   Sun,
   Moon,
   Eye,
-  X
+  X,
+  LayoutGrid
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { api } from '../services/api';
+import { audioService } from '../services/audioService';
+import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
 import { evaluateAnswerByKeywords } from '../utils/examAnswerEvaluator';
 import {
   PrintableInteractiveExamPaper,
-  buildStandard15MarkPaper
+  buildStandard15MarkPaper,
+  detectGradeDisplayInfo,
+  isCompletePaperQuestion
 } from '../components/exams/PrintableInteractiveExamPaper';
 
 // Seeded PRNG + Fisher-Yates Shuffle for Per-Student Anti-Cheat Ordering
@@ -136,6 +141,89 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // Display mode: 'paper' = full official printable sheet, 'step' = one question at a time
   const [examViewMode, setExamViewMode] = useState<'paper' | 'step'>('paper');
   const [showGradedPaperModal, setShowGradedPaperModal] = useState<boolean>(true);
+  const [examZoomScale, setExamZoomScale] = useState<number>(1.0);
+  const [highlightedPaperQId, setHighlightedPaperQId] = useState<string | null>(null);
+  const [draggingStepWord, setDraggingStepWord] = useState<string | null>(null);
+  const [cheatWarningsCount, setCheatWarningsCount] = useState<number>(0);
+  const [showCheatWarningModal, setShowCheatWarningModal] = useState<boolean>(false);
+  const [timeNoticeBanner, setTimeNoticeBanner] = useState<{ text: string; isAdd: boolean } | null>(null);
+  const wsConnRef = useRef<LabWsConnection | null>(null);
+  const appliedTimeSyncIdsRef = useRef<Set<number>>(new Set());
+  const progressThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timeLeftRef = useRef<number>(1800);
+  useEffect(() => {
+    timeLeftRef.current = timeLeftSeconds;
+  }, [timeLeftSeconds]);
+
+  const draftStorageKey = !isPreviewMode && examId
+    ? `nagah_exam_draft_${examId}_${String(studentCodeInput || matchedStudent?.code || 'anon').trim().toUpperCase()}`
+    : '';
+
+  const reportLiveProgress = useCallback((override?: Partial<{
+    status: 'opened' | 'in_progress' | 'submitted';
+    answeredCount: number;
+    currentQuestion: number;
+    timeLeftSeconds: number;
+    score: number;
+    totalMarks: number;
+    percentage: number;
+  }>) => {
+    if (isPreviewMode || !examId) return;
+    const rawCode = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
+    const rawName = String(matchedStudent?.fullName || studentNameInput.trim() || '').trim();
+    const code = rawCode || (rawName ? rawName.slice(0, 24).toUpperCase() : '');
+    if (!code) return;
+    const answered = override?.answeredCount ?? Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
+    const payload = {
+      examId,
+      studentId: matchedStudent?.id,
+      studentCode: code,
+      studentName: rawName || code,
+      status: override?.status || (phase === 'testing' ? 'in_progress' : phase === 'result' ? 'submitted' : 'opened'),
+      answeredCount: answered,
+      totalQuestions: questions.length,
+      currentQuestion: override?.currentQuestion ?? (currentIndex + 1),
+      timeLeftSeconds: override?.timeLeftSeconds ?? timeLeftRef.current,
+      score: override?.score,
+      totalMarks: override?.totalMarks,
+      percentage: override?.percentage
+    };
+    const sentViaWs = wsConnRef.current?.send('student:exam_progress', payload);
+    if (!sentViaWs) {
+      fetch('/api/lab/exam-progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    }
+  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions.length, currentIndex]);
+
+  const scrollToPaperQuestion = (qId: string) => {
+    setHighlightedPaperQId(qId);
+    const el = document.getElementById(`paper-q-${qId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    window.setTimeout(() => {
+      setHighlightedPaperQId(prev => (prev === qId ? null : prev));
+    }, 1800);
+  };
+
+  // Anti-cheat lockdown listener
+  useEffect(() => {
+    if (phase !== 'testing' || isPreviewMode) return;
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        setCheatWarningsCount(prev => {
+          const next = prev + 1;
+          setShowCheatWarningModal(true);
+          return next;
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [phase, isPreviewMode]);
 
   // Result state
   const [submissionResult, setSubmissionResult] = useState<any>(null);
@@ -206,6 +294,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       passingMarks: 60,
       icon: '💻',
       badge: 'المنهج المعتمد 2026',
+      paperStyle: 'nagah_official' as const,
       description: 'اختبار تفاعلي شامل يغطي مهارات الحوسبة السحابية، أدوات الذكاء الاصطناعي والأمن الرقمي.'
     },
     {
@@ -219,6 +308,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       passingMarks: 60,
       icon: '🌐',
       badge: 'تقييم مهارات',
+      paperStyle: 'nagah_official' as const,
       description: 'تقييم شامل على أدوات معالجة الكلمات، الجداول الإلكترونية، والبحث الآمن على شبكة الإنترنت.'
     },
     {
@@ -232,6 +322,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       passingMarks: 60,
       icon: '🖥️',
       badge: 'تحدي الطلاب',
+      paperStyle: 'nagah_official' as const,
       description: 'اختبار تفاعلي ممتع في مكونات الحاسوب ووحدات الإدخال والإخراج ومهارات الرسام والتنسيق.'
     },
     {
@@ -333,10 +424,34 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
           let loadedQuestions = res.questions || [];
           if (!loadedQuestions || loadedQuestions.length === 0) {
-            const tLower = (res.exam.title || '').toLowerCase();
-            const isSec2 = tLower.includes('بكالوريا') || tLower.includes('بكلوريا') || tLower.includes('ثاني ثانوي') || tLower.includes('s2') || tLower.includes('sec2');
-            const isLang = isSec2 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
-            const gradeKey = isSec2 ? 'بكالوريا' : (res.exam.title?.includes('رابع') ? 'رابع' : (res.exam.title?.includes('خامس') ? 'خامس' : 'سادس'));
+            const tRaw = [res.exam.title, res.exam.gradeLabel, res.exam.grade, res.exam.courseName, res.exam.groupName].filter(Boolean).join(' ');
+            const tLower = tRaw.toLowerCase();
+            const isSec2 = /sec\s*2|2nd\s*sec|بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|s2/.test(tLower);
+            const isSec1 = /sec\s*1|1st\s*sec|أول\s*ثانوي|اولى\s*ثانوي|أولى\s*ثانوي|s1|qureo/.test(tLower);
+            const isLang = isSec2 || isSec1 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
+            const isPrep3 = /prep\s*3|3rd\s*prep|ثالث\s*[إا]عدادي|تالتة\s*[إا]عدادي|p3/.test(tLower);
+            const isPrep2 = /prep\s*2|2nd\s*prep|ثاني\s*[إا]عدادي|تانية\s*[إا]عدادي|p2/.test(tLower);
+            const isPrep = isPrep3 || isPrep2 || /prep\s*1|1st\s*prep|[إا]عدادي|prep/.test(tLower);
+            const isG6 = /grade\s*6|primary\s*6|ict\s*-?\s*6|\bg6\b|سادس|ساتة/.test(tLower);
+            const isG5 = /grade\s*5|primary\s*5|ict\s*-?\s*5|\bg5\b|خامس|خامسة/.test(tLower);
+            const isG4 = /grade\s*4|primary\s*4|ict\s*-?\s*4|\bg4\b|رابع|رابعة/.test(tLower);
+            const gradeKey = isSec2
+              ? 'بكالوريا'
+              : isSec1
+              ? 'أولى ثانوي'
+              : isPrep3
+              ? 'ثالث إعدادي'
+              : isPrep2
+              ? 'ثاني إعدادي'
+              : isPrep
+              ? 'أولى إعدادي'
+              : isG6
+              ? 'سادس'
+              : isG5
+              ? 'خامس'
+              : isG4
+              ? 'رابع'
+              : 'سادس';
             loadedQuestions = getCurriculumExamQuestions(gradeKey, isLang ? 'en' : 'ar', examId);
           }
 
@@ -395,6 +510,167 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
     return () => clearTimeout(timer);
   }, [studentCodeInput, isPreviewMode]);
+
+  // Real-time zero-quota LAN WebSocket for live timer updates (+5m / -2m) & progress sync
+  useEffect(() => {
+    if (isPreviewMode || !examId) return;
+    const code = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
+    const name = String(matchedStudent?.fullName || studentNameInput || '').trim();
+    const conn = connectLabWebSocket({
+      role: 'student',
+      studentCode: code || undefined,
+      studentName: name || undefined,
+      onEvent: (event, data) => {
+        if (event === 'lab:exam_time_update' && data) {
+          const targetExamId = String(data.examId || '').trim();
+          if (targetExamId && targetExamId !== String(examId)) return;
+          const syncId = Number(data.syncId || data.ts || 0);
+          if (syncId && appliedTimeSyncIdsRef.current.has(syncId)) return;
+          if (syncId) appliedTimeSyncIdsRef.current.add(syncId);
+          const deltaMin = Number(data.deltaMinutes || 0);
+          if (!deltaMin) return;
+          setTimeLeftSeconds(prev => Math.max(10, prev + deltaMin * 60));
+          try { audioService.playChime(); } catch {}
+          setTimeNoticeBanner({
+            isAdd: deltaMin > 0,
+            text:
+              deltaMin > 0
+                ? `⏱️ أضاف المدرب +${deltaMin} ${deltaMin === 1 ? 'دقيقة' : 'دقائق'} إضافية للاختبار!`
+                : `⏱️ تم تقليل وقت الاختبار بمقدار ${Math.abs(deltaMin)} ${Math.abs(deltaMin) === 1 ? 'دقيقة' : 'دقائق'}`
+          });
+          window.setTimeout(() => setTimeNoticeBanner(null), 5500);
+        } else if (event === 'lab:exam_grade_updated' && data) {
+          const targetExamId = String(data.examId || '').trim();
+          if (targetExamId && targetExamId !== String(examId)) return;
+          const updCode = String(data.traineeCode || '').trim().toUpperCase();
+          const updId = String(data.traineeId || '').trim().toUpperCase();
+          const myCode = String(matchedStudent?.code || studentCodeInput || '').trim().toUpperCase();
+          const myId = String(matchedStudent?.id || '').trim().toUpperCase();
+          const isMatch = (updCode && myCode && updCode === myCode) || (updId && myId && updId === myId);
+          if (!isMatch) return;
+          setSubmissionResult((prev: any) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              score: data.score,
+              totalMarks: data.totalMarks,
+              percentage: data.percentage,
+              rating: data.rating,
+              bonusMarks: data.bonusMarks || 0,
+              bonusNote: data.bonusNote || '',
+              trainerEvaluation: data.trainerEvaluation || prev.trainerEvaluation || '',
+              updatedByTrainer: true,
+              answerReview: Array.isArray(data.answerReview) && data.answerReview.length > 0 ? data.answerReview : prev.answerReview
+            };
+          });
+          try {
+            const raw = localStorage.getItem('nagah_saved_exam_results_v1');
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                localStorage.setItem(
+                  'nagah_saved_exam_results_v1',
+                  JSON.stringify(
+                    parsed.map((item: any) =>
+                      String(item?.examId) === String(examId)
+                        ? {
+                            ...item,
+                            result: {
+                              ...(item.result || {}),
+                              score: data.score,
+                              totalMarks: data.totalMarks,
+                              percentage: data.percentage,
+                              rating: data.rating,
+                              bonusMarks: data.bonusMarks || 0,
+                              bonusNote: data.bonusNote || '',
+                              trainerEvaluation: data.trainerEvaluation || '',
+                              updatedByTrainer: true,
+                              answerReview: Array.isArray(data.answerReview) && data.answerReview.length > 0 ? data.answerReview : item.result?.answerReview
+                            }
+                          }
+                        : item
+                    )
+                  )
+                );
+              }
+            }
+          } catch {}
+          try { audioService.playStarSuccess(); } catch {}
+        }
+      }
+    });
+    wsConnRef.current = conn;
+    return () => {
+      conn.close();
+      wsConnRef.current = null;
+    };
+  }, [isPreviewMode, examId, studentCodeInput, matchedStudent?.code, matchedStudent?.fullName, studentNameInput]);
+
+  // Restore saved local draft on reload so student never loses answers or timer
+  const draftRestoredRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (isPreviewMode || !draftStorageKey || draftRestoredRef.current || questions.length === 0) return;
+    if (phase !== 'welcome') return;
+    try {
+      const raw = sessionStorage.getItem(draftStorageKey);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || !draft.savedAt || Date.now() - Number(draft.savedAt) > 6 * 60 * 60 * 1000) return;
+      if (draft.answers && typeof draft.answers === 'object' && Object.keys(draft.answers).length > 0) {
+        draftRestoredRef.current = true;
+        setStudentAnswers(draft.answers);
+        if (Number.isFinite(Number(draft.timeLeftSeconds)) && Number(draft.timeLeftSeconds) > 5) {
+          setTimeLeftSeconds(Number(draft.timeLeftSeconds));
+        }
+        if (Number.isFinite(Number(draft.currentIndex))) {
+          setCurrentIndex(Math.max(0, Math.min(questions.length - 1, Number(draft.currentIndex))));
+        }
+        if (draft.examViewMode === 'paper' || draft.examViewMode === 'step') {
+          setExamViewMode(draft.examViewMode);
+        }
+        setStartTime(Number(draft.startTime) || Date.now());
+        setPhase('testing');
+        showExamToast('تم استرجاع إجاباتك ووقتك تلقائياً بعد التحديث ✅', 'success');
+      }
+    } catch {}
+  }, [isPreviewMode, draftStorageKey, questions.length, phase]);
+
+  // Auto-save local draft while solving (0 Firestore quota!)
+  useEffect(() => {
+    if (isPreviewMode || !draftStorageKey || phase !== 'testing') return;
+    try {
+      sessionStorage.setItem(draftStorageKey, JSON.stringify({
+        answers: studentAnswers,
+        timeLeftSeconds,
+        currentIndex,
+        examViewMode,
+        startTime,
+        savedAt: Date.now()
+      }));
+    } catch {}
+  }, [isPreviewMode, draftStorageKey, phase, studentAnswers, timeLeftSeconds, currentIndex, examViewMode, startTime]);
+
+  // Throttled live progress report to trainer over LAN WS
+  useEffect(() => {
+    if (isPreviewMode || !examId) return;
+    if (phase !== 'welcome' && phase !== 'testing') return;
+    if (progressThrottleRef.current) clearTimeout(progressThrottleRef.current);
+    progressThrottleRef.current = setTimeout(() => {
+      reportLiveProgress();
+    }, 400);
+    return () => {
+      if (progressThrottleRef.current) clearTimeout(progressThrottleRef.current);
+    };
+  }, [isPreviewMode, examId, phase, studentAnswers, currentIndex, reportLiveProgress]);
+
+  // Periodic lightweight LAN heartbeat every 15s while solving so trainer always sees live remaining time
+  useEffect(() => {
+    if (isPreviewMode || !examId || phase !== 'testing') return;
+    const hb = setInterval(() => {
+      reportLiveProgress({ status: 'in_progress' });
+    }, 15000);
+    return () => clearInterval(hb);
+  }, [isPreviewMode, examId, phase, reportLiveProgress]);
 
   // Countdown Timer
   useEffect(() => {
@@ -465,6 +741,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     setCurrentIndex(0);
     setConfirmUnansweredOpen(false);
     setPhase('testing');
+    setTimeout(() => {
+      reportLiveProgress({ status: 'in_progress', currentQuestion: 1 });
+    }, 80);
   };
 
   // Submit Exam
@@ -547,6 +826,42 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       });
 
       if (res.success) {
+        try {
+          const storageKey = 'nagah_saved_exam_results_v1';
+          const raw = localStorage.getItem(storageKey);
+          const existing = raw ? JSON.parse(raw) : [];
+          const list = Array.isArray(existing) ? existing : [];
+          const backupEntry = {
+            examId,
+            examTitle: examData?.title || 'اختبار تفاعلي',
+            traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
+            traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
+            savedAt: new Date().toISOString(),
+            result: res
+          };
+          const filtered = list.filter(
+            (item: any) =>
+              !(
+                String(item?.examId) === String(examId) &&
+                String(item?.traineeCode || '').toUpperCase() === String(backupEntry.traineeCode || '').toUpperCase()
+              )
+          );
+          filtered.unshift(backupEntry);
+          localStorage.setItem(storageKey, JSON.stringify(filtered.slice(0, 20)));
+        } catch {}
+
+        if (draftStorageKey) {
+          try { sessionStorage.removeItem(draftStorageKey); } catch {}
+        }
+        reportLiveProgress({
+          status: 'submitted',
+          answeredCount: questions.length,
+          currentQuestion: questions.length,
+          score: res.score,
+          totalMarks: res.totalMarks,
+          percentage: res.percentage
+        });
+
         setSubmissionResult(res);
         setPhase('result');
 
@@ -639,6 +954,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       >
         <X className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
       </button>
+
+      {timeNoticeBanner && (
+        <div
+          dir="rtl"
+          className={`fixed top-5 left-1/2 -translate-x-1/2 z-[120] px-5 py-3 rounded-2xl shadow-2xl border-2 text-sm font-black flex items-center gap-2.5 animate-bounce ${
+            timeNoticeBanner.isAdd
+              ? 'bg-emerald-600 text-white border-emerald-200'
+              : 'bg-rose-600 text-white border-rose-200'
+          }`}
+        >
+          <Clock className="w-5 h-5 shrink-0" />
+          <span>{timeNoticeBanner.text}</span>
+        </div>
+      )}
 
       {examToasts.length > 0 && (
         <div className="fixed bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
@@ -987,12 +1316,75 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const answeredCount = Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
   const progressPercent = Math.round((answeredCount / Math.max(questions.length, 1)) * 100);
   const currentQIsEn = examData?.language === 'en' || isLikelyEnglish(currentQ?.questionText);
+
+  // Auto-detect student & exam grade/group with ZERO hardcoded Grade 4 fallback
+  const resolvedGroupName = matchedStudent?.groupName || examData?.groupName || '';
+  const resolvedGradeCandidates = [
+    examData?.gradeLabel,
+    examData?.grade,
+    examData?.gradeKey,
+    examData?.title,
+    matchedStudent?.grade,
+    matchedStudent?.schoolGrade,
+    matchedStudent?.stage,
+    matchedStudent?.groupGrade,
+    matchedStudent?.groupName,
+    examData?.groupName,
+    examData?.courseName,
+    matchedStudent?.courseName
+  ].filter(Boolean);
+  const explicitDetectedGrade = resolvedGradeCandidates
+    .map(c => detectGradeDisplayInfo(String(c)))
+    .find(info => info.explicit);
+  const resolvedGradeLabel = explicitDetectedGrade
+    ? (examData?.language === 'ar' ? explicitDetectedGrade.arLabel : explicitDetectedGrade.enLabel)
+    : String(examData?.gradeLabel || examData?.grade || matchedStudent?.grade || '').trim();
+  const resolvedGradeKey = explicitDetectedGrade
+    ? explicitDetectedGrade.enLabel
+    : resolvedGradeCandidates.join(' • ');
+
+  // Shared Word Bank extracted from exam metadata + all Complete questions' options
+  const resolvedWordBank = (() => {
+    const bag: string[] = [];
+    if (Array.isArray(examData?.wordBank)) bag.push(...examData.wordBank);
+    questions.forEach(q => {
+      if (isCompletePaperQuestion(q) && Array.isArray(q.options)) {
+        bag.push(...q.options);
+      }
+    });
+    const seen = new Set<string>();
+    return bag
+      .map(w => String(w || '').trim())
+      .filter(w => {
+        if (!w || w === '—' || w === '-' || w.length > 55) return false;
+        const k = w.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+  })();
+
+  // Exact paper order (Choose → T/F → Complete → Answer) so side circles match the paper 1:1
+  const paperSectionsForNav = buildStandard15MarkPaper(questions, {
+    strict15: Boolean(examData?.strict15),
+    extraWordBank: resolvedWordBank
+  });
+  const paperOrderedQuestions = [
+    ...paperSectionsForNav.choose,
+    ...paperSectionsForNav.trueFalse,
+    ...paperSectionsForNav.complete,
+    ...paperSectionsForNav.answer
+  ];
+  const paperNavList = paperOrderedQuestions.length > 0 ? paperOrderedQuestions : questions;
+  const paperAnsweredCount = paperNavList.filter(q => String(studentAnswers[q.id] || '').trim().length > 0).length;
+  const paperProgressPercent = Math.round((paperAnsweredCount / Math.max(paperNavList.length, 1)) * 100);
+
   const qTypeLabel =
     currentQ?.questionType === 'true_false'
       ? currentQIsEn ? 'True & False' : 'صح أم خطأ'
       : currentQ?.questionType === 'mcq'
       ? currentQIsEn ? 'Choose the correct answer' : 'اختر الإجابة الصحيحة'
-      : currentQ?.questionType === 'fill_blanks'
+      : isCompletePaperQuestion(currentQ || {})
       ? currentQIsEn ? 'Complete the sentence' : 'أكمل الفراغ'
       : currentQIsEn ? 'Answer the question' : 'أجب عن السؤال';
 
@@ -1059,6 +1451,35 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 <span>{formatTime(timeLeftSeconds)}</span>
               </div>
 
+              {/* Zoom Controls Bar */}
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 sm:px-2 py-1 text-[11px] font-bold">
+                <span className="hidden sm:inline text-slate-500 ml-1">تكبير:</span>
+                <button
+                  type="button"
+                  onClick={() => setExamZoomScale(prev => Math.max(0.75, +(prev - 0.15).toFixed(2)))}
+                  className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer"
+                  title="تصغير (-)"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamZoomScale(1.0)}
+                  className="font-mono px-1 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                  title="إعادة الضبط إلى 100%"
+                >
+                  {Math.round(examZoomScale * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamZoomScale(prev => Math.min(1.8, +(prev + 0.15).toFixed(2)))}
+                  className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer"
+                  title="تكبير (+)"
+                >
+                  +
+                </button>
+              </div>
+
               {/* Theme Toggle */}
               <button
                 type="button"
@@ -1093,14 +1514,84 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           </div>
         </header>
 
+        {/* Anti-Cheat Warning Modal */}
+        {showCheatWarningModal && (
+          <div className="fixed inset-0 z-[200] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border-2 border-rose-500 rounded-3xl max-w-md w-full p-6 text-center space-y-4 shadow-2xl animate-in zoom-in-95">
+              <div className="w-16 h-16 rounded-2xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+                <AlertCircle className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                ⚠️ تنبيه مكافح الغش (Anti-Cheat Lockdown)
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                تم رصد مغادرتك لنافذة الاختبار أو محاولة فتح نافذة أخرى! تم تسجيل هذا التنبيه (المحاولة رقم {cheatWarningsCount}). يرجى الالتزام بالبقاء داخل نافذة الاختبار حتى لا يتم إلغاء النتيجة.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowCheatWarningModal(false)}
+                className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-2xl shadow-lg cursor-pointer"
+              >
+                فهمت، العودة للاختبار الفوري
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Zoom Scale Wrapper */}
+        <div className="flex-1 flex flex-col w-full overflow-auto">
+        <div className="flex-1 flex flex-col w-full" style={{ zoom: examZoomScale }}>
         {/* Question Area */}
         {examViewMode === 'paper' ? (
-          <main className="flex-1 max-w-5xl w-full mx-auto p-3 sm:p-5 pb-16">
+          <main className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 pb-16 space-y-3">
+            {/* Mobile / Tablet Sticky Horizontal Question Circles Strip */}
+            <div className="lg:hidden sticky top-16 z-30 p-3 rounded-2xl border bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>خريطة الأسئلة ({paperAnsweredCount}/{paperNavList.length} تم حلها)</span>
+                </span>
+                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
+                  متبقي: {paperNavList.length - paperAnsweredCount}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
+                {paperNavList.map((q, idx) => {
+                  const isAnswered = String(studentAnswers[q.id] || '').trim().length > 0;
+                  const isActive = highlightedPaperQId === q.id;
+                  return (
+                    <button
+                      key={q.id || idx}
+                      type="button"
+                      onClick={() => scrollToPaperQuestion(q.id)}
+                      className={`w-9 h-9 rounded-full text-xs font-black shrink-0 flex items-center justify-center transition-all cursor-pointer relative ${
+                        isActive
+                          ? 'ring-4 ring-blue-400/50 bg-blue-600 text-white scale-105'
+                          : isAnswered
+                          ? 'bg-emerald-500 text-white shadow-sm'
+                          : isDarkMode
+                          ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                          : 'bg-slate-100 text-slate-700 border border-slate-300'
+                      }`}
+                      title={`انتقال للسؤال رقم ${idx + 1}`}
+                    >
+                      {idx + 1}
+                      {isAnswered && (
+                        <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-emerald-600 flex items-center justify-center shadow-xs">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {confirmUnansweredOpen && (
-              <div className="mb-4 p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
+              <div className="p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
                 <div className="text-xs font-bold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>لديك أسئلة لم تجب عليها بعد ({questions.length - answeredCount} سؤال). هل تريد تسليم الورقة الآن؟</span>
+                  <span>لديك أسئلة لم تجب عليها بعد ({paperNavList.length - paperAnsweredCount} سؤال). هل تريد تسليم الورقة الآن؟</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1120,254 +1611,587 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 </div>
               </div>
             )}
-            <PrintableInteractiveExamPaper
-              title={examData?.title || 'Nagah Official Exam Paper'}
-              subtitle={examData?.courseName || '2026 / 2027 Languages'}
-              gradeLabel={examData?.gradeLabel || examData?.grade || '4'}
-              gradeKey={examData?.gradeKey || examData?.courseCode || examData?.courseName || examData?.gradeLabel || examData?.grade || '4'}
-              defaultLanguage="en"
-              durationMinutes={examData?.durationMinutes || 15}
-              questions={questions}
-              studentName={matchedStudent?.fullName || studentNameInput}
-              onStudentNameChange={setStudentNameInput}
-              studentAnswers={studentAnswers}
-              onAnswerChange={(qId, val) => setStudentAnswers(prev => ({ ...prev, [qId]: val }))}
-              onSubmitPaper={() => handleSubmitExam(false)}
-              isSubmitted={false}
-              isPreviewMode={isPreviewMode}
-              strict15Marks={Boolean(examData?.strict15)}
-              defaultStyle={examData?.paperStyle || 'nagah_official'}
-            />
-          </main>
-        ) : (
-        <main className="flex-1 max-w-3xl w-full mx-auto p-3 sm:p-6 pb-28 sm:pb-12 flex flex-col justify-between space-y-4 sm:space-y-6">
-          <div className="space-y-4 sm:space-y-6">
-            {/* Inline Incomplete Submission Confirmation */}
-            {confirmUnansweredOpen && (
-              <div className="p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
-                <div className="text-xs font-bold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>لديك أسئلة لم تجب عليها بعد ({questions.length - answeredCount} سؤال). هل تريد تسليم الاختبار الآن؟</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmUnansweredOpen(false)}
-                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    مراجعة الأسئلة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSubmitExam(true)}
-                    className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
-                  >
-                    تأكيد التسليم الآن
-                  </button>
-                </div>
-              </div>
-            )}
 
-            {/* Question Card */}
-            <div className={`${cardClasses} border rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-3 sm:space-y-4 shadow-xl`}>
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold rounded-xl text-xs tabular-nums">
-                    السؤال {currentIndex + 1} من {questions.length}
-                  </span>
-                  <span className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold rounded-xl text-[11px] border border-indigo-200/60 dark:border-indigo-800/50">
-                    {qTypeLabel}
-                  </span>
-                </div>
-                <span className={`text-xs font-bold tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
-                  {currentQ.marks || 10} درجات
-                </span>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Exam Paper Main Area */}
+              <div className="lg:col-span-9 min-w-0">
+                <PrintableInteractiveExamPaper
+                  title={examData?.title || 'Nagah Official Exam Paper'}
+                  subtitle={examData?.courseName || '2026 / 2027 Languages'}
+                  gradeLabel={resolvedGradeLabel}
+                  gradeKey={resolvedGradeKey}
+                  groupName={resolvedGroupName}
+                  extraWordBank={resolvedWordBank}
+                  highlightedQuestionId={highlightedPaperQId}
+                  defaultLanguage={examData?.language === 'ar' ? 'ar' : 'en'}
+                  durationMinutes={examData?.durationMinutes || 15}
+                  questions={questions}
+                  studentName={matchedStudent?.fullName || studentNameInput}
+                  onStudentNameChange={setStudentNameInput}
+                  studentAnswers={studentAnswers}
+                  onAnswerChange={(qId, val) => setStudentAnswers(prev => ({ ...prev, [qId]: val }))}
+                  onSubmitPaper={() => handleSubmitExam(false)}
+                  isSubmitted={false}
+                  isPreviewMode={isPreviewMode}
+                  strict15Marks={Boolean(examData?.strict15)}
+                  defaultStyle={examData?.paperStyle || (/prep|إعدادي|اعدادي/i.test(resolvedGradeKey) ? 'review_violet' : 'nagah_official')}
+                />
               </div>
 
-              <h3
-                dir={currentQIsEn ? 'ltr' : 'rtl'}
-                className={`text-sm sm:text-lg font-bold leading-relaxed pt-1 sm:pt-2 ${currentQIsEn ? 'text-left' : 'text-right'}`}
-              >
-                {currentQ.questionText}
-              </h3>
+              {/* Side Question Navigation Circles Panel (Desktop) */}
+              <aside className="hidden lg:block lg:col-span-3 sticky top-24 space-y-4">
+                <div className={`${cardClasses} border rounded-3xl p-4 shadow-xl space-y-4`}>
+                  <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center">
+                        <LayoutGrid className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">خريطة أسئلة الاختبار</h4>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">اضغط على رقم السؤال للانتقال إليه</p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2 py-1 rounded-xl">
+                      {paperProgressPercent}%
+                    </span>
+                  </div>
 
-              {/* TYPE 1: True & False */}
-              {currentQ.questionType === 'true_false' && (
-                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="grid grid-cols-2 gap-3 pt-2 sm:pt-4">
-                  {tfOptions.map((opt, optIdx) => {
-                    const isSelected = studentAnswers[currentQ.id] === opt;
-                    const isTrueChoice = ['true', 'صح', 'صواب'].includes(opt.toLowerCase());
-                    return (
-                      <button
-                        type="button"
-                        key={optIdx}
-                        onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }))}
-                        className={`p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] ${
-                          isSelected
-                            ? isTrueChoice
-                              ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-500/25'
-                              : 'bg-rose-600 border-rose-500 text-white shadow-lg shadow-rose-500/25'
-                            : isDarkMode
-                            ? 'bg-slate-850 hover:bg-slate-800 border-slate-750 text-slate-200'
-                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-                        }`}
-                      >
-                        <span className="text-lg">{isTrueChoice ? '✓' : '✗'}</span>
-                        <span>{opt}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* TYPE 2: Choose (MCQ) */}
-              {currentQ.questionType !== 'true_false' && currentQ.questionType !== 'fill_blanks' && Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
-                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-2 sm:space-y-2.5 pt-2 sm:pt-4">
-                  {currentQ.options.map((opt: string, optIdx: number) => {
-                    const isSelected = studentAnswers[currentQ.id] === opt;
-                    return (
-                      <button
-                        type="button"
-                        key={optIdx}
-                        onClick={() => {
-                          setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }));
-                        }}
-                        className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border font-medium text-xs sm:text-sm transition-all flex items-center justify-between cursor-pointer active:scale-[0.99] ${
-                          currentQIsEn ? 'text-left' : 'text-right'
-                        } ${
-                          isSelected
-                            ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-500/20'
-                            : isDarkMode
-                            ? 'bg-slate-850 hover:bg-slate-800 border-slate-750 text-slate-200'
-                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 sm:gap-3">
-                          <span className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl flex items-center justify-center text-xs font-bold border shrink-0 ${
-                            isSelected
-                              ? 'bg-white text-blue-700 border-white'
-                              : isDarkMode
-                              ? 'border-slate-700 text-slate-400 bg-slate-800'
-                              : 'border-slate-300 text-slate-500 bg-white'
-                          }`}>
-                            {String.fromCharCode(65 + optIdx)}
+                  {/* Student Auto-Detected Identity Card */}
+                  {(matchedStudent?.fullName || resolvedGradeLabel || resolvedGroupName) && (
+                    <div className={`p-2.5 rounded-2xl border text-[11px] space-y-0.5 ${isDarkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                      {matchedStudent?.fullName && (
+                        <div className="font-black text-slate-900 dark:text-slate-100 truncate">{matchedStudent.fullName}</div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        {resolvedGradeLabel && (
+                          <span className="px-2 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                            {resolvedGradeLabel}
                           </span>
-                          <span className="leading-snug">{opt}</span>
-                        </div>
-                        {isSelected && <Check className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* TYPE 3: Complete (Fill in the Blanks with optional Word Bank chips) */}
-              {currentQ.questionType === 'fill_blanks' && (
-                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-3 pt-2 sm:pt-4">
-                  {Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className={`text-[11px] font-bold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                        {currentQIsEn ? 'Word Bank (click a word or type below):' : 'بنك الكلمات (اضغط على الكلمة لاختيارها أو اكتبها):'}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {currentQ.options.map((word: string, wIdx: number) => {
-                          const isWordSelected = (studentAnswers[currentQ.id] || '').trim().toLowerCase() === word.trim().toLowerCase();
-                          return (
-                            <button
-                              type="button"
-                              key={wIdx}
-                              onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: word }))}
-                              className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                                isWordSelected
-                                  ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
-                                  : isDarkMode
-                                  ? 'bg-slate-850 border-slate-700 text-slate-200 hover:border-blue-500'
-                                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-blue-400'
-                              }`}
-                            >
-                              {word}
-                            </button>
-                          );
-                        })}
+                        )}
+                        {resolvedGroupName && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
+                            {resolvedGroupName}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
 
-                  <input
-                    type="text"
-                    dir={currentQIsEn ? 'ltr' : 'rtl'}
-                    placeholder={currentQIsEn ? 'Type the missing word(s) to complete...' : 'اكتب الكلمة الناقصة لإكمال الجملة...'}
-                    value={studentAnswers[currentQ.id] || ''}
-                    onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
-                    className={`w-full p-3.5 rounded-xl sm:rounded-2xl border text-sm font-bold ${inputClasses} focus:outline-none focus:ring-2 focus:ring-blue-500`}
-                  />
-                </div>
-              )}
+                  {/* Progress Counter & Bar */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        تم الحل: {paperAnsweredCount}
+                      </span>
+                      <span className="text-amber-600 dark:text-amber-400 font-bold">
+                        متبقي: {paperNavList.length - paperAnsweredCount}
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full transition-all duration-300 rounded-full"
+                        style={{ width: `${paperProgressPercent}%` }}
+                      />
+                    </div>
+                  </div>
 
-              {/* TYPE 4: Answer / Essay (Short Answer) */}
-              {currentQ.questionType !== 'true_false' && currentQ.questionType !== 'fill_blanks' && (!currentQ.options || currentQ.options.length === 0) && (
-                <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="pt-2 sm:pt-4">
-                  <textarea
-                    rows={4}
-                    dir={currentQIsEn ? 'ltr' : 'rtl'}
-                    placeholder={currentQIsEn ? 'Write your answer clearly here...' : 'اكتب إجابتك هنا بوضوح...'}
-                    value={studentAnswers[currentQ.id] || ''}
-                    onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
-                    className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border text-xs sm:text-sm font-medium ${inputClasses} focus:outline-none focus:ring-2 focus:ring-blue-500`}
-                  />
+                  {/* Legend */}
+                  <div className="flex items-center justify-between text-[10px] pt-1 text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800/80">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                      <span>تم الحل</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 inline-block" />
+                      <span>لم يُحل بعد</span>
+                    </div>
+                  </div>
+
+                  {/* Numbered Circles Grid */}
+                  <div className="grid grid-cols-5 gap-2 pt-1 max-h-[380px] overflow-y-auto px-0.5">
+                    {paperNavList.map((q, idx) => {
+                      const isAnswered = String(studentAnswers[q.id] || '').trim().length > 0;
+                      const isActive = highlightedPaperQId === q.id;
+                      return (
+                        <button
+                          key={q.id || idx}
+                          type="button"
+                          onClick={() => scrollToPaperQuestion(q.id)}
+                          className={`aspect-square rounded-full text-xs font-black flex items-center justify-center transition-all cursor-pointer relative ${
+                            isActive
+                              ? 'ring-4 ring-blue-400/50 bg-blue-600 text-white shadow-lg scale-105 z-10'
+                              : isAnswered
+                              ? 'bg-emerald-500 text-white shadow-sm hover:bg-emerald-600'
+                              : isDarkMode
+                              ? 'bg-slate-800 text-slate-300 border border-slate-700 hover:border-blue-400 hover:text-white'
+                              : 'bg-slate-100 text-slate-700 border border-slate-300 hover:border-blue-500 hover:bg-blue-50'
+                          }`}
+                          title={isAnswered ? `السؤال ${idx + 1} (تمت الإجابة)` : `السؤال ${idx + 1} (لم يُجب بعد)`}
+                        >
+                          <span>{idx + 1}</span>
+                          {isAnswered && (
+                            <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white text-emerald-600 flex items-center justify-center shadow-xs">
+                              <Check className="w-2.5 h-2.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Quick Submit */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitExam(false)}
+                      className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>تسليم الورقة ({paperAnsweredCount}/{paperNavList.length})</span>
+                    </button>
+                  </div>
                 </div>
-              )}
+              </aside>
+            </div>
+          </main>
+        ) : (
+        <main className="flex-1 max-w-6xl w-full mx-auto p-3 sm:p-6 pb-28 sm:pb-12 flex flex-col justify-between space-y-4 sm:space-y-6">
+          {/* Mobile Question Quick Palette Strip */}
+          <div className="lg:hidden p-3 rounded-2xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>لوحة الأسئلة ({answeredCount}/{questions.length} تم حلها)</span>
+              </span>
+              <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
+                متبقي: {questions.length - answeredCount}
+              </span>
+            </div>
+            {/* Horizontal scrollable question pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
+              {questions.map((q, idx) => {
+                const isAnswered = String(studentAnswers[q.id] || '').trim().length > 0;
+                const isCurrent = idx === currentIndex;
+                return (
+                  <button
+                    key={q.id || idx}
+                    type="button"
+                    onClick={() => {
+                      setCurrentIndex(idx);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`min-w-[34px] h-[34px] rounded-xl text-xs font-black flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                      isCurrent
+                        ? 'ring-2 ring-blue-500 bg-blue-600 text-white shadow-sm scale-105'
+                        : isAnswered
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                    }`}
+                    title={`السؤال رقم ${idx + 1}: ${isAnswered ? 'تمت الإجابة' : 'لم يُجب بعد'}`}
+                  >
+                    <span>{idx + 1}</span>
+                    {isAnswered && !isCurrent && <span className="text-[9px] -mr-0.5">✓</span>}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Sticky Bottom Navigation Controls for seamless mobile and desktop experience */}
-          <div className="sticky bottom-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-2xl -mx-3 -mb-3 sm:mx-0 sm:mb-0 sm:rounded-2xl mt-4">
-            <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
-              <button
-                type="button"
-                disabled={currentIndex === 0}
-                onClick={() => {
-                  setCurrentIndex(prev => Math.max(0, prev - 1));
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`px-4 sm:px-5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  currentIndex === 0
-                    ? 'opacity-30 cursor-not-allowed border-transparent'
-                    : isDarkMode
-                    ? 'border-slate-700 text-slate-300 hover:bg-slate-850'
-                    : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <ArrowRight className="w-4 h-4" />
-                <span>السابق</span>
-              </button>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Active Question Column */}
+            <div className="lg:col-span-8 space-y-4 sm:space-y-6">
+              {/* Inline Incomplete Submission Confirmation */}
+              {confirmUnansweredOpen && (
+                <div className="p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
+                  <div className="text-xs font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>لديك أسئلة لم تجب عليها بعد ({questions.length - answeredCount} سؤال). هل تريد تسليم الاختبار الآن؟</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmUnansweredOpen(false)}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      مراجعة الأسئلة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitExam(true)}
+                      className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                    >
+                      تأكيد التسليم الآن
+                    </button>
+                  </div>
+                </div>
+              )}
 
-              {isLastQuestion ? (
-                <button
-                  type="button"
-                  onClick={() => handleSubmitExam(false)}
-                  className="px-5 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+              {/* Question Card */}
+              <div className={`${cardClasses} border rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-3 sm:space-y-4 shadow-xl`}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span className="px-3 py-1 bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold rounded-xl text-xs tabular-nums">
+                      السؤال {currentIndex + 1} من {questions.length}
+                    </span>
+                    <span className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold rounded-xl text-[11px] border border-indigo-200/60 dark:border-indigo-800/50">
+                      {qTypeLabel}
+                    </span>
+                  </div>
+                  <span className={`text-xs font-bold tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
+                    {currentQ.marks || 10} درجات
+                  </span>
+                </div>
+
+                <h3
+                  dir={currentQIsEn ? 'ltr' : 'rtl'}
+                  className={`text-sm sm:text-lg font-bold leading-relaxed pt-1 sm:pt-2 ${currentQIsEn ? 'text-left' : 'text-right'}`}
                 >
-                  <Send className="w-4 h-4" />
-                  <span>تسليم الاختبار وإنهاء 🏁</span>
-                </button>
-              ) : (
+                  {currentQ.questionText}
+                </h3>
+
+                {/* TYPE 1: True & False */}
+                {currentQ.questionType === 'true_false' && (
+                  <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="grid grid-cols-2 gap-3 pt-2 sm:pt-4">
+                    {tfOptions.map((opt, optIdx) => {
+                      const isSelected = studentAnswers[currentQ.id] === opt;
+                      const isTrueChoice = ['true', 'صح', 'صواب'].includes(opt.toLowerCase());
+                      return (
+                        <button
+                          type="button"
+                          key={optIdx}
+                          onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }))}
+                          className={`p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] ${
+                            isSelected
+                              ? isTrueChoice
+                                ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-500/25'
+                                : 'bg-rose-600 border-rose-500 text-white shadow-lg shadow-rose-500/25'
+                              : isDarkMode
+                              ? 'bg-slate-850 hover:bg-slate-800 border-slate-750 text-slate-200'
+                              : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <span className="text-lg">{isTrueChoice ? '✓' : '✗'}</span>
+                          <span>{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* TYPE 2: Choose (MCQ) */}
+                {currentQ.questionType !== 'true_false' && !isCompletePaperQuestion(currentQ) && Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
+                  <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-2 sm:space-y-2.5 pt-2 sm:pt-4">
+                    {currentQ.options.map((opt: string, optIdx: number) => {
+                      const isSelected = studentAnswers[currentQ.id] === opt;
+                      return (
+                        <button
+                          type="button"
+                          key={optIdx}
+                          onClick={() => {
+                            setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }));
+                          }}
+                          className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border font-medium text-xs sm:text-sm transition-all flex items-center justify-between cursor-pointer active:scale-[0.99] ${
+                            currentQIsEn ? 'text-left' : 'text-right'
+                          } ${
+                            isSelected
+                              ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-500/20'
+                              : isDarkMode
+                              ? 'bg-slate-850 hover:bg-slate-800 border-slate-750 text-slate-200'
+                              : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 sm:gap-3">
+                            <span className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl flex items-center justify-center text-xs font-bold border shrink-0 ${
+                              isSelected
+                                ? 'bg-white text-blue-700 border-white'
+                                : isDarkMode
+                                ? 'border-slate-700 text-slate-400 bg-slate-800'
+                                : 'border-slate-300 text-slate-500 bg-white'
+                            }`}>
+                              {String.fromCharCode(65 + optIdx)}
+                            </span>
+                            <span className="leading-snug">{opt}</span>
+                          </div>
+                          {isSelected && <Check className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* TYPE 3: Complete (Fill in the Blanks with Drag-and-Drop / Tap Word Bank chips) */}
+                {isCompletePaperQuestion(currentQ) && (() => {
+                  const stepWordBank = Array.from(
+                    new Set([
+                      ...(Array.isArray(currentQ.options) ? currentQ.options : []),
+                      ...resolvedWordBank
+                    ].map(w => String(w || '').trim()).filter(Boolean))
+                  );
+                  const currentVal = studentAnswers[currentQ.id] || '';
+                  const handleStepDrop = (e: React.DragEvent) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    let dropped = '';
+                    try { dropped = e.dataTransfer?.getData('text/plain') || ''; } catch {}
+                    const word = (dropped || draggingStepWord || '').trim();
+                    if (word) {
+                      setStudentAnswers(prev => ({ ...prev, [currentQ.id]: word }));
+                    }
+                    setDraggingStepWord(null);
+                  };
+                  return (
+                    <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-3 pt-2 sm:pt-4">
+                      {stepWordBank.length > 0 && (
+                        <div className={`space-y-2 p-3.5 rounded-2xl border-2 border-dashed ${isDarkMode ? 'border-blue-700 bg-blue-950/30' : 'border-blue-300 bg-blue-50/70'}`}>
+                          <p className={`text-[11px] sm:text-xs font-extrabold ${isDarkMode ? 'text-blue-300' : 'text-blue-800'}`}>
+                            {currentQIsEn
+                              ? '🧩 Word Bank (Drag & drop into the box below or tap):'
+                              : '🧩 بنك الكلمات (اسحب الكلمة وأفلتها في المربع بالأسفل أو اضغط عليها):'}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {stepWordBank.map((word: string, wIdx: number) => {
+                              const isWordSelected = currentVal.trim().toLowerCase() === word.trim().toLowerCase();
+                              return (
+                                <button
+                                  type="button"
+                                  key={wIdx}
+                                  draggable
+                                  onDragStart={e => {
+                                    setDraggingStepWord(word);
+                                    try {
+                                      e.dataTransfer.effectAllowed = 'copyMove';
+                                      e.dataTransfer.setData('text/plain', word);
+                                    } catch {}
+                                  }}
+                                  onDragEnd={() => setDraggingStepWord(null)}
+                                  onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: word }))}
+                                  className={`px-3.5 py-1.5 rounded-full border-2 text-xs sm:text-sm font-extrabold transition-all select-none cursor-grab active:cursor-grabbing ${
+                                    isWordSelected
+                                      ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                                      : isDarkMode
+                                      ? 'bg-slate-900 border-slate-700 text-slate-100 hover:border-blue-500'
+                                      : 'bg-white border-blue-300 text-blue-900 hover:border-blue-500'
+                                  }`}
+                                >
+                                  {word}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div
+                        onDragOver={e => {
+                          e.preventDefault();
+                          try { e.dataTransfer.dropEffect = 'copy'; } catch {}
+                        }}
+                        onDrop={handleStepDrop}
+                        className={`relative flex items-center rounded-xl sm:rounded-2xl border-2 transition-all ${
+                          draggingStepWord
+                            ? 'border-dashed border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 ring-4 ring-emerald-400/30'
+                            : 'border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="text"
+                          dir={currentQIsEn ? 'ltr' : 'rtl'}
+                          onDragOver={e => {
+                            e.preventDefault();
+                            try { e.dataTransfer.dropEffect = 'copy'; } catch {}
+                          }}
+                          onDrop={handleStepDrop}
+                          placeholder={
+                            draggingStepWord
+                              ? currentQIsEn ? 'Drop word right here!' : 'أفلت الكلمة هنا!'
+                              : currentQIsEn ? 'Drag word here or type the missing word(s)...' : 'اسحب الكلمة هنا أو اكتب الكلمة الناقصة...'
+                          }
+                          value={currentVal}
+                          onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
+                          className={`w-full p-3.5 rounded-xl sm:rounded-2xl text-sm font-bold ${inputClasses} border-0 focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                        />
+                        {currentVal && (
+                          <button
+                            type="button"
+                            onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: '' }))}
+                            className="mx-2 w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 hover:bg-rose-500 hover:text-white text-slate-700 dark:text-slate-200 text-xs font-black flex items-center justify-center shrink-0 cursor-pointer"
+                            title={currentQIsEn ? 'Clear' : 'مسح'}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* TYPE 4: Answer / Essay (Short Answer) */}
+                {currentQ.questionType !== 'true_false' && !isCompletePaperQuestion(currentQ) && (!currentQ.options || currentQ.options.length === 0) && (
+                  <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="pt-2 sm:pt-4">
+                    <textarea
+                      rows={4}
+                      dir={currentQIsEn ? 'ltr' : 'rtl'}
+                      placeholder={currentQIsEn ? 'Write your answer clearly here...' : 'اكتب إجابتك هنا بوضوح...'}
+                      value={studentAnswers[currentQ.id] || ''}
+                      onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
+                      className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border text-xs sm:text-sm font-medium ${inputClasses} focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Navigation Controls */}
+              <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-xl rounded-2xl flex items-center justify-between gap-3">
                 <button
                   type="button"
+                  disabled={currentIndex === 0}
                   onClick={() => {
-                    setCurrentIndex(prev => Math.min(questions.length - 1, prev + 1));
+                    setCurrentIndex(prev => Math.max(0, prev - 1));
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="px-5 sm:px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    currentIndex === 0
+                      ? 'opacity-30 cursor-not-allowed border-transparent'
+                      : isDarkMode
+                      ? 'border-slate-700 text-slate-300 hover:bg-slate-850'
+                      : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                  }`}
                 >
-                  <span>السؤال التالي</span>
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4" />
+                  <span>السابق</span>
                 </button>
-              )}
+
+                {isLastQuestion ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitExam(false)}
+                    className="px-5 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>تسليم الاختبار وإنهاء 🏁</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentIndex(prev => Math.min(questions.length - 1, prev + 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="px-5 sm:px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <span>السؤال التالي</span>
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Side Question Dashboard Palette (Desktop / Tablet) */}
+            <aside className="hidden lg:block lg:col-span-4 sticky top-24 space-y-4">
+              <div className={`${cardClasses} border rounded-3xl p-5 shadow-xl space-y-4`}>
+                {/* Header & Progress */}
+                <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center">
+                      <LayoutGrid className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">خريطة أسئلة الاختبار</h4>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">انقر على أي رقم للانتقال له مباشرة</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-mono font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1 rounded-xl">
+                    {progressPercent}%
+                  </span>
+                </div>
+
+                {/* Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      تم الحل: {answeredCount} سؤال
+                    </span>
+                    <span className="text-amber-600 dark:text-amber-400 font-bold">
+                      متبقي: {questions.length - answeredCount}
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full transition-all duration-300 rounded-full"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Legend */}
+                <div className="flex items-center justify-between text-[10px] pt-1 text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800/80">
+                  <div className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                    <span>تمت الإجابة</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-300 inline-block" />
+                    <span>السؤال الحالي</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 inline-block" />
+                    <span>لم يُجب بعد</span>
+                  </div>
+                </div>
+
+                {/* Question Circles Grid */}
+                <div className="grid grid-cols-5 gap-2 pt-2 max-h-[360px] overflow-y-auto pr-0.5">
+                  {questions.map((q, idx) => {
+                    const isAnswered = String(studentAnswers[q.id] || '').trim().length > 0;
+                    const isCurrent = idx === currentIndex;
+                    return (
+                      <button
+                        key={q.id || idx}
+                        type="button"
+                        onClick={() => {
+                          setCurrentIndex(idx);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className={`h-10 rounded-2xl text-xs font-black flex flex-col items-center justify-center transition-all cursor-pointer relative ${
+                          isCurrent
+                            ? 'ring-4 ring-blue-400/50 bg-blue-600 text-white shadow-lg shadow-blue-500/30 scale-105 z-10'
+                            : isAnswered
+                            ? 'bg-emerald-500 text-white shadow-sm hover:bg-emerald-600'
+                            : isDarkMode
+                            ? 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-500 hover:text-slate-200'
+                            : 'bg-slate-100 text-slate-600 border border-slate-200 hover:border-slate-300 hover:text-slate-900'
+                        }`}
+                        title={`انتقال للسؤال رقم ${idx + 1}`}
+                      >
+                        <span>{idx + 1}</span>
+                        {isAnswered && !isCurrent && (
+                          <Check className="w-3 h-3 stroke-[3] text-white/90" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Submit Action */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitExam(false)}
+                    className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>تسليم ورقة الاختبار ({answeredCount}/{questions.length})</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
           </div>
         </main>
         )}
+        </div>
+        </div>
       </div>
     );
   }
@@ -1393,11 +2217,42 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // ----------------------------------------------------
   if (phase === 'result' && submissionResult) {
     return (
-      <div className={`min-h-[100dvh] w-full overflow-y-auto overscroll-y-contain ${containerClasses} flex flex-col items-center justify-start sm:justify-center py-6 sm:py-10 px-3 sm:px-6 transition-colors dir-rtl relative`}>
+      <div className={`min-h-full w-full overflow-auto ${containerClasses} flex flex-col items-center justify-start py-10 px-3 sm:px-6 transition-colors dir-rtl relative`}>
         {/* Prominent Floating Close Button */}
         {renderTopCloseButton()}
 
-        <div className={`max-w-2xl w-full ${cardClasses} border rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-5 sm:space-y-6 my-4 sm:my-auto pt-10 sm:pt-8 shadow-2xl`}>
+        {/* Zoom Controls Bar for Results */}
+        <div className="fixed top-3 left-16 sm:top-4 sm:left-16 z-[95] flex items-center gap-1 bg-slate-900/90 text-white border border-slate-700 rounded-xl px-1.5 sm:px-2 py-1 text-[11px] font-bold shadow-xl backdrop-blur-md">
+          <span className="hidden sm:inline text-slate-400 ml-1">تكبير:</span>
+          <button
+            type="button"
+            onClick={() => setExamZoomScale(prev => Math.max(0.75, +(prev - 0.15).toFixed(2)))}
+            className="px-1.5 py-0.5 rounded bg-slate-800 text-white hover:bg-slate-700 cursor-pointer"
+            title="تصغير (-)"
+          >
+            -
+          </button>
+          <button
+            type="button"
+            onClick={() => setExamZoomScale(1.0)}
+            className="font-mono px-1 hover:text-amber-300 cursor-pointer"
+            title="إعادة الضبط إلى 100%"
+          >
+            {Math.round(examZoomScale * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setExamZoomScale(prev => Math.min(1.8, +(prev + 0.15).toFixed(2)))}
+            className="px-1.5 py-0.5 rounded bg-slate-800 text-white hover:bg-slate-700 cursor-pointer"
+            title="تكبير (+)"
+          >
+            +
+          </button>
+        </div>
+
+        {/* Zoom Scale Wrapper */}
+        <div className="w-full max-w-3xl flex flex-col items-center pb-24" style={{ zoom: examZoomScale }}>
+        <div className={`max-w-2xl w-full ${cardClasses} border rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-5 sm:space-y-6 my-4 pt-10 sm:pt-8 shadow-2xl`}>
 
           {/* Trophy Header */}
           <div className="text-center space-y-3">
@@ -1541,9 +2396,37 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               <PrintableInteractiveExamPaper
                 title={examData?.title || 'Exam Result Paper'}
                 subtitle={examData?.courseName || '2026 / 2027 Languages'}
-                gradeLabel={examData?.gradeLabel || examData?.grade || '4'}
-                gradeKey={examData?.gradeKey || examData?.courseCode || examData?.courseName || examData?.gradeLabel || examData?.grade || '4'}
-                defaultLanguage="en"
+                gradeLabel={(() => {
+                  const candidates = [
+                    examData?.gradeLabel,
+                    examData?.grade,
+                    examData?.gradeKey,
+                    examData?.title,
+                    matchedStudent?.grade,
+                    matchedStudent?.schoolGrade,
+                    matchedStudent?.groupGrade,
+                    matchedStudent?.groupName,
+                    examData?.groupName,
+                    examData?.courseName
+                  ].filter(Boolean);
+                  const found = candidates.map(c => detectGradeDisplayInfo(String(c))).find(i => i.explicit);
+                  return found
+                    ? (examData?.language === 'ar' ? found.arLabel : found.enLabel)
+                    : String(examData?.gradeLabel || examData?.grade || matchedStudent?.grade || '').trim();
+                })()}
+                gradeKey={[
+                  examData?.gradeKey,
+                  examData?.gradeLabel,
+                  examData?.grade,
+                  examData?.title,
+                  matchedStudent?.grade,
+                  matchedStudent?.groupName,
+                  examData?.groupName,
+                  examData?.courseName
+                ].filter(Boolean).join(' • ')}
+                groupName={matchedStudent?.groupName || examData?.groupName || ''}
+                extraWordBank={Array.isArray(examData?.wordBank) ? examData.wordBank : undefined}
+                defaultLanguage={examData?.language === 'ar' ? 'ar' : 'en'}
                 durationMinutes={examData?.durationMinutes || 15}
                 questions={questions}
                 studentName={submissionResult.traineeName || matchedStudent?.fullName || studentNameInput}
@@ -1554,7 +2437,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 isPreviewMode={isPreviewMode}
                 readOnly={true}
                 strict15Marks={Boolean(examData?.strict15)}
-                defaultStyle={examData?.paperStyle || 'nagah_official'}
+                defaultStyle={examData?.paperStyle || (/prep|إعدادي|اعدادي/i.test(`${examData?.title || ''} ${examData?.courseName || ''} ${matchedStudent?.grade || ''}`) ? 'review_violet' : 'nagah_official')}
                 scoreOverride={{
                   score: submissionResult.score,
                   totalMarks: submissionResult.totalMarks,
@@ -1565,6 +2448,21 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
           )}
 
+          {/* Trainer Review / Bonus Marks Banner */}
+          {(submissionResult.updatedByTrainer || Number(submissionResult.bonusMarks) > 0) && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-400/70 text-amber-900 dark:text-amber-200 text-xs font-black flex flex-wrap items-center justify-between gap-2">
+              <span>
+                ✨ تم تحديث درجتك ومراجعة إجاباتك من المدرب
+                {Number(submissionResult.bonusMarks) > 0 ? ` (بها +${submissionResult.bonusMarks} درجة بونص / تقديرية! 🎁)` : ''}
+              </span>
+              {submissionResult.bonusNote && (
+                <span className="text-[11px] bg-white/80 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-amber-300 dark:border-amber-600">
+                  {submissionResult.bonusNote}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Question Review Section */}
           {submissionResult.answerReview && submissionResult.answerReview.length > 0 && (
             <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
@@ -1572,76 +2470,165 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 مراجعة الإجابات النموذجية ({submissionResult.answerReview.length} سؤال):
               </h4>
 
-              <div className="space-y-3 max-h-72 overflow-y-auto custom-scrollbar pr-1">
-                {submissionResult.answerReview.map((rev: any, rIdx: number) => (
-                  <div
-                    key={rIdx}
-                    className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
-                      rev.isCorrect
-                        ? isDarkMode
-                          ? 'bg-emerald-950/20 border-emerald-800/60 text-emerald-200'
-                          : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                        : isDarkMode
-                          ? 'bg-red-950/20 border-red-800/60 text-red-200'
-                          : 'bg-red-50/80 border-red-200 text-red-900'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-bold">
-                      <span className="flex items-center gap-1.5">
-                        {rev.isCorrect ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                        ) : (
-                          <XCircle className="w-4 h-4 text-red-500" />
-                        )}
-                        <span>السؤال {rev.questionNumber}: {rev.questionText}</span>
-                      </span>
-                      <span className="shrink-0 text-[11px]">
-                        {rev.marksEarned} / {rev.marksTotal} درجة
-                      </span>
-                    </div>
+              <div className="space-y-3 pr-1">
+                {submissionResult.answerReview.map((rev: any, rIdx: number) => {
+                  const mEarned = Number(rev.marksEarned ?? rev.earnedMarks ?? 0);
+                  const mTotal = Number(rev.marksTotal ?? rev.marks ?? 1);
+                  const isCorrect = Boolean(rev.isCorrect || (mTotal > 0 && mEarned >= mTotal));
+                  const isPartial = !isCorrect && mEarned > 0;
+                  const isWrong = !isCorrect && !isPartial;
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
-                      <p>
-                        <span className="opacity-70">إجابتك: </span>
-                        <strong className={rev.isCorrect ? 'text-emerald-500' : 'text-red-500'}>
-                          {rev.studentAnswer}
-                        </strong>
-                      </p>
-                      {!rev.isCorrect && (
-                        <p>
-                          <span className="opacity-70">الإجابة الصحيحة: </span>
-                          <strong className="text-emerald-500">{rev.correctAnswer}</strong>
-                        </p>
+                  const expAr = rev.explanationAr || (rev.explanation && !rev.explanation.includes('|') ? rev.explanation : '') || '';
+                  const expEn = rev.explanationEn || '';
+                  const generalExp = rev.explanation || '';
+
+                  return (
+                    <div
+                      key={rIdx}
+                      className={`p-4 rounded-2xl border-2 text-xs space-y-2.5 transition-all shadow-xs ${
+                        isCorrect
+                          ? isDarkMode
+                            ? 'bg-emerald-950/25 border-emerald-600/70 text-emerald-100'
+                            : 'bg-emerald-50/90 border-emerald-400 text-emerald-950'
+                          : isPartial
+                          ? isDarkMode
+                            ? 'bg-amber-950/25 border-amber-600/70 text-amber-100'
+                            : 'bg-amber-50/90 border-amber-400 text-amber-950'
+                          : isDarkMode
+                            ? 'bg-rose-950/25 border-rose-600/70 text-rose-100'
+                            : 'bg-rose-50/80 border-rose-300 text-rose-950'
+                      }`}
+                    >
+                      {/* Question Header & Verification Badge */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isCorrect ? (
+                            <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                              ✓
+                            </span>
+                          ) : isPartial ? (
+                            <span className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                              ½
+                            </span>
+                          ) : (
+                            <span className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                              ✗
+                            </span>
+                          )}
+                          <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100">
+                            السؤال {rev.questionNumber || (rIdx + 1)}: {rev.questionText}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isCorrect ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 font-black text-[11px] flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>إجابة صحيحة وممتازة ✓</span>
+                            </span>
+                          ) : isPartial ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-black text-[11px]">
+                              درجة معتمدة من المعلم ✓
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700 font-black text-[11px] flex items-center gap-1">
+                              <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                              <span>إجابة غير دقيقة ✗</span>
+                            </span>
+                          )}
+
+                          <span className={`px-2.5 py-0.5 rounded-xl font-mono font-black text-xs ${
+                            isCorrect
+                              ? 'bg-emerald-600 text-white'
+                              : isPartial
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-rose-600 text-white'
+                          }`}>
+                            {mEarned} / {mTotal} درجة
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Answer Display */}
+                      {isCorrect ? (
+                        <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border-2 border-emerald-300 dark:border-emerald-700/80 shadow-xs flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block mb-0.5">
+                              إجابتك المسجلة:
+                            </span>
+                            <p className="font-black text-xs sm:text-sm text-emerald-800 dark:text-emerald-200">
+                              {rev.studentAnswer || '(تم اعتماد الإجابة بنجاح)'}
+                            </p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-black flex items-center gap-1 shrink-0">
+                            <span>صحيحة 100%</span>
+                            <span>✓</span>
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-0.5">
+                          {/* Wrong student answer box in red */}
+                          <div className="p-3 rounded-xl bg-rose-100/70 dark:bg-rose-950/60 border-2 border-rose-300 dark:border-rose-800 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400">إجابتك التي كتبتها:</span>
+                              <span className="text-rose-600 font-black text-xs">✗</span>
+                            </div>
+                            <p className="font-black text-xs text-rose-900 dark:text-rose-200">
+                              {rev.studentAnswer || '(لم تتم الإجابة)'}
+                            </p>
+                          </div>
+
+                          {/* Green Model Correct Answer box with Check */}
+                          <div className="p-3 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/60 border-2 border-emerald-500 dark:border-emerald-600 space-y-1 shadow-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">الإجابة النموذجية الصحيحة:</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs">✓</span>
+                            </div>
+                            <p className="font-black text-xs text-emerald-950 dark:text-emerald-100">
+                              {rev.correctAnswer || (Array.isArray(rev.keywords) ? rev.keywords.join(' / ') : '—')}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Bilingual Explanations (Arabic & English) */}
+                      {(expAr || expEn || generalExp) && (
+                        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                          {expAr && (
+                            <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] text-indigo-950 dark:text-indigo-200">
+                              <span className="font-black text-indigo-700 dark:text-indigo-300 ml-1">💡 التوضيح بالعربي:</span>
+                              <span>{expAr}</span>
+                            </div>
+                          )}
+                          {expEn && (
+                            <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-800 dark:text-slate-200" dir="ltr">
+                              <span className="font-black text-slate-600 dark:text-slate-400 mr-1">🌐 In English:</span>
+                              <span>{expEn}</span>
+                            </div>
+                          )}
+                          {!expAr && !expEn && generalExp && (
+                            <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-[11px] text-slate-700 dark:text-slate-300">
+                              <span className="font-black text-indigo-600 ml-1">💡 الشرح والتوضيح:</span>
+                              <span>{generalExp}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {rev.trainerNote && (
+                        <div className="text-[11px] p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold">
+                          <span>✏️ ملاحظة المدرب: </span>
+                          <span>{rev.trainerNote}</span>
+                        </div>
                       )}
                     </div>
-
-                    {Array.isArray(rev.keywords) && rev.keywords.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1 pt-1" dir="ltr">
-                        <span className="text-[10px] font-bold opacity-75">Answer Keys:</span>
-                        {rev.keywords.map((kw: string, kIdx: number) => (
-                          <span
-                            key={kIdx}
-                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
-                              isDarkMode ? 'bg-indigo-950/60 text-indigo-300 border border-indigo-800/50' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                            }`}
-                          >
-                            {kw}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {rev.explanation && (
-                      <p className={`text-[10px] pt-1 border-t ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
-                        الشرح: {rev.explanation}
-                      </p>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
 
+        </div>
         </div>
       </div>
     );

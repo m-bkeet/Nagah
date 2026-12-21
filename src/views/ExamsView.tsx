@@ -100,6 +100,9 @@ import {
 import { RevisionBookletStudioModal } from '../components/curriculum/RevisionBookletStudioModal';
 import { mapQuestionsToFourSections, printStandardizedPaperExam, resolvePaperExamGradeLabel } from '../utils/examPrintHelper';
 import { PrintableInteractiveExamPaper } from '../components/exams/PrintableInteractiveExamPaper';
+import { SelectTopStudentsPrintModal, SelectableTopCandidate } from '../components/SelectTopStudentsPrintModal';
+import { PassingRosterAndEvalModal, PassingStudentRow } from '../components/PassingRosterAndEvalModal';
+import { printExecutiveExamReport } from '../utils/examReportPrintHelper';
 
 export const ExamsView: React.FC = () => {
   const { 
@@ -198,10 +201,12 @@ export const ExamsView: React.FC = () => {
   const [isEditResultModalOpen, setIsEditResultModalOpen] = useState(false);
   const [selectedResultToEdit, setSelectedResultToEdit] = useState<ExamResult | null>(null);
   const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
+  const [topPrintModalPreset, setTopPrintModalPreset] = useState<'top_only' | 'top_three' | 'all_passed' | null>(null);
+  const [isPassingRosterModalOpen, setIsPassingRosterModalOpen] = useState(false);
   const [isBookletStudioOpen, setIsBookletStudioOpen] = useState(false);
   const [paperModalOpen, setPaperModalOpen] = useState(false);
-  const [paperModalTitle, setPaperModalTitle] = useState('Grade 4 ICT (2026/2027) — Official 15-Mark Exam Paper');
-  const [paperModalGrade, setPaperModalGrade] = useState('رابع');
+  const [paperModalTitle, setPaperModalTitle] = useState('Nagah Official 15-Mark Exam Paper');
+  const [paperModalGrade, setPaperModalGrade] = useState('');
   const [paperModalUnit, setPaperModalUnit] = useState<'all' | 1 | 2>('all');
   const [paperModalDuration, setPaperModalDuration] = useState(15);
   const [paperModalQuestions, setPaperModalQuestions] = useState<any[]>([]);
@@ -759,12 +764,33 @@ export const ExamsView: React.FC = () => {
   // ----------------------------------------------------
   const getMockExamQuestions = (examId: string, examTitle?: string): ExamQuestion[] => {
     const tLower = (examTitle || '').toLowerCase();
-    const isSec2 = tLower.includes('بكالوريا') || tLower.includes('بكلوريا') || tLower.includes('ثاني ثانوي') || tLower.includes('s2') || tLower.includes('sec2');
-    const isLang = isSec2 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
-    const isGrade45 = examTitle?.includes('رابع') || examTitle?.includes('خامس') || tLower.includes('primary 4') || tLower.includes('primary 5');
-    const isPrep = examTitle?.includes('إعدادي') || examTitle?.includes('اعدادي') || tLower.includes('prep');
-    
-    const gradeKey = isSec2 ? 'بكالوريا' : (isPrep ? 'إعدادي' : (isGrade45 ? 'رابع' : 'سادس'));
+    const isSec2 = tLower.includes('بكالوريا') || tLower.includes('بكلوريا') || tLower.includes('ثاني ثانوي') || tLower.includes('2nd sec') || tLower.includes('s2') || tLower.includes('sec2');
+    const isSec1 = tLower.includes('أول ثانوي') || tLower.includes('اولى ثانوي') || tLower.includes('أولى ثانوي') || tLower.includes('1st sec') || tLower.includes('s1') || tLower.includes('sec1') || tLower.includes('qureo');
+    const isLang = isSec2 || isSec1 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
+    const isPrep3 = tLower.includes('ثالث إعدادي') || tLower.includes('ثالث اعدادي') || tLower.includes('تالتة اعدادي') || tLower.includes('prep 3') || tLower.includes('prep3') || tLower.includes('3rd prep');
+    const isPrep2 = tLower.includes('ثاني إعدادي') || tLower.includes('ثاني اعدادي') || tLower.includes('تانية اعدادي') || tLower.includes('prep 2') || tLower.includes('prep2') || tLower.includes('2nd prep');
+    const isPrep = isPrep3 || isPrep2 || tLower.includes('إعدادي') || tLower.includes('اعدادي') || tLower.includes('prep');
+    const isGrade6 = tLower.includes('سادس') || tLower.includes('ساتة') || tLower.includes('grade 6') || tLower.includes('grade6') || tLower.includes('primary 6') || tLower.includes('ict 6') || tLower.includes('ict6') || tLower.includes('g6');
+    const isGrade5 = tLower.includes('خامس') || tLower.includes('خامسة') || tLower.includes('grade 5') || tLower.includes('grade5') || tLower.includes('primary 5') || tLower.includes('ict 5') || tLower.includes('ict5') || tLower.includes('g5');
+    const isGrade4 = tLower.includes('رابع') || tLower.includes('رابعة') || tLower.includes('grade 4') || tLower.includes('grade4') || tLower.includes('primary 4') || tLower.includes('ict 4') || tLower.includes('ict4') || tLower.includes('g4');
+
+    const gradeKey = isSec2
+      ? 'بكالوريا'
+      : isSec1
+      ? 'أولى ثانوي'
+      : isPrep3
+      ? 'ثالث إعدادي'
+      : isPrep2
+      ? 'ثاني إعدادي'
+      : isPrep
+      ? 'أولى إعدادي'
+      : isGrade6
+      ? 'سادس'
+      : isGrade5
+      ? 'خامس'
+      : isGrade4
+      ? 'رابع'
+      : 'سادس';
     return getCurriculumExamQuestions(gradeKey, isLang ? 'en' : 'ar', examId);
   };
 
@@ -2486,9 +2512,9 @@ export const ExamsView: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => handleBatchPrintAnalyticsCertificates('top_only')}
+                        onClick={() => setTopPrintModalPreset('top_only')}
                         className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-300 font-black text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-                        title="طباعة شهادات أوائل الاختبار معاً في ملف PDF واحد"
+                        title="اختيار أسماء الأوائل لطباعة شهاداتهم أو لوحة الشرف"
                       >
                         <Printer className="w-4 h-4" />
                         <span>طباعة الأوائل (PDF)</span>
@@ -2496,8 +2522,9 @@ export const ExamsView: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => handleBatchPrintAnalyticsCertificates('top_three')}
+                        onClick={() => setTopPrintModalPreset('top_three')}
                         className="px-3 py-2 bg-white/95 hover:bg-white text-slate-950 font-black text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                        title="تحديد الثلاثة الأوائل للطباعة"
                       >
                         <Printer className="w-3.5 h-3.5 text-indigo-600" />
                         <span>الثلاثة الأوائل PDF</span>
@@ -2505,11 +2532,12 @@ export const ExamsView: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => handleBatchPrintAnalyticsCertificates('all_passed')}
+                        onClick={() => setIsPassingRosterModalOpen(true)}
                         className="px-3 py-2 bg-emerald-900 hover:bg-emerald-800 text-white font-black text-xs rounded-xl shadow flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                        title="فتح كشف الناجحين مع التقييم الشخصي وإرساله للطلاب"
                       >
-                        <Printer className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>كل الناجحين PDF</span>
+                        <FileText className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>كشف الناجحين والتقييمات 📋</span>
                       </button>
 
                       {topWinnerResults.slice(0, 2).map((winner, wi) => {
@@ -2631,18 +2659,84 @@ export const ExamsView: React.FC = () => {
                         <span className="text-xs text-slate-500 font-bold pr-2">
                           إجمالي المسجلين في هذا الاختبار: {sortedResults.length} متدرب
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const resolvedGroup = groups.find((g) => g.id === curExam?.groupId);
+                              const course = courses.find((c) => c.id === (curExam?.courseId || resolvedGroup?.courseId));
+                              const trainer = ctxTrainers.find((tr: any) => tr.id === (curExam?.trainerId || resolvedGroup?.trainerId));
+                              printExecutiveExamReport({
+                                examTitle: curExam?.title || 'الاختبار التقييمي',
+                                examDate: curExam?.examDate || new Date().toISOString().split('T')[0],
+                                totalMarks: totMarks,
+                                passingMarks: passMarkForExam,
+                                courseName: course?.name || curExam?.courseName || 'الدورة التدريبية',
+                                groupName: resolvedGroup?.name || curExam?.groupName || 'كل المجموعات',
+                                trainerName: trainer?.name || curExam?.trainerName || 'المحاضر المشرف',
+                                centerName: settings?.centerName,
+                                logoUrl: getEffectiveCenterLogo(settings?.logoUrl),
+                                signatureImageUrl: settings?.signatureImageUrl,
+                                trainerSignatureUrl: settings?.trainerSignatureUrl,
+                                stats: {
+                                  total: sortedResults.length,
+                                  graded: validResults.length,
+                                  passed: passedCount,
+                                  avg,
+                                  highest: topScore,
+                                  passRate: passPercent
+                                },
+                                rows: sortedResults.map((res, rIdx) => {
+                                  const sc = Number(res.score) || 0;
+                                  const tot = Number(res.totalMarks) || totMarks;
+                                  const pct = res.percentage !== undefined ? res.percentage : Math.round((sc / Math.max(tot, 1)) * 100);
+                                  const trObj = trainees.find((t) => t.id === res.traineeId);
+                                  return {
+                                    index: rIdx + 1,
+                                    rank: examRankMap[res.traineeId] || null,
+                                    traineeId: res.traineeId,
+                                    traineeCode: res.traineeCode || trObj?.code || '',
+                                    traineeName: trObj?.fullName || res.traineeName || 'متدرب',
+                                    attendanceStatus: res.attendanceStatus || 'present',
+                                    score: sc,
+                                    totalMarks: tot,
+                                    percentage: pct,
+                                    rating: res.rating || (sc >= passMarkForExam ? 'ناجح' : 'راسب'),
+                                    bonusMarks: Number(res.bonusMarks || 0) || 0,
+                                    notes: res.notes || '',
+                                    trainerEvaluation: String(res.trainerEvaluation || ''),
+                                    answerReview: res.answerReview
+                                  };
+                                })
+                              });
+                              showToast('تم تجهيز التقرير الرسمي الشامل (A4 PDF) للطباعة والحفظ!', 'success');
+                            }}
+                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                            title="تصدير وطباعة التقرير الرسمي المنسق بحجم A4"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>تقرير تنفيذي A4 PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsPassingRosterModalOpen(true)}
+                            className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                            title="فتح كشف الناجحين مع التقييم الشخصي لكل طالب"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>كشف الناجحين والتقييمات 📋</span>
+                          </button>
                           <button
                             onClick={() => setIsClearTraineeModalOpen(true)}
                             className="px-3 py-1.5 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
                             title="تصفير ومسح محاولات طالب تجريبية أو خاطئة (مثل حذف تجربة لين)"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>تصفير / مسح محاولات طالب (حذف تجربة) 🔄</span>
+                            <span>تصفير / مسح محاولات طالب 🔄</span>
                           </button>
                           <button
                             onClick={() => setIsGroupManualGradeOpen(true)}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors"
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
                           >
                             رصد يدوي 📋
                           </button>
@@ -2818,17 +2912,20 @@ export const ExamsView: React.FC = () => {
                                 <td className="p-3 text-center">
                                   <div className="flex items-center justify-center gap-1.5">
                                     <button
+                                      type="button"
                                       onClick={() => {
                                         setSelectedResultToEdit(res);
                                         setIsEditResultModalOpen(true);
                                       }}
-                                      className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-slate-750 rounded-lg transition-colors cursor-pointer"
-                                      title="تعديل درجة ونتيجة الطالب وإتاحة الإعادة ✍️"
+                                      className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-black flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                                      title="تصحيح ومراجعة إجابات كل سؤال، تعديل الدرجة أو إضافة بونص"
                                     >
-                                      <Edit className="w-4 h-4" />
+                                      <FileText className="w-3.5 h-3.5" />
+                                      <span>تصحيح الورقة 📝</span>
                                     </button>
 
                                     <button
+                                      type="button"
                                       onClick={() => {
                                         setSelectedResultToEdit(res);
                                         setIsEditResultModalOpen(true);
@@ -2840,6 +2937,7 @@ export const ExamsView: React.FC = () => {
                                     </button>
 
                                     <button
+                                      type="button"
                                       onClick={() => handleDeleteResult(res.id)}
                                       className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-slate-750 rounded-lg transition-colors cursor-pointer"
                                       title="حذف نتيجة ومحاولة هذا الطالب نهائياً"
@@ -3387,6 +3485,115 @@ export const ExamsView: React.FC = () => {
           }}
         />
       )}
+
+      {topPrintModalPreset && (selectedExam || exams.find(e => e.id === selectedExamId)) && (() => {
+        const curExam = selectedExam || exams.find(e => e.id === selectedExamId)!;
+        const totMarks = Number(curExam.totalMarks) || 100;
+        const passMark = Number(curExam.passingMarks) || Math.round(totMarks * 0.6);
+        const sorted = [...selectedExamResults].sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+        const passedList = sorted.filter(r => Number(r.score) >= passMark && r.rating !== 'راسب' && Number(r.score) > 0);
+        const { rankMap } = assignTraineeExamRanks(passedList.map(r => ({ traineeId: r.traineeId, score: Number(r.score) || 0 })));
+        const resolvedGroup = groups.find(g => g.id === curExam.groupId);
+        const course = courses.find(c => c.id === (curExam.courseId || resolvedGroup?.courseId));
+        const trainer = ctxTrainers.find((tr: any) => tr.id === (curExam.trainerId || course?.trainerId || resolvedGroup?.trainerId));
+        const candidates: SelectableTopCandidate[] = sorted.map((res) => {
+          const traineeObj = trainees.find(t => t.id === res.traineeId);
+          const sc = Number(res.score) || 0;
+          const pct = res.percentage !== undefined ? res.percentage : Math.round((sc / Math.max(totMarks, 1)) * 100);
+          const gTr = groups.find(g => g.id === (traineeObj?.groupId || curExam.groupId));
+          const cTr = courses.find(c => c.id === (traineeObj?.courseId || curExam.courseId || gTr?.courseId));
+          const trTr = ctxTrainers.find((t: any) => t.id === (cTr?.trainerId || gTr?.trainerId || curExam.trainerId));
+          return {
+            traineeId: res.traineeId,
+            traineeName: traineeObj?.fullName || res.traineeName || 'متدرب',
+            traineeCode: res.traineeCode || traineeObj?.code,
+            traineePhoto: getResolvedTraineePhoto(traineeObj) || traineeObj?.photoUrl || '',
+            score: sc,
+            totalMarks: totMarks,
+            percentage: pct,
+            rank: rankMap[res.traineeId] || 999,
+            rating: res.rating || (sc >= passMark ? 'ناجح' : 'راسب'),
+            groupId: gTr?.id,
+            groupName: gTr?.name || '',
+            courseId: cTr?.id || curExam.courseId,
+            courseName: cTr?.name || curExam.courseName || 'الدورة التدريبية',
+            trainerName: trTr?.name || trainer?.name || 'المحاضر المشرف',
+            branchId: traineeObj?.branchId || 'branch-1'
+          };
+        });
+        return (
+          <SelectTopStudentsPrintModal
+            isOpen={Boolean(topPrintModalPreset)}
+            onClose={() => setTopPrintModalPreset(null)}
+            examTitle={curExam.title}
+            examDate={curExam.examDate || new Date().toISOString().split('T')[0]}
+            totalMarks={totMarks}
+            passingMarks={passMark}
+            courseName={course?.name || curExam.courseName || 'الدورة التدريبية'}
+            groupName={resolvedGroup?.name || curExam.groupName || ''}
+            trainerName={trainer?.name || 'المحاضر المشرف'}
+            managerName={settings?.managerName || 'د. محمد رمضان بخيت'}
+            logoUrl={settings?.logoUrl}
+            signatureImageUrl={settings?.signatureImageUrl}
+            trainerSignatureUrl={settings?.trainerSignatureUrl}
+            candidates={candidates}
+            initialPreset={topPrintModalPreset}
+            defaultTheme={batchCertTheme}
+            onNotify={(msg, tp) => showToast(msg, tp)}
+          />
+        );
+      })()}
+
+      {isPassingRosterModalOpen && (selectedExam || exams.find(e => e.id === selectedExamId)) && (() => {
+        const curExam = selectedExam || exams.find(e => e.id === selectedExamId)!;
+        const totMarks = Number(curExam.totalMarks) || 100;
+        const passMark = Number(curExam.passingMarks) || Math.round(totMarks * 0.6);
+        const sorted = [...selectedExamResults].sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+        const passedList = sorted.filter(r => Number(r.score) >= passMark && r.rating !== 'راسب' && Number(r.score) > 0);
+        const { rankMap } = assignTraineeExamRanks(passedList.map(r => ({ traineeId: r.traineeId, score: Number(r.score) || 0 })));
+        const resolvedGroup = groups.find(g => g.id === curExam.groupId);
+        const course = courses.find(c => c.id === (curExam.courseId || resolvedGroup?.courseId));
+        const trainer = ctxTrainers.find((tr: any) => tr.id === (curExam.trainerId || course?.trainerId || resolvedGroup?.trainerId));
+        const rows: PassingStudentRow[] = sorted.map((res) => {
+          const traineeObj = trainees.find(t => t.id === res.traineeId);
+          const sc = Number(res.score) || 0;
+          const pct = res.percentage !== undefined ? res.percentage : Math.round((sc / Math.max(totMarks, 1)) * 100);
+          return {
+            resultId: res.id,
+            traineeId: res.traineeId,
+            traineeName: traineeObj?.fullName || res.traineeName || 'متدرب',
+            traineeCode: res.traineeCode || traineeObj?.code,
+            score: sc,
+            totalMarks: totMarks,
+            percentage: pct,
+            rank: rankMap[res.traineeId] || 999,
+            rating: res.rating || (sc >= passMark ? 'ناجح' : 'راسب'),
+            bonusMarks: Number(res.bonusMarks || 0) || 0,
+            notes: res.notes || '',
+            trainerEvaluation: String(res.trainerEvaluation || ''),
+            answerReview: res.answerReview
+          };
+        });
+        return (
+          <PassingRosterAndEvalModal
+            isOpen={isPassingRosterModalOpen}
+            onClose={() => setIsPassingRosterModalOpen(false)}
+            examId={curExam.id}
+            examTitle={curExam.title}
+            examDate={curExam.examDate || new Date().toISOString().split('T')[0]}
+            totalMarks={totMarks}
+            passingMarks={passMark}
+            courseName={course?.name || curExam.courseName || 'الدورة التدريبية'}
+            groupName={resolvedGroup?.name || curExam.groupName || ''}
+            trainerName={trainer?.name || 'المحاضر المشرف'}
+            centerName={settings?.centerName}
+            logoUrl={settings?.logoUrl}
+            students={rows}
+            onPublished={() => loadExamResults(curExam.id)}
+            onNotify={(msg, tp) => showToast(msg, tp)}
+          />
+        );
+      })()}
 
       {/* ---------------------------------------------------- */}
       {/* MODAL: EDIT EXAM DETAILS & POLICIES */}
@@ -4036,7 +4243,7 @@ export const ExamsView: React.FC = () => {
                 strict15Marks={true}
                 centerName={settings?.centerName}
                 logoUrl={getEffectiveCenterLogo(settings)}
-                defaultStyle={paperModalGrade === 'Prep 1' ? 'review_violet' : 'nagah_official'}
+                defaultStyle={/prep|إعدادي|اعدادي/i.test(`${paperModalGrade} ${paperModalTitle}`) ? 'review_violet' : 'nagah_official'}
               />
             </div>
           </div>

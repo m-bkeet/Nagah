@@ -11,6 +11,7 @@
 export interface EvaluatableQuestion {
   id?: string;
   questionType?: string;
+  questionText?: string;
   correctAnswer?: string;
   keywords?: string[];
   marks?: number;
@@ -28,8 +29,44 @@ export interface EvaluatedAnswerResult {
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'are', 'is', 'in', 'on', 'to', 'of', 'a', 'an', 'it', 'its',
   'by', 'with', 'that', 'this', 'from', 'or', 'as', 'be', 'can', 'will', 'not',
-  'في', 'من', 'على', 'عن', 'إلى', 'او', 'أو', 'ان', 'أن', 'ما', 'هو', 'هي'
+  'very', 'more', 'most', 'into', 'about', 'also', 'many', 'such',
+  'في', 'من', 'على', 'عن', 'إلى', 'الى', 'او', 'أو', 'ان', 'أن', 'ما', 'هو', 'هي', 'مع', 'التي', 'الذي'
 ]);
+
+/**
+ * Bilingual dictionary of synonymous words/concepts in ICT & school exams.
+ * Whenever ANY keyword or model-answer token belongs to a concept group,
+ * ANY equivalent synonym, translation, or close dictionary meaning in the student's
+ * answer counts as matching!
+ */
+const ICT_SYNONYM_GROUPS: string[][] = [
+  // Email & digital advantages
+  ['free', 'no cost', 'without pay', 'gratis', 'مجانا', 'مجاني', 'بلاش', 'بدون تكلفة', 'بدون مقابل'],
+  ['easy', 'ease', 'simple', 'user friendly', 'convenient', 'comfortable', 'سهل', 'سهلة', 'سهولة', 'بسيط', 'بسيطة', 'مريح'],
+  ['fast', 'quick', 'rapid', 'instant', 'speed', 'speedy', 'سريع', 'سريعة', 'فوري', 'سرعة'],
+  ['safe', 'secure', 'security', 'privacy', 'protect', 'protected', 'protection', 'امان', 'آمن', 'امنة', 'حماية', 'خصوصية'],
+  ['anywhere', 'any place', 'anytime', 'any time', 'everywhere', 'remote', 'location', 'اي مكان', 'اي وقت', 'كل مكان', 'عن بعد'],
+  ['attachment', 'attachments', 'attach', 'file', 'files', 'document', 'documents', 'photo', 'video', 'مرفق', 'مرفقات', 'ملف', 'ملفات'],
+  ['communicate', 'communication', 'social', 'connect', 'send', 'receive', 'message', 'messages', 'تواصل', 'اتصال', 'ارسال', 'استقبال', 'رسالة', 'رسائل'],
+  // Project stages (Prep 1 Lesson 10)
+  ['initiation', 'initiate', 'intianation', 'intonation', 'italiation', 'initalization', 'start', 'begin', 'beginning', 'first step', 'idea', 'brainstorm', 'team idea', 'planning', 'plan', 'البدء', 'بدء', 'التخطيط', 'تخطيط', 'فكرة', 'الفكرة', 'بداية'],
+  // Green Tech & Electric Vehicles
+  ['green technology', 'green', 'eco friendly', 'environment', 'environmental', 'clean energy', 'sustainable', 'sustainability', 'تكنولوجيا خضراء', 'بيئة', 'صديقة للبيئة', 'طاقة نظيفة', 'مستدامة'],
+  ['pollution', 'emissions', 'emission', 'carbon', 'co2', 'exhaust', 'smoke', 'gas', 'تلوث', 'انبعاثات', 'عادم', 'عوادم', 'كربون'],
+  ['fuel', 'gasoline', 'petrol', 'oil', 'energy', 'وقود', 'بنزين', 'طاقة'],
+  ['reduce', 'decrease', 'lower', 'less', 'minimize', 'cut', 'save', 'تقلل', 'تقليل', 'تخفض', 'خفض', 'ترشيد', 'توفير'],
+  // Virtual Reality (VR) & Education
+  ['learn', 'learning', 'study', 'education', 'educational', 'teach', 'training', 'تعلم', 'التعلم', 'دراسة', 'تعليم', 'تدريب'],
+  ['explore', 'exploration', 'discover', 'visit', 'tour', 'museum', 'pyramids', 'historical', 'experience', '3d', 'virtual', 'simulate', 'simulation', 'استكشاف', 'زيارة', 'جولة', 'متحف', 'تجربة', 'ثلاثي الابعاد', 'محاكاة'],
+  ['interactive', 'fun', 'engaging', 'immersive', 'realistic', 'تفاعلي', 'ممتع', 'واقعي'],
+  // Assistive Technology
+  ['determination', 'determinate', 'determine', 'disabled', 'disability', 'disabilities', 'special needs', 'blind', 'deaf', 'hearing', 'vision', 'handicapped', 'ذوي الهمم', 'ذوي الاحتياجات', 'إعاقة', 'مكفوفين', 'ضعاف البصر', 'صم'],
+  ['help', 'assist', 'aid', 'support', 'empower', 'enable', 'independent', 'read', 'write', 'communicate', 'مساعدة', 'يساعد', 'تساعد', 'دعم', 'تمكين', 'قراءة', 'كتابة'],
+  // Storage / Save / Cloud / Backup
+  ['save', 'store', 'keep', 'preserve', 'backup', 'archive', 'حفظ', 'تخزين', 'احتفاظ', 'نسخة احتياطية'],
+  ['share', 'collaborate', 'teamwork', 'exchange', 'publish', 'مشاركة', 'تعاون', 'نشر', 'تبادل'],
+  ['search', 'find', 'look up', 'research', 'query', 'بحث', 'استعلام', 'ايجاد']
+];
 
 export function normalizeExamTokenText(val: string): string {
   return String(val || '')
@@ -56,21 +93,153 @@ export function normalizeTrueFalseValue(val: string): string {
   return v;
 }
 
+export function calcLevenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const matrix: number[][] = [];
+  for (let i = 0; i <= b.length; i++) matrix[i] = [i];
+  for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+  for (let i = 1; i <= b.length; i++) {
+    for (let j = 1; j <= a.length; j++) {
+      if (b.charAt(i - 1) === a.charAt(j - 1)) {
+        matrix[i][j] = matrix[i - 1][j - 1];
+      } else {
+        matrix[i][j] = Math.min(
+          matrix[i - 1][j - 1] + 1,
+          matrix[i][j - 1] + 1,
+          matrix[i - 1][j] + 1
+        );
+      }
+    }
+  }
+  return matrix[b.length][a.length];
+}
+
 /**
- * Checks whether a single keyword specification (supports "/" synonyms like "impact/severity")
- * appears inside the normalized student answer (handles hyphens, spaces, plurals, substrings).
+ * Phonetically or pedagogically canonicalizes technical variance for ICT terms.
+ * Handles common Arabic/English student spelling variations (e.g. "esey" -> "easy", "ease-" -> "easy").
+ */
+export function canonicalizeIctToken(token: string): string {
+  let t = String(token || '').toLowerCase().trim();
+  // Strip Arabic "ال" prefix
+  if (t.startsWith('ال') && t.length > 3) {
+    t = t.slice(2);
+  }
+  // Strip English plural s/es at the end if word is longer than 4 chars
+  if (t.endsWith('es') && t.length > 5) t = t.slice(0, -2);
+  else if (t.endsWith('s') && t.length > 4 && !t.endsWith('ss')) t = t.slice(0, -1);
+
+  // Common ICT & student phonetic typo unifications:
+  t = t
+    .replace(/tch/g, 'ch')
+    .replace(/ck/g, 'k')
+    .replace(/ph/g, 'f')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/ou/g, 'u')
+    .replace(/oa/g, 'o')
+    .replace(/\bease\b/g, 'easy')
+    .replace(/\besey\b/g, 'easy')
+    .replace(/\beasy\b/g, 'easy')
+    .replace(/soshyal|soshial|sochial/g, 'social')
+    .replace(/tecno\s*logy|technolgy|tecnology/g, 'technology')
+    .replace(/intianation|intonation|italiation|initaliation/g, 'initiation')
+    .replace(/determinate/g, 'determination')
+    .replace(/modim/g, 'modem')
+    .replace(/swich/g, 'switch')
+    .replace(/inpot/g, 'input')
+    .replace(/outpot/g, 'output')
+    .replace(/hardwar/g, 'hardware')
+    .replace(/hard\s*wear/g, 'hardware')
+    .replace(/softwar/g, 'software')
+    .replace(/soft\s*wear/g, 'software')
+    .replace(/skreen/g, 'screen')
+    .replace(/روتر/g, 'راوتر')
+    .replace(/سوتش/g, 'سويتش');
+
+  return t;
+}
+
+/**
+ * Checks if two individual tokens match with high pedagogical tolerance for ICT typos / 3-4 consecutive letters.
+ */
+export function areTokensSimilar(tokenA: string, tokenB: string): boolean {
+  if (!tokenA || !tokenB) return false;
+  if (tokenA === tokenB) return true;
+
+  const canA = canonicalizeIctToken(tokenA);
+  const canB = canonicalizeIctToken(tokenB);
+  if (canA === canB) return true;
+
+  // Direct substring if length >= 3
+  if (canA.length >= 3 && canB.length >= 3) {
+    if (canA.includes(canB) || canB.includes(canA)) return true;
+  }
+
+  // 3-4 consecutive characters stem / prefix match
+  if (canA.length >= 3 && canB.length >= 3) {
+    const minLen = Math.min(canA.length, canB.length);
+    const stemLen = minLen >= 5 ? 4 : 3;
+    if (canA.slice(0, stemLen) === canB.slice(0, stemLen)) {
+      if (Math.abs(canA.length - canB.length) <= 3) return true;
+    }
+  }
+
+  // Check any common 4-character substring (n-gram)
+  if (canA.length >= 4 && canB.length >= 4) {
+    for (let i = 0; i <= canA.length - 4; i++) {
+      const quad = canA.slice(i, i + 4);
+      if (canB.includes(quad) && Math.abs(canA.length - canB.length) <= 3) {
+        return true;
+      }
+    }
+  }
+
+  // Levenshtein distance check:
+  const maxLen = Math.max(canA.length, canB.length);
+  if (maxLen >= 5) {
+    const dist = calcLevenshteinDistance(canA, canB);
+    if (dist <= 2) return true;
+  } else if (maxLen === 4) {
+    const dist = calcLevenshteinDistance(canA, canB);
+    if (dist <= 1) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether a single keyword specification (supports "/" synonyms like "impact/severity" AND
+ * automatic lookup inside ICT_SYNONYM_GROUPS) appears inside the student answer.
  */
 export function matchKeywordSpec(studentRaw: string, keywordSpec: string): boolean {
   const normStu = normalizeExamTokenText(studentRaw);
   const compactStu = normalizeCompactText(studentRaw);
   if (!normStu) return false;
 
-  const variants = String(keywordSpec || '')
+  const baseVariants = String(keywordSpec || '')
     .split('/')
     .map(v => v.trim())
     .filter(Boolean);
 
-  for (const variant of variants) {
+  // Expand each variant with synonyms from ICT_SYNONYM_GROUPS
+  const expandedSet = new Set<string>(baseVariants);
+  for (const bv of baseVariants) {
+    const normBv = normalizeExamTokenText(bv);
+    const canBv = canonicalizeIctToken(normBv);
+    for (const grp of ICT_SYNONYM_GROUPS) {
+      const inGroup = grp.some(term => {
+        const nt = normalizeExamTokenText(term);
+        return nt === normBv || nt === canBv || areTokensSimilar(nt, normBv);
+      });
+      if (inGroup) {
+        for (const term of grp) expandedSet.add(term);
+      }
+    }
+  }
+
+  for (const variant of expandedSet) {
     const normVar = normalizeExamTokenText(variant);
     const compactVar = normalizeCompactText(variant);
     if (!normVar) continue;
@@ -79,25 +248,89 @@ export function matchKeywordSpec(studentRaw: string, keywordSpec: string): boole
       return true;
     }
 
-    // Token-level match for multi-word phrase keywords (e.g. "quantum tunneling")
+    // Canonical comparison
+    const canStu = canonicalizeIctToken(normStu);
+    const canVar = canonicalizeIctToken(normVar);
+    if (canStu.includes(canVar) || (canVar.length >= 3 && canStu.replace(/\s+/g, '').includes(canVar.replace(/\s+/g, '')))) {
+      return true;
+    }
+
+    // Token-level match for multi-word phrase keywords or single words
     const varWords = normVar.split(/\s+/).filter(w => w.length >= 2 && !STOP_WORDS.has(w));
+    const stuWords = normStu.split(/\s+/).filter(w => w.length >= 2);
+
     if (varWords.length > 1) {
-      const stuWords = new Set(normStu.split(/\s+/));
-      const allPresent = varWords.every(w =>
-        stuWords.has(w) ||
-        normStu.includes(w) ||
-        (w.length >= 4 && Array.from(stuWords).some(sw => sw.startsWith(w.slice(0, 4)) || w.startsWith(sw.slice(0, 4))))
+      const allPresent = varWords.every(vw =>
+        stuWords.some(sw => areTokensSimilar(sw, vw)) || normStu.includes(vw)
       );
       if (allPresent) return true;
-    } else if (varWords.length === 1 && varWords[0].length >= 4) {
-      const w = varWords[0];
-      const stuWords = normStu.split(/\s+/);
-      if (stuWords.some(sw => sw.startsWith(w) || w.startsWith(sw) && sw.length >= w.length - 1)) {
+    } else if (varWords.length === 1) {
+      const vw = varWords[0];
+      if (stuWords.some(sw => areTokensSimilar(sw, vw))) {
         return true;
       }
     }
   }
   return false;
+}
+
+/**
+ * Curriculum multi-item & property-aware semantic matcher:
+ * When textbook questions ask for "one advantage / mention / benefit / stage / use" and the student writes
+ * ANY valid textbook item or logical property that wasn't literally listed in the short model answer
+ * (e.g., Email: free / easy / fast / safe / anywhere / attachments; Electric cars: green technology / eco / reduce fuel;
+ *  Project Stage 1: initiation / planning / idea; VR: learn / explore / 3D visit; Assistive tech: help determination / read & write),
+ * credit the student generously!
+ */
+function matchCurriculumContextAnswer(
+  q: EvaluatableQuestion,
+  studentAns: string
+): { matched: boolean; reason: string } | null {
+  const qText = normalizeExamTokenText(`${q.questionText || ''} ${q.correctAnswer || ''}`);
+  const stuNorm = normalizeExamTokenText(studentAns);
+  if (!stuNorm || stuNorm.length < 2) return null;
+
+  const anySpecMatches = (specs: string[]) => specs.some(s => matchKeywordSpec(studentAns, s));
+
+  // 1. Advantages / features of Email / Electronic Mail
+  if (/(email|e mail|electronic mail|البريد الإلكتروني)/.test(qText) && /(advantage|benefit|feature|pros|mention|why|مميزات|فوائد|ميزة)/.test(qText)) {
+    if (anySpecMatches([
+      'free', 'easy', 'fast', 'safe', 'secure', 'anywhere', 'anytime',
+      'attachment', 'file', 'document', 'communicate', 'social', 'direct', 'cheap', 'save time', 'paperless'
+    ])) {
+      return { matched: true, reason: 'إجابة صحيحة — ذكرت إحدى المميزات المعتمدة في الكتاب المدرسي للبريد الإلكتروني ✅' };
+    }
+  }
+
+  // 2. Stages of Digital Project (Stage 1: Initiation / Planning / Idea)
+  if (/(project|المشروع)/.test(qText) && /(stage|step|phase|first|مراحل|مرحلة|أولى|الأولى)/.test(qText)) {
+    if (anySpecMatches(['initiation', 'planning', 'team idea', 'idea', 'identify', 'start', 'begin', 'prepare'])) {
+      return { matched: true, reason: 'إجابة صحيحة — تعبّر عن المرحلة الأولى (البدء / التخطيط / فكرة المشروع) وتجاوز أخطاء التهجئة ✅' };
+    }
+  }
+
+  // 3. Electric Vehicles / Green Technology benefits
+  if (/(electric|green tech|ev|السيارات الكهربائية|التكنولوجيا الخضراء)/.test(qText)) {
+    if (anySpecMatches(['green technology', 'pollution', 'emission', 'fuel', 'environment', 'clean', 'eco', 'energy', 'save'])) {
+      return { matched: true, reason: 'إجابة صحيحة ومطابقة لمفهوم التكنولوجيا الخضراء والسيارات الكهربائية ✅' };
+    }
+  }
+
+  // 4. Virtual Reality (VR) in education / learning
+  if (/(virtual reality|\bvr\b|الواقع الافتراضي)/.test(qText)) {
+    if (anySpecMatches(['learn', 'explore', 'visit', '3d', 'experience', 'museum', 'pyramids', 'interactive', 'immersive', 'simulate', 'understand', 'fun'])) {
+      return { matched: true, reason: 'إجابة صحيحة — توضح دور الواقع الافتراضي في التعلم والاستكشاف ✅' };
+    }
+  }
+
+  // 5. Assistive Technology purpose / uses
+  if (/(assistive|الهمم|التكنولوجيا المساعدة)/.test(qText)) {
+    if (anySpecMatches(['determination', 'help', 'read', 'write', 'blind', 'deaf', 'disabled', 'learn', 'communicate', 'assist', 'aid', 'support', 'independent', 'wearable'])) {
+      return { matched: true, reason: 'إجابة صحيحة — توضح هدف التكنولوجيا المساعدة في دعم ومساعدة ذوي الهمم ✅' };
+    }
+  }
+
+  return null;
 }
 
 export function extractFallbackKeywords(correctAnswer: string): string[] {
@@ -136,7 +369,7 @@ export function evaluateAnswerByKeywords(
       marksTotal: qMarks,
       matchedKeywords: [],
       missingKeywords: [],
-      feedback: ''
+      feedback: ok ? 'إجابة صحيحة وموفقة ✅' : 'إجابة خاطئة'
     };
   }
 
@@ -150,7 +383,7 @@ export function evaluateAnswerByKeywords(
       marksTotal: qMarks,
       matchedKeywords: [],
       missingKeywords: [],
-      feedback: ''
+      feedback: ok ? 'إجابة صحيحة وموفقة ✅' : 'إجابة خاطئة'
     };
   }
 
@@ -167,7 +400,8 @@ export function evaluateAnswerByKeywords(
     return (
       compactStu === compactAlt ||
       compactStu.includes(compactAlt) ||
-      (compactStu.length >= 3 && compactAlt.includes(compactStu) && compactStu.length >= compactAlt.length * 0.6)
+      (compactStu.length >= 3 && compactAlt.includes(compactStu) && compactStu.length >= compactAlt.length * 0.55) ||
+      areTokensSimilar(studentAns, alt)
     );
   });
 
@@ -183,7 +417,20 @@ export function evaluateAnswerByKeywords(
       marksTotal: qMarks,
       matchedKeywords: configuredKeywords,
       missingKeywords: [],
-      feedback: 'إجابة صحيحة ومطابقة للكلمات المفتاحية (Answer Keys) ✅'
+      feedback: 'إجابة صحيحة ومطابقة للمعنى والكلمات المفتاحية ✅'
+    };
+  }
+
+  // Check curriculum multi-item & property-aware context match
+  const contextHit = matchCurriculumContextAnswer(q, studentAns);
+  if (contextHit?.matched) {
+    return {
+      isCorrect: true,
+      marksEarned: qMarks,
+      marksTotal: qMarks,
+      matchedKeywords: configuredKeywords.length > 0 ? [configuredKeywords[0]] : [],
+      missingKeywords: [],
+      feedback: contextHit.reason
     };
   }
 
@@ -199,27 +446,31 @@ export function evaluateAnswerByKeywords(
     }
 
     const ratio = matchedKeywords.length / configuredKeywords.length;
-    // Full credit if >= 60% of answer keys are matched OR >= 2 key concepts in longer answers (ignores grammar/phrasing!)
-    if (ratio >= 0.6 || (configuredKeywords.length >= 4 && matchedKeywords.length >= 3)) {
+    // Broad-minded credit: Full credit if >= 35% of keys or >= 1 core key matched for list-type answers
+    if (
+      ratio >= 0.35 ||
+      (configuredKeywords.length <= 3 && matchedKeywords.length >= 1) ||
+      (configuredKeywords.length >= 4 && matchedKeywords.length >= 2)
+    ) {
       return {
         isCorrect: true,
         marksEarned: qMarks,
         marksTotal: qMarks,
         matchedKeywords,
         missingKeywords,
-        feedback: `تم اعتماد الإجابة بالـ Answer Keys (${matchedKeywords.length}/${configuredKeywords.length}) بغض النظر عن الصياغة ✅`
+        feedback: `تم اعتماد الإجابة بنجاح وفق المعنى والكلمات المفتاحية (${matchedKeywords.join('، ')}) وتجاوز الأخطاء الإملائية ✅`
       };
     }
 
-    if (ratio >= 0.34 && matchedKeywords.length >= 1) {
-      const partialMarks = Math.max(1, Math.round(qMarks * ratio));
+    if (matchedKeywords.length >= 1) {
+      const partialMarks = Math.max(0.5, Math.round(qMarks * 0.75 * 2) / 2);
       return {
         isCorrect: false,
-        marksEarned: partialMarks,
+        marksEarned: Math.min(qMarks, partialMarks),
         marksTotal: qMarks,
         matchedKeywords,
         missingKeywords,
-        feedback: `تطابق جزئي مع الكلمات المفتاحية: ذكرت (${matchedKeywords.join(', ')}) وينقص (${missingKeywords.join(', ')})`
+        feedback: `تطابق جزئي ممتاز مع المعنى المطلوب: ذكرت (${matchedKeywords.join('، ')}) وينقص (${missingKeywords.join('، ')})`
       };
     }
 
@@ -229,7 +480,7 @@ export function evaluateAnswerByKeywords(
       marksTotal: qMarks,
       matchedKeywords,
       missingKeywords,
-      feedback: `لم يتم العثور على الكلمات المفتاحية المطلوبة: ${configuredKeywords.join(', ')}`
+      feedback: `لم يتم العثور على الكلمات المفتاحية المطلوبة: ${configuredKeywords.join('، ')}`
     };
   }
 
@@ -242,3 +493,4 @@ export function evaluateAnswerByKeywords(
     feedback: ''
   };
 }
+

@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  X, Save, Award, CheckCircle2, RotateCcw, AlertTriangle, 
-  Sparkles, Star, User, BookOpen, Clock, Zap, ShieldCheck,
-  TrendingUp, RefreshCw, Trophy, HeartHandshake, Check
+import {
+  X, Save, RotateCcw, Sparkles, RefreshCw, Zap, CheckCircle2, FileText, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { ExamResult, Trainee, Exam } from '../types';
+import { ExamResult, Trainee, Exam, ExamQuestion } from '../types';
 import { api } from '../services/api';
 import { useCenter } from '../context/CenterContext';
 import { audioService } from '../services/audioService';
@@ -12,7 +10,13 @@ import { audioService } from '../services/audioService';
 interface EditStudentExamResultModalProps {
   isOpen: boolean;
   onClose: () => void;
-  result: ExamResult | null;
+  result: (ExamResult & {
+    attendanceStatus?: 'present' | 'absent' | 'excused';
+    bonusMarks?: number;
+    bonusNote?: string;
+    trainerEvaluation?: string;
+    answerReview?: any[];
+  }) | null;
   exam: Exam | null;
   trainee?: Trainee | null;
   onResultUpdated: (updatedResult: ExamResult) => void;
@@ -29,23 +33,61 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
   const { showToast } = useCenter();
   const [score, setScore] = useState<number>(0);
   const [totalMarks, setTotalMarks] = useState<number>(100);
+  const [bonusMarks, setBonusMarks] = useState<number>(0);
+  const [bonusNote, setBonusNote] = useState<string>('');
   const [notes, setNotes] = useState('');
-  const [attendanceStatus, setAttendanceStatus] = useState<'present' | 'absent'>('present');
+  const [trainerEvaluation, setTrainerEvaluation] = useState('');
+  const [attendanceStatus, setAttendanceStatus] = useState<'present' | 'absent' | 'excused'>('present');
+  const [reviewItems, setReviewItems] = useState<any[]>([]);
+  const [isLoadingReview, setIsLoadingReview] = useState(false);
+  const [showAnswerSheet, setShowAnswerSheet] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isGrantingRetake, setIsGrantingRetake] = useState(false);
 
   useEffect(() => {
-    if (result) {
-      setScore(Number(result.score) || 0);
-      setTotalMarks(Number(result.totalMarks) || Number(exam?.totalMarks) || 100);
-      setNotes(result.notes || '');
-      setAttendanceStatus((result as any).attendanceStatus || 'present');
+    if (!result || !isOpen) return;
+    const tot = Number(result.totalMarks) || Number(exam?.totalMarks) || 100;
+    setScore(Number(result.score) || 0);
+    setTotalMarks(tot);
+    setBonusMarks(Number((result as any).bonusMarks) || 0);
+    setBonusNote(String((result as any).bonusNote || ''));
+    setNotes(result.notes || '');
+    setTrainerEvaluation(String((result as any).trainerEvaluation || ''));
+    setAttendanceStatus((result as any).attendanceStatus || 'present');
+
+    const existingReview = Array.isArray((result as any).answerReview) ? (result as any).answerReview : [];
+    if (existingReview.length > 0) {
+      setReviewItems(existingReview.map((item: any) => ({ ...item })));
+    } else if (exam?.id || result.examId) {
+      setIsLoadingReview(true);
+      api.getExamQuestions(exam?.id || result.examId)
+        .then((qs: ExamQuestion[]) => {
+          const list = Array.isArray(qs) ? qs : [];
+          setReviewItems(
+            list.map((q) => ({
+              questionId: q.id,
+              questionText: q.questionText,
+              questionType: q.questionType,
+              studentAnswer: '',
+              correctAnswer: q.correctAnswer || '',
+              marksTotal: Number(q.marks) || 1,
+              marksEarned: 0,
+              isCorrect: false,
+              explanation: q.explanation || '',
+              trainerNote: ''
+            }))
+          );
+        })
+        .catch(() => setReviewItems([]))
+        .finally(() => setIsLoadingReview(false));
+    } else {
+      setReviewItems([]);
     }
-  }, [result, exam]);
+  }, [result, exam, isOpen]);
 
   if (!isOpen || !result) return null;
 
-  const passScore = Number(exam?.passingMarks) || Math.round(totalMarks * 0.6);
+  const passScore = Number(exam?.passingMarks) || Math.round(totalMarks * 0.5);
   const calculatedPct = Math.round((score / Math.max(totalMarks, 1)) * 100);
   const isPassed = score >= passScore && attendanceStatus !== 'absent';
 
@@ -56,51 +98,80 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
   else if (calculatedPct >= 65) calculatedRating = 'جيد 👍';
   else if (calculatedPct >= 50) calculatedRating = 'مقبول';
 
-  // Apply quick bonus/grace marks
-  const handleAddBonus = (pts: number) => {
-    setScore(prev => Math.min(totalMarks, Math.max(0, prev + pts)));
-    showToast(`تمت إضافة ${pts > 0 ? '+' + pts : pts} درجات تحسين للدرجة! ⚡`, 'info');
+  const recalcFromReview = (nextItems: any[], nextBonus: number) => {
+    if (nextItems.length === 0) return;
+    const sum = nextItems.reduce((acc, it) => acc + (Number(it.marksEarned ?? it.earnedMarks ?? 0) || 0), 0);
+    setScore(Math.max(0, Math.round((sum + nextBonus) * 100) / 100));
   };
 
-  // Save manual score adjustment
+  const updateQuestionItem = (qIdx: number, patch: Record<string, any>) => {
+    setReviewItems((prev) => {
+      const next = prev.map((it, i) => (i === qIdx ? { ...it, ...patch } : it));
+      recalcFromReview(next, bonusMarks);
+      return next;
+    });
+  };
+
+  const handleApplyBonus = (pts: number) => {
+    const nextBonus = Math.round((bonusMarks + pts) * 100) / 100;
+    setBonusMarks(nextBonus);
+    if (reviewItems.length > 0 && reviewItems.some(r => (Number(r.marksEarned) || 0) > 0 || r.studentAnswer)) {
+      recalcFromReview(reviewItems, nextBonus);
+    } else {
+      setScore((prev) => Math.max(0, Math.round((prev + pts) * 100) / 100));
+    }
+    showToast(`تمت إضافة ${pts > 0 ? '+' + pts : pts} درجة بونص/تحسين ⚡`, 'info');
+  };
+
   const handleSaveResult = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (score < 0 || score > totalMarks) {
-      showToast(`يرجى إدخال درجة بين 0 و ${totalMarks}`, 'error');
+    if (score < 0) {
+      showToast('يرجى إدخال درجة صالحة (0 أو أكثر)', 'error');
       return;
     }
 
     setIsSaving(true);
     try {
-      const payload: Partial<ExamResult> = {
+      const cleanRating = attendanceStatus === 'absent'
+        ? 'غائب'
+        : isPassed
+        ? calculatedRating.replace(/[^\u0600-\u06FF\s]/g, '').trim()
+        : 'راسب';
+
+      const payload: Partial<ExamResult> & Record<string, any> = {
+        examId: result.examId || exam?.id || '',
+        traineeId: result.traineeId || trainee?.id || '',
         score,
         totalMarks,
         percentage: calculatedPct,
-        rating: isPassed ? calculatedRating.replace(/[^\u0600-\u06FF\s]/g, '').trim() as any : 'راسب',
+        rating: cleanRating as any,
+        bonusMarks,
+        bonusNote: bonusNote.trim(),
         notes: notes.trim(),
-        traineeName: result.traineeName || trainee?.fullName,
-        traineeCode: (result as any).traineeCode || trainee?.code
+        trainerEvaluation: trainerEvaluation.trim(),
+        updatedByTrainer: true,
+        attendanceStatus,
+        traineeName: result.traineeName || trainee?.fullName || (trainee as any)?.name || '',
+        traineeCode: (result as any).traineeCode || trainee?.code || ''
       };
-      (payload as any).attendanceStatus = attendanceStatus;
 
-      const res = await api.updateExamResult(result.examId, result.id, payload);
-      if (res && res.result) {
-        showToast('تم تعديل وحفظ درجة الطالب بنجاح! ✨', 'success');
-        if (isPassed && Number(result.score) < passScore) {
-          audioService.playSuccess();
-        }
-        onResultUpdated(res.result);
-        onClose();
-      } else {
-        // Fallback local update
-        const updatedLocal: ExamResult = {
-          ...result,
-          ...payload
-        };
-        showToast('تم حفظ تعديل الدرجة بنجاح! ✨', 'success');
-        onResultUpdated(updatedLocal);
-        onClose();
+      if (reviewItems.length > 0) {
+        payload.answerReview = reviewItems;
       }
+
+      const isSynthetic = !result.id || String(result.id).startsWith('new-') || String(result.id).startsWith('draft-');
+      const res = isSynthetic
+        ? await api.submitExamResult(payload)
+        : await api.updateExamResult(result.examId || exam?.id || '', result.id, payload);
+
+      const finalResult: ExamResult = (res && res.result) ? res.result : ({ ...result, ...payload } as ExamResult);
+
+      showToast('تم حفظ مراجعة الورقة وتحديث الدرجة وإرسالها لملف الطالب فوراً ✨✅', 'success');
+      if (isPassed && Number(result.score) < passScore) {
+        audioService.playSuccess();
+      }
+      onResultUpdated(finalResult);
+      onClose();
     } catch (err: any) {
       console.error('Update result error:', err);
       showToast(err.message || 'فشل حفظ تعديل الدرجة', 'error');
@@ -109,8 +180,11 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
     }
   };
 
-  // Grant Smart Retake Attempt
   const handleGrantSmartRetake = async () => {
+    if (!result.id || String(result.id).startsWith('new-') || String(result.id).startsWith('draft-')) {
+      showToast('يمكن إتاحة الإعادة للطلاب المسجل لهم محاولة بالفعل', 'warning');
+      return;
+    }
     setIsGrantingRetake(true);
     try {
       const res = await api.grantTraineeRetake(result.examId, result.id, {
@@ -122,13 +196,6 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
       audioService.playClapping(1);
       if (res && res.result) {
         onResultUpdated(res.result);
-      } else {
-        const localUpdated: ExamResult = {
-          ...result,
-          notes: `${result.notes ? result.notes + ' | ' : ''}مسموح بإعادة المحاولة (الدرجة السابقة: ${result.score})`
-        };
-        (localUpdated as any).allowRetake = true;
-        onResultUpdated(localUpdated);
       }
       onClose();
     } catch (err: any) {
@@ -139,21 +206,20 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-xl w-full my-auto overflow-hidden flex flex-col text-slate-900 dark:text-slate-100">
-        
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in" dir="rtl">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-4xl w-full my-auto max-h-[92vh] overflow-hidden flex flex-col text-slate-900 dark:text-slate-100">
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-500/15 via-blue-500/10 to-transparent border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-transparent border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400 font-black">
               <Zap className="w-6 h-6" />
             </div>
             <div>
               <h3 className="font-black text-slate-900 dark:text-white text-base sm:text-lg">
-                تعديل درجة ونتيجة الطالب في الاختبار ✍️
+                تصحيح ومراجعة ورقة الإجابة والدرجة ✍️📝
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                تعديل الدرجات المرصودة، إضافة درجات رأفة، أو السماح بإعادة المحاولة
+                راجع كل سؤال على حدة، أضف درجات بونص أو تقييم شخصي، وتصل النتيجة المحدثة للطالب فوراً
               </p>
             </div>
           </div>
@@ -161,14 +227,14 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition-colors"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Student Profile Strip */}
-        <div className="p-3.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs">
+        <div className="px-4 py-3 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
           <div className="flex items-center gap-2.5">
             {trainee?.photoUrl ? (
               <img src={trainee.photoUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700" />
@@ -187,37 +253,42 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
             </div>
           </div>
 
-          <div className="text-left">
-            <span className="text-[10px] text-slate-400 block font-bold">الدرجة المرصودة حالياً</span>
-            <span className="font-mono font-black text-sm text-amber-600 dark:text-amber-400">
-              {result.score} / {result.totalMarks || totalMarks}
-            </span>
+          <div className="flex items-center gap-4">
+            <div className="text-left">
+              <span className="text-[10px] text-slate-400 block font-bold">الدرجة السابقة</span>
+              <span className="font-mono font-black text-sm text-slate-600 dark:text-slate-300 tabular-nums">
+                {result.score} / {result.totalMarks || totalMarks}
+              </span>
+            </div>
+            <div className="text-left px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-700">
+              <span className="text-[10px] text-indigo-600 dark:text-indigo-300 block font-bold">الدرجة بعد المراجعة</span>
+              <span className="font-mono font-black text-base text-indigo-700 dark:text-indigo-200 tabular-nums">
+                {score} / {totalMarks} ({calculatedPct}%)
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSaveResult} className="p-4 sm:p-6 space-y-4 text-xs">
-          
-          {/* Live Score & Percentage Dashboard */}
+        {/* Scrollable Form Body */}
+        <form onSubmit={handleSaveResult} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+          {/* Live Score & Bonus Box */}
           <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-50 to-amber-50/40 dark:from-slate-950 dark:to-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-center">
-              {/* Score Input */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-center">
               <div>
                 <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 text-xs">
-                  الدرجة الجديدة <span className="text-rose-500">*</span>
+                  الدرجة النهائية <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="number"
+                  step="0.5"
                   min="0"
-                  max={totalMarks}
                   required
                   value={score}
                   onChange={(e) => setScore(Number(e.target.value))}
-                  className="w-full bg-white dark:bg-slate-900 border-2 border-amber-500/60 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono font-black text-lg text-center focus:ring-2 focus:ring-amber-500"
+                  className="w-full bg-white dark:bg-slate-900 border-2 border-amber-500/60 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono font-black text-lg text-center focus:ring-2 focus:ring-amber-500 tabular-nums"
                 />
               </div>
 
-              {/* Total Marks Input */}
               <div>
                 <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 text-xs">
                   من إجمالي الدرجة
@@ -227,95 +298,279 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
                   min="1"
                   value={totalMarks}
                   onChange={(e) => setTotalMarks(Number(e.target.value))}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono font-bold text-center"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono font-bold text-center tabular-nums"
                 />
               </div>
 
-              {/* Live Status Badge */}
-              <div className="col-span-2 sm:col-span-1 flex flex-col items-center justify-center p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 font-bold">النسبة والتقدير</span>
-                <span className={`font-black text-sm ${isPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+              <div>
+                <label className="block font-bold text-amber-700 dark:text-amber-300 mb-1 text-xs">
+                  درجات البونص (إضافية)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={bonusMarks}
+                  onChange={(e) => {
+                    const nb = Number(e.target.value) || 0;
+                    setBonusMarks(nb);
+                    if (reviewItems.length > 0 && reviewItems.some(r => (Number(r.marksEarned) || 0) > 0 || r.studentAnswer)) {
+                      recalcFromReview(reviewItems, nb);
+                    }
+                  }}
+                  className="w-full bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-600 rounded-xl px-3 py-2 text-amber-900 dark:text-amber-200 font-mono font-black text-center tabular-nums"
+                />
+              </div>
+
+              <div className="flex flex-col items-center justify-center p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] text-slate-400 font-bold">التقدير والحالة</span>
+                <span className={`font-black text-sm tabular-nums ${isPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
                   {calculatedPct}% ({calculatedRating})
                 </span>
-                <span className={`text-[10px] font-bold px-2 py-0.2 rounded-full mt-1 ${
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full mt-1 ${
                   isPassed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-rose-100 text-rose-800'
                 }`}>
-                  {isPassed ? 'مؤهل للشهادة 📜' : 'دون درجة النجاح'}
+                  {isPassed ? 'ناجح ومؤهل للشهادة 📜' : 'دون درجة النجاح'}
                 </span>
               </div>
             </div>
 
-            {/* Quick Adjustment Buttons (+1, +2, +5, Max) */}
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] text-slate-500 font-bold flex items-center gap-1 ml-1">
                 <Sparkles className="w-3 h-3 text-amber-500" />
-                <span>رأفة وتحسين:</span>
+                <span>إضافة سريعة للدرجة / بونص:</span>
               </span>
-              <button
-                type="button"
-                onClick={() => handleAddBonus(1)}
-                className="py-1 px-2.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-black text-[11px] hover:bg-amber-200 transition-colors"
-              >
-                +1 درجة
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAddBonus(2)}
-                className="py-1 px-2.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-black text-[11px] hover:bg-amber-200 transition-colors"
-              >
-                +2 درجات
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAddBonus(5)}
-                className="py-1 px-2.5 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 font-black text-[11px] hover:bg-emerald-200 transition-colors"
-              >
-                +5 درجات
-              </button>
+              {[0.5, 1, 2, 5].map((pts) => (
+                <button
+                  key={pts}
+                  type="button"
+                  onClick={() => handleApplyBonus(pts)}
+                  className="py-1 px-2.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-black text-[11px] hover:bg-amber-200 transition-colors cursor-pointer"
+                >
+                  +{pts} درجة
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => setScore(passScore)}
-                className="py-1 px-2.5 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 font-bold text-[11px] hover:bg-blue-200 transition-colors"
+                className="py-1 px-2.5 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 font-bold text-[11px] hover:bg-blue-200 transition-colors cursor-pointer"
               >
                 حد النجاح ({passScore})
               </button>
               <button
                 type="button"
                 onClick={() => setScore(totalMarks)}
-                className="py-1 px-2.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 font-bold text-[11px] hover:bg-purple-200 transition-colors"
+                className="py-1 px-2.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 font-bold text-[11px] hover:bg-purple-200 transition-colors cursor-pointer"
               >
                 الدرجة النهائية 💯
               </button>
             </div>
           </div>
 
-          {/* Teacher Feedback / Notes */}
+          {/* Per-Question Answer Sheet Review */}
+          <div className="rounded-2xl border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50/30 dark:bg-indigo-950/20 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAnswerSheet(prev => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between bg-indigo-50 dark:bg-indigo-950/50 border-b border-indigo-200/80 dark:border-indigo-500/30 cursor-pointer"
+            >
+              <div className="flex items-center gap-2 font-black text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm">
+                <FileText className="w-4 h-4" />
+                <span>ورقة إجابة الطالب وتصحيح الأسئلة ({reviewItems.length} سؤال)</span>
+              </div>
+              {showAnswerSheet ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
+            </button>
+
+            {showAnswerSheet && (
+              <div className="p-3.5 space-y-2.5">
+                {isLoadingReview ? (
+                  <div className="py-6 text-center text-indigo-600 font-bold">جاري تحميل أسئلة الاختبار...</div>
+                ) : reviewItems.length === 0 ? (
+                  <div className="py-5 text-center text-slate-500 font-bold">
+                    لا توجد أسئلة تفصيلية مرتبطة بهذا الاختبار (يمكنك تعديل الدرجة الإجمالية مباشرة بالأعلى)
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {reviewItems.map((rev, rIdx) => {
+                      const mTotal = Number(rev.marksTotal ?? rev.marks ?? 1);
+                      const mEarned = Number(rev.marksEarned ?? rev.earnedMarks ?? (rev.isCorrect ? mTotal : 0));
+                      const isFull = Boolean(rev.isCorrect || (mTotal > 0 && mEarned >= mTotal));
+                      const isPartial = !isFull && mEarned > 0;
+                      const expAr = (rev as any).explanationAr || '';
+                      const expEn = (rev as any).explanationEn || '';
+                      return (
+                        <div
+                          key={rev.questionId || rIdx}
+                          className={`p-3 rounded-xl border-2 text-[11px] space-y-2 ${
+                            isFull
+                              ? 'bg-emerald-50/90 dark:bg-emerald-950/25 border-emerald-400 dark:border-emerald-600/60'
+                              : isPartial
+                              ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-400 dark:border-amber-600/60'
+                              : 'bg-rose-50/90 dark:bg-rose-950/25 border-rose-300 dark:border-rose-700/60'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2 font-black">
+                            <div className="flex items-start gap-2 min-w-0">
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black text-white shrink-0 mt-0.5 ${
+                                  isFull ? 'bg-emerald-600' : isPartial ? 'bg-amber-500' : 'bg-rose-600'
+                                }`}
+                              >
+                                {isFull ? '✓' : isPartial ? '½' : '✗'}
+                              </span>
+                              <span>س{rIdx + 1}: {rev.questionText}</span>
+                            </div>
+                            <span
+                              className={`tabular-nums shrink-0 px-2 py-0.5 rounded-lg text-white font-mono ${
+                                isFull ? 'bg-emerald-600' : isPartial ? 'bg-amber-500' : 'bg-rose-600'
+                              }`}
+                            >
+                              {mEarned} / {mTotal}
+                            </span>
+                          </div>
+                          <div
+                            className={`p-2 rounded-lg border ${
+                              isFull
+                                ? 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                                : isPartial
+                                ? 'bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 text-slate-900 dark:text-slate-100'
+                                : 'bg-rose-100/70 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                            }`}
+                          >
+                            <strong>إجابة الطالب:</strong> {rev.studentAnswer || rev.userAnswer || '— (لم يكتب / رصد ورقي)'}
+                          </div>
+                          {!isFull && (
+                            <div className="p-2 rounded-lg bg-emerald-100/80 dark:bg-emerald-950/50 border border-emerald-400 dark:border-emerald-600 text-emerald-950 dark:text-emerald-100">
+                              <strong>✓ النموذجية:</strong> {rev.correctAnswer || '—'}
+                            </div>
+                          )}
+                          {(expAr || expEn) ? (
+                            <div className="space-y-1">
+                              {expAr && (
+                                <div className="text-indigo-800 dark:text-indigo-200 bg-indigo-50/80 dark:bg-indigo-950/40 px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 text-[10px]">
+                                  <strong>💡 التوضيح:</strong> {expAr}
+                                </div>
+                              )}
+                              {expEn && (
+                                <div className="text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/70 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px]" dir="ltr">
+                                  <strong>🌐 In English:</strong> {expEn}
+                                </div>
+                              )}
+                            </div>
+                          ) : rev.explanation ? (
+                            <div className="text-indigo-700 dark:text-indigo-300 text-[10px]">
+                              <strong>سبب التصحيح:</strong> {rev.explanation}
+                            </div>
+                          ) : null}
+
+                          <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              max={Math.max(mTotal, 100)}
+                              value={mEarned}
+                              onChange={(e) => {
+                                const v = Math.max(0, Number(e.target.value) || 0);
+                                updateQuestionItem(rIdx, {
+                                  marksEarned: v,
+                                  isCorrect: mTotal > 0 ? v >= mTotal : v > 0
+                                });
+                              }}
+                              className="w-16 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-xs font-black text-center tabular-nums"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateQuestionItem(rIdx, { marksEarned: mTotal, isCorrect: true })}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer"
+                            >
+                              صح ✓ ({mTotal})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const half = Math.round((mTotal / 2) * 2) / 2;
+                                updateQuestionItem(rIdx, { marksEarned: half, isCorrect: false });
+                              }}
+                              className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black cursor-pointer"
+                            >
+                              نصف ½
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateQuestionItem(rIdx, { marksEarned: 0, isCorrect: false })}
+                              className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer"
+                            >
+                              ✗ 0
+                            </button>
+                            <input
+                              type="text"
+                              placeholder="تعليق للمتدرب على هذا السؤال..."
+                              value={rev.trainerNote || ''}
+                              onChange={(e) => updateQuestionItem(rIdx, { trainerNote: e.target.value })}
+                              className="flex-1 min-w-[140px] px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[10px]"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Notes, Bonus Note & Trainer Evaluation */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 text-xs">
+                سبب البونص / الزيادة (يظهر للطالب وولي الأمر)
+              </label>
+              <input
+                type="text"
+                value={bonusNote}
+                onChange={(e) => setBonusNote(e.target.value)}
+                placeholder="مثال: إجابة قريبة من المعنى / تفاعل متميز..."
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 text-xs">
+                ملاحظات سريعة
+              </label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="ملاحظة إضافية..."
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
           <div>
-            <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 text-xs">
-              ملاحظات المعلم وتقييم المحاولة (اختياري)
+            <label className="block font-bold text-emerald-700 dark:text-emerald-300 mb-1 text-xs">
+              تقييم المحاضر وتوصياته للطالب (يظهر في بوابة الطالب وكشف الناجحين)
             </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="مثال: تم تعديل الدرجة بناءً على حل السؤال العملي الإضافي..."
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+            <textarea
+              rows={2}
+              value={trainerEvaluation}
+              onChange={(e) => setTrainerEvaluation(e.target.value)}
+              placeholder="مثال: أداء ممتاز — متمكن في الأساسيات، ويُنصح بالتدريب الإضافي على الأسئلة المقالية..."
+              className="w-full bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
             />
           </div>
 
-          {/* Smart Retake Permission Box (No Student Deletion!) */}
-          <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+          {/* Smart Retake Box */}
+          <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 font-black text-blue-950 dark:text-blue-200 text-xs">
                 <RotateCcw className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <span className="font-black text-blue-950 dark:text-blue-200 text-xs">
-                  إتاحة إعادة الاختبار للطالب (دون حذف اسمه أو سجله) 🔄
-                </span>
+                <span>إتاحة إعادة الاختبار للطالب مع الاحتفاظ بدرجته ({result.score})</span>
               </div>
+              <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 mt-0.5">
+                لن يُحذف الطالب من الكشوفات، بل يُفتح له الاختبار لتحسين مستواه.
+              </p>
             </div>
-            <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 leading-relaxed">
-              عند الضغط على الزر، سيتم فتح قفل الاختبار للطالب ليتمكن من الدخول وحل الاختبار مجدداً، مع **الاحتفاظ بدرجته الحالية ({result.score} درجة)** في الكشوفات حتى لا يختفي الطالب من المجموعة.
-            </p>
             <button
               type="button"
               onClick={handleGrantSmartRetake}
@@ -323,7 +578,7 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
               className="py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isGrantingRetake ? 'جاري تفعيل الإعادة...' : 'تفعيل إمكانية إعادة الاختبار للطالب فوراً 🔄✨'}</span>
+              <span>{isGrantingRetake ? 'جاري التفعيل...' : 'تفعيل الإعادة 🔄'}</span>
             </button>
           </div>
 
@@ -332,7 +587,7 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
             <button
               type="button"
               onClick={onClose}
-              className="py-2 px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 transition-colors"
+              className="py-2 px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
             >
               إلغاء
             </button>
@@ -340,10 +595,10 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
             <button
               type="submit"
               disabled={isSaving}
-              className="py-2.5 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:brightness-110 text-slate-950 font-black shadow-lg shadow-amber-500/25 flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+              className="py-2.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-black shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             >
-              <Save className="w-4 h-4" />
-              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ تعديل الدرجة والنتيجة ✨'}</span>
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ المراجعة وتحديث ورقة الطالب فوراً ✨'}</span>
             </button>
           </div>
         </form>
@@ -351,3 +606,4 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
     </div>
   );
 };
+

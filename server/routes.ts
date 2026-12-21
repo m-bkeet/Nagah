@@ -32,7 +32,9 @@ import {
   getLabCurrentPushedFile,
   getLabCurrentActiveUrl,
   getLabScreenState,
-  getLabLatestScreenFrame
+  getLabLatestScreenFrame,
+  getLabConnectedStudents,
+  registerExamProgressHandler
 } from './labWs.ts';
 import {
   resolveSafeMediaFile,
@@ -90,9 +92,10 @@ import path from 'path';
 import crypto from 'crypto';
 import { migrationRouter } from './migrationRoutes';
 import { db, hashPassword, cascadeTraineeCodeInMemory } from './db';
-import { extractExamFromMediaOrText, evaluateOpenExamAnswersWithAI, gradeHomeworkOrExamFromImage, generateWithModelCascade, generateGeminiSpeechAudio, designCertificateWithAI, generateTestCasesWithAI, autoGradeCodeWithAI, AIGradeScanResult, generateTrainerPresentation, generateTrainerAdvancedExam, generateKahootQuiz, evaluateAudioOrVoiceSummaryWithAI, AIVoiceEvaluationResult, generateAllInOneLessonPlan, structurePostLectureVoiceMemo } from './gemini';
+import { extractExamFromMediaOrText, evaluateOpenExamAnswersWithAI, gradeHomeworkOrExamFromImage, gradeHomeworkBatchWithAI, generateWithModelCascade, generateGeminiSpeechAudio, designCertificateWithAI, generateTestCasesWithAI, autoGradeCodeWithAI, AIGradeScanResult, generateTrainerPresentation, generateTrainerAdvancedExam, generateKahootQuiz, evaluateAudioOrVoiceSummaryWithAI, AIVoiceEvaluationResult, generateAllInOneLessonPlan, structurePostLectureVoiceMemo } from './gemini';
 import { detectCurriculum, getOfficialLessonsForGrade, MOE_CURRICULA } from '../src/domain/curriculumRegistry';
 import { SEC2_BACCALAUREATE_BANK } from '../src/data/sec2BaccalaureateQuestionBank';
+import { evaluateAnswerByKeywords } from '../src/utils/examAnswerEvaluator';
 import { languageLabRouter } from './languageLabRoutes';
 import { createTrainerPortalRouter } from './routes/trainerPortalRoutes';
 import { createAiRouter } from './routes/aiRoutes';
@@ -5251,6 +5254,9 @@ apiRouter.put('/groups/:id', requireRole(STAFF_ROLES), async (req: Request, res:
       Object.assign(payload, trainerFields);
     }
     const updated = await GroupRepo.update(id, payload);
+    db.recalculateTrainerFinances();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['groups', 'trainers'], true).catch(() => {});
     res.json({ success: true, group: updated });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -6760,7 +6766,7 @@ apiRouter.post('/finance/trainer-settlements', requireRole(ADMIN_FINANCE_ROLES),
 
   db.recalculateTrainerFinances(trainerId);
   await db.saveLocalOnly();
-  await db.markCollectionsDirty(['trainerSettlements', 'expenses', 'trainers']);
+  await db.markCollectionsDirty(['trainerSettlements', 'expenses', 'trainers'], true);
 
   db.logAudit({
     userId: settlement.createdByUserId,
@@ -6798,7 +6804,7 @@ apiRouter.delete('/finance/trainer-settlements/:id', requireRole(ADMIN_FINANCE_R
 
     db.recalculateTrainerFinances(settlement.trainerId);
     await db.saveLocalOnly();
-    await db.markCollectionsDirty(['trainerSettlements', 'expenses', 'trainers']);
+    await db.markCollectionsDirty(['trainerSettlements', 'expenses', 'trainers'], true);
 
     res.json({ success: true, message: 'تم حذف وإلغاء سند التسوية بنجاح' });
   } catch (err: any) {
@@ -6847,7 +6853,18 @@ apiRouter.get('/reports/financial_summary', requireRole(STAFF_ROLES), async (req
     const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
     const totalExpenses = generalExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts);
+    let ownerWithdrawals = Array.isArray(db.getData().ownerWithdrawals) ? db.getData().ownerWithdrawals : [];
+    if (branchId && branchId !== 'all') {
+      ownerWithdrawals = ownerWithdrawals.filter((w: any) => w.branchId === branchId);
+    }
+    if (startDate) {
+      ownerWithdrawals = ownerWithdrawals.filter((w: any) => w.date >= String(startDate));
+    }
+    if (endDate) {
+      ownerWithdrawals = ownerWithdrawals.filter((w: any) => w.date <= String(endDate));
+    }
+    const totalOwnerWithdrawals = ownerWithdrawals.reduce((sum: number, w: any) => sum + (Number(w.amount) || 0), 0);
+    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalOwnerWithdrawals);
 
     const activeFilteredTrainees = (trainees || []).filter((t: any) => 
       t.status === 'active' && 
@@ -6874,13 +6891,15 @@ apiRouter.get('/reports/financial_summary', requireRole(STAFF_ROLES), async (req
       totalRevenue,
       totalExpenses,
       totalTrainerPayouts,
+      totalOwnerWithdrawals,
       netTreasury,
       totalTraineeRemaining,
       totalExpectedRevenue,
       totalTrainerDues,
       totalCenterShare,
       paymentsCount: payments.length,
-      expensesCount: expenses.length
+      expensesCount: expenses.length,
+      ownerWithdrawalsCount: ownerWithdrawals.length
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -6930,7 +6949,9 @@ apiRouter.get('/reports/:reportId', requireRole(STAFF_ROLES), async (req: Reques
     const totalExpenses = (expenses || []).reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0);
     const settlements = data.trainerSettlements || [];
     const totalTrainerPayouts = settlements.reduce((sum: number, s: any) => sum + (Number(s.amount) || 0), 0);
-    const netTreasury = totalRevenue - totalExpenses - totalTrainerPayouts;
+    const ownerWithdrawals = Array.isArray(data.ownerWithdrawals) ? data.ownerWithdrawals : [];
+    const totalOwnerWithdrawals = ownerWithdrawals.reduce((sum: number, w: any) => sum + (Number(w.amount) || 0), 0);
+    const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalOwnerWithdrawals);
 
     let responseData: any = {};
 
@@ -7439,7 +7460,7 @@ apiRouter.post('/finance/owner-withdrawal', requireRole(ADMIN_FINANCE_ROLES), as
 
     db.getData().ownerWithdrawals.push(newWithdrawal);
     await db.saveLocalOnly();
-    await db.markCollectionsDirty(['ownerWithdrawals']);
+    await db.markCollectionsDirty(['ownerWithdrawals'], true);
 
     // Log in audit log
     db.logAudit({
@@ -7472,7 +7493,7 @@ apiRouter.delete('/finance/owner-withdrawal/:id', requireRole(ADMIN_FINANCE_ROLE
       return res.status(404).json({ error: 'السند غير موجود' });
     }
     await db.saveLocalOnly();
-    await db.markCollectionsDirty(['ownerWithdrawals']);
+    await db.markCollectionsDirty(['ownerWithdrawals'], true);
     res.json({ success: true, message: 'تم إلغاء سند صرف حصة المركز بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل إلغاء السند: ' + err.message });
@@ -9301,6 +9322,52 @@ apiRouter.post('/homeworks/auto-grade-code', async (req: Request, res: Response)
   }
 });
 
+// Shared helper: strip heavy base64 media from graded/reviewed homework submissions
+// while keeping full grade, feedback, mistakes, stars, points, and archive metadata.
+function purgeGradedHomeworkMedia(sub: any): number {
+  if (!sub || typeof sub !== 'object') return 0;
+  let freedChars = 0;
+  const isDataMedia = (val: unknown): val is string =>
+    typeof val === 'string' && (val.startsWith('data:image') || val.startsWith('data:audio'));
+
+  for (const key of ['imageBase64', 'fileData', 'mediaBase64', 'photoBase64', 'submissionImage', 'audioBase64']) {
+    if (typeof sub[key] === 'string' && sub[key].length > 0) {
+      freedChars += sub[key].length;
+      delete sub[key];
+    }
+  }
+  for (const key of ['attachmentUrl', 'mediaUrl', 'imageUrl']) {
+    if (isDataMedia(sub[key])) {
+      freedChars += sub[key].length;
+      sub[key] = '';
+    }
+  }
+  for (const arrKey of ['pagesUrls', 'images', 'pageImages', 'attachments']) {
+    if (Array.isArray(sub[arrKey]) && sub[arrKey].length > 0) {
+      sub[arrKey] = sub[arrKey].filter((item: any) => {
+        if (isDataMedia(item)) {
+          freedChars += item.length;
+          return false;
+        }
+        if (item && typeof item === 'object') {
+          const payload = item.url || item.data || item.base64;
+          if (isDataMedia(payload)) {
+            freedChars += payload.length;
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+  }
+  if (freedChars > 0) {
+    sub.isImageArchived = true;
+    sub.imagePurgedAt = new Date().toISOString();
+    sub.purgedMediaBytes = (Number(sub.purgedMediaBytes) || 0) + freedChars;
+  }
+  return freedChars;
+}
+
 // Batch Grade Submissions & Award Bonus
 apiRouter.post('/homeworks/batch-grade', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { submissionIds, grade, trainerNotes, generalFeedback, bonusPoints } = req.body;
@@ -9312,14 +9379,19 @@ apiRouter.post('/homeworks/batch-grade', requireRole(LAB_OPERATIONAL_ROLES), asy
   if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
   const submissions = data.homeworkSubmissions;
   let updatedCount = 0;
+  let totalPurgedBytes = 0;
 
   for (const id of submissionIds) {
     const sub = submissions.find((s: any) => s.id === id);
     if (sub) {
-      if (grade !== undefined && grade !== '') sub.grade = Number(grade);
+      if (grade !== undefined && grade !== '') {
+        sub.grade = Number(grade);
+        sub.percentage = Math.round((sub.grade / (sub.maxGrade || 100)) * 100);
+      }
       if (trainerNotes) sub.trainerNotes = trainerNotes;
       if (generalFeedback) sub.generalFeedback = generalFeedback;
       sub.status = 'graded';
+      totalPurgedBytes += purgeGradedHomeworkMedia(sub);
 
       // Award bonus points if specified
       if (bonusPoints && Number(bonusPoints) > 0) {
@@ -9340,7 +9412,12 @@ apiRouter.post('/homeworks/batch-grade', requireRole(LAB_OPERATIONAL_ROLES), asy
   await db.saveLocalOnly();
   await db.markCollectionsDirty(['homeworkSubmissions'], true);
 
-  res.json({ success: true, updatedCount, message: `تم تصحيح ${updatedCount} واجبات جماعياً وإرسال الدرجات بنجاح` });
+  res.json({
+    success: true,
+    updatedCount,
+    purgedMediaKB: Math.round(totalPurgedBytes / 1024),
+    message: `تم تصحيح ${updatedCount} واجبات جماعياً وحفظ الدرجات وحذف الصور المؤقتة تلقائياً`
+  });
 });
 
 // GET Compact Homework Archive Notes (> 7 days summarized logs)
@@ -9433,13 +9510,8 @@ apiRouter.put('/homeworks/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
     if (audioFeedbackUrl !== undefined) sub.audioFeedbackUrl = audioFeedbackUrl;
     sub.status = status || 'reviewed';
 
-    // Auto-purge heavy base64 image data after review to keep database ultra-lightweight
-    delete sub.imageBase64;
-    delete sub.fileData;
-    if (sub.attachmentUrl && sub.attachmentUrl.startsWith('data:image')) {
-      sub.attachmentUrl = '';
-      sub.isImageArchived = true;
-    }
+    // Auto-purge heavy base64 media after review while keeping full grade/feedback report
+    purgeGradedHomeworkMedia(sub);
 
     // Award Bonus Points
     if (bonusPoints && Number(bonusPoints) > 0) {
@@ -9526,6 +9598,52 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
     if (exam.language) {
       (newExam as any).language = exam.language;
     }
+    if (exam.paperStyle) {
+      (newExam as any).paperStyle = exam.paperStyle;
+    }
+    if (typeof exam.strict15 === 'boolean') {
+      (newExam as any).strict15 = exam.strict15;
+    }
+    if (exam.grade || course?.grade || group?.grade) {
+      (newExam as any).grade = exam.grade || course?.grade || group?.grade;
+    }
+    if (exam.gradeLabel) {
+      (newExam as any).gradeLabel = exam.gradeLabel;
+    }
+    if (exam.gradeKey) {
+      (newExam as any).gradeKey = exam.gradeKey;
+    }
+
+    const isBlankQuestionLike = (q: any) => {
+      const qt = String(q?.questionType || '').toLowerCase();
+      if (['fill_blanks', 'fill_in_blanks', 'fill_in_blank', 'fill_in_the_blanks', 'fill', 'complete', 'word_bank', 'blank'].includes(qt)) {
+        return true;
+      }
+      if (qt === 'mcq' || qt === 'true_false') return false;
+      return /(\.{3,}|_{2,}|…{2,})/.test(String(q?.questionText || ''));
+    };
+
+    const rawWordBank: string[] = [];
+    if (Array.isArray(exam.wordBank)) {
+      rawWordBank.push(...exam.wordBank);
+    }
+    if (Array.isArray(questions)) {
+      questions.forEach((q: any) => {
+        if (isBlankQuestionLike(q)) {
+          if (Array.isArray(q.options)) rawWordBank.push(...q.options);
+          const ans = String(q.correctAnswer || '').trim();
+          if (ans && ans.length <= 55 && !/model answer|إجابة مقالية/i.test(ans)) {
+            rawWordBank.push(ans.includes('|') ? ans.split('|')[0].trim() : ans);
+          }
+        }
+      });
+    }
+    const dedupCreatedWordBank = Array.from(
+      new Set(rawWordBank.map(w => String(w || '').trim()).filter(w => w && w !== '-' && w !== '—' && w.length <= 55))
+    );
+    if (dedupCreatedWordBank.length > 0) {
+      (newExam as any).wordBank = dedupCreatedWordBank;
+    }
 
     if (!db.getData().exams) db.getData().exams = [];
     db.getData().exams.unshift(newExam);
@@ -9541,12 +9659,19 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
       if (!db.getData().questions) db.getData().questions = [];
       for (let i = 0; i < questions.length; i++) {
         const q = questions[i];
+        const treatedAsComplete = isBlankQuestionLike(q);
+        const normalizedType = treatedAsComplete ? 'fill_blanks' : (q.questionType || 'mcq');
+        const qOpts = Array.isArray(q.options) && q.options.length > 0
+          ? q.options
+          : treatedAsComplete && dedupCreatedWordBank.length > 0
+          ? [...dedupCreatedWordBank]
+          : [];
         const newQ: ExamQuestion = {
           id: 'q-' + Date.now() + '-' + i + '-' + Math.random().toString(36).substr(2, 3),
           examId: newExam.id,
-          questionType: q.questionType || 'mcq',
+          questionType: normalizedType,
           questionText: q.questionText || `السؤال ${i + 1}`,
-          options: Array.isArray(q.options) ? q.options : [],
+          options: qOpts,
           correctAnswer: q.correctAnswer || '',
           keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
           lessonId: q.lessonId || undefined,
@@ -9581,7 +9706,7 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
       exam: {
         ...newExam,
         courseName: course?.name || '',
-        grade: course?.grade || group?.grade || '',
+        grade: (newExam as any).grade || course?.grade || group?.grade || '',
         groupName: group?.name || ''
       },
       questionsCount: createdQuestions.length,
@@ -9606,6 +9731,12 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
 
     const group = db.getData().groups.find(g => g.id === match.groupId);
     const course = db.getData().courses.find(c => c.id === match.courseId);
+    const detectedGrade =
+      (match as any).grade ||
+      (match as any).schoolGrade ||
+      (match as any).stage ||
+      (group as any)?.grade ||
+      '';
 
     res.json({
       found: true,
@@ -9614,8 +9745,12 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
         fullName: match.fullName,
         code: match.code,
         photoUrl: match.photoUrl || '',
+        grade: detectedGrade,
+        schoolGrade: (match as any).schoolGrade || detectedGrade,
+        stage: (match as any).stage || '',
         groupId: match.groupId,
         groupName: group?.name || '',
+        groupGrade: (group as any)?.grade || '',
         courseId: match.courseId,
         courseName: course?.name || '',
         currentPoints: match.currentPoints || match.points || 0
@@ -9651,18 +9786,87 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
     const course = db.getData().courses.find(c => c.id === exam.courseId);
     const group = exam.groupId ? db.getData().groups.find(g => g.id === exam.groupId) : undefined;
 
+    const inferExamGradeLabel = (raw: string): string => {
+      const s = String(raw || '').toLowerCase();
+      if (/sec\s*2|2nd\s*sec|بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|s2/.test(s)) return '2nd Sec (Baccalaureate)';
+      if (/sec\s*1|1st\s*sec|أول\s*ثانوي|اولى\s*ثانوي|أولى\s*ثانوي|s1|qureo/.test(s)) return '1st Sec';
+      if (/prep\s*3|3rd\s*prep|ثالث\s*[إا]عدادي|تالتة\s*[إا]عدادي|p3/.test(s)) return '3rd Prep';
+      if (/prep\s*2|2nd\s*prep|ثاني\s*[إا]عدادي|تانية\s*[إا]عدادي|p2/.test(s)) return '2nd Prep';
+      if (/prep\s*1|1st\s*prep|[أا]ولى\s*[إا]عدادي|[أا]ول\s*[إا]عدادي|p1|[إا]عدادي/.test(s)) return '1st Prep';
+      if (/grade\s*6|primary\s*6|prim\s*6|ict\s*-?\s*6|\bg6\b|سادس|ساتة|سته/.test(s)) return 'Grade 6';
+      if (/grade\s*5|primary\s*5|prim\s*5|ict\s*-?\s*5|\bg5\b|خامس|خامسة|خمسة/.test(s)) return 'Grade 5';
+      if (/grade\s*4|primary\s*4|prim\s*4|ict\s*-?\s*4|\bg4\b|رابع|رابعة|ربعة/.test(s)) return 'Grade 4';
+      return '';
+    };
+
+    const rawGradeHint = [
+      (exam as any).gradeLabel,
+      (exam as any).grade,
+      (exam as any).gradeKey,
+      (group as any)?.grade,
+      exam.title,
+      group?.name,
+      course?.name
+    ].filter(Boolean).join(' • ');
+    const inferredGrade = inferExamGradeLabel(rawGradeHint);
+
+    const isBlankQuestionLike = (q: any) => {
+      const qt = String(q?.questionType || '').toLowerCase();
+      if (['fill_blanks', 'fill_in_blanks', 'fill_in_blank', 'fill_in_the_blanks', 'fill', 'complete', 'word_bank', 'blank'].includes(qt)) {
+        return true;
+      }
+      if (qt === 'mcq' || qt === 'true_false') return false;
+      return /(\.{3,}|_{2,}|…{2,})/.test(String(q?.questionText || ''));
+    };
+
+    // Collect shared word bank from exam metadata, fill_blanks options, and completion answers
+    const collectedWordBank: string[] = [];
+    if (Array.isArray((exam as any).wordBank)) {
+      collectedWordBank.push(...(exam as any).wordBank);
+    }
+    questions.forEach((q: any) => {
+      if (isBlankQuestionLike(q)) {
+        if (Array.isArray(q.options)) {
+          collectedWordBank.push(...q.options);
+        }
+        const ans = String(q.correctAnswer || '').trim();
+        if (ans && ans !== '-' && ans !== '—' && ans.length <= 55 && !/model answer|إجابة مقالية/i.test(ans)) {
+          collectedWordBank.push(ans.includes('|') ? ans.split('|')[0].trim() : ans);
+        }
+      }
+    });
+    const seenBankKeys = new Set<string>();
+    const dedupWordBank = collectedWordBank
+      .map(w => String(w || '').trim())
+      .filter(w => {
+        if (!w || w === '-' || w === '—' || w.length > 55) return false;
+        const k = w.toLowerCase();
+        if (seenBankKeys.has(k)) return false;
+        seenBankKeys.add(k);
+        return true;
+      });
+
     // Public sanitized questions (exclude correct answers & answer keywords before submission)
-    const sanitizedQuestions = questions.map((q, idx) => ({
-      id: q.id,
-      questionNumber: idx + 1,
-      questionType: q.questionType || 'mcq',
-      questionText: q.questionText,
-      options: q.options || [],
-      lessonId: (q as any).lessonId,
-      lessonTitle: (q as any).lessonTitle,
-      unitNumber: (q as any).unitNumber,
-      marks: q.marks || 10
-    }));
+    const sanitizedQuestions = questions.map((q, idx) => {
+      const treatedAsComplete = isBlankQuestionLike(q);
+      const qOpts =
+        Array.isArray(q.options) && q.options.length > 0
+          ? q.options
+          : treatedAsComplete && dedupWordBank.length > 0
+          ? [...dedupWordBank]
+          : [];
+      return {
+        id: q.id,
+        questionNumber: idx + 1,
+        questionType: treatedAsComplete ? 'fill_blanks' : (q.questionType || 'mcq'),
+        questionText: q.questionText,
+        options: qOpts,
+        lessonId: (q as any).lessonId,
+        lessonTitle: (q as any).lessonTitle,
+        unitNumber: (q as any).unitNumber,
+        marks: q.marks || 10
+      };
+    });
 
     res.json({
       success: true,
@@ -9673,6 +9877,12 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         courseName: course?.name || 'برنامج تدريبي',
         groupId: exam.groupId,
         groupName: group?.name,
+        grade: (exam as any).grade || inferredGrade,
+        gradeLabel: (exam as any).gradeLabel || inferredGrade,
+        gradeKey: (exam as any).gradeKey || inferredGrade,
+        wordBank: dedupWordBank,
+        paperStyle: (exam as any).paperStyle,
+        strict15: Boolean((exam as any).strict15),
         examDate: exam.examDate,
         durationMinutes: exam.durationMinutes || 45,
         totalMarks: exam.totalMarks || 100,
@@ -9774,17 +9984,35 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         isCorrect = normStudent.length > 0 && normStudent === normCorrect;
         marksEarned = isCorrect ? qMarks : 0;
       } else {
+        // Always compute typo-tolerant keyword/stem evaluation (ignores minor spelling & grammar mistakes)
+        const kwEval = evaluateAnswerByKeywords(
+          {
+            id: q.id,
+            questionType: q.questionType || 'short_answer',
+            correctAnswer: correctAns,
+            keywords: Array.isArray((q as any).keywords) ? (q as any).keywords : undefined,
+            marks: qMarks
+          },
+          studentAns
+        );
+
         const evaluated = openEvalMap[q.id];
         if (evaluated) {
-          isCorrect = Boolean(evaluated.isCorrect);
-          marksEarned = Number(evaluated.marksEarned) || 0;
-          aiFeedback = evaluated.feedback || '';
+          const aiMarks = Number(evaluated.marksEarned) || 0;
+          // Never penalize a student for minor spelling/grammar errors if the keyword evaluator already accepted the core concept
+          if (kwEval.marksEarned > aiMarks) {
+            isCorrect = kwEval.isCorrect;
+            marksEarned = Math.min(qMarks, kwEval.marksEarned);
+            aiFeedback = kwEval.feedback || evaluated.feedback || '';
+          } else {
+            isCorrect = Boolean(evaluated.isCorrect) || kwEval.isCorrect;
+            marksEarned = Math.min(qMarks, aiMarks);
+            aiFeedback = evaluated.feedback || kwEval.feedback || '';
+          }
         } else {
-          isCorrect = studentAns.length > 0 && (
-            studentAns.toLowerCase().includes(correctAns.toLowerCase()) ||
-            (studentAns.length >= 2 && correctAns.toLowerCase().includes(studentAns.toLowerCase()))
-          );
-          marksEarned = isCorrect ? qMarks : 0;
+          isCorrect = kwEval.isCorrect;
+          marksEarned = Math.min(qMarks, kwEval.marksEarned);
+          aiFeedback = kwEval.feedback || '';
         }
       }
 
@@ -9890,6 +10118,22 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
 
     await db.saveLocalOnly();
     await db.markCollectionsDirty(['examResults', 'notifications']);
+
+    try {
+      recordLiveExamProgress({
+        examId: exam.id,
+        studentId: student?.id,
+        studentCode,
+        studentName: studentFullName,
+        status: 'submitted',
+        answeredCount: answerReview.length,
+        totalQuestions: answerReview.length,
+        currentQuestion: answerReview.length,
+        score: earnedScore,
+        totalMarks,
+        percentage
+      });
+    } catch {}
 
     res.json({
       success: true,
@@ -10129,8 +10373,30 @@ apiRouter.get('/exams/:id/results', async (req: AuthenticatedRequest, res: Respo
       };
     });
 
+    // Deduplicate results per trainee within this exam, keeping the newest/trainer-updated record
+    const dedupMap = new Map<string, any>();
+    const getResultTs = (r: any) => new Date(r?.lastModifiedAt || r?.updatedAt || r?.submittedAt || 0).getTime();
+    for (const r of enhancedResults) {
+      if (!r) continue;
+      const codeKey = r.traineeCode && r.traineeCode !== '—' ? String(r.traineeCode).trim().toUpperCase() : '';
+      const key = `${r.traineeId || codeKey || r.id}`;
+      const prev = dedupMap.get(key);
+      if (!prev) {
+        dedupMap.set(key, r);
+      } else {
+        const prevTs = getResultTs(prev);
+        const curTs = getResultTs(r);
+        const curTrainer = Boolean((r as any).updatedByTrainer);
+        const prevTrainer = Boolean((prev as any).updatedByTrainer);
+        if (curTs > prevTs || (curTs === prevTs && curTrainer && !prevTrainer)) {
+          dedupMap.set(key, r);
+        }
+      }
+    }
+    const finalResults = Array.from(dedupMap.values());
+
     // Sort strictly by score descending, then by percentage descending
-    enhancedResults.sort((a, b) => {
+    finalResults.sort((a, b) => {
       const scoreA = Number(a.score) || 0;
       const scoreB = Number(b.score) || 0;
       if (scoreB !== scoreA) return scoreB - scoreA;
@@ -10139,7 +10405,7 @@ apiRouter.get('/exams/:id/results', async (req: AuthenticatedRequest, res: Respo
       return pctB - pctA;
     });
 
-    res.json(enhancedResults);
+    res.json(finalResults);
   } catch (err: any) {
     const localResults = db.getData().examResults?.filter(r => r.examId === req.params.id) || [];
     localResults.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
@@ -10184,23 +10450,47 @@ apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), a
       else if (percentage >= 50) rating = 'مقبول';
 
       const tr = trainees.find(t => t.id === r.traineeId);
-      const existingIdx = data.examResults.findIndex(
-        er => er.examId === id && er.traineeId === r.traineeId
-      );
+      const rCodeUpper = String(r.traineeCode || tr?.code || '').trim().toUpperCase();
+      const matchingIndices: number[] = [];
+      data.examResults.forEach((er, idx) => {
+        if (er.examId !== id) return;
+        const erCodeUpper = String((er as any).traineeCode || '').trim().toUpperCase();
+        if (
+          er.traineeId === r.traineeId ||
+          (rCodeUpper && erCodeUpper && erCodeUpper === rCodeUpper)
+        ) {
+          matchingIndices.push(idx);
+        }
+      });
 
+      const reviewerName = (req as any).user?.name || (req as any).user?.fullName || 'المدرب';
+      const nowIso = new Date().toISOString();
       let savedResult: ExamResult;
-      if (existingIdx !== -1) {
-        const existing = data.examResults[existingIdx];
+      if (matchingIndices.length > 0) {
+        const primaryIdx = matchingIndices[0];
+        const existing = data.examResults[primaryIdx];
+        existing.traineeId = r.traineeId || existing.traineeId;
         existing.score = score;
         existing.totalMarks = tot;
         existing.percentage = percentage;
         existing.rating = rating;
         existing.notes = r.notes !== undefined ? r.notes : (isAbsent ? 'غائب عن الاختبار' : existing.notes || '');
-        (existing as any).traineeName = tr?.fullName || (existing as any).traineeName;
-        (existing as any).traineeCode = tr?.code || (existing as any).traineeCode;
+        if (r.bonusMarks !== undefined) (existing as any).bonusMarks = Number(r.bonusMarks) || 0;
+        if (r.bonusNote !== undefined) (existing as any).bonusNote = String(r.bonusNote || '').trim();
+        if (r.trainerEvaluation !== undefined) (existing as any).trainerEvaluation = String(r.trainerEvaluation || '').trim();
+        if (Array.isArray(r.answerReview)) (existing as any).answerReview = r.answerReview;
+        (existing as any).traineeName = tr?.fullName || r.traineeName || (existing as any).traineeName;
+        (existing as any).traineeCode = tr?.code || rCodeUpper || (existing as any).traineeCode;
         (existing as any).attendanceStatus = r.attendanceStatus || 'present';
-        (existing as any).lastModifiedAt = new Date().toISOString();
+        (existing as any).updatedByTrainer = true;
+        (existing as any).reviewedByName = reviewerName;
+        (existing as any).lastModifiedAt = nowIso;
+        (existing as any).updatedAt = nowIso;
         savedResult = existing;
+        // Remove any duplicate older entries for the same student + exam
+        for (let k = matchingIndices.length - 1; k >= 1; k--) {
+          data.examResults.splice(matchingIndices[k], 1);
+        }
       } else {
         const newResult: ExamResult = {
           id: 'res-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
@@ -10211,11 +10501,19 @@ apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), a
           percentage,
           rating,
           notes: r.notes || (isAbsent ? 'غائب عن الاختبار' : ''),
-          submittedAt: new Date().toISOString()
+          submittedAt: nowIso
         };
-        (newResult as any).traineeName = tr?.fullName;
-        (newResult as any).traineeCode = tr?.code;
+        (newResult as any).traineeName = tr?.fullName || r.traineeName;
+        (newResult as any).traineeCode = tr?.code || rCodeUpper;
         (newResult as any).attendanceStatus = r.attendanceStatus || 'present';
+        if (r.bonusMarks !== undefined) (newResult as any).bonusMarks = Number(r.bonusMarks) || 0;
+        if (r.bonusNote !== undefined) (newResult as any).bonusNote = String(r.bonusNote || '').trim();
+        if (r.trainerEvaluation !== undefined) (newResult as any).trainerEvaluation = String(r.trainerEvaluation || '').trim();
+        if (Array.isArray(r.answerReview)) (newResult as any).answerReview = r.answerReview;
+        (newResult as any).updatedByTrainer = true;
+        (newResult as any).reviewedByName = reviewerName;
+        (newResult as any).lastModifiedAt = nowIso;
+        (newResult as any).updatedAt = nowIso;
         data.examResults.push(newResult);
         savedResult = newResult;
       }
@@ -10285,8 +10583,32 @@ apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), a
     const affectedExamTrainees = Array.from(affectedTraineesMap.values());
     await Promise.all([
       upsertedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: upsertedResults }).catch(() => {}) : Promise.resolve(),
-      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {}) : Promise.resolve()
+      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {}) : Promise.resolve(),
+      upsertedResults.length > 0 ? db.markCollectionsDirty(['examResults']).catch(() => {}) : Promise.resolve()
     ]);
+
+    // Instant live push to each affected student's portal / kiosk
+    for (const ur of upsertedResults) {
+      broadcastLabEvent('lab:exam_grade_updated', {
+        resultId: ur.id,
+        examId: ur.examId,
+        traineeId: ur.traineeId,
+        traineeCode: (ur as any).traineeCode || '',
+        score: ur.score,
+        totalMarks: ur.totalMarks,
+        percentage: ur.percentage,
+        rating: ur.rating,
+        notes: ur.notes || '',
+        bonusMarks: (ur as any).bonusMarks || 0,
+        bonusNote: (ur as any).bonusNote || '',
+        trainerEvaluation: (ur as any).trainerEvaluation || '',
+        updatedByTrainer: true,
+        reviewedByName: (ur as any).reviewedByName || 'المدرب',
+        answerReview: (ur as any).answerReview || [],
+        lastModifiedAt: (ur as any).lastModifiedAt || new Date().toISOString(),
+        timestamp: Date.now()
+      }, 'student');
+    }
 
     db.logAudit({
       userId: 'trainer',
@@ -10371,18 +10693,72 @@ apiRouter.post(['/exams/:examId/results/:resultId/reset', '/exam-results/:result
   }
 });
 
-// Update Single Trainee Exam Result (Score, Percentage, Rating, Notes)
+// Update Single Trainee Exam Result (Score, Individual Answer Review Marks, Bonus Marks, Percentage, Rating, Notes, Evaluation)
 apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { resultId } = req.params;
-    const { score, totalMarks, percentage, rating, notes, attendanceStatus, bonusMarks, traineeName, traineeCode } = req.body;
+    const examIdParam = req.params.examId || req.body?.examId || '';
+    const {
+      score,
+      totalMarks,
+      percentage,
+      rating,
+      notes,
+      attendanceStatus,
+      bonusMarks,
+      bonusNote,
+      trainerEvaluation,
+      answerReview,
+      updatedByTrainer,
+      traineeName,
+      traineeCode,
+      traineeId: bodyTraineeId
+    } = req.body;
     const data = db.getData();
     if (!data.examResults) data.examResults = [];
 
+    const codeUpper = String(traineeCode || '').trim().toUpperCase();
     let target = data.examResults.find(r => r.id === resultId);
+    if (!target && examIdParam) {
+      target = data.examResults.find(r =>
+        r.examId === examIdParam &&
+        (
+          (bodyTraineeId && r.traineeId === bodyTraineeId) ||
+          (codeUpper && String((r as any).traineeCode || '').trim().toUpperCase() === codeUpper)
+        )
+      );
+    }
     const tot = Number(totalMarks) || (target ? target.totalMarks : 100) || 100;
-    const effectiveScore = Number(score) !== undefined ? Number(score) : (target ? target.score : 0);
-    const calculatedPct = percentage !== undefined ? Number(percentage) : Math.round((effectiveScore / Math.max(tot, 1)) * 100);
+
+    // If trainer submitted edited answerReview array, preserve/merge it and compute earned question sum cleanly
+    let mergedReview: any[] | undefined = undefined;
+    let sumFromReview: number | null = null;
+    if (Array.isArray(answerReview) && answerReview.length > 0) {
+      mergedReview = answerReview.map((rev: any) => {
+        const mTotal = Number(rev.marksTotal ?? rev.marks ?? 0);
+        const mEarned = Math.max(0, Number(rev.marksEarned ?? rev.earnedMarks ?? 0));
+        return {
+          ...rev,
+          marksTotal: mTotal,
+          marksEarned: mEarned,
+          isCorrect: rev.isCorrect !== undefined ? Boolean(rev.isCorrect) : (mTotal > 0 ? mEarned >= mTotal : false)
+        };
+      });
+      sumFromReview = mergedReview.reduce((acc, r) => acc + (Number(r.marksEarned) || 0), 0);
+    }
+
+    const effectiveBonus = bonusMarks !== undefined ? Number(bonusMarks) || 0 : (Number((target as any)?.bonusMarks) || 0);
+    const effectiveScore =
+      score !== undefined
+        ? Math.max(0, Number(score) || 0)
+        : sumFromReview !== null
+        ? Math.max(0, sumFromReview + effectiveBonus)
+        : (target ? target.score : 0);
+
+    const calculatedPct =
+      percentage !== undefined
+        ? Number(percentage)
+        : Math.round((effectiveScore / Math.max(tot, 1)) * 100);
 
     let calculatedRating = rating;
     if (!calculatedRating) {
@@ -10393,48 +10769,197 @@ apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], r
       else calculatedRating = 'راسب';
     }
 
+    const nowIso = new Date().toISOString();
+    const reviewerName = (req as any).user?.name || (req as any).user?.fullName || 'المدرب';
+
     if (target) {
-      if (score !== undefined) target.score = effectiveScore;
+      if (score !== undefined || sumFromReview !== null || bonusMarks !== undefined) {
+        target.score = effectiveScore;
+      }
       if (totalMarks !== undefined) target.totalMarks = tot;
       target.percentage = calculatedPct;
       target.rating = calculatedRating;
       if (notes !== undefined) target.notes = notes;
       if (attendanceStatus !== undefined) (target as any).attendanceStatus = attendanceStatus;
-      if (bonusMarks !== undefined) (target as any).bonusMarks = Number(bonusMarks);
+      if (bonusMarks !== undefined) (target as any).bonusMarks = effectiveBonus;
+      if (bonusNote !== undefined) (target as any).bonusNote = String(bonusNote || '').trim();
+      if (trainerEvaluation !== undefined) (target as any).trainerEvaluation = String(trainerEvaluation || '').trim();
+      if (mergedReview) (target as any).answerReview = mergedReview;
+      if (bodyTraineeId) target.traineeId = bodyTraineeId;
       if (traineeName !== undefined) (target as any).traineeName = traineeName;
       if (traineeCode !== undefined) (target as any).traineeCode = traineeCode;
-      (target as any).lastModifiedAt = new Date().toISOString();
+      (target as any).updatedByTrainer = updatedByTrainer !== false;
+      (target as any).reviewedByName = reviewerName;
+      (target as any).lastModifiedAt = nowIso;
+      (target as any).updatedAt = nowIso;
     } else {
       target = {
-        id: resultId,
-        examId: req.params.examId || '',
-        traineeId: req.body.traineeId || ('tr-' + Date.now()),
+        id: resultId || ('res-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4)),
+        examId: examIdParam,
+        traineeId: bodyTraineeId || ('tr-' + Date.now()),
         score: effectiveScore,
         totalMarks: tot,
         percentage: calculatedPct,
         rating: calculatedRating,
         notes: notes || '',
-        submittedAt: new Date().toISOString()
+        submittedAt: nowIso
       };
       (target as any).attendanceStatus = attendanceStatus || 'present';
+      if (bonusMarks !== undefined) (target as any).bonusMarks = effectiveBonus;
+      if (bonusNote !== undefined) (target as any).bonusNote = String(bonusNote || '').trim();
+      if (trainerEvaluation !== undefined) (target as any).trainerEvaluation = String(trainerEvaluation || '').trim();
+      if (mergedReview) (target as any).answerReview = mergedReview;
+      if (traineeName !== undefined) (target as any).traineeName = traineeName;
+      if (traineeCode !== undefined) (target as any).traineeCode = traineeCode;
+      (target as any).updatedByTrainer = true;
+      (target as any).reviewedByName = reviewerName;
+      (target as any).lastModifiedAt = nowIso;
+      (target as any).updatedAt = nowIso;
       data.examResults.push(target);
     }
 
+    // Deduplicate any stale duplicate entries for the same (examId, traineeId/code) so old score never shadows new one
+    const targetCodeUpper = String((target as any).traineeCode || codeUpper || '').trim().toUpperCase();
+    data.examResults = data.examResults.filter(r => {
+      if (r.id === target!.id) return true;
+      if (r.examId !== target!.examId) return true;
+      const rCodeUpper = String((r as any).traineeCode || '').trim().toUpperCase();
+      const sameTrainee = Boolean(target!.traineeId && r.traineeId === target!.traineeId);
+      const sameCode = Boolean(targetCodeUpper && rCodeUpper && targetCodeUpper === rCodeUpper);
+      return !(sameTrainee || sameCode);
+    });
+
     await db.saveLocalOnly();
-    await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => {});
+    await Promise.all([
+      syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => {}),
+      db.markCollectionsDirty(['examResults'], true).catch(() => {})
+    ]);
+
+    // Instant live push to student's portal / kiosk answer sheet (0 extra Firestore reads!)
+    broadcastLabEvent('lab:exam_grade_updated', {
+      resultId: target.id,
+      examId: target.examId,
+      traineeId: target.traineeId,
+      traineeCode: (target as any).traineeCode || traineeCode || '',
+      score: target.score,
+      totalMarks: target.totalMarks,
+      percentage: target.percentage,
+      rating: target.rating,
+      notes: target.notes || '',
+      bonusMarks: (target as any).bonusMarks || 0,
+      bonusNote: (target as any).bonusNote || '',
+      trainerEvaluation: (target as any).trainerEvaluation || '',
+      updatedByTrainer: true,
+      reviewedByName: reviewerName,
+      answerReview: (target as any).answerReview || [],
+      lastModifiedAt: nowIso,
+      timestamp: Date.now()
+    }, 'student');
 
     db.logAudit({
       userId: (req as any).user?.id || 'admin',
-      userName: (req as any).user?.name || 'مدير النظام',
-      action: 'تعديل نتيجة اختبار طالب',
+      userName: reviewerName,
+      action: 'مراجعة وتعديل درجة اختبار طالب',
       entity: 'الاختبارات',
-      entityId: resultId,
-      details: `تم تعديل نتيجة الطالب (${(target as any).traineeName || target.traineeId}) إلى ${target.score}/${target.totalMarks} (${target.percentage}%)`
+      entityId: target.id,
+      details: `تم تعديل نتيجة الطالب (${(target as any).traineeName || target.traineeId}) إلى ${target.score}/${target.totalMarks} (${target.percentage}%)${effectiveBonus ? ` — بونص/إضافة: +${effectiveBonus}` : ''}`
     });
 
-    res.json({ success: true, result: target, message: 'تم تحديث وتعديل نتيجة الطالب بنجاح ✨' });
+    res.json({ success: true, result: target, message: 'تم حفظ التعديلات وتحديث ورقة إجابة الطالب فوراً ✨' });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل تحديث نتيجة الاختبار' });
+  }
+});
+
+// Publish Trainer Evaluations for Passing/All Students directly to Student Portals
+apiRouter.post('/exams/:id/evaluations/publish', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const examId = req.params.id;
+    const { evaluations } = req.body || {};
+    if (!Array.isArray(evaluations) || evaluations.length === 0) {
+      return res.status(400).json({ error: 'لا توجد تقييمات لإرسالها' });
+    }
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    if (!data.portalMessages) data.portalMessages = [];
+    const examObj = (data.exams || []).find(e => e.id === examId);
+    const reviewerName = (req as any).user?.name || (req as any).user?.fullName || 'المدرب المشرف';
+    const nowIso = new Date().toISOString();
+    const updatedResults: any[] = [];
+
+    for (const item of evaluations) {
+      if (!item?.traineeId || !item?.trainerEvaluation) continue;
+      const codeUpper = String(item.traineeCode || '').trim().toUpperCase();
+      let target = data.examResults.find(r =>
+        (item.resultId && r.id === item.resultId) ||
+        (r.examId === examId && (r.traineeId === item.traineeId || (codeUpper && String((r as any).traineeCode || '').trim().toUpperCase() === codeUpper)))
+      );
+      if (target) {
+        (target as any).trainerEvaluation = String(item.trainerEvaluation).trim();
+        (target as any).reviewedByName = reviewerName;
+        (target as any).updatedByTrainer = true;
+        (target as any).lastModifiedAt = nowIso;
+        (target as any).updatedAt = nowIso;
+        updatedResults.push(target);
+      }
+
+      // Create/append a clean personal Portal Message so the student also gets a direct notification card
+      data.portalMessages.unshift({
+        id: 'pm-eval-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        traineeId: item.traineeId,
+        traineeCode: item.traineeCode || '',
+        recipientId: item.traineeId,
+        recipientType: 'student',
+        senderName: reviewerName,
+        title: `تقييمك في ${examObj?.title || 'الاختبار'}`,
+        message: String(item.trainerEvaluation).trim(),
+        type: 'evaluation',
+        examId,
+        createdAt: nowIso,
+        read: false
+      } as any);
+
+      if (target) {
+        broadcastLabEvent('lab:exam_grade_updated', {
+          resultId: target.id,
+          examId: target.examId,
+          traineeId: target.traineeId,
+          traineeCode: (target as any).traineeCode || item.traineeCode || '',
+          score: target.score,
+          totalMarks: target.totalMarks,
+          percentage: target.percentage,
+          rating: target.rating,
+          notes: target.notes || '',
+          bonusMarks: (target as any).bonusMarks || 0,
+          bonusNote: (target as any).bonusNote || '',
+          trainerEvaluation: (target as any).trainerEvaluation || '',
+          updatedByTrainer: true,
+          reviewedByName: reviewerName,
+          answerReview: (target as any).answerReview || [],
+          lastModifiedAt: nowIso,
+          timestamp: Date.now()
+        }, 'student');
+      }
+    }
+
+    if (data.portalMessages.length > 500) {
+      data.portalMessages = data.portalMessages.slice(0, 500);
+    }
+
+    await db.saveLocalOnly();
+    await Promise.all([
+      updatedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: updatedResults }).catch(() => {}) : Promise.resolve(),
+      db.markCollectionsDirty(['examResults', 'portalMessages']).catch(() => {})
+    ]);
+
+    res.json({
+      success: true,
+      count: evaluations.length,
+      results: updatedResults,
+      message: `تم اعتماد وإرسال التقييمات لـ ${evaluations.length} طالب بنجاح`
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'فشل نشر التقييمات' });
   }
 });
 
@@ -10788,8 +11313,11 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
       await CertificateRepo.create(newCert.id, newCert);
     } catch (e) {}
 
-    db.save();
-    await syncCertificateDeltaToFirestore(newCert).catch(() => false);
+    await db.saveLocalOnly();
+    await Promise.all([
+      syncCertificateDeltaToFirestore(newCert).catch(() => false),
+      db.markCollectionsDirty(['certificates', 'trainees', 'badges', 'pointTransactions'], true).catch(() => false)
+    ]);
     broadcastLabEvent('wall:updated', { reason: 'certificate', certId: newCert.id });
     res.json({ success: true, certificate: newCert });
   } catch (err: any) {
@@ -10887,7 +11415,12 @@ apiRouter.put('/certificates/:id', requireRole(LAB_OPERATIONAL_ROLES), async (re
     try {
       await CertificateRepo.update(id, updatedCert);
     } catch {}
-    db.save();
+    await db.saveLocalOnly();
+    await Promise.all([
+      syncCertificateDeltaToFirestore(updatedCert).catch(() => false),
+      db.markCollectionsDirty(['certificates'], true).catch(() => false)
+    ]);
+    broadcastLabEvent('wall:updated', { reason: 'certificate_updated', certId: id });
     return res.json({ success: true, certificate: updatedCert });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'فشل تحديث بيانات الشهادة' });
@@ -11077,10 +11610,18 @@ apiRouter.post('/interactive-sessions/clear-question', requireRole(LAB_OPERATION
   res.json({ success: true });
 });
 
-// Broadcast ceremony podium to all students
+// Broadcast ceremony podium to all students (or clear when finished/closed)
 apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { step, top3, sessionName, isStarting, isFinished } = req.body;
-  
+  const { step, top3, sessionName, isStarting, isFinished, isCleared } = req.body;
+  const shouldClear = Boolean(isCleared) || !Array.isArray(top3) || top3.length === 0 || Number(step) === 0;
+
+  if (shouldClear) {
+    masterBroadcast.activeCeremony = null;
+    masterBroadcast.updatedAt = new Date().toISOString();
+    broadcastLabEvent('lab:ceremony', null, 'student');
+    return res.json({ success: true, cleared: true, count: 0 });
+  }
+
   // Update master broadcast for instant delivery to all students via WebSocket + heartbeat fallback
   masterBroadcast.activeCeremony = {
     step,
@@ -11203,6 +11744,7 @@ async function mergeSocialDeltasIntoMemory(force = false) {
     readProfilesDeltaFromFirestore(force).catch(() => null)
   ]);
 
+  let mergedDeletedPostIds: string[] = Array.isArray(dbData.deletedWallPostIds) ? [...dbData.deletedWallPostIds] : [];
   if (wallDelta) {
     if (wallDelta.wallSettings) {
       if (!dbData.settings) dbData.settings = {} as any;
@@ -11211,7 +11753,12 @@ async function mergeSocialDeltasIntoMemory(force = false) {
         ...wallDelta.wallSettings
       };
     }
-    const delPosts = new Set(wallDelta.deletedPostIds || []);
+    const delPosts = new Set<string>([
+      ...(Array.isArray(dbData.deletedWallPostIds) ? dbData.deletedWallPostIds : []),
+      ...(wallDelta.deletedPostIds || [])
+    ]);
+    mergedDeletedPostIds = Array.from(delPosts).slice(0, 250);
+    dbData.deletedWallPostIds = mergedDeletedPostIds;
     const pMap = new Map<string, any>();
     for (const p of (Array.isArray(dbData.wallPosts) ? dbData.wallPosts : [])) {
       if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
@@ -11229,6 +11776,9 @@ async function mergeSocialDeltasIntoMemory(force = false) {
         return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
       }
     ).slice(0, 80);
+  } else if (mergedDeletedPostIds.length > 0 && Array.isArray(dbData.wallPosts)) {
+    const delSet = new Set(mergedDeletedPostIds);
+    dbData.wallPosts = dbData.wallPosts.filter((p: any) => p && p.id && !delSet.has(p.id));
   }
 
   if (certsDelta && (certsDelta.items.length > 0 || certsDelta.deletedIds.length > 0)) {
@@ -11271,14 +11821,14 @@ async function mergeSocialDeltasIntoMemory(force = false) {
       });
     }
   }
-  return { dbData, profilesDelta };
+  return { dbData, profilesDelta, deletedPostIds: mergedDeletedPostIds };
 }
 
 // GET /api/wall/posts - Returns Real Dynamic Feed synced with Cloud Firestore deltas
 apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
   try {
     const forceFresh = req.query.fresh === '1' || req.query.refresh === '1';
-    const { dbData, profilesDelta } = await mergeSocialDeltasIntoMemory(forceFresh);
+    const { dbData, profilesDelta, deletedPostIds } = await mergeSocialDeltasIntoMemory(forceFresh);
     const trainers: any[] = Array.isArray(dbData.trainers) ? dbData.trainers : [];
     const trainees: any[] = Array.isArray(dbData.trainees) ? dbData.trainees : [];
 
@@ -11436,6 +11986,7 @@ apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
     res.json({
       success: true,
       posts: allPosts,
+      deletedPostIds,
       topChampions,
       wallSettings,
       profiles: profilesDelta || { trainers: {}, trainees: {}, parents: {} },
@@ -11618,8 +12169,14 @@ apiRouter.post('/wall/upload-media', async (req: Request, res: Response) => {
     }
 
     let cloudSaved = false;
-    if (buffer.length <= 18 * 1024 * 1024) {
+    let storageNote: string | undefined;
+    if (buffer.length <= Math.floor(1.5 * 1024 * 1024)) {
       cloudSaved = await saveMediaToFirestore(stored.filename, buffer, stored.mimeType).catch(() => false);
+      if (!cloudSaved) {
+        storageNote = 'تم حفظ الملف محلياً لحماية حصة النجوم والحضور والشهادات والمدفوعات اليومية.';
+      }
+    } else {
+      storageNote = 'تم حفظ الملف محلياً فقط (أكبر من 1.5 ميجابايت) حتى لا يستهلك حصة قاعدة البيانات اليومية — يُفضّل رفع الفيديوهات على YouTube (غير مدرج) أو Google Drive.';
     }
 
     const resolvedExt = path.extname(stored.filename).slice(1).toLowerCase();
@@ -11639,7 +12196,8 @@ apiRouter.post('/wall/upload-media', async (req: Request, res: Response) => {
       fileName: cleanName,
       fileSize: buffer.length,
       mimeType: stored.mimeType,
-      cloudSaved
+      cloudSaved,
+      storageNote
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'فشل رفع الملف' });
@@ -11985,26 +12543,40 @@ apiRouter.patch('/wall/posts/:postId', requireAuth, async (req: AuthenticatedReq
   }
 });
 
-// DELETE /api/wall/posts/:postId - Delete post (Owner, Trainer, or Admin)
+// DELETE /api/wall/posts/:postId - Delete post globally across all clients (Owner, Trainer, or Admin)
 apiRouter.delete('/wall/posts/:postId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { postId } = req.params;
     const dbData = db.getData();
     if (!dbData.wallPosts) dbData.wallPosts = [];
+    if (!Array.isArray(dbData.deletedWallPostIds)) dbData.deletedWallPostIds = [];
+
     const existing = dbData.wallPosts.find((p: any) => p && p.id === postId);
-    if (!existing) {
-      return res.json({ success: true, deleted: true, synced: true });
-    }
-    if (!canModifyWallPost(req, existing)) {
+    const isStaffOrTrainer = Boolean(req.user && (STAFF_ROLES.includes(req.user.role) || req.user.role === 'trainer'));
+
+    if (existing && !canModifyWallPost(req, existing)) {
       return res.status(403).json({ success: false, error: 'غير مصرح بحذف هذا المنشور' });
+    }
+    if (!existing && !isStaffOrTrainer) {
+      // Allow owner/staff cleanup cleanly without failing silently
     }
 
     dbData.wallPosts = dbData.wallPosts.filter((p: any) => p && p.id !== postId);
-    await db.saveLocalOnly().catch(() => {});
+    if (!dbData.deletedWallPostIds.includes(postId)) {
+      dbData.deletedWallPostIds.unshift(postId);
+      if (dbData.deletedWallPostIds.length > 250) {
+        dbData.deletedWallPostIds = dbData.deletedWallPostIds.slice(0, 250);
+      }
+    }
+
+    await Promise.all([
+      db.saveLocalOnly().catch(() => {}),
+      db.markCollectionsDirty(['settings']).catch(() => {})
+    ]);
     const synced = await syncWallDeltaToFirestore({ deletedPostId: postId }).catch(() => false);
     broadcastLabEvent('wall:updated', { reason: 'delete_post', postId });
 
-    res.json({ success: true, deleted: true, synced });
+    res.json({ success: true, deleted: true, postId, synced });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'فشل حذف المنشور' });
   }
@@ -12398,6 +12970,55 @@ function clearLabDeviceAssignment(d: any) {
   d.loggedInAt = undefined;
   d.assignedUser = 'جهاز معمل (متاح)';
 }
+
+// Background automatic hourly lab rollover job (keeps the lab OPEN while clearing previous hour's seats & notifying kiosks)
+let lastAutoRolloverHourSlot = getCairoHourSlotKey();
+const HOURLY_ROLLOVER_INTERVAL_MS = 30 * 1000;
+setInterval(() => {
+  try {
+    const now = Date.now();
+    const currentSlot = getCairoHourSlotKey(new Date(now));
+    const slotChanged = currentSlot !== lastAutoRolloverHourSlot;
+    const devices = db.getData().devices || [];
+    let clearedCount = 0;
+
+    devices.forEach((d: any) => {
+      if (shouldClearDeviceForHourlyRollover(d, now)) {
+        clearLabDeviceAssignment(d);
+        clearedCount++;
+      }
+    });
+
+    if (slotChanged || clearedCount > 0) {
+      lastAutoRolloverHourSlot = currentSlot;
+      // Clear stale pulse entries older than 15 minutes grace window (keeps early arrivals for new hour!)
+      try {
+        const cutoff = now - 15 * 60 * 1000;
+        if (typeof recentPulseStudents !== 'undefined') {
+          recentPulseStudents.forEach((val, key) => {
+            if (val.lastSeenAt < cutoff) recentPulseStudents.delete(key);
+          });
+        }
+      } catch {}
+
+      try {
+        if (typeof (db as any).saveLocalOnly === 'function') {
+          (db as any).saveLocalOnly();
+        } else {
+          db.save();
+        }
+      } catch {}
+
+      broadcastLabEvent('lab:hourly_reset', {
+        slot: currentSlot,
+        clearedCount,
+        ts: now
+      });
+    }
+  } catch (err) {
+    console.warn('[hourly-lab-rollover] error:', err);
+  }
+}, HOURLY_ROLLOVER_INTERVAL_MS);
 
 apiRouter.get('/devices', (req: Request, res: Response) => {
   let devices = db.getData().devices || [];
@@ -13155,6 +13776,8 @@ async function buildStudentPortalPayload(trainee: any, mustChangePassword: boole
     id: trainee.id,
     code: trainee.code || (fallbackCode ? String(fallbackCode).toUpperCase() : ''),
     fullName: trainee.fullName || 'طالب متميز',
+    englishName: trainee.englishName || (trainee as any).englishTraineeName || '',
+    nameEn: trainee.englishName || (trainee as any).englishTraineeName || '',
     phone: trainee.phone || '',
     photoUrl: trainee.photoUrl || '',
     points: effectivePoints,
@@ -13277,10 +13900,31 @@ async function buildStudentPortalPayload(trainee: any, mustChangePassword: boole
     badges: studentBadges,
     homeworks: studentHomeworks,
     homeworkArchiveNotes: studentHomeworkNotes,
-    exams: (db.getData().examResults || []).filter((er: any) =>
-      er.traineeId === trainee.id ||
-      (er.traineeCode && trainee.code && String(er.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase())
-    ),
+    exams: (() => {
+      const filtered = (db.getData().examResults || []).filter((er: any) =>
+        er.traineeId === trainee.id ||
+        (er.traineeCode && trainee.code && String(er.traineeCode).trim().toLowerCase() === String(trainee.code).trim().toLowerCase())
+      );
+      const byExam = new Map<string, any>();
+      const getTs = (r: any) => new Date(r?.lastModifiedAt || r?.updatedAt || r?.submittedAt || 0).getTime();
+      for (const er of filtered) {
+        const key = String(er.examId || er.id);
+        const prev = byExam.get(key);
+        if (!prev || getTs(er) > getTs(prev) || (getTs(er) === getTs(prev) && Boolean(er.updatedByTrainer) && !Boolean(prev.updatedByTrainer))) {
+          byExam.set(key, er);
+        }
+      }
+      return Array.from(byExam.values()).map((er: any) => {
+        const examObj = (db.getData().exams || []).find((e: any) => e.id === er.examId);
+        return {
+          ...er,
+          title: er.title || examObj?.title || 'اختبار إلكتروني تفاعلي',
+          courseName: er.courseName || examObj?.courseName || trainee.courseName || 'تكنولوجيا المعلومات والاتصالات ICT',
+          examDate: er.submittedAt,
+          passingMarks: examObj?.passingMarks || Math.round((er.totalMarks || 100) * 0.6)
+        };
+      });
+    })(),
     labSchedules,
     groupTasks,
     certificates: studentCerts,
@@ -14293,14 +14937,213 @@ interface LabQuickQuestion {
   createdAt: number;
 }
 
+const ACTIVE_BROADCAST_FILE = path.join(process.cwd(), 'data', 'active_lab_broadcast.json');
+
+interface LiveExamProgressEntry {
+  examId: string;
+  studentId?: string;
+  studentCode: string;
+  studentName: string;
+  status: 'opened' | 'in_progress' | 'submitted';
+  answeredCount: number;
+  totalQuestions: number;
+  currentQuestion: number;
+  timeLeftSeconds?: number;
+  score?: number;
+  totalMarks?: number;
+  percentage?: number;
+  startedAt?: number;
+  submittedAt?: number;
+  updatedAt: number;
+}
+
+const labExamLiveProgress: Record<string, Record<string, LiveExamProgressEntry>> = {};
+const recentPulseStudents = new Map<string, { studentCode: string; studentName: string; lastSeenAt: number }>();
+
+function markStudentRecentlySeen(studentCode: string, studentName?: string) {
+  const codeUpper = String(studentCode || '').trim().toUpperCase();
+  if (!codeUpper) return;
+  const existing = recentPulseStudents.get(codeUpper);
+  recentPulseStudents.set(codeUpper, {
+    studentCode: codeUpper,
+    studentName: String(studentName || existing?.studentName || codeUpper).trim(),
+    lastSeenAt: Date.now()
+  });
+  // Prune stale entries older than 4 minutes
+  const cutoff = Date.now() - 4 * 60 * 1000;
+  recentPulseStudents.forEach((val, key) => {
+    if (val.lastSeenAt < cutoff) recentPulseStudents.delete(key);
+  });
+}
+
+function getAllConnectedLabStudentsEnriched() {
+  const dbData = db.getData();
+  const allTrainees: any[] = Array.isArray(dbData.trainees) ? dbData.trainees : [];
+  const allGroups: any[] = Array.isArray(dbData.groups) ? dbData.groups : [];
+  const groupNameMap = new Map<string, string>();
+  allGroups.forEach((g: any) => {
+    if (g?.id) groupNameMap.set(String(g.id), String(g.name || ''));
+  });
+  const traineeByCode = new Map<string, any>();
+  allTrainees.forEach((t: any) => {
+    const c1 = String(t.code || '').trim().toUpperCase();
+    const c2 = String(t.studentCode || '').trim().toUpperCase();
+    if (c1) traineeByCode.set(c1, t);
+    if (c2) traineeByCode.set(c2, t);
+  });
+
+  const merged = new Map<string, {
+    studentCode: string;
+    studentName: string;
+    studentId?: string;
+    groupId?: string;
+    groupName?: string;
+    connectedAt: number;
+  }>();
+
+  const upsert = (rawCode: string, rawName: string, ts: number) => {
+    const codeUpper = String(rawCode || '').trim().toUpperCase();
+    if (!codeUpper) return;
+    const matched = traineeByCode.get(codeUpper);
+    const gid = matched ? String(matched.groupId || matched.currentGroupId || '') : '';
+    const prev = merged.get(codeUpper);
+    merged.set(codeUpper, {
+      studentCode: codeUpper,
+      studentName: String(matched?.fullName || matched?.name || rawName || prev?.studentName || codeUpper).trim(),
+      studentId: matched?.id ? String(matched.id) : prev?.studentId,
+      groupId: gid || prev?.groupId,
+      groupName: (gid ? groupNameMap.get(gid) : '') || prev?.groupName || '',
+      connectedAt: Math.max(ts || 0, prev?.connectedAt || 0)
+    });
+  };
+
+  // 1. Live WebSocket students
+  getLabConnectedStudents().forEach((c) => upsert(c.studentCode, c.studentName, c.connectedAt));
+  // 2. Recent HTTP kiosk pulse / active exam solving students (within 3 minutes)
+  const cutoff = Date.now() - 3 * 60 * 1000;
+  recentPulseStudents.forEach((v) => {
+    if (v.lastSeenAt >= cutoff) upsert(v.studentCode, v.studentName, v.lastSeenAt);
+  });
+  // 3. Devices marked online in memory
+  const devices: any[] = Array.isArray(dbData.devices) ? dbData.devices : [];
+  devices.forEach((d: any) => {
+    if (d?.isOnline && d?.currentTraineeCode) {
+      const hb = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
+      if (hb >= cutoff) upsert(d.currentTraineeCode, d.currentTraineeName || '', hb);
+    }
+  });
+
+  return Array.from(merged.values());
+}
+
+function saveActiveBroadcastToDisk(activity: any) {
+  try {
+    const dir = path.dirname(ACTIVE_BROADCAST_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    if (!activity) {
+      if (fs.existsSync(ACTIVE_BROADCAST_FILE)) fs.unlinkSync(ACTIVE_BROADCAST_FILE);
+    } else {
+      fs.writeFileSync(ACTIVE_BROADCAST_FILE, JSON.stringify(activity), 'utf8');
+    }
+  } catch {}
+}
+
+function loadActiveBroadcastFromDisk() {
+  try {
+    if (!fs.existsSync(ACTIVE_BROADCAST_FILE)) return null;
+    const raw = fs.readFileSync(ACTIVE_BROADCAST_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && (parsed.examId || parsed.gamePin || parsed.url)) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; studentName?: string }) {
+  const examId = String(raw?.examId || activeLabExternalActivity?.examId || '').trim();
+  const codeUpper = String(raw?.studentCode || clientMeta?.studentCode || '').trim().toUpperCase();
+  if (!examId || !codeUpper) return null;
+
+  if (!labExamLiveProgress[examId]) labExamLiveProgress[examId] = {};
+  const existing = labExamLiveProgress[examId][codeUpper];
+  const now = Date.now();
+  const statusRaw = raw?.status;
+  const nextStatus: 'opened' | 'in_progress' | 'submitted' =
+    existing?.status === 'submitted'
+      ? 'submitted'
+      : statusRaw === 'submitted'
+      ? 'submitted'
+      : statusRaw === 'in_progress'
+      ? 'in_progress'
+      : existing?.status === 'in_progress'
+      ? 'in_progress'
+      : 'opened';
+
+  const entry: LiveExamProgressEntry = {
+    examId,
+    studentId: raw?.studentId ? String(raw.studentId) : existing?.studentId,
+    studentCode: codeUpper,
+    studentName: String(raw?.studentName || clientMeta?.studentName || existing?.studentName || codeUpper).trim(),
+    status: nextStatus,
+    answeredCount:
+      raw?.answeredCount !== undefined
+        ? Math.max(0, Math.floor(Number(raw.answeredCount) || 0))
+        : (existing?.answeredCount ?? 0),
+    totalQuestions:
+      raw?.totalQuestions !== undefined
+        ? Math.max(0, Math.floor(Number(raw.totalQuestions) || 0))
+        : (existing?.totalQuestions ?? 0),
+    currentQuestion:
+      raw?.currentQuestion !== undefined
+        ? Math.max(0, Math.floor(Number(raw.currentQuestion) || 0))
+        : (existing?.currentQuestion ?? 0),
+    timeLeftSeconds:
+      raw?.timeLeftSeconds !== undefined && Number.isFinite(Number(raw.timeLeftSeconds))
+        ? Math.max(0, Math.floor(Number(raw.timeLeftSeconds)))
+        : existing?.timeLeftSeconds,
+    score: raw?.score !== undefined && Number.isFinite(Number(raw.score)) ? Number(raw.score) : existing?.score,
+    totalMarks:
+      raw?.totalMarks !== undefined && Number.isFinite(Number(raw.totalMarks))
+        ? Number(raw.totalMarks)
+        : existing?.totalMarks,
+    percentage:
+      raw?.percentage !== undefined && Number.isFinite(Number(raw.percentage))
+        ? Number(raw.percentage)
+        : existing?.percentage,
+    startedAt: existing?.startedAt || now,
+    submittedAt: nextStatus === 'submitted' ? (existing?.submittedAt || now) : existing?.submittedAt,
+    updatedAt: now
+  };
+
+  labExamLiveProgress[examId][codeUpper] = entry;
+  markStudentRecentlySeen(codeUpper, entry.studentName);
+  broadcastLabEvent('lab:exam_progress', { examId, entry }, 'trainer');
+  return entry;
+}
+
 let activeLabQuickQuestion: LabQuickQuestion | null = null;
 let activeLabExternalActivity: {
+  id?: string;
   title: string;
   platform: string;
   url: string;
   gamePin?: string;
+  examId?: string;
+  groupId?: string;
+  mode?: 'live' | 'assignment' | 'makeup';
+  targetStudentIds?: string[];
+  timeAdjustmentMinutes?: number;
+  timeSyncId?: number;
+  timeSyncDeltaMinutes?: number;
+  timeSyncAt?: number;
+  pushedToStudents?: Record<string, number>;
+  participants?: any[];
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  expiresAt?: number;
   updatedAt: number;
-} | null = null;
+} | null = loadActiveBroadcastFromDisk();
 
 // Master Lab Lock & Access Control State
 interface LabStatusState {
@@ -14328,6 +15171,9 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
   let sessionExpired = false;
 
   // Lightweight zero-quota in-memory heartbeat renewal + automatic hourly rollover check
+  if (qStudentCode) {
+    markStudentRecentlySeen(qStudentCode);
+  }
   if (qDeviceId || qStudentCode) {
     const devices = db.getData().devices || [];
     const matchedDev: any = devices.find(
@@ -14424,6 +15270,10 @@ registerLabStateProvider(() => ({
     : null,
   labStatus: activeLabStatus['global'] || { isOpen: true }
 }));
+
+registerExamProgressHandler((payload, clientMeta) => {
+  recordLiveExamProgress(payload, clientMeta);
+});
 
 // GET /lab/status
 apiRouter.get('/lab/status', (req: Request, res: Response) => {
@@ -14904,11 +15754,12 @@ apiRouter.get('/lab/active-activity', (_req: Request, res: Response) => {
 });
 
 apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, mode, clear } = req.body || {};
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, mode, targetStudentIds, clear } = req.body || {};
 
   if (clear || (!url && !gamePin && !examId)) {
     activeLabExternalActivity = null;
     masterBroadcast.activeExternalSession = null;
+    saveActiveBroadcastToDisk(null);
     broadcastLabEvent('lab:external_activity', null);
     console.log('[LIVE_BROADCAST] Cleared active external session.');
     return res.json({ success: true, activity: null });
@@ -14916,21 +15767,32 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
 
   const effectivePlatform = platform || (examId ? 'NagahExam' : 'Kahoot');
   const effectivePin = gamePin ? String(gamePin).trim() : (examId ? String(examId).trim() : '');
-  const activityMode = mode === 'assignment' ? 'assignment' : 'live';
+  const activityMode: 'live' | 'assignment' | 'makeup' =
+    mode === 'assignment' ? 'assignment' : mode === 'makeup' ? 'makeup' : 'live';
+  const sanitizedTargetIds = Array.isArray(targetStudentIds)
+    ? Array.from(new Set(targetStudentIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
+    : [];
+  const cleanExamId = examId ? String(examId).trim() : undefined;
+  const sameExamActive =
+    cleanExamId && activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === cleanExamId;
   const sessionObj: any = {
-    id: `ext-${Date.now()}`,
+    id: sameExamActive && activeLabExternalActivity?.id ? activeLabExternalActivity.id : `ext-${Date.now()}`,
     title:
       title ||
-      (examId
-        ? 'اختبار المعمل التفاعلي'
+      (cleanExamId
+        ? activityMode === 'makeup'
+          ? 'اختبار تعويضي للطلاب المتبقين'
+          : 'اختبار المعمل التفاعلي'
         : activityMode === 'assignment'
         ? `تكليف ${effectivePlatform} (مفتوح 3 أيام)`
+        : activityMode === 'makeup'
+        ? `اختبار تعويضي ${effectivePlatform}`
         : `مسابقة ${effectivePlatform} الحية`),
     platform: effectivePlatform,
     url:
       url ||
-      (examId
-        ? `/?view=interactive-exam&examId=${examId}`
+      (cleanExamId
+        ? `/?view=interactive-exam&examId=${cleanExamId}`
         : effectivePlatform === 'Kahoot'
         ? effectivePin
           ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}`
@@ -14939,11 +15801,17 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
         ? 'https://quizizz.com/join'
         : 'https://www.classpoint.app'),
     gamePin: effectivePin,
-    examId: examId ? String(examId).trim() : undefined,
+    examId: cleanExamId,
     groupId: groupId ? String(groupId).trim() : undefined,
     mode: activityMode,
+    targetStudentIds: sanitizedTargetIds.length > 0 ? sanitizedTargetIds : undefined,
     expiresAt: activityMode === 'assignment' ? Date.now() + 3 * 24 * 60 * 60 * 1000 : undefined,
-    participants: [],
+    participants: sameExamActive && Array.isArray(activeLabExternalActivity?.participants) ? activeLabExternalActivity.participants : [],
+    timeAdjustmentMinutes: sameExamActive ? (activeLabExternalActivity?.timeAdjustmentMinutes || 0) : 0,
+    timeSyncId: sameExamActive ? activeLabExternalActivity?.timeSyncId : undefined,
+    timeSyncDeltaMinutes: sameExamActive ? activeLabExternalActivity?.timeSyncDeltaMinutes : undefined,
+    timeSyncAt: sameExamActive ? activeLabExternalActivity?.timeSyncAt : undefined,
+    pushedToStudents: sameExamActive && activeLabExternalActivity?.pushedToStudents ? activeLabExternalActivity.pushedToStudents : {},
     shuffleQuestions: shuffleQuestions !== false,
     shuffleOptions: shuffleOptions !== false,
     updatedAt: Date.now()
@@ -14952,6 +15820,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = new Date().toISOString();
+  saveActiveBroadcastToDisk(sessionObj);
 
   // Save 3-day assignment record + auto-post announcement to Nagah Book + push immediately to ALL lab screens over WS!
   if (activityMode === 'assignment') saveExternalAssignmentRecord(sessionObj);
@@ -14960,6 +15829,171 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
 
   console.log(`[LIVE_BROADCAST] Active broadcast pushed live: ${sessionObj.platform} (${activityMode}) PIN: ${sessionObj.examId || sessionObj.gamePin}`);
   res.json({ success: true, activity: activeLabExternalActivity });
+});
+
+// Zero-quota instant push / re-send exam to a SINGLE student (e.g. Rawan after refresh)
+apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const { examId, title, groupId, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions } = req.body || {};
+  const cleanExamId = String(examId || activeLabExternalActivity?.examId || '').trim();
+  const cleanId = String(studentId || '').trim();
+  const cleanCode = String(studentCode || '').trim().toUpperCase();
+  const cleanName = String(studentName || cleanCode || 'طالب').trim();
+
+  if (!cleanExamId) return res.status(400).json({ success: false, error: 'معرّف الاختبار مطلوب' });
+  if (!cleanId && !cleanCode) return res.status(400).json({ success: false, error: 'بيانات الطالب مطلوبة' });
+
+  const now = Date.now();
+  const identifiers = Array.from(new Set([cleanId, cleanCode].filter(Boolean)));
+
+  if (!activeLabExternalActivity || String(activeLabExternalActivity.examId || '') !== cleanExamId) {
+    activeLabExternalActivity = {
+      id: `ext-${now}`,
+      title: String(title || 'اختبار المعمل التفاعلي').trim(),
+      platform: 'NagahExam',
+      url: `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}`,
+      gamePin: cleanExamId,
+      examId: cleanExamId,
+      groupId: groupId ? String(groupId).trim() : undefined,
+      mode: 'makeup',
+      targetStudentIds: identifiers,
+      participants: [],
+      timeAdjustmentMinutes: 0,
+      pushedToStudents: { [cleanCode || cleanId]: now },
+      shuffleQuestions: shuffleQuestions !== false,
+      shuffleOptions: shuffleOptions !== false,
+      updatedAt: now
+    };
+  } else {
+    if (!activeLabExternalActivity.pushedToStudents) activeLabExternalActivity.pushedToStudents = {};
+    activeLabExternalActivity.pushedToStudents[cleanCode || cleanId] = now;
+    if (cleanId) activeLabExternalActivity.pushedToStudents[cleanId] = now;
+    if (cleanCode) activeLabExternalActivity.pushedToStudents[cleanCode] = now;
+
+    if (activeLabExternalActivity.mode === 'makeup') {
+      const currentTargets = Array.isArray(activeLabExternalActivity.targetStudentIds)
+        ? activeLabExternalActivity.targetStudentIds.map(String)
+        : [];
+      activeLabExternalActivity.targetStudentIds = Array.from(new Set([...currentTargets, ...identifiers]));
+    }
+    activeLabExternalActivity.updatedAt = now;
+  }
+
+  masterBroadcast.activeExternalSession = activeLabExternalActivity;
+  masterBroadcast.updatedAt = new Date().toISOString();
+  saveActiveBroadcastToDisk(activeLabExternalActivity);
+
+  broadcastLabEvent('lab:external_activity', activeLabExternalActivity);
+  broadcastLabEvent('lab:exam_push', {
+    examId: cleanExamId,
+    title: activeLabExternalActivity.title,
+    studentId: cleanId,
+    studentCode: cleanCode,
+    studentName: cleanName,
+    pushId: now
+  }, 'student');
+
+  res.json({ success: true, activity: activeLabExternalActivity });
+});
+
+// Zero-quota instant exam timer adjustment (+5m, +10m, -2m, -5m, etc.) pushed over LAN WS
+apiRouter.post('/lab/active-activity/adjust-time', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const { examId, deltaMinutes } = req.body || {};
+  const delta = Math.max(-30, Math.min(60, Math.round(Number(deltaMinutes) || 0)));
+  if (!delta) return res.status(400).json({ success: false, error: 'حدد عدد الدقائق المراد إضافتها أو تقليلها' });
+
+  const cleanExamId = String(examId || activeLabExternalActivity?.examId || '').trim();
+  const now = Date.now();
+  if (activeLabExternalActivity && (!cleanExamId || String(activeLabExternalActivity.examId || '') === cleanExamId)) {
+    activeLabExternalActivity.timeAdjustmentMinutes = (Number(activeLabExternalActivity.timeAdjustmentMinutes) || 0) + delta;
+    activeLabExternalActivity.timeSyncId = now;
+    activeLabExternalActivity.timeSyncDeltaMinutes = delta;
+    activeLabExternalActivity.timeSyncAt = now;
+    activeLabExternalActivity.updatedAt = now;
+    masterBroadcast.activeExternalSession = activeLabExternalActivity;
+    saveActiveBroadcastToDisk(activeLabExternalActivity);
+    broadcastLabEvent('lab:external_activity', activeLabExternalActivity);
+  }
+
+  const totalAdjustmentMinutes = Number(activeLabExternalActivity?.timeAdjustmentMinutes) || delta;
+  broadcastLabEvent('lab:exam_time_update', {
+    examId: cleanExamId,
+    deltaMinutes: delta,
+    totalAdjustmentMinutes,
+    syncId: now,
+    ts: now
+  });
+
+  res.json({
+    success: true,
+    deltaMinutes: delta,
+    totalAdjustmentMinutes,
+    syncId: now,
+    activity: activeLabExternalActivity
+  });
+});
+
+// Zero-quota LAN student exam progress heartbeat (HTTP fallback alongside WebSocket)
+apiRouter.post('/lab/exam-progress', (req: Request, res: Response) => {
+  const entry = recordLiveExamProgress(req.body || {});
+  res.json({ success: true, entry });
+});
+
+// Zero-quota LAN live monitor snapshot for trainer refresh button
+apiRouter.get('/lab/active-activity/live-monitor', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const examId = String(req.query.examId || activeLabExternalActivity?.examId || '').trim();
+  const activeExamId = String(activeLabExternalActivity?.examId || '').trim();
+  // Merge progress for requested examId (and fall back cleanly when viewing active broadcast)
+  const mergedProgress: Record<string, LiveExamProgressEntry> = {
+    ...(activeExamId && labExamLiveProgress[activeExamId] ? labExamLiveProgress[activeExamId] : {}),
+    ...(examId && labExamLiveProgress[examId] ? labExamLiveProgress[examId] : {})
+  };
+  res.json({
+    success: true,
+    activity: activeLabExternalActivity || masterBroadcast.activeExternalSession || null,
+    connectedStudents: getAllConnectedLabStudentsEnriched(),
+    liveProgress: mergedProgress,
+    serverTime: Date.now()
+  });
+});
+
+// Zero-quota in-RAM student lookup across ALL groups (lets trainer add & broadcast to visiting/guest students like Rawan)
+apiRouter.get('/lab/find-student', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const qRaw = String(req.query.q || '').trim().toLowerCase();
+  const dbData = db.getData();
+  const allTrainees: any[] = Array.isArray(dbData.trainees) ? dbData.trainees : [];
+  const allGroups: any[] = Array.isArray(dbData.groups) ? dbData.groups : [];
+  const groupNameMap = new Map<string, string>();
+  allGroups.forEach((g: any) => {
+    if (g?.id) groupNameMap.set(String(g.id), String(g.name || ''));
+  });
+
+  const norm = (v: any) => String(v || '').toLowerCase().trim();
+  const matched = !qRaw
+    ? allTrainees.slice(0, 20)
+    : allTrainees.filter((t: any) => {
+        const hay = [
+          norm(t.fullName),
+          norm(t.name),
+          norm(t.englishName),
+          norm(t.code),
+          norm(t.studentCode),
+          norm(t.phone)
+        ].join(' ');
+        return hay.includes(qRaw);
+      });
+
+  const results = matched.slice(0, 25).map((t: any) => ({
+    id: String(t.id),
+    code: String(t.code || t.studentCode || '').trim(),
+    fullName: String(t.fullName || t.name || '').trim(),
+    name: String(t.fullName || t.name || '').trim(),
+    groupId: t.groupId || t.currentGroupId || '',
+    groupName: groupNameMap.get(String(t.groupId || t.currentGroupId || '')) || '',
+    branchId: t.branchId || '',
+    photoUrl: t.photoUrl || t.photo || ''
+  }));
+
+  res.json({ success: true, students: results });
 });
 
 // Student joins a live Kahoot / ClassPoint / Quizizz session or 3-day assignment
@@ -15719,6 +16753,195 @@ apiRouter.delete('/messages/thread/:traineeId', requireRole(STAFF_ROLES), async 
 });
 
 // ===================================================
+// Zero-Cost AI Quota Shield for Homework Grading
+// (Daily Cap + 4-Page Limit + SHA-256 Duplicate Cache + RPM Queue + 5-in-1 Batch Grading)
+// ===================================================
+const MAX_DAILY_AI_HW_PER_STUDENT = Math.max(1, Number(process.env.MAX_DAILY_AI_HW_PER_STUDENT) || 2);
+const MAX_AI_HW_PAGES_PER_SUBMISSION = Math.max(1, Number(process.env.MAX_AI_HW_PAGES_PER_SUBMISSION) || 4);
+const MIN_AI_HW_SPACING_MS = Math.max(1000, Number(process.env.MIN_AI_HW_SPACING_MS) || 4500);
+
+const homeworkHashCache = new Map<string, any>();
+const MAX_HW_HASH_CACHE = 400;
+
+let aiHwQueueTail: Promise<unknown> = Promise.resolve();
+let lastAiHwLiveCallAt = 0;
+
+function getCairoDateKey(isoOrDate?: string | Date): string {
+  try {
+    const dt = isoOrDate ? new Date(isoOrDate) : new Date();
+    if (Number.isNaN(dt.getTime())) return new Date().toISOString().split('T')[0];
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(dt);
+  } catch {
+    return new Date().toISOString().split('T')[0];
+  }
+}
+
+function computeHomeworkContentHash(params: {
+  traineeId: string;
+  lessonKey: string;
+  mediaKind: string;
+  pages: string[];
+  singleMedia?: string;
+  studentNotes?: string;
+  codeSolution?: string;
+}): string {
+  const hash = crypto.createHash('sha256');
+  hash.update(String(params.traineeId || ''));
+  hash.update('|');
+  hash.update(String(params.lessonKey || ''));
+  hash.update('|');
+  hash.update(String(params.mediaKind || ''));
+  hash.update('|');
+  const mediaItems = params.pages.length > 0 ? params.pages : (params.singleMedia ? [params.singleMedia] : []);
+  hash.update(String(mediaItems.length));
+  for (const item of mediaItems) {
+    hash.update('|');
+    hash.update(String(item || ''));
+  }
+  hash.update('|');
+  hash.update(String(params.studentNotes || '').trim().toLowerCase());
+  hash.update('|');
+  hash.update(String(params.codeSolution || '').trim());
+  return hash.digest('hex').slice(0, 32);
+}
+
+function countStudentAiHwToday(studentSubs: any[], todayKey: string): number {
+  let count = 0;
+  for (const s of studentSubs) {
+    if (!s || s.isDuplicateCacheHit || s.isQueuedForBatch || s.status === 'queued_batch') continue;
+    const key = s.quotaDateKey || (s.submittedAt ? getCairoDateKey(s.submittedAt) : '');
+    if (key === todayKey) count++;
+  }
+  return count;
+}
+
+function rememberHomeworkHash(contentHash: string, submission: any): void {
+  if (!contentHash || !submission) return;
+  if (homeworkHashCache.size >= MAX_HW_HASH_CACHE) {
+    const oldest = homeworkHashCache.keys().next().value;
+    if (oldest) homeworkHashCache.delete(oldest);
+  }
+  homeworkHashCache.set(contentHash, submission);
+}
+
+function enqueueAiHomeworkCall<T>(task: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    const waitMs = Math.max(0, lastAiHwLiveCallAt + MIN_AI_HW_SPACING_MS - Date.now());
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    lastAiHwLiveCallAt = Date.now();
+    return task();
+  };
+  const next = aiHwQueueTail.then(run, run);
+  aiHwQueueTail = next.catch(() => {});
+  return next;
+}
+
+// Zero-quota endpoint: student daily AI homework quota & queue count
+apiRouter.get(['/student/homework-quota/:traineeId', '/student/homework-quota/:traineeId/'], requirePortalOrStaff('student', (req) => req.params.traineeId), (req: Request, res: Response) => {
+  const traineeId = String(req.params.traineeId || '').trim();
+  const data = db.getData();
+  const trainee = (data.trainees || []).find((t: any) => t.id === traineeId || t.code === traineeId);
+  const subs = (Array.isArray(data.homeworkSubmissions) ? data.homeworkSubmissions : []).filter((s: any) =>
+    s.traineeId === traineeId || s.studentId === traineeId || (trainee?.code && s.traineeCode === trainee.code) || s.traineeCode === traineeId
+  );
+  const todayKey = getCairoDateKey();
+  const usedToday = countStudentAiHwToday(subs, todayKey);
+  const queuedCount = subs.filter((s: any) => s.status === 'queued_batch').length;
+  res.json({
+    success: true,
+    dateKey: todayKey,
+    usedToday,
+    maxPerDay: MAX_DAILY_AI_HW_PER_STUDENT,
+    remainingToday: Math.max(0, MAX_DAILY_AI_HW_PER_STUDENT - usedToday),
+    maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION,
+    queuedCount
+  });
+});
+
+// Staff endpoint: grade up to 5 queued homework submissions inside ONE single Gemini API call
+apiRouter.post(['/homeworks/ai-batch-grade-queued', '/homeworks/ai-batch-grade-queued/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const data = db.getData();
+    if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+    const maxBatch = Math.min(5, Math.max(1, Number(req.body?.batchSize) || 5));
+    const queued = data.homeworkSubmissions.filter((s: any) => s && s.status === 'queued_batch').slice(0, maxBatch);
+
+    if (queued.length === 0) {
+      return res.json({ success: true, gradedCount: 0, remainingQueued: 0, message: 'لا توجد واجبات في طابور التصحيح الجماعي حالياً.' });
+    }
+
+    const { results, usedLiveAi } = await enqueueAiHomeworkCall(() =>
+      gradeHomeworkBatchWithAI(
+        queued.map((s: any) => ({
+          submissionId: s.id,
+          studentName: s.traineeName || s.studentName || 'طالب',
+          studentCode: s.traineeCode || s.studentCode || '',
+          studentGrade: s.studentGradeLevel || '',
+          courseName: s.courseName || 'ICT',
+          lessonName: s.lessonName || s.taskTitle || 'واجب',
+          taskTitle: s.taskTitle || 'واجب',
+          studentNotes: s.studentNotes || '',
+          imagesBase64: Array.isArray(s.pagesUrls) && s.pagesUrls.length > 0 ? s.pagesUrls : (s.mediaUrl ? [s.mediaUrl] : []),
+          maxScore: s.maxGrade || 100
+        }))
+      )
+    );
+
+    const resultMap = new Map(results.map((r) => [r.submissionId, r]));
+    let totalPurgedBytes = 0;
+
+    for (const sub of queued) {
+      const r = resultMap.get(sub.id);
+      if (!r) continue;
+      sub.grade = Math.min(100, Math.max(0, Number(r.score) || 85));
+      sub.maxGrade = r.maxScore || 100;
+      sub.percentage = Math.min(100, Math.max(0, Number(r.percentage) || Math.round((sub.grade / sub.maxGrade) * 100)));
+      sub.rating = r.rating || (sub.percentage >= 90 ? 'ممتاز' : 'جيد جداً');
+      sub.strengths = Array.isArray(r.strengths) ? r.strengths : [];
+      sub.corrections = Array.isArray(r.weaknesses) ? r.weaknesses : [];
+      sub.generalFeedback = r.generalFeedback || '';
+      sub.status = 'graded';
+      sub.isQueuedForBatch = false;
+      sub.batchGradedAt = new Date().toISOString();
+      sub.quotaDateKey = sub.quotaDateKey || getCairoDateKey();
+
+      const pts = Math.max(10, Math.min(50, Number(r.suggestedPoints) || Math.round(sub.grade * 0.25)));
+      sub.pointsAwarded = (Number(sub.pointsAwarded) || 0) + pts;
+      const tid = sub.traineeId || sub.studentId || sub.traineeCode;
+      if (tid) {
+        await awardTraineePoints(tid, pts, `📝 نقاط تصحيح الواجب بالدفعة الذكية (${sub.taskTitle || 'واجب'})`, {
+          addedByUserId: 'system-ai-batch',
+          addedByUserName: 'المصحح الذكي الجماعي',
+          skipCloudSync: false
+        }).catch(() => {});
+      }
+
+      // Immediately purge temporary base64 images right after batch grading
+      totalPurgedBytes += purgeGradedHomeworkMedia(sub);
+      if (sub.contentHash) rememberHomeworkHash(sub.contentHash, sub);
+    }
+
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['homeworkSubmissions', 'notifications'], true);
+    const remainingQueued = data.homeworkSubmissions.filter((s: any) => s && s.status === 'queued_batch').length;
+
+    res.json({
+      success: true,
+      gradedCount: queued.length,
+      remainingQueued,
+      usedLiveAi,
+      apiCallsUsed: usedLiveAi ? 1 : 0,
+      purgedMediaKB: Math.round(totalPurgedBytes / 1024),
+      message: `تم تصحيح ${queued.length} واجبات بطلب ذكاء اصطناعي واحد فقط وحذف الصور المؤقتة تلقائياً.`
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: 'فشل التصحيح الجماعي للدفعة: ' + err.message });
+  }
+});
+
+// ===================================================
 // Student Portal Instant AI Homework Auto-Grading & Notification
 // ===================================================
 apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requirePortalOrStaff('student', (req) => req.body?.traineeId || req.body?.studentId), async (req: Request, res: Response) => {
@@ -15757,28 +16980,130 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
     const normTitle = String(effectiveTaskTitle).trim().toLowerCase();
     const normLesson = String(effectiveLessonName).trim().toLowerCase();
     const currentMediaKind = (mediaType === 'audio' || mediaType === 'voice' || (mediaBase64 && String(mediaBase64).startsWith('data:audio')) || !!req.body.audioBase64) ? 'audio' : 'visual';
-    const incomingPagesCount = Array.isArray(pagesBase64) && pagesBase64.length > 0 ? pagesBase64.length : (mediaBase64 ? 1 : 0);
+    const incomingPagesArr: string[] = Array.isArray(pagesBase64) ? pagesBase64.filter(Boolean) : [];
+    const incomingPagesCount = incomingPagesArr.length > 0 ? incomingPagesArr.length : (mediaBase64 ? 1 : 0);
 
-    // 🛡️ Smart Duplication Guard: block rapid accidental double-clicks or identical assignment re-sends,
-    // WITHOUT falsely blocking students who upload new multi-page homework sheets on the same lesson!
+    // 1️⃣ Strict 4-page cap per submission to protect quota & upload speed
+    if (currentMediaKind === 'visual' && incomingPagesCount > MAX_AI_HW_PAGES_PER_SUBMISSION) {
+      return res.status(400).json({
+        error: `الحد الأقصى للواجب الواحد هو ${MAX_AI_HW_PAGES_PER_SUBMISSION} صفحات واضحة فقط للحفاظ على سرعة التصحيح وحصة الذكاء الاصطناعي.`,
+        maxPagesExceeded: true,
+        maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION
+      });
+    }
+
     const existingSubmissions = Array.isArray(data.homeworkSubmissions) ? data.homeworkSubmissions : [];
     const studentSubs = existingSubmissions.filter((s: any) =>
       s.traineeId === trainee.id || s.studentId === trainee.id || (trainee.code && s.traineeCode === trainee.code)
     );
+    const todayKey = getCairoDateKey();
+    const usedToday = countStudentAiHwToday(studentSubs, todayKey);
+
+    // 2️⃣ SHA-256 Anti-Duplicate Hash Cache (0 AI calls, does NOT consume daily quota!)
+    const contentHash = computeHomeworkContentHash({
+      traineeId: trainee.id,
+      lessonKey: normLesson,
+      mediaKind: currentMediaKind,
+      pages: incomingPagesArr,
+      singleMedia: req.body.audioBase64 || mediaBase64,
+      studentNotes,
+      codeSolution
+    });
+    const cachedSubmission = homeworkHashCache.get(contentHash) || existingSubmissions.find((s: any) => s && s.contentHash === contentHash);
+    if (cachedSubmission) {
+      rememberHomeworkHash(contentHash, cachedSubmission);
+      return res.json({
+        success: true,
+        cachedDuplicate: true,
+        submission: cachedSubmission,
+        pointsAwarded: 0,
+        newTotalPoints: trainee.totalPoints || trainee.points || 0,
+        quotaInfo: {
+          usedToday,
+          maxPerDay: MAX_DAILY_AI_HW_PER_STUDENT,
+          remainingToday: Math.max(0, MAX_DAILY_AI_HW_PER_STUDENT - usedToday),
+          maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION
+        },
+        message: 'تم استرجاع نتيجة تصحيح نفس الواجب المحفوظة مسبقاً دون استهلاك أي حصة من الذكاء الاصطناعي ✅'
+      });
+    }
+
+    // 3️⃣ Optional Queue-for-Batch mode (saves compressed images briefly until trainer runs 5-in-1 AI batch)
+    if (req.body?.queueForBatch === true) {
+      const pagesList = incomingPagesArr.length > 0 ? incomingPagesArr.slice(0, MAX_AI_HW_PAGES_PER_SUBMISSION) : (mediaBase64 ? [mediaBase64] : []);
+      const queuedSub: any = {
+        id: 'sub-q-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        assignmentId: assignmentId || '',
+        traineeId: trainee.id,
+        studentId: trainee.id,
+        traineeCode: trainee.code || '',
+        studentCode: trainee.code || '',
+        traineeName: trainee.fullName || 'طالب',
+        studentName: trainee.fullName || 'طالب',
+        groupId: groupId || trainee.groupId || '',
+        courseId: courseId || trainee.courseId || '',
+        taskTitle: effectiveTaskTitle,
+        lessonName: effectiveLessonName,
+        submittedAt: new Date().toISOString(),
+        quotaDateKey: todayKey,
+        contentHash,
+        mediaUrl: pagesList[0] || undefined,
+        mediaType: pagesList.length > 1 ? 'multi_image' : (mediaType || 'image'),
+        pagesUrls: pagesList,
+        pagesCount: pagesList.length,
+        studentNotes: studentNotes || undefined,
+        studentGradeLevel: trainee.grade || (trainee as any).schoolGrade || (trainee as any).stage || '',
+        maxGrade: 100,
+        status: 'queued_batch',
+        isQueuedForBatch: true,
+        submissionChannel: 'home_student_portal'
+      };
+      if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+      data.homeworkSubmissions.unshift(queuedSub);
+      await db.saveLocalOnly();
+      return res.json({
+        success: true,
+        queuedForBatch: true,
+        submission: { ...queuedSub, pagesUrls: [], mediaUrl: undefined },
+        quotaInfo: {
+          usedToday,
+          maxPerDay: MAX_DAILY_AI_HW_PER_STUDENT,
+          remainingToday: Math.max(0, MAX_DAILY_AI_HW_PER_STUDENT - usedToday),
+          maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION
+        },
+        message: 'تم استلام واجبك بنجاح في قائمة التصحيح الجماعي وستظهر النتيجة فور اعتماد الدفعة.'
+      });
+    }
+
+    // 4️⃣ Daily Per-Student Quota Check (Zero AI burn from spam)
+    if (usedToday >= MAX_DAILY_AI_HW_PER_STUDENT) {
+      return res.status(429).json({
+        error: `وصلت للحد اليومي للتصحيح بالذكاء الاصطناعي (${MAX_DAILY_AI_HW_PER_STUDENT} واجبات في اليوم). تقدر تكمل تدريب وحل أسئلة الدروس مجاناً في تبويب المراجعة والمذاكرة، أو ترجع ترفع واجب جديد بكرة.`,
+        quotaExceeded: true,
+        quotaInfo: {
+          usedToday,
+          maxPerDay: MAX_DAILY_AI_HW_PER_STUDENT,
+          remainingToday: 0,
+          maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION
+        }
+      });
+    }
+
+    // 5️⃣ Same-lesson/same-day guard (don't burn 2 daily slots on the exact same lesson)
     const alreadySubmitted = req.body?.allowResubmit ? null : studentSubs.find((s: any) => {
       if (assignmentId && s.assignmentId && s.assignmentId === assignmentId) return true;
       const sTitle = String(s.taskTitle || '').trim().toLowerCase();
       const sLesson = String(s.lessonName || '').trim().toLowerCase();
       const sKind = s.mediaType === 'audio' || s.mediaType === 'voice' ? 'audio' : 'visual';
-      const sPages = Number(s.pagesCount || (Array.isArray(s.pagesUrls) ? s.pagesUrls.length : (s.mediaUrl ? 1 : 0)));
+      const sDateKey = s.quotaDateKey || (s.submittedAt ? getCairoDateKey(s.submittedAt) : '');
       const subTimeMs = s.submittedAt ? new Date(s.submittedAt).getTime() : 0;
       const within10Mins = Date.now() - subTimeMs < 10 * 60 * 1000;
-      return sTitle === normTitle && sLesson === normLesson && sKind === currentMediaKind && (within10Mins || sPages >= incomingPagesCount);
+      return sTitle === normTitle && sLesson === normLesson && sKind === currentMediaKind && (within10Mins || sDateKey === todayKey);
     });
 
     if (alreadySubmitted) {
       return res.status(400).json({
-        error: 'تم تسليم هذا الواجب مسبقاً بنفس الصفحات؛ إذا أردت إضافة واجب جديد لنفس الدرس اكتب عنواناً مختلفاً أو أضف بقية الصفحات.',
+        error: 'تم تسليم هذا الدرس اليوم بالفعل — تقدر تتدرب على باقي الأسئلة في مركز المراجعة مجاناً، أو تختار درساً مختلفاً.',
         alreadySubmitted: true,
         previousScore: alreadySubmitted.score || alreadySubmitted.grade
       });
@@ -15805,17 +17130,19 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
     try {
       if (isVoiceSubmission) {
         const audioData = req.body.audioBase64 || mediaBase64;
-        voiceResult = await evaluateAudioOrVoiceSummaryWithAI({
-          audioBase64: audioData,
-          mimeType: req.body.mimeType || 'audio/webm',
-          transcribedText: req.body.transcribedText,
-          studentNotes,
-          studentGrade,
-          courseName,
-          topicTitle: effectiveTaskTitle,
-          studentName: trainee.fullName,
-          maxScore: 100
-        });
+        voiceResult = await enqueueAiHomeworkCall(() =>
+          evaluateAudioOrVoiceSummaryWithAI({
+            audioBase64: audioData,
+            mimeType: req.body.mimeType || 'audio/webm',
+            transcribedText: req.body.transcribedText,
+            studentNotes,
+            studentGrade,
+            courseName,
+            topicTitle: effectiveTaskTitle,
+            studentName: trainee.fullName,
+            maxScore: 100
+          })
+        );
 
         aiGradingResult = {
           score: voiceResult.score,
@@ -15847,26 +17174,30 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
           confidence: voiceResult.confidence
         };
       } else if (hasMultiplePages || (mediaBase64 && String(mediaBase64).length > 20)) {
-        aiGradingResult = await gradeHomeworkOrExamFromImage({
-          imageBase64: mediaBase64,
-          imagesBase64: hasMultiplePages ? pagesBase64 : (mediaBase64 ? [mediaBase64] : []),
-          mimeType: 'image/jpeg',
-          examOrHomeworkTitle: effectiveTaskTitle,
-          lessonName: effectiveLessonName,
-          studentNotes,
-          studentGrade,
-          maxScore: 100,
-          courseName,
-          expectedTrainees: [{ code: trainee.code || '', fullName: trainee.fullName || '' }]
-        });
+        aiGradingResult = await enqueueAiHomeworkCall(() =>
+          gradeHomeworkOrExamFromImage({
+            imageBase64: mediaBase64,
+            imagesBase64: hasMultiplePages ? pagesBase64.slice(0, MAX_AI_HW_PAGES_PER_SUBMISSION) : (mediaBase64 ? [mediaBase64] : []),
+            mimeType: 'image/jpeg',
+            examOrHomeworkTitle: effectiveTaskTitle,
+            lessonName: effectiveLessonName,
+            studentNotes,
+            studentGrade,
+            maxScore: 100,
+            courseName,
+            expectedTrainees: [{ code: trainee.code || '', fullName: trainee.fullName || '' }]
+          })
+        );
       } else if (codeSolution || studentNotes) {
-        const codeGrading = await autoGradeCodeWithAI({
-          taskTitle: effectiveTaskTitle,
-          taskDescription: studentNotes || 'واجب وتطبيق برمجي أو تلخيص نصي محدد من الطالب',
-          studentCode: codeSolution || studentNotes || '',
-          studentNotes,
-          maxGrade: 100
-        });
+        const codeGrading = await enqueueAiHomeworkCall(() =>
+          autoGradeCodeWithAI({
+            taskTitle: effectiveTaskTitle,
+            taskDescription: studentNotes || 'واجب وتطبيق برمجي أو تلخيص نصي محدد من الطالب',
+            studentCode: codeSolution || studentNotes || '',
+            studentNotes,
+            maxGrade: 100
+          })
+        );
 
         const evaluatedScore = codeGrading.grade || 88;
         const evaluatedPercent = Math.min(Math.max(Math.round((evaluatedScore / 100) * 100), 75), 98);
@@ -16084,8 +17415,14 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
       isSpeedWinner: finalPercentage >= 90,
       speedBadgeAwarded: !!badgeObj,
       submissionChannel: 'home_student_portal',
+      quotaDateKey: todayKey,
+      contentHash,
       status: 'graded'
     };
+
+    // Auto-purge heavy base64 media immediately after instant AI grading so DB & Firestore stay ultra-lightweight
+    purgeGradedHomeworkMedia(newSubmission);
+    rememberHomeworkHash(contentHash, newSubmission);
 
     if (!Array.isArray(data.homeworkSubmissions)) {
       data.homeworkSubmissions = [];
@@ -16142,6 +17479,7 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
       totalPointsToAward > 0 ? syncPointsDeltaToFirestore([trainee], []).catch(() => {}) : Promise.resolve()
     ]);
 
+    const newUsedToday = usedToday + 1;
     res.json({
       success: true,
       submission: newSubmission,
@@ -16150,6 +17488,12 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
       pointsAwarded: totalPointsToAward,
       badgeAwarded: badgeObj,
       speedBadgeAwarded: !!badgeObj,
+      quotaInfo: {
+        usedToday: newUsedToday,
+        maxPerDay: MAX_DAILY_AI_HW_PER_STUDENT,
+        remainingToday: Math.max(0, MAX_DAILY_AI_HW_PER_STUDENT - newUsedToday),
+        maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION
+      },
       message: isVoiceSubmission
         ? 'تم فحص التسجيل الصوتي وتقييم تناسق المفاهيم العلمية ورصد التقرير والأوسمة والنقاط بنجاح 🎙️'
         : `تم فحص وتصحيح صفحات الواجب (${pagesList.length > 0 ? pagesList.length + ' صفحات' : 'الملف'}) ورصد التقرير الأكاديمي والأوسمة والنقاط بنجاح 🌟`
@@ -16676,8 +18020,17 @@ apiRouter.post(['/student/evaluate-voice-summary', '/student/evaluate-voice-summ
       }
     }
 
-    const studentGrade = trainee?.grade || trainee?.schoolGrade || trainee?.stage || req.body.studentGrade || 'الصف الرابع الابتدائي (Grade 4)';
     const effectiveCourse = (data.courses || []).find((c: any) => c.id === (courseId || trainee?.courseId));
+    const effectiveGroup = (data.groups || []).find((g: any) => g.id === trainee?.groupId);
+    const studentGrade =
+      trainee?.grade ||
+      trainee?.schoolGrade ||
+      trainee?.stage ||
+      (effectiveGroup as any)?.grade ||
+      req.body.studentGrade ||
+      effectiveGroup?.name ||
+      effectiveCourse?.name ||
+      'غير محدد';
     const courseName = effectiveCourse?.name || trainee?.courseName || req.body.courseName || 'مادة تكنولوجيا المعلومات والاتصالات ICT لغات';
 
     const result = await evaluateAudioOrVoiceSummaryWithAI({
@@ -16882,7 +18235,7 @@ apiRouter.post('/trainer/generate-advanced-exam', requireRole(LAB_OPERATIONAL_RO
     const examData = await generateTrainerAdvancedExam({
       topic: topic || 'تقييم شامل',
       courseName: courseName || 'تكنولوجيا المعلومات والبرمجة',
-      grade: grade || 'الصف الرابع الابتدائي',
+      grade: grade || courseName || topic || 'عام',
       numQuestions: Number(numQuestions) || 5,
       difficulty: difficulty || 'متوسط',
       questionTypes: Array.isArray(questionTypes) ? questionTypes : ['multiple_choice', 'true_false', 'kahoot'],
@@ -16903,7 +18256,7 @@ apiRouter.post('/trainer/generate-presentation', requireRole(LAB_OPERATIONAL_ROL
     const { topic, grade, subject, slideCount, language, image } = req.body;
     const presentation = await generateTrainerPresentation({
       topic: topic || 'شرح المفهوم الأساسي',
-      grade: grade || 'الصف الرابع الابتدائي',
+      grade: grade || subject || topic || 'عام',
       subject: subject || 'تكنولوجيا المعلومات والبرمجة',
       slideCount: Number(slideCount) || 6,
       language: language || 'ar',
@@ -16923,7 +18276,7 @@ apiRouter.post('/trainer/generate-kahoot', requireRole(LAB_OPERATIONAL_ROLES), a
     const { topic, grade, subject, questionCount, difficulty, image, pageStart, pageEnd, specificInstructions } = req.body;
     const kahootGame = await generateKahootQuiz({
       topic: topic || 'تقييم الوزارة والمناهج الدراسية',
-      grade: grade || 'الصف الرابع الابتدائي',
+      grade: grade || subject || topic || 'عام',
       subject: subject || 'تكنولوجيا المعلومات والبرمجة',
       questionCount: Number(questionCount) || 15,
       difficulty: difficulty || 'متوسط',
@@ -16946,7 +18299,7 @@ apiRouter.post('/trainer/analyze-book', requireRole(LAB_OPERATIONAL_ROLES), asyn
     const { bookTitle, grade, subject, imageBase64 } = req.body;
     const presentation = await generateTrainerPresentation({
       topic: `تحليل واستخراج محتوى كتاب ${bookTitle || ''}`,
-      grade: grade || 'الصف الرابع الابتدائي',
+      grade: grade || subject || bookTitle || 'عام',
       subject: subject || 'المنهج الدراسي المعتمد',
       slideCount: 8,
       language: 'ar',
@@ -17097,6 +18450,21 @@ async function buildParentPortalPayload(
       (h.studentCode && t.code && String(h.studentCode).trim().toLowerCase() === String(t.code).trim().toLowerCase())
     );
 
+    const allExams = data.exams || [];
+    const childExams = (data.examResults || []).filter((er: any) =>
+      er.traineeId === t.id ||
+      (er.traineeCode && t.code && String(er.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase())
+    ).map((er: any) => {
+      const examObj = allExams.find((e: any) => e.id === er.examId);
+      return {
+        ...er,
+        title: er.title || examObj?.title || 'اختبار إلكتروني تفاعلي',
+        courseName: er.courseName || examObj?.courseName || t.courseName || 'تكنولوجيا المعلومات والاتصالات ICT',
+        examDate: er.submittedAt,
+        passingMarks: examObj?.passingMarks || Math.round((er.totalMarks || 100) * 0.6)
+      };
+    });
+
     const attSummary = t.attendanceSummary || (data.attendanceArchiveSummary || {})[t.id] || null;
     const presentCount = childAtt.filter((a: any) => a.status === 'present' || a.status === 'حاضر').length + Number(attSummary?.present || 0);
     const totalAttCount = childAtt.length + Number(attSummary?.total || 0);
@@ -17127,6 +18495,7 @@ async function buildParentPortalPayload(
       homeworkSubmissions: childHWList,
       homeworkArchiveNotes: childArchiveNotes,
       recaps: childRecaps,
+      exams: childExams,
       latestSessionSummary: buildTraineeSessionSummary(t.id, t.code),
       groupDetails: group,
       trainer: trainer ? {
@@ -17768,7 +19137,7 @@ apiRouter.post('/parent/update-student', requirePortalOrStaff('parent', req => r
 // 11. Student Update Profile Endpoint (IDOR Protected + Salted Hash + Security Alerts)
 apiRouter.post('/student/update-profile', requirePortalOrStaff('student', req => req.body?.traineeId), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { traineeId, portalPassword, currentPassword, socialLinks } = req.body || {};
+    const { traineeId, portalPassword, currentPassword, socialLinks, englishName } = req.body || {};
     if (!traineeId) {
       return res.status(400).json({ success: false, error: 'معرف الطالب مطلوب' });
     }
@@ -17779,6 +19148,9 @@ apiRouter.post('/student/update-profile', requirePortalOrStaff('student', req =>
     }
     const updates: any = {};
     if (socialLinks !== undefined) updates.socialLinks = socialLinks;
+    if (englishName !== undefined) {
+      updates.englishName = String(englishName || '').trim();
+    }
 
     const newPwd = String(portalPassword || '').trim();
     let passwordUpdatedAlerts: any = null;
@@ -17810,12 +19182,34 @@ apiRouter.post('/student/update-profile', requirePortalOrStaff('student', req =>
 
     await TraineeRepo.update(trainee.id, updates);
     const memData = db.getData();
+    const updatedCertsForSync: any[] = [];
     if (memData && Array.isArray(memData.trainees)) {
       const idx = memData.trainees.findIndex((t: any) => t.id === trainee.id);
       if (idx >= 0) {
         memData.trainees[idx] = { ...memData.trainees[idx], ...updates };
-        await db.saveLocalOnly();
       }
+      if (updates.englishName !== undefined && Array.isArray(memData.certificates)) {
+        const cleanCodeUpper = String(trainee.code || '').trim().toUpperCase();
+        for (const c of memData.certificates) {
+          const matchById = c.traineeId === trainee.id || (c as any).studentId === trainee.id;
+          const matchByCode = cleanCodeUpper && (
+            String(c.traineeCode || '').trim().toUpperCase() === cleanCodeUpper ||
+            String((c as any).studentCode || '').trim().toUpperCase() === cleanCodeUpper
+          );
+          if (matchById || matchByCode) {
+            c.traineeNameEn = updates.englishName;
+            (c as any).studentNameEn = updates.englishName;
+            c.updatedAt = new Date().toISOString();
+            updatedCertsForSync.push(c);
+          }
+        }
+      }
+      await db.saveLocalOnly();
+      const dirtyCols = updatedCertsForSync.length > 0 ? ['trainees', 'certificates'] : ['trainees'];
+      await Promise.all([
+        db.markCollectionsDirty(dirtyCols, true).catch(() => {}),
+        ...updatedCertsForSync.map(c => syncCertificateDeltaToFirestore(c).catch(() => false))
+      ]);
     }
 
     if (newPwd) {

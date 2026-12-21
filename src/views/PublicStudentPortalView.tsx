@@ -17,13 +17,15 @@ import { detectCurriculum, getGradeLessonsList } from '../domain/curriculumRegis
 import { KahootGameModal } from '../components/homeworks/KahootGameModal';
 import { VoiceSummaryRecorderModal } from '../components/homeworks/VoiceSummaryRecorderModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
+import { GradeStudyAndPracticeHub } from '../components/homeworks/GradeStudyAndPracticeHub';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { captureA4HtmlStringToCanvas } from '../utils/captureUtils';
-import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml } from '../utils/certificatePrintHelper';
+import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml, CERTIFICATE_LIGHT_THEMES, CertificateThemeId } from '../utils/certificatePrintHelper';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
-import { buildRevisionBookletHtml, printHtmlAsA4Iframe } from '../utils/bookletPrintHelper';
+import { buildRevisionBookletHtml, printHtmlAsA4Iframe, detectBookletPackForStudent, buildGradeMatchedPaperExamHtml } from '../utils/bookletPrintHelper';
+import { connectLabWebSocket } from '../utils/labRealtimeClient';
 import {
   BookOpen,
   Award,
@@ -32,6 +34,7 @@ import {
   Camera,
   FileText,
   CheckCircle2,
+  XCircle,
   AlertTriangle,
   AlertCircle,
   Lock,
@@ -93,6 +96,8 @@ interface StudentData {
   id: string;
   code: string;
   fullName: string;
+  englishName?: string;
+  nameEn?: string;
   phone: string;
   nationalId?: string;
   photoUrl?: string;
@@ -250,6 +255,41 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [trainer, setTrainer] = useState<TrainerData | null>(() => initialSession?.trainer || null);
   const [badges, setBadges] = useState<TraineeBadge[]>(() => initialSession?.badges || []);
   const [homeworks, setHomeworks] = useState<HomeworkSubmission[]>(() => initialSession?.homeworks || []);
+  const mergeLocalExamBackups = (serverExams: any[], studentCode?: string) => {
+    const base = Array.isArray(serverExams) ? [...serverExams] : [];
+    try {
+      const raw = localStorage.getItem('nagah_saved_exam_results_v1');
+      if (!raw) return base;
+      const saved = JSON.parse(raw);
+      if (!Array.isArray(saved)) return base;
+      const cleanCode = String(studentCode || '').trim().toUpperCase();
+      for (const entry of saved) {
+        if (!entry || !entry.examId || !entry.result) continue;
+        const entryCode = String(entry.traineeCode || '').trim().toUpperCase();
+        if (cleanCode && entryCode && entryCode !== cleanCode) continue;
+        const exists = base.some((e: any) => String(e?.examId || e?.id) === String(entry.examId));
+        if (!exists) {
+          base.unshift({
+            id: `local-backup-${entry.examId}`,
+            examId: entry.examId,
+            title: entry.examTitle || 'اختبار تفاعلي (نسخة محلية)',
+            score: entry.result.score ?? entry.result.totalScore ?? 0,
+            totalMarks: entry.result.totalMarks ?? entry.result.maxScore ?? 100,
+            percentage: entry.result.percentage ?? 0,
+            passed: Boolean(entry.result.passed),
+            rating: entry.result.rating || '',
+            date: entry.savedAt || new Date().toISOString(),
+            answerReview: Array.isArray(entry.result.answerReview) ? entry.result.answerReview : [],
+            isLocalBackup: true
+          });
+        }
+      }
+    } catch {}
+    return base;
+  };
+
+  const [exams, setExams] = useState<any[]>(() => mergeLocalExamBackups(initialSession?.exams || [], initialSession?.student?.code));
+  const [selectedExamReview, setSelectedExamReview] = useState<any | null>(null);
   const [homeworkArchiveNotes, setHomeworkArchiveNotes] = useState<any[]>(() => initialSession?.homeworkArchiveNotes || []);
   const [labSchedules, setLabSchedules] = useState<any[]>(() => initialSession?.labSchedules || []);
   const [groupTasks, setGroupTasks] = useState<any[]>(() => initialSession?.groupTasks || []);
@@ -489,6 +529,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           setTrainer(cachedData.trainer || null);
           setBadges(cachedData.badges || []);
           setHomeworks(cachedData.homeworks || []);
+          setExams(mergeLocalExamBackups(cachedData.exams || [], s.code));
           setLabSchedules(cachedData.labSchedules || []);
           setGroupTasks(cachedData.groupTasks || []);
           setCertificates(cachedData.certificates || []);
@@ -517,6 +558,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             setTrainer(data.trainer);
             setBadges(data.badges || []);
             setHomeworks(data.homeworks || []);
+            setExams(mergeLocalExamBackups(data.exams || [], s.code));
             setLabSchedules(data.labSchedules || []);
             setGroupTasks(data.groupTasks || []);
             setCertificates(data.certificates || []);
@@ -717,14 +759,78 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
   };
 
-  // Print Certificate as True A4 Landscape PDF
-  const handlePrintCert = (cert: any) => {
+  // English Name & Certificate Customization State
+  const [englishNameInput, setEnglishNameInput] = useState<string>(() => student?.englishName || '');
+  const [isSavingEnglishName, setIsSavingEnglishName] = useState<boolean>(false);
+  const [certThemes, setCertThemes] = useState<Record<string, CertificateThemeId>>({});
+  const [previewModalCert, setPreviewModalCert] = useState<any | null>(null);
+  const [previewTheme, setPreviewTheme] = useState<CertificateThemeId>('royal_gold');
+  const [previewIsEnglish, setPreviewIsEnglish] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (student?.englishName) {
+      setEnglishNameInput(student.englishName);
+    }
+  }, [student?.englishName]);
+
+  const handleSaveEnglishName = async () => {
+    if (!student) return;
+    const cleanEn = englishNameInput.trim();
+    setIsSavingEnglishName(true);
+    try {
+      const portalToken =
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token') ||
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token');
+      const res = await fetch('/api/student/update-profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(portalToken ? { Authorization: `Bearer ${portalToken}` } : {})
+        },
+        body: JSON.stringify({
+          traineeId: student.id,
+          englishName: cleanEn
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setStudent(prev => (prev ? { ...prev, englishName: cleanEn, ...(data.student || {}) } : data.student));
+        showPortalToast('✨ تم حفظ وتحديث الاسم الإنجليزي للشهادات بنجاح!', 'success');
+      } else {
+        showPortalToast(data.error || 'تعذر حفظ الاسم الإنجليزي', 'error');
+      }
+    } catch (err) {
+      console.error('Error saving english name:', err);
+      showPortalToast('حدث خطأ أثناء حفظ الاسم الإنجليزي', 'error');
+    } finally {
+      setIsSavingEnglishName(false);
+    }
+  };
+
+  // Print Certificate as True A4 Landscape PDF with custom theme & English name option
+  const handlePrintCert = (cert: any, overrideTheme?: CertificateThemeId, overrideIsEnglish?: boolean) => {
+    const chosenTheme = overrideTheme || certThemes[cert.id] || 'royal_gold';
+    const chosenEn = overrideIsEnglish ?? (cert.isEnglish || false);
+    const savedEn = (englishNameInput.trim() || student?.englishName || cert?.traineeNameEn || cert?.studentNameEn || '').trim();
+    const resolvedName = chosenEn && savedEn ? savedEn : (cert?.traineeName || student?.fullName || student?.name || 'متدرب متميز');
+    const resolvedPhoto = getResolvedTraineePhoto(student) || student?.photoUrl || cert?.traineePhoto || '';
     const html = buildA4CertificateStandaloneHtml({
       ...cert,
-      traineeName: cert?.traineeName || student?.fullName || student?.name || 'متدرب متميز',
+      templateTheme: chosenTheme,
+      isEnglish: chosenEn,
+      language: chosenEn ? 'en' : 'ar',
+      traineeName: resolvedName,
+      traineeNameEn: savedEn || undefined,
+      traineePhoto: resolvedPhoto || undefined,
       traineeCode: cert?.traineeCode || student?.code
     });
-    const ok = printCertificateHtmlAsA4(html, `شهادة-${cert?.traineeName || student?.name || 'النجاح'}`);
+    const ok = printCertificateHtmlAsA4(
+      html,
+      chosenEn ? `Certificate-${resolvedName.replace(/\s+/g, '_')}` : `شهادة-${resolvedName.replace(/\s+/g, '_')}`,
+      chosenEn ? 'ltr' : 'rtl'
+    );
     if (!ok) {
       showPortalToast('تعذر فتح نافذة الطباعة، يرجى المحاولة مرة أخرى', 'error');
     }
@@ -762,6 +868,34 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [lastSubmissionResult, setLastSubmissionResult] = useState<HomeworkSubmission | null>(null);
   const [speedBadgeWonAlert, setSpeedBadgeWonAlert] = useState(false);
   const [previewZoomImage, setPreviewZoomImage] = useState<string | null>(null);
+  const [hwQuota, setHwQuota] = useState<{ usedToday: number; maxPerDay: number; remainingToday: number; maxPages: number } | null>(null);
+
+  useEffect(() => {
+    if (!student?.id) {
+      setHwQuota(null);
+      return;
+    }
+    const token =
+      sessionStorage.getItem('nagah_student_portal_token') ||
+      localStorage.getItem('nagah_student_portal_token') ||
+      sessionStorage.getItem('success_v7_token') ||
+      localStorage.getItem('success_v7_token');
+    fetch(`/api/student/homework-quota/${encodeURIComponent(student.id)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success) {
+          setHwQuota({
+            usedToday: d.usedToday,
+            maxPerDay: d.maxPerDay,
+            remainingToday: d.remainingToday,
+            maxPages: d.maxPages
+          });
+        }
+      })
+      .catch(() => {});
+  }, [student?.id, homeworks.length]);
 
   // Camera capture modal state
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -839,6 +973,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
           if (data.badges) setBadges(data.badges);
           if (data.homeworks) setHomeworks(data.homeworks);
+          if (data.exams) setExams(mergeLocalExamBackups(data.exams, student?.code));
           if (data.portalMessages) setPortalMessages(data.portalMessages);
         }
       } catch (e) {
@@ -848,6 +983,113 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
     syncOnce();
   }, [isLoggedIn, student?.code]);
+
+  // Real-time WebSocket listener for live grade / bonus / evaluation updates from the trainer
+  useEffect(() => {
+    if (!isLoggedIn || !student?.code) return;
+    const conn = connectLabWebSocket({
+      role: 'student',
+      studentCode: student.code,
+      studentName: student.fullName || student.name,
+      branchId: student.branchId || 'branch-1',
+      onEvent: (event, data) => {
+        if (event !== 'lab:exam_grade_updated' || !data) return;
+        const updCode = String(data.traineeCode || '').trim().toUpperCase();
+        const updId = String(data.traineeId || '').trim().toUpperCase();
+        const myCode = String(student.code || '').trim().toUpperCase();
+        const myId = String(student.id || '').trim().toUpperCase();
+        const isForMe =
+          (updCode && updCode === myCode) ||
+          (updId && updId === myId);
+        if (!isForMe) return;
+
+        try { audioService.playStarSuccess(); } catch {}
+
+        const applyUpdateToEntry = (entry: any) => ({
+          ...entry,
+          id: data.resultId || entry.id,
+          examId: data.examId || entry.examId,
+          score: data.score !== undefined ? Number(data.score) : entry.score,
+          totalMarks: data.totalMarks !== undefined ? Number(data.totalMarks) : entry.totalMarks,
+          percentage: data.percentage !== undefined ? Number(data.percentage) : entry.percentage,
+          rating: data.rating || entry.rating,
+          notes: data.notes !== undefined ? data.notes : entry.notes,
+          bonusMarks: data.bonusMarks !== undefined ? Number(data.bonusMarks) : (entry.bonusMarks || 0),
+          bonusNote: data.bonusNote !== undefined ? data.bonusNote : (entry.bonusNote || ''),
+          trainerEvaluation: data.trainerEvaluation !== undefined ? data.trainerEvaluation : (entry.trainerEvaluation || ''),
+          updatedByTrainer: true,
+          reviewedByName: data.reviewedByName || entry.reviewedByName,
+          lastModifiedAt: data.lastModifiedAt || new Date().toISOString(),
+          answerReview: Array.isArray(data.answerReview) && data.answerReview.length > 0 ? data.answerReview : entry.answerReview
+        });
+
+        setExams(prev => {
+          const idx = prev.findIndex(
+            (ex: any) => String(ex.examId || ex.id) === String(data.examId) || String(ex.id) === String(data.resultId)
+          );
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = applyUpdateToEntry(copy[idx]);
+            return copy;
+          }
+          return [
+            applyUpdateToEntry({
+              id: data.resultId || `res-${data.examId}`,
+              examId: data.examId,
+              title: 'نتيجة اختبار محدثة',
+              courseName: student.courseName || 'الدورة التدريبية'
+            }),
+            ...prev
+          ];
+        });
+
+        setSelectedExamReview((prev: any) => {
+          if (!prev) return prev;
+          if (String(prev.examId || prev.id) === String(data.examId) || String(prev.id) === String(data.resultId)) {
+            return applyUpdateToEntry(prev);
+          }
+          return prev;
+        });
+
+        // Also update local exam backup cache so older scores never re-appear
+        try {
+          const raw = localStorage.getItem('nagah_saved_exam_results_v1');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              const updatedBackup = parsed.map((item: any) => {
+                if (String(item?.examId) === String(data.examId)) {
+                  return {
+                    ...item,
+                    result: {
+                      ...(item.result || {}),
+                      score: data.score,
+                      totalMarks: data.totalMarks,
+                      percentage: data.percentage,
+                      rating: data.rating,
+                      bonusMarks: data.bonusMarks || 0,
+                      bonusNote: data.bonusNote || '',
+                      trainerEvaluation: data.trainerEvaluation || '',
+                      updatedByTrainer: true,
+                      answerReview: Array.isArray(data.answerReview) && data.answerReview.length > 0 ? data.answerReview : item.result?.answerReview
+                    }
+                  };
+                }
+                return item;
+              });
+              localStorage.setItem('nagah_saved_exam_results_v1', JSON.stringify(updatedBackup));
+            }
+          }
+        } catch {}
+
+        const bonusMsg = Number(data.bonusMarks) > 0 ? ` (+${data.bonusMarks} بونص ✨)` : '';
+        showPortalToast(`تم تحديث درجتك وتصحيح ورقة الإجابة من المدرب إلى ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusMsg}`, 'success');
+      }
+    });
+    return () => {
+      conn.close();
+    };
+  }, [isLoggedIn, student?.id, student?.code, student?.fullName, student?.name, student?.branchId, student?.courseName]);
 
   // Silent Auto-Healing: if student's server photoUrl is missing or returns 404, recover from browser cache automatically
   useEffect(() => {
@@ -994,6 +1236,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setTrainer(data.trainer);
         setBadges(data.badges || []);
         setHomeworks(data.homeworks || []);
+        setExams(mergeLocalExamBackups(data.exams || [], s.code));
         setHomeworkArchiveNotes(data.homeworkArchiveNotes || []);
         setLabSchedules(data.labSchedules || []);
         setGroupTasks(data.groupTasks || []);
@@ -1055,6 +1298,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setTrainer(cachedData.trainer || null);
         setBadges(cachedData.badges || []);
         setHomeworks(cachedData.homeworks || []);
+        setExams(mergeLocalExamBackups(cachedData.exams || [], cachedData.student?.code));
         setLabSchedules(cachedData.labSchedules || []);
         setGroupTasks(cachedData.groupTasks || []);
         setCertificates(cachedData.certificates || []);
@@ -1305,17 +1549,29 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       return;
     }
 
-    // Multiple Images/Pages handler
-    setMediaType(fileList.length > 1 ? 'multi_image' : 'image');
+    // Multiple Images/Pages handler (strict max 4 pages per homework to protect AI quota)
+    const maxPagesAllowed = hwQuota?.maxPages || 4;
+    const slotsLeft = Math.max(0, maxPagesAllowed - selectedPages.length);
+    if (slotsLeft <= 0) {
+      showPortalToast(`الحد الأقصى للواجب الواحد هو ${maxPagesAllowed} صفحات واضحة فقط.`, 'warning');
+      e.target.value = '';
+      return;
+    }
+    const trimmedFiles = fileList.slice(0, slotsLeft);
+    if (fileList.length > slotsLeft) {
+      showPortalToast(`تم اختيار أول ${slotsLeft} صفحات فقط (الحد الأقصى ${maxPagesAllowed} صفحات للواجب الواحد).`, 'warning');
+    }
+
+    setMediaType(trimmedFiles.length > 1 || selectedPages.length > 0 ? 'multi_image' : 'image');
     setSelectedVideoName(null);
 
     const newPages: { id: string; base64: string; name?: string }[] = [];
-    const totalExpectedCount = selectedPages.length + fileList.length;
-    const targetMaxDim = totalExpectedCount >= 4 ? 960 : 1200;
-    const targetQuality = totalExpectedCount >= 4 ? 0.66 : 0.8;
+    const totalExpectedCount = selectedPages.length + trimmedFiles.length;
+    const targetMaxDim = totalExpectedCount >= 4 ? 900 : 1080;
+    const targetQuality = totalExpectedCount >= 4 ? 0.58 : 0.68;
 
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
+    for (let i = 0; i < trimmedFiles.length; i++) {
+      const file = trimmedFiles[i];
       const base64 = await new Promise<string>((resolve) => {
         const reader = new FileReader();
         reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
@@ -1366,6 +1622,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   };
 
   const capturePhoto = async () => {
+    const maxPagesAllowed = hwQuota?.maxPages || 4;
+    if (selectedPages.length >= maxPagesAllowed) {
+      showPortalToast(`الحد الأقصى للواجب الواحد هو ${maxPagesAllowed} صفحات واضحة فقط.`, 'warning');
+      stopCamera();
+      return;
+    }
     if (videoRef.current && canvasRef.current) {
       const video = videoRef.current;
       const canvas = canvasRef.current;
@@ -1377,7 +1639,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
         let finalData = dataUrl;
         try {
-          finalData = await compressImage(dataUrl, 1200, 1200, 0.82);
+          finalData = await compressImage(dataUrl, 1080, 1080, 0.68);
         } catch {}
 
         const newPageItem = {
@@ -1431,8 +1693,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       if (pagesList.length > 1) {
         const totalChars = pagesList.reduce((acc, p) => acc + (p?.length || 0), 0);
         if (totalChars > 1_200_000 || pagesList.length >= 4) {
-          const perPageDim = pagesList.length >= 6 ? 800 : 960;
-          const perPageQ = pagesList.length >= 6 ? 0.52 : 0.64;
+          const perPageDim = pagesList.length >= 6 ? 760 : 900;
+          const perPageQ = pagesList.length >= 6 ? 0.5 : 0.6;
           pagesList = await Promise.all(
             pagesList.map(async (pg) => {
               if (!pg || !pg.startsWith('data:image')) return pg;
@@ -1499,7 +1761,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         throw new Error(data?.error || `Server error (${res.status})`);
       }
 
+      if (data.quotaInfo) {
+        setHwQuota(data.quotaInfo);
+      }
       setLastSubmissionResult(data.submission);
+      if (data.cachedDuplicate) {
+        showPortalToast(data.message || 'تم استرجاع نتيجة نفس الواجب دون استهلاك حصتك اليومية.', 'info');
+        setSubmitSuccessMsg(data.message || 'تم استرجاع نتيجة تصحيح نفس الواجب المحفوظة مسبقاً دون استهلاك أي حصة ✅');
+        return;
+      }
       setHomeworks(prev => [data.submission, ...prev]);
 
       if (data.newTotalPoints) {
@@ -2646,123 +2916,112 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               );
             })()}
 
-            {/* Navigation Bar */}
-            <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl shadow-xl shadow-indigo-950/5 backdrop-blur-2xl grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 sm:gap-2">
+            {/* Navigation Bar - Compact horizontal scroll on mobile, clean 8-col grid on desktop */}
+            <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl shadow-lg shadow-indigo-950/5 backdrop-blur-2xl flex overflow-x-auto gap-1.5 sm:grid sm:grid-cols-4 lg:grid-cols-8 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setActiveTab('nagah_book')}
-                className={`p-2 sm:p-2.5 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'nagah_book'
-                    ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 font-black'
+                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 font-black'
                     : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200/80 dark:border-emerald-800/60'
                 }`}
               >
                 <Globe className={`w-4 h-4 ${activeTab === 'nagah_book' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
-                <span className="text-[10px] text-center font-bold">النجاح بوك</span>
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">النجاح بوك</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('recap_tasks')}
-                className={`p-2 sm:p-2.5 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'recap_tasks'
-                    ? 'bg-gradient-to-b from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/50 ring-2 ring-indigo-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-indigo-600 to-indigo-700 text-white shadow-md shadow-indigo-600/30 border border-indigo-400/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <BookOpen className="w-4 h-4 text-indigo-500 dark:text-indigo-300" />
-                <span className="text-[10px] text-center font-bold">ملخص الحصة</span>
+                <BookOpen className={`w-4 h-4 ${activeTab === 'recap_tasks' ? 'text-white' : 'text-indigo-500 dark:text-indigo-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">المراجعة والمذاكرة</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('submit')}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'submit'
-                    ? 'bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 border border-blue-400/50 ring-2 ring-blue-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/30 border border-blue-400/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <Sparkles className="w-4 h-4 text-blue-500 dark:text-blue-300" />
-                <span className="text-[10px] text-center font-bold">إرسال واجب 📝</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('ai-tutor' as any)}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === ('ai-tutor' as any)
-                    ? 'bg-gradient-to-b from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/30 border border-purple-400/50 ring-2 ring-purple-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
-                }`}
-              >
-                <Bot className="w-4 h-4 text-purple-500 dark:text-purple-300" />
-                <span className="text-[10px] text-center font-bold">المعلم الذكي</span>
+                <Sparkles className={`w-4 h-4 ${activeTab === 'submit' ? 'text-white' : 'text-blue-500 dark:text-blue-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">الواجبات</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('certificates')}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer relative ${
                   activeTab === 'certificates'
-                    ? 'bg-gradient-to-b from-emerald-600 to-teal-700 text-white shadow-lg shadow-emerald-600/30 border border-emerald-400/50 ring-2 ring-emerald-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-emerald-600 to-teal-700 text-white shadow-md shadow-emerald-600/30 border border-emerald-400/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <Award className="w-4 h-4 text-emerald-500 dark:text-emerald-300" />
-                <span className="text-[10px] text-center font-bold">الشهادات</span>
+                <Award className={`w-4 h-4 ${activeTab === 'certificates' ? 'text-white' : 'text-emerald-500 dark:text-emerald-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">
+                  الشهادات{certificates.length > 0 ? ` (${certificates.length})` : ''}
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'history'
-                    ? 'bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 border border-blue-400/50 ring-2 ring-blue-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/30 border border-blue-400/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <FileText className="w-4 h-4 text-blue-500 dark:text-blue-300" />
-                <span className="text-[10px] text-center font-bold">السجل والتقارير</span>
+                <FileText className={`w-4 h-4 ${activeTab === 'history' ? 'text-white' : 'text-blue-500 dark:text-blue-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">السجل والدرجات</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('badges')}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'badges'
-                    ? 'bg-gradient-to-b from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/50 ring-2 ring-indigo-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-600/30 border border-indigo-400/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <Trophy className="w-4 h-4 text-indigo-500 dark:text-indigo-300" />
-                <span className="text-[10px] text-center font-bold">الأوسمة</span>
+                <Trophy className={`w-4 h-4 ${activeTab === 'badges' ? 'text-white' : 'text-indigo-500 dark:text-indigo-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">الأوسمة</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('schedule')}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === 'schedule'
-                    ? 'bg-gradient-to-b from-slate-700 to-slate-900 text-white shadow-lg shadow-slate-900/30 border border-slate-500/50 ring-2 ring-slate-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-slate-700 to-slate-900 text-white shadow-md shadow-slate-900/30 border border-slate-500/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <Calendar className="w-4 h-4 text-slate-500 dark:text-slate-300" />
-                <span className="text-[10px] text-center font-bold">المواعيد</span>
+                <Calendar className={`w-4 h-4 ${activeTab === 'schedule' ? 'text-white' : 'text-slate-500 dark:text-slate-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">المواعيد</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('help' as any)}
-                className={`p-2.5 rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
                   activeTab === ('help' as any)
-                    ? 'bg-gradient-to-b from-blue-700 to-indigo-800 text-white shadow-lg shadow-blue-800/30 border border-blue-400/50 ring-2 ring-blue-400/30 font-black scale-[1.02] -translate-y-0.5'
-                    : 'bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 text-slate-700 dark:text-slate-300 hover:from-white hover:to-indigo-50 dark:hover:to-slate-800 hover:text-indigo-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0'
+                    ? 'bg-gradient-to-b from-blue-700 to-indigo-800 text-white shadow-md shadow-blue-800/30 border border-blue-400/50 font-black'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
                 }`}
               >
-                <HelpCircle className="w-4 h-4 text-blue-500 dark:text-blue-300" />
-                <span className="text-[10px] text-center font-bold">المساعدة</span>
+                <HelpCircle className={`w-4 h-4 ${activeTab === ('help' as any) ? 'text-white' : 'text-blue-500 dark:text-blue-300'}`} />
+                <span className="text-[10px] text-center font-bold whitespace-nowrap">المساعدة</span>
               </button>
             </div>
 
@@ -3091,86 +3350,93 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </div>
                       )}
 
-                      {/* Printable Standardized Paper Exams & A4 Revision Booklets */}
-                      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2.5 mb-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div>
-                            <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                              <span>نماذج الامتحانات الورقية ومذكرات المراجعة (A4 للطباعة والحل)</span>
-                            </h4>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              اطبع النموذج على ورق أو اقرأه على الجهاز، ثم صوّر حلك وارفعه هنا للتصحيح الفوري.
-                            </p>
+                      {/* Printable Standardized Paper Exams & A4 Revision Booklets (Strictly Grade-Matched) */}
+                      {(() => {
+                        const bookletProfile = detectBookletPackForStudent(student || { code: studentCodeInput });
+                        return (
+                          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2.5 mb-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div>
+                                <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                  <span>نماذج الامتحانات ومذكرة المراجعة الخاصة بك ({bookletProfile.gradeLabelAr})</span>
+                                </h4>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  {bookletProfile.bookletMetaAr} — مخصصة لصفك الدراسي فقط.
+                                </p>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const html = buildGradeMatchedPaperExamHtml({
+                                    packId: bookletProfile.packId,
+                                    model: 'model1',
+                                    studentName: student?.fullName,
+                                    includeAnswerKey: false,
+                                    authorName: trainer?.name || 'د. محمد رمضان'
+                                  });
+                                  printHtmlAsA4Iframe(html, bookletProfile.examModel1LabelAr);
+                                }}
+                                className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span>{bookletProfile.examModel1LabelAr}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const html = buildGradeMatchedPaperExamHtml({
+                                    packId: bookletProfile.packId,
+                                    model: 'model2',
+                                    studentName: student?.fullName,
+                                    includeAnswerKey: false,
+                                    authorName: trainer?.name || 'د. محمد رمضان'
+                                  });
+                                  printHtmlAsA4Iframe(html, bookletProfile.examModel2LabelAr);
+                                }}
+                                className="px-3 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                <span>{bookletProfile.examModel2LabelAr}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  printHtmlAsA4Iframe(
+                                    buildRevisionBookletHtml({
+                                      packId: bookletProfile.packId,
+                                      includeAnswerKey: true,
+                                      authorName: trainer?.name || 'د. محمد رمضان'
+                                    }),
+                                    bookletProfile.bookletTitleAr
+                                  );
+                                }}
+                                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                              >
+                                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                                <span>{bookletProfile.bookletTitleAr}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTaskTitle(`حل نموذج امتحان ورقي — ${bookletProfile.gradeLabelAr}`);
+                                  setCustomTaskTitle(`حل نموذج امتحان ورقي — ${bookletProfile.gradeLabelAr}`);
+                                  showPortalToast('تم تحديد عنوان نموذج الامتحان الورقي — قم برفع صورة حلك بالأسفل', 'info');
+                                }}
+                                className="px-3 py-2 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/50 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                              >
+                                <Camera className="w-3.5 h-3.5 shrink-0" />
+                                <span>رفع صورة حل النموذج للتصحيح</span>
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              printStandardizedPaperExam(
-                                buildFourSectionPresetData('model1', '16q_15m', {
-                                  studentName: student?.fullName,
-                                  includeAnswerKey: false
-                                })
-                              );
-                            }}
-                            className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>نموذج امتحان 1 — Grade 4 (16 سؤال · 30 درجة)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              printStandardizedPaperExam(
-                                buildFourSectionPresetData('model2', '15q_10m', {
-                                  studentName: student?.fullName,
-                                  includeAnswerKey: false
-                                })
-                              );
-                            }}
-                            className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5 text-amber-600" />
-                            <span>نموذج امتحان 2 — Grade 4 (15 سؤال · 10 دقائق)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const gradeText = `${student?.grade || ''} ${student?.courseName || ''} ${student?.groupName || ''}`;
-                              const packId = /prep|إعدادي|اعدادي/i.test(gradeText) ? 'prep1_full' : 'grade4_full';
-                              printHtmlAsA4Iframe(
-                                buildRevisionBookletHtml({
-                                  packId,
-                                  includeAnswerKey: true,
-                                  authorName: trainer?.name || 'د. محمد رمضان'
-                                }),
-                                'مذكرة المراجعة النهائية'
-                              );
-                            }}
-                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <BookOpen className="w-3.5 h-3.5" />
-                            <span>طباعة مذكرة المراجعة المصورة + الإجابات</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedTaskTitle('نموذج امتحان 4 أقسام (حل ورقي مصور)');
-                              setCustomTaskTitle('نموذج امتحان 4 أقسام (حل ورقي مصور)');
-                              showPortalToast('تم تحديد عنوان نموذج الامتحان الورقي — قم برفع صورة حلك بالأسفل', 'info');
-                            }}
-                            className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/50 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>رفع صورة حل النموذج للتصحيح</span>
-                          </button>
-                        </div>
-                      </div>
+                        );
+                      })()}
 
                       <div className="relative">
                         <input
@@ -3532,6 +3798,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       />
                     </div>
 
+                    {/* Compact Daily AI Quota Indicator */}
+                    {hwQuota && (
+                      <div className={`px-3 py-2 rounded-xl text-[11px] font-bold flex items-center justify-between gap-2 border ${
+                        hwQuota.remainingToday > 0
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300'
+                      }`}>
+                        <span>
+                          {hwQuota.remainingToday > 0
+                            ? `الحصة اليومية المتبقية: ${hwQuota.remainingToday} من ${hwQuota.maxPerDay} واجبات`
+                            : `وصلت للحد اليومي (${hwQuota.maxPerDay}/${hwQuota.maxPerDay}) — يمكنك مواصلة التدريب مجاناً في المراجعة`}
+                        </span>
+                        <span className="shrink-0 opacity-80">حد {hwQuota.maxPages} صفحات</span>
+                      </div>
+                    )}
+
                     {/* Submit Button */}
                     <button
                       type="submit"
@@ -3831,10 +4113,98 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
-            {/* TAB 2: HOMEWORK SUBMISSIONS HISTORY */}
+            {/* TAB 2: HOMEWORK SUBMISSIONS & EXAMS HISTORY */}
             {activeTab === 'history' && (
-              <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 md:p-6 space-y-4 shadow-xl backdrop-blur-xl">
-                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 md:p-6 space-y-6 shadow-xl backdrop-blur-xl">
+                {/* 1. Interactive Exams & Graded Answer Sheets */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-tr from-purple-500/10 via-indigo-500/10 to-blue-500/10 border border-purple-200 dark:border-purple-800 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-purple-200/60 dark:border-purple-800/60">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center font-bold shadow-sm">
+                        <Award className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                          سجل الاختبارات التفاعلية وأوراق الإجابة المصححة
+                        </h4>
+                        <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+                          ورقة إجابتك الكاملة مع النموذج الرسمي وتصحيح الكلمات المفتاحية (Answer Keys)
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 text-xs font-bold font-mono self-start sm:self-auto">
+                      {exams.length} اختبار
+                    </span>
+                  </div>
+
+                  {exams.length === 0 ? (
+                    <div className="p-4 text-center bg-white/60 dark:bg-slate-900/60 rounded-xl border border-dashed border-purple-200 dark:border-purple-800">
+                      <p className="text-xs text-slate-500 font-bold">لم تخض أي اختبارات إلكترونية مسجلة بعد.</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">عند حل الاختبار التفاعلي في المعمل أو عبر الرابط المباشر ستجد نتيجته وإجاباتك هنا فوراً.</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {exams.map((ex: any, idx: number) => {
+                        const isPassed = ex.score >= (ex.passingMarks || ex.totalMarks * 0.6);
+                        return (
+                          <div
+                            key={ex.id || idx}
+                            className="p-3.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5 shadow-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <h5 className="text-xs font-black text-slate-900 dark:text-white leading-snug">
+                                  {ex.title}
+                                </h5>
+                                <p className="text-[10px] text-slate-500 mt-0.5">
+                                  {ex.courseName} • {ex.submittedAt || ex.examDate ? new Date(ex.submittedAt || ex.examDate).toLocaleDateString('ar-EG') : 'حديثاً'}
+                                </p>
+                              </div>
+                              <span className={`text-xs font-mono font-black px-2 py-0.5 rounded-lg shrink-0 ${
+                                isPassed
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                              }`}>
+                                {ex.score} / {ex.totalMarks} ({ex.percentage}%)
+                              </span>
+                            </div>
+
+                            {(ex.trainerEvaluation || ex.updatedByTrainer) && (
+                              <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-700/50 text-[11px] text-amber-950 dark:text-amber-200 space-y-1">
+                                <div className="font-black flex items-center justify-between gap-2">
+                                  <span>تقييم المدرب وتوجيهه لك:</span>
+                                  {Number(ex.bonusMarks) > 0 && (
+                                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-800/60">
+                                      +{ex.bonusMarks} بونص
+                                    </span>
+                                  )}
+                                </div>
+                                {ex.trainerEvaluation && (
+                                  <p className="leading-relaxed text-slate-700 dark:text-slate-300">{ex.trainerEvaluation}</p>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                              <span className="font-bold text-slate-600 dark:text-slate-400">
+                                التقدير: <span className="text-amber-600 dark:text-amber-400 font-black">{ex.rating || 'ناجح'}</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedExamReview(ex)}
+                                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
+                              >
+                                <span>عرض ورقة الإجابة والنموذج 📄</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
                   <FileText className="w-5 h-5 text-amber-500 dark:text-amber-400" />
                   <span>سجل الواجبات المسلمة وتصحيحات الذكاء الاصطناعي</span>
                 </h3>
@@ -4076,17 +4446,25 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
-            {/* TAB: LECTURE RECAP, TASKS & PREPARATION (4-SECTION SYSTEM) */}
+            {/* TAB: UNIFIED STUDY, REVISION PLAN & LECTURE RECAP HUB */}
             {activeTab === 'recap_tasks' && (
-              <LectureRecapManager
-                studentGradeLevel={student?.grade || student?.stage || student?.schoolGrade || student?.courseName || student?.groupName || ''}
-                studentName={student?.fullName || 'طالب متميز'}
-                studentCode={student?.code || 'STU-001'}
-                onNavigateToHomework={(taskTitle) => {
-                  setSelectedTaskTitle(taskTitle);
-                  setActiveTab('submit');
-                }}
-              />
+              <div className="space-y-5">
+                <GradeStudyAndPracticeHub
+                  student={student}
+                  authorName={trainer?.name || 'د. محمد رمضان'}
+                  onToast={showPortalToast}
+                  defaultSection="summary"
+                />
+                <LectureRecapManager
+                  studentGradeLevel={student?.grade || student?.stage || student?.schoolGrade || student?.courseName || student?.groupName || ''}
+                  studentName={student?.fullName || 'طالب متميز'}
+                  studentCode={student?.code || 'STU-001'}
+                  onNavigateToHomework={(taskTitle) => {
+                    setSelectedTaskTitle(taskTitle);
+                    setActiveTab('submit');
+                  }}
+                />
+              </div>
             )}
 
             {/* TAB 3: BADGES AND ACHIEVEMENTS */}
@@ -4216,145 +4594,326 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             {/* TAB 5: CERTIFICATES */}
             {activeTab === 'certificates' && (
-              <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 md:p-6 space-y-4 shadow-xl backdrop-blur-xl">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <Award className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                    <span>الشهادات التدريبية المعتمدة الصادرة باسم الطالب</span>
-                  </h3>
-                  <span className="text-xs text-amber-600 dark:text-amber-400 font-bold">
-                    عدد الشهادات: {certificates.length}
-                  </span>
+              <div className="space-y-6">
+                {/* English Name Customization Card */}
+                <div className="bg-gradient-to-br from-blue-500/10 via-white dark:via-slate-900 to-indigo-500/10 border-2 border-blue-500/30 rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-4">
+                  <div className="flex items-center justify-between border-b border-blue-500/20 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black">
+                        EN
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">تعديل الاسم الإنجليزي للشهادات</h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">يمكنك تعديل وترتيب حروف اسمك باللغة الإنجليزية للشهادة (يبقى الاسم العربي والكود ثابتين دون تغيير)</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* Locked Arabic Name */}
+                    <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">الاسم العربي (ثابت ومحمي)</span>
+                      <strong className="text-xs font-black text-slate-900 dark:text-slate-100 truncate block">
+                        {student?.fullName || '—'}
+                      </strong>
+                    </div>
+
+                    {/* Locked Student Code */}
+                    <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">كود الطالب (ثابت ومحمي)</span>
+                      <strong className="text-xs font-mono font-black text-blue-600 dark:text-blue-400 block">
+                        {student?.code || '—'}
+                      </strong>
+                    </div>
+
+                    {/* Editable English Name Input */}
+                    <div className="p-3 rounded-2xl bg-white dark:bg-slate-800 border-2 border-blue-400/60 space-y-1 flex flex-col justify-between">
+                      <span className="text-[10px] text-blue-600 dark:text-blue-300 font-black block">الاسم بالإنجليزية (قابل للتعديل والتهجئة)</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={englishNameInput}
+                          onChange={e => setEnglishNameInput(e.target.value)}
+                          placeholder="e.g. Mohamed Ahmed Ali"
+                          className="w-full bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-bold text-xs px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSavingEnglishName}
+                          onClick={handleSaveEnglishName}
+                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs shrink-0 shadow-md cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingEnglishName ? 'جار الحفظ...' : 'حفظ'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {(!certificates || certificates.length === 0) ? (
-                  <div className="p-8 text-center bg-slate-50/80 dark:bg-slate-950/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2">
-                    <Award className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">لم يتم إصدار شهادات معتمدة لهذا الطالب بعد.</p>
-                    <p className="text-[11px] text-slate-500">
-                      سيتم ظهور الشهادة هنا فور تم اعتمادها وإصدارها من إدارة المركز.
-                    </p>
+                {/* Certificates List */}
+                <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 md:p-6 space-y-4 shadow-xl backdrop-blur-xl">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <Award className="w-5 h-5 text-amber-500 dark:text-amber-400" />
+                      <span>الشهادات التدريبية المعتمدة الصادرة باسم الطالب</span>
+                    </h3>
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-bold">
+                      عدد الشهادات: {certificates.length}
+                    </span>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-6">
-                    {certificates.map((cert) => (
-                      <div
-                        key={cert.id}
-                        id={`cert-card-${cert.id}`}
-                        className="bg-gradient-to-br from-amber-500/5 via-white dark:via-slate-950 to-amber-900/10 border-2 border-amber-500/40 rounded-3xl p-6 relative overflow-hidden shadow-2xl space-y-4 backdrop-blur-xl"
-                      >
-                        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-amber-500/20 pb-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-14 h-14 rounded-2xl bg-white p-1 border border-amber-500/40 shadow-md flex items-center justify-center shrink-0">
-                              <img src="/icon-512.png" alt="النجاح" className="w-full h-full object-contain rounded-full" />
+
+                  {(!certificates || certificates.length === 0) ? (
+                    <div className="p-8 text-center bg-slate-50/80 dark:bg-slate-950/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2">
+                      <Award className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
+                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">لم يتم إصدار شهادات معتمدة لهذا الطالب بعد.</p>
+                      <p className="text-[11px] text-slate-500">
+                        سيتم ظهور الشهادة هنا فور تم اعتمادها وإصدارها من إدارة المركز.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-6">
+                      {certificates.map((cert) => {
+                        const currentTheme = certThemes[cert.id] || 'royal_gold';
+                        const themeSpec = CERTIFICATE_LIGHT_THEMES[currentTheme];
+                        const isCertEn = Boolean(cert.isEnglish);
+                        const savedEnName = (englishNameInput.trim() || student?.englishName || cert.traineeNameEn || cert.studentNameEn || '').trim();
+                        const displayedName = isCertEn && savedEnName ? savedEnName : (cert.traineeName || student?.fullName);
+
+                        return (
+                          <div
+                            key={cert.id}
+                            id={`cert-card-${cert.id}`}
+                            className="bg-gradient-to-br from-amber-500/5 via-white dark:via-slate-950 to-amber-900/10 border-2 border-amber-500/40 rounded-3xl p-6 relative overflow-hidden shadow-2xl space-y-4 backdrop-blur-xl"
+                          >
+                            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-amber-500/20 pb-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-14 h-14 rounded-2xl bg-white p-1 border border-amber-500/40 shadow-md flex items-center justify-center shrink-0">
+                                  <img src="/icon-512.png" alt="النجاح" className="w-full h-full object-contain rounded-full" />
+                                </div>
+                                <div>
+                                  <span className="bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full border border-amber-500/30 mb-1 inline-block">
+                                    {cert.title || (cert.type === 'appreciation' || String(cert.grade || '').includes('وسام') ? 'شهادة تقدير ووسام تميز 🎖️' : 'شهادة تدريبية معتمدة 📜')}
+                                  </span>
+                                  <h4 className="text-base font-black text-slate-900 dark:text-slate-100">{cert.courseName}</h4>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">رقم الشهادة: {cert.certificateNumber}</p>
+                                </div>
+                              </div>
+
+                              {/* Theme Selector Dropdown */}
+                              <div className="flex items-center gap-3">
+                                <div className="flex flex-col gap-1">
+                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">اختر شكل وثيم الشهادة:</span>
+                                  <select
+                                    value={currentTheme}
+                                    onChange={e => setCertThemes(prev => ({ ...prev, [cert.id]: e.target.value as CertificateThemeId }))}
+                                    className="bg-white dark:bg-slate-800 border border-amber-500/40 rounded-xl px-3 py-1.5 text-xs font-black text-amber-700 dark:text-amber-300 focus:outline-none shadow-xs"
+                                  >
+                                    {Object.values(CERTIFICATE_LIGHT_THEMES).map(th => (
+                                      <option key={th.id} value={th.id}>
+                                        {th.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="text-center hidden sm:block">
+                                  <img src="/stamp.svg" alt="ختم النجاح" className="w-14 h-14 object-contain opacity-90 transform -rotate-6" />
+                                </div>
+                              </div>
                             </div>
-                            <div>
-                              <span className="bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full border border-amber-500/30 mb-1 inline-block">
-                                {cert.title || (cert.type === 'appreciation' || String(cert.grade || '').includes('وسام') ? 'شهادة تقدير ووسام تميز 🎖️' : 'شهادة تدريبية معتمدة 📜')}
-                              </span>
-                              <h4 className="text-base font-black text-slate-900 dark:text-slate-100">{cert.courseName}</h4>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">رقم الشهادة: {cert.certificateNumber}</p>
+
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-900/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-center text-xs">
+                              <div>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">اسم الطالب (المعتمد)</span>
+                                <strong className="text-amber-700 dark:text-amber-300">{displayedName}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">التقدير العام</span>
+                                <strong className="text-emerald-600 dark:text-emerald-400">{cert.grade || 'ممتاز'}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">تاريخ الإصدار</span>
+                                <strong className="text-slate-800 dark:text-slate-200 font-mono">{cert.issueDate}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المدرب المحاضر</span>
+                                <strong className="text-slate-800 dark:text-slate-200">{cert.trainerName || 'المدرب المعتمد'}</strong>
+                              </div>
+                            </div>
+
+                            {/* Actions */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold ml-1">مشاركة:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const text = `الحمد لله حمداً كثيراً! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
+                                    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
+                                  }}
+                                  className="text-emerald-500 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
+                                  title="مشاركة عبر واتساب"
+                                >
+                                  <MessageSquare className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const text = `الحمد لله حمداً كثيراً! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
+                                    window.open(`https://www.facebook.com/sharer/sharer.php?quote=${encodeURIComponent(text)}&u=${encodeURIComponent(window.location.origin)}`, '_blank');
+                                  }}
+                                  className="text-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                                  title="مشاركة على فيسبوك"
+                                >
+                                  <Facebook className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const text = `الحمد لله! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
+                                    window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`, '_blank');
+                                  }}
+                                  className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300 transition-colors"
+                                  title="مشاركة على تويتر"
+                                >
+                                  <Twitter className="w-4 h-4" />
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewTheme(currentTheme);
+                                    setPreviewIsEnglish(isCertEn);
+                                    setPreviewModalCert(cert);
+                                  }}
+                                  className="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+                                >
+                                  <Sparkles className="w-4 h-4" />
+                                  <span>معاينة الشهادة</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintCert(cert, currentTheme, false)}
+                                  className="px-3.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+                                >
+                                  <Printer className="w-4 h-4" />
+                                  <span>طباعة بالعربية (PDF)</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintCert(cert, currentTheme, true)}
+                                  className="px-3.5 py-2 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+                                  title="طباعة الشهادة بالاسم الإنجليزي المحفوظ"
+                                >
+                                  <Globe className="w-4 h-4" />
+                                  <span>طباعة بالإنجليزية</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadCertImage(cert.id, displayedName)}
+                                  className="px-4 py-2 rounded-2xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition-all border border-slate-200 dark:border-slate-700 shadow-xs cursor-pointer"
+                                >
+                                  <Download className="w-4 h-4 text-amber-500 dark:text-amber-400" />
+                                  <span>تحميل (PNG)</span>
+                                </button>
+                              </div>
                             </div>
                           </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
-                          {/* Stamp & QR Preview */}
-                          <div className="flex items-center gap-3">
-                            <div className="text-center">
-                              <img src="/stamp.svg" alt="ختم النجاح" className="w-16 h-16 object-contain opacity-90 transform -rotate-6" />
-                              <span className="text-[9px] text-amber-600 dark:text-amber-300/80 block mt-0.5">الختم المعتمد</span>
-                            </div>
+                {/* Live Certificate Preview Modal */}
+                {previewModalCert && (
+                  <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                      <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
+                            📜
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">معاينة الشهادة التدريبية</h3>
+                            <p className="text-[11px] text-slate-500">{previewModalCert.courseName}</p>
                           </div>
                         </div>
-
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-900/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-center text-xs">
-                          <div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">اسم الطالب</span>
-                            <strong className="text-amber-700 dark:text-amber-300">{cert.traineeName}</strong>
-                          </div>
-                          <div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">التقدير العام</span>
-                            <strong className="text-emerald-600 dark:text-emerald-400">{cert.grade || 'ممتاز'}</strong>
-                          </div>
-                          <div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">تاريخ الإصدار</span>
-                            <strong className="text-slate-800 dark:text-slate-200 font-mono">{cert.issueDate}</strong>
-                          </div>
-                          <div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المدرب المحاضر</span>
-                            <strong className="text-slate-800 dark:text-slate-200">{cert.trainerName || 'المدرب المعتمد'}</strong>
-                          </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewModalCert(null)}
+                            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                          >
+                            <X className="w-5 h-5" />
+                          </button>
                         </div>
+                      </div>
 
-                        {/* Actions */}
-                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold ml-1">مشاركة:</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const text = `الحمد لله حمداً كثيراً! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
-                                window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
-                              }}
-                              className="text-emerald-500 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
-                              title="مشاركة عبر واتساب"
-                            >
-                              <MessageSquare className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const text = `الحمد لله حمداً كثيراً! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
-                                window.open(`https://www.facebook.com/sharer/sharer.php?quote=${encodeURIComponent(text)}&u=${encodeURIComponent(window.location.origin)}`, '_blank');
-                              }}
-                              className="text-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                              title="مشاركة على فيسبوك"
-                            >
-                              <Facebook className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const text = `الحمد لله! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
-                                window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`, '_blank');
-                              }}
-                              className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300 transition-colors"
-                              title="مشاركة على تويتر"
-                            >
-                              <Twitter className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const text = `الحمد لله! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
-                                window.open(`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`, '_blank');
-                              }}
-                              className="text-blue-600 hover:text-blue-700 dark:hover:text-blue-500 transition-colors"
-                              title="مشاركة على لينكد إن"
-                            >
-                              <Linkedin className="w-4 h-4" />
-                            </button>
-                          </div>
+                      {/* Modal Toolbar: Theme & Language Switcher */}
+                      <div className="p-3 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-600 dark:text-slate-400">الثيم الفني:</span>
+                          <select
+                            value={previewTheme}
+                            onChange={e => setPreviewTheme(e.target.value as CertificateThemeId)}
+                            className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 font-bold text-slate-800 dark:text-slate-200"
+                          >
+                            {Object.values(CERTIFICATE_LIGHT_THEMES).map(th => (
+                              <option key={th.id} value={th.id}>{th.name}</option>
+                            ))}
+                          </select>
 
                           <button
                             type="button"
-                            onClick={() => handlePrintCert(cert)}
-                            className="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition-all shadow-md"
+                            onClick={() => setPreviewIsEnglish(prev => !prev)}
+                            className={`px-3 py-1.5 rounded-xl font-bold border transition-all ${
+                              previewIsEnglish
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {previewIsEnglish ? '🌐 اللغة: English' : '🌐 اللغة: العربية'}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handlePrintCert(previewModalCert, previewTheme, previewIsEnglish)}
+                            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl flex items-center gap-1.5 shadow-md cursor-pointer"
                           >
                             <Printer className="w-4 h-4" />
                             <span>طباعة / حفظ PDF</span>
                           </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadCertImage(cert.id, cert.traineeName)}
-                            className="px-4 py-2 rounded-2xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition-all border border-slate-200 dark:border-slate-700 shadow-xs"
-                          >
-                            <Download className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                            <span>تحميل كصورة (PNG)</span>
-                          </button>
                         </div>
                       </div>
-                    ))}
+
+                      {/* Iframe Preview Container */}
+                      <div className="flex-1 bg-slate-200 dark:bg-slate-950 p-2 sm:p-4 overflow-auto flex items-center justify-center">
+                        <div className="w-full aspect-[1.414/1] max-w-4xl bg-white shadow-2xl rounded-2xl overflow-hidden border border-slate-300">
+                          <iframe
+                            title="Certificate Preview"
+                            srcDoc={buildA4CertificateStandaloneHtml({
+                              ...previewModalCert,
+                              templateTheme: previewTheme,
+                              isEnglish: previewIsEnglish,
+                              language: previewIsEnglish ? 'en' : 'ar',
+                              traineeName: previewIsEnglish && (englishNameInput.trim() || student?.englishName) ? (englishNameInput.trim() || student?.englishName) : (previewModalCert.traineeName || student?.fullName),
+                              traineeNameEn: (englishNameInput.trim() || student?.englishName || previewModalCert.traineeNameEn || undefined),
+                              traineePhoto: getResolvedTraineePhoto(student) || student?.photoUrl || previewModalCert.traineePhoto || undefined,
+                              traineeCode: previewModalCert.traineeCode || student?.code
+                            })}
+                            className="w-full h-full border-0"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -4972,6 +5531,267 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <Calendar className="w-4 h-4" />
             <span className="text-[10px]">المواعيد</span>
           </button>
+        </div>
+      )}
+
+      {/* Interactive Graded Exam Review Modal for Students */}
+      {selectedExamReview && (
+        <div className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95">
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-950/50">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
+                    {selectedExamReview.title || 'ورقة الإجابة والتصحيح النموذجي'}
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  تاريخ التسليم: {selectedExamReview.submittedAt || selectedExamReview.examDate ? new Date(selectedExamReview.submittedAt || selectedExamReview.examDate).toLocaleString('ar-EG') : 'حديثاً'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedExamReview(null)}
+                className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center hover:bg-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Score Summary Strip */}
+            <div className="p-4 bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-emerald-500/10 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="px-3 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
+                  <span className="text-[10px] text-slate-500 block">درجتك في الاختبار</span>
+                  <span className="text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                    {selectedExamReview.score} / {selectedExamReview.totalMarks}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
+                  <span className="text-[10px] text-slate-500 block">النسبة المئوية</span>
+                  <span className="text-base font-black text-indigo-600 dark:text-indigo-400 font-mono">
+                    {selectedExamReview.percentage}%
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
+                  <span className="text-[10px] text-slate-500 block">التقدير</span>
+                  <span className="text-xs font-black text-amber-600 dark:text-amber-400">
+                    {selectedExamReview.rating || 'ناجح'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-xs font-bold text-slate-600 dark:text-slate-400">
+                <span>النتيجة: </span>
+                <span className={selectedExamReview.score >= (selectedExamReview.passingMarks || selectedExamReview.totalMarks * 0.6) ? 'text-emerald-600 font-black' : 'text-rose-600 font-black'}>
+                  {selectedExamReview.score >= (selectedExamReview.passingMarks || selectedExamReview.totalMarks * 0.6) ? 'أحسنت! اجتياز وتفوق ممتاز 🌟' : 'راجع أخطاءك وتعلم من النموذج أدناه 💡'}
+                </span>
+              </div>
+              {(selectedExamReview.updatedByTrainer || Number(selectedExamReview.bonusMarks) > 0 || selectedExamReview.trainerEvaluation) && (
+                <div className="w-full mt-2 px-3 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-600/50 text-amber-900 dark:text-amber-200 text-xs font-bold space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      ✨ تمت مراجعة ورقة الإجابة وتحديث الدرجة من المدرب
+                      {Number(selectedExamReview.bonusMarks) > 0
+                        ? ` — وتمت إضافة +${selectedExamReview.bonusMarks} درجة بونص / تقديرية! 🎁`
+                        : ''}
+                    </span>
+                    {selectedExamReview.bonusNote && (
+                      <span className="text-[11px] bg-white/80 dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-amber-200 dark:border-amber-700">
+                        سبب الإضافة: {selectedExamReview.bonusNote}
+                      </span>
+                    )}
+                  </div>
+                  {selectedExamReview.trainerEvaluation && (
+                    <div className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200 dark:border-amber-800 text-[11px] font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
+                      <strong className="text-amber-800 dark:text-amber-300 block mb-0.5">التقييم والتوصية من المدرب:</strong>
+                      {selectedExamReview.trainerEvaluation}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Answer Review Questions List */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {Array.isArray(selectedExamReview.answerReview) && selectedExamReview.answerReview.length > 0 ? (
+                selectedExamReview.answerReview.map((rev: any, qIdx: number) => {
+                  const mEarned = Number(rev.marksEarned ?? rev.earnedMarks ?? 0);
+                  const mTotal = Number(rev.marksTotal ?? rev.marks ?? 1);
+                  const isCorrect = Boolean(rev.isCorrect || (mTotal > 0 && mEarned >= mTotal));
+                  const isPartial = !isCorrect && mEarned > 0;
+                  const isWrong = !isCorrect && !isPartial;
+
+                  const expAr = rev.explanationAr || (rev.explanation && !rev.explanation.includes('|') ? rev.explanation : '') || '';
+                  const expEn = rev.explanationEn || '';
+                  const generalExp = rev.explanation || '';
+
+                  return (
+                    <div
+                      key={rev.questionId || qIdx}
+                      className={`p-4 rounded-2xl border-2 transition-all space-y-2.5 shadow-xs ${
+                        isCorrect
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/25 border-emerald-400 dark:border-emerald-600/70 text-emerald-950 dark:text-emerald-100'
+                          : isPartial
+                          ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-400 dark:border-amber-600/70 text-amber-950 dark:text-amber-100'
+                          : 'bg-rose-50/80 dark:bg-rose-950/25 border-rose-300 dark:border-rose-700/70 text-rose-950 dark:text-rose-100'
+                      }`}
+                    >
+                      {/* Header */}
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isCorrect ? (
+                            <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                              ✓
+                            </span>
+                          ) : isPartial ? (
+                            <span className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                              ½
+                            </span>
+                          ) : (
+                            <span className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                              ✗
+                            </span>
+                          )}
+                          <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100">
+                            السؤال {rev.questionNumber || (qIdx + 1)}: {rev.questionText}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isCorrect ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 font-black text-[11px] flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>إجابة صحيحة وممتازة ✓</span>
+                            </span>
+                          ) : isPartial ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-black text-[11px]">
+                              درجة معتمدة من المعلم ✓
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700 font-black text-[11px] flex items-center gap-1">
+                              <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                              <span>إجابة غير دقيقة ✗</span>
+                            </span>
+                          )}
+
+                          <span className={`text-xs font-mono font-black px-2.5 py-0.5 rounded-xl text-white ${
+                            isCorrect ? 'bg-emerald-600' : isPartial ? 'bg-amber-500' : 'bg-rose-600'
+                          }`}>
+                            {mEarned} / {mTotal} درجة
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Answer Section */}
+                      {isCorrect ? (
+                        <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border-2 border-emerald-300 dark:border-emerald-700/80 shadow-xs flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block mb-0.5">
+                              إجابتك المسجلة:
+                            </span>
+                            <p className="font-black text-xs sm:text-sm text-emerald-800 dark:text-emerald-200">
+                              {rev.studentAnswer || '(تم اعتماد الإجابة بنجاح)'}
+                            </p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-black flex items-center gap-1 shrink-0">
+                            <span>صحيحة 100%</span>
+                            <span>✓</span>
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-0.5">
+                          {/* Student Wrong Answer in Red */}
+                          <div className="p-3 rounded-xl bg-rose-100/70 dark:bg-rose-950/60 border-2 border-rose-300 dark:border-rose-800 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400">إجابتك التي كتبتها:</span>
+                              <span className="text-rose-600 font-black text-xs">✗</span>
+                            </div>
+                            <p className="font-black text-xs text-rose-900 dark:text-rose-200">
+                              {rev.studentAnswer || '(لم تتم الإجابة)'}
+                            </p>
+                          </div>
+
+                          {/* Model Answer in Green with Check */}
+                          <div className="p-3 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/60 border-2 border-emerald-500 dark:border-emerald-600 space-y-1 shadow-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">الإجابة النموذجية الصحيحة:</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs">✓</span>
+                            </div>
+                            <p className="font-black text-xs text-emerald-950 dark:text-emerald-100">
+                              {rev.correctAnswer || (Array.isArray(rev.keywords) ? rev.keywords.join(' / ') : '—')}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Bilingual Explanations */}
+                      {(expAr || expEn || generalExp) && (
+                        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                          {expAr && (
+                            <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] text-indigo-950 dark:text-indigo-200">
+                              <span className="font-black text-indigo-700 dark:text-indigo-300 ml-1">💡 التوضيح بالعربي:</span>
+                              <span>{expAr}</span>
+                            </div>
+                          )}
+                          {expEn && (
+                            <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-800 dark:text-slate-200" dir="ltr">
+                              <span className="font-black text-slate-600 dark:text-slate-400 mr-1">🌐 In English:</span>
+                              <span>{expEn}</span>
+                            </div>
+                          )}
+                          {!expAr && !expEn && generalExp && (
+                            <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-[11px] text-slate-700 dark:text-slate-300">
+                              <span className="font-black text-indigo-600 ml-1">💡 توجيه المعلم للتعلم:</span>
+                              <span>{generalExp}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {rev.trainerNote && (
+                        <div className="text-[11px] p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 font-bold">
+                          <span className="ml-1">✏️ ملاحظة المدرب على هذا السؤال:</span>
+                          <span>{rev.trainerNote}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="p-8 text-center bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <Award className="w-8 h-8 text-slate-400 mx-auto" />
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    تم رصد نتيجتك النهائية ({selectedExamReview.score} من {selectedExamReview.totalMarks}).
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {selectedExamReview.notes || 'تسليم إلكتروني معتمد بالمركز'}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة التقرير</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedExamReview(null)}
+                className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

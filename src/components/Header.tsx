@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import ReactDOM from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
@@ -651,11 +652,14 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
       />
 
       {/* Cloud & Quota Monitor Modal */}
-      <CloudQuotaMonitorModal
-        isOpen={isQuotaModalOpen}
-        onClose={() => setIsQuotaModalOpen(false)}
-        showToast={showToast}
-      />
+      {isQuotaModalOpen && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <CloudQuotaMonitorModal
+          isOpen={isQuotaModalOpen}
+          onClose={() => setIsQuotaModalOpen(false)}
+          showToast={showToast}
+        />,
+        document.body
+      )}
 
       {/* Platform Guide & Auto-Updating PDF Catalog Modal */}
       <PlatformGuideModal

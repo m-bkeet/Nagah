@@ -245,7 +245,177 @@ export const GRADE_PAPER_THEMES: Record<GradePaperThemeKey, GradePaperTheme> = {
   }
 };
 
+export function detectGradeDisplayInfo(rawInput?: string | null): {
+  themeKey: keyof typeof GRADE_PAPER_THEMES;
+  enLabel: string;
+  arLabel: string;
+  explicit: boolean;
+} {
+  const raw = String(rawInput || '').toLowerCase().trim();
+  if (!raw) {
+    return { themeKey: 'grade4', enLabel: '', arLabel: '', explicit: false };
+  }
+
+  // Sec 2 / Baccalaureate
+  if (
+    raw.includes('sec2') ||
+    raw.includes('sec 2') ||
+    raw.includes('2nd sec') ||
+    raw.includes('second sec') ||
+    raw.includes('s2') ||
+    raw.includes('bacc') ||
+    raw.includes('بكالوريا') ||
+    raw.includes('بكلوريا') ||
+    raw.includes('ثاني ثانوي') ||
+    raw.includes('الثاني الثانوي') ||
+    raw.includes('تانية ثانوي') ||
+    raw.includes('٢ ثانوي') ||
+    raw.includes('2 ثانوي')
+  ) {
+    return { themeKey: 'sec2', enLabel: '2nd Sec (Baccalaureate)', arLabel: 'الثاني الثانوي (بكالوريا)', explicit: true };
+  }
+  if (
+    raw.includes('sec1') ||
+    raw.includes('sec 1') ||
+    raw.includes('1st sec') ||
+    raw.includes('first sec') ||
+    raw.includes('s1') ||
+    raw.includes('أول ثانوي') ||
+    raw.includes('الأول الثانوي') ||
+    raw.includes('اولى ثانوي') ||
+    raw.includes('أولى ثانوي') ||
+    raw.includes('١ ثانوي') ||
+    raw.includes('1 ثانوي') ||
+    raw.includes('qureo')
+  ) {
+    return { themeKey: 'sec1', enLabel: '1st Sec', arLabel: 'الأول الثانوي', explicit: true };
+  }
+  if (
+    raw.includes('prep3') ||
+    raw.includes('prep 3') ||
+    raw.includes('3rd prep') ||
+    raw.includes('third prep') ||
+    raw.includes('p3') ||
+    raw.includes('ثالث إعدادي') ||
+    raw.includes('ثالث اعدادي') ||
+    raw.includes('الثالث الإعدادي') ||
+    raw.includes('تالتة اعدادي') ||
+    raw.includes('تالتة إعدادي') ||
+    raw.includes('٣ إعدادي') ||
+    raw.includes('3 إعدادي') ||
+    raw.includes('3 اعدادي')
+  ) {
+    return { themeKey: 'prep3', enLabel: '3rd Prep', arLabel: 'الثالث الإعدادي', explicit: true };
+  }
+  if (
+    raw.includes('prep2') ||
+    raw.includes('prep 2') ||
+    raw.includes('2nd prep') ||
+    raw.includes('second prep') ||
+    raw.includes('p2') ||
+    raw.includes('ثاني إعدادي') ||
+    raw.includes('ثاني اعدادي') ||
+    raw.includes('الثاني الإعدادي') ||
+    raw.includes('تانية اعدادي') ||
+    raw.includes('تانية إعدادي') ||
+    raw.includes('٢ إعدادي') ||
+    raw.includes('2 إعدادي') ||
+    raw.includes('2 اعدادي')
+  ) {
+    return { themeKey: 'prep2', enLabel: '2nd Prep', arLabel: 'الثاني الإعدادي', explicit: true };
+  }
+  if (
+    raw.includes('prep1') ||
+    raw.includes('prep 1') ||
+    raw.includes('1st prep') ||
+    raw.includes('first prep') ||
+    raw.includes('p1') ||
+    raw.includes('أولى إعدادي') ||
+    raw.includes('اولى إعدادي') ||
+    raw.includes('أولى اعدادي') ||
+    raw.includes('اولى اعدادي') ||
+    raw.includes('الأول الإعدادي') ||
+    raw.includes('أول إعدادي') ||
+    raw.includes('اول اعدادي') ||
+    raw.includes('١ إعدادي') ||
+    raw.includes('1 إعدادي') ||
+    raw.includes('1 اعدادي') ||
+    raw.includes('إعدادي') ||
+    raw.includes('اعدادي')
+  ) {
+    return { themeKey: 'prep1', enLabel: '1st Prep', arLabel: 'الأول الإعدادي', explicit: true };
+  }
+  if (
+    raw.includes('grade6') ||
+    raw.includes('grade 6') ||
+    raw.includes('primary 6') ||
+    raw.includes('primary6') ||
+    raw.includes('prim 6') ||
+    raw.includes('ict6') ||
+    raw.includes('ict-6') ||
+    raw.includes('ict 6') ||
+    raw.includes('g6') ||
+    raw.includes('سادس') ||
+    raw.includes('ساتة') ||
+    raw.includes('سته') ||
+    raw.includes('٦ ابتدائي') ||
+    raw.includes('6 ابتدائي') ||
+    raw === '6'
+  ) {
+    return { themeKey: 'grade6', enLabel: 'Grade 6', arLabel: 'الصف السادس الابتدائي', explicit: true };
+  }
+  if (
+    raw.includes('grade5') ||
+    raw.includes('grade 5') ||
+    raw.includes('primary 5') ||
+    raw.includes('primary5') ||
+    raw.includes('prim 5') ||
+    raw.includes('ict5') ||
+    raw.includes('ict-5') ||
+    raw.includes('ict 5') ||
+    raw.includes('g5') ||
+    raw.includes('خامس') ||
+    raw.includes('خامسة') ||
+    raw.includes('خمسة') ||
+    raw.includes('٥ ابتدائي') ||
+    raw.includes('5 ابتدائي') ||
+    raw === '5'
+  ) {
+    return { themeKey: 'grade5', enLabel: 'Grade 5', arLabel: 'الصف الخامس الابتدائي', explicit: true };
+  }
+  if (
+    raw.includes('grade4') ||
+    raw.includes('grade 4') ||
+    raw.includes('primary 4') ||
+    raw.includes('primary4') ||
+    raw.includes('prim 4') ||
+    raw.includes('ict4') ||
+    raw.includes('ict-4') ||
+    raw.includes('ict 4') ||
+    raw.includes('g4') ||
+    raw.includes('رابع') ||
+    raw.includes('رابعة') ||
+    raw.includes('ربعة') ||
+    raw.includes('٤ ابتدائي') ||
+    raw.includes('4 ابتدائي') ||
+    raw === '4'
+  ) {
+    return { themeKey: 'grade4', enLabel: 'Grade 4', arLabel: 'الصف الرابع الابتدائي', explicit: true };
+  }
+
+  // Standalone numeric fallback checks (order matters: 6 > 5 > 4)
+  if (/(^|[^\d])6([^\d]|$)/.test(raw)) return { themeKey: 'grade6', enLabel: 'Grade 6', arLabel: 'الصف السادس الابتدائي', explicit: true };
+  if (/(^|[^\d])5([^\d]|$)/.test(raw)) return { themeKey: 'grade5', enLabel: 'Grade 5', arLabel: 'الصف الخامس الابتدائي', explicit: true };
+  if (/(^|[^\d])4([^\d]|$)/.test(raw)) return { themeKey: 'grade4', enLabel: 'Grade 4', arLabel: 'الصف الرابع الابتدائي', explicit: true };
+
+  return { themeKey: 'grade4', enLabel: String(rawInput || '').trim(), arLabel: String(rawInput || '').trim(), explicit: false };
+}
+
 export function resolveGradePaperTheme(gradeKeyOrLabel?: string): GradePaperTheme {
+  const info = detectGradeDisplayInfo(gradeKeyOrLabel);
+  if (info.explicit) {
+    return GRADE_PAPER_THEMES[info.themeKey];
+  }
   const raw = String(gradeKeyOrLabel || '').toLowerCase().trim();
   if (!raw) return GRADE_PAPER_THEMES.grade4;
 
@@ -366,9 +536,32 @@ export function resolveGradePaperTheme(gradeKeyOrLabel?: string): GradePaperThem
  * Selects a balanced 15-question / 15-mark exam sheet (4 Choose + 4 T/F + 4 Complete + 3 Answer)
  * spreading evenly across available lessons/units (Unit 1 + Unit 2) when the pool is larger.
  */
+export function isCompletePaperQuestion(q: PaperQuestion): boolean {
+  const t = String(q.questionType || '').toLowerCase().trim();
+  if (
+    t === 'fill_blanks' ||
+    t === 'fill_in_blanks' ||
+    t === 'fill_in_blank' ||
+    t === 'fill_in_the_blanks' ||
+    t === 'fill' ||
+    t === 'complete' ||
+    t === 'word_bank' ||
+    t === 'blank'
+  ) {
+    return true;
+  }
+  if (t === 'mcq' || t === 'true_false') return false;
+  const txt = String(q.questionText || '');
+  return /(\.{3,}|_{2,}|…{2,})/.test(txt);
+}
+
+/**
+ * Selects a balanced 15-question / 15-mark exam sheet (4 Choose + 4 T/F + 4 Complete + 3 Answer)
+ * when strict15 is enabled, OR preserves ALL questions in the uploaded exam when strict15 is false.
+ */
 export function buildStandard15MarkPaper(
   allQuestions: PaperQuestion[],
-  opts?: { strict15?: boolean; unitFilter?: number | 'all' }
+  opts?: { strict15?: boolean; unitFilter?: number | 'all'; extraWordBank?: string[] }
 ): SegmentedPaperSections {
   const unitFilter = opts?.unitFilter;
   const strict15 = opts?.strict15 !== false;
@@ -381,7 +574,8 @@ export function buildStandard15MarkPaper(
   const pool = sourcePool.length >= 4 ? sourcePool : allQuestions;
 
   const spreadPick = (items: PaperQuestion[], target: number): PaperQuestion[] => {
-    if (!strict15 || items.length <= target) return items.slice(0, target);
+    if (!strict15) return items;
+    if (items.length <= target) return items;
     // Spread across units/lessons evenly
     const byUnit = new Map<string, PaperQuestion[]>();
     items.forEach(item => {
@@ -406,11 +600,14 @@ export function buildStandard15MarkPaper(
     return result;
   };
 
-  const mcqPool = pool.filter(q => q.questionType === 'mcq');
-  const tfPool = pool.filter(q => q.questionType === 'true_false');
-  const fillPool = pool.filter(q => q.questionType === 'fill_blanks');
+  const mcqPool = pool.filter(q => String(q.questionType || '').toLowerCase() === 'mcq');
+  const tfPool = pool.filter(q => String(q.questionType || '').toLowerCase() === 'true_false');
+  const fillPool = pool.filter(q => isCompletePaperQuestion(q));
   const ansPool = pool.filter(
-    q => q.questionType !== 'mcq' && q.questionType !== 'true_false' && q.questionType !== 'fill_blanks'
+    q =>
+      String(q.questionType || '').toLowerCase() !== 'mcq' &&
+      String(q.questionType || '').toLowerCase() !== 'true_false' &&
+      !isCompletePaperQuestion(q)
   );
 
   const choose = spreadPick(mcqPool, 4);
@@ -418,12 +615,47 @@ export function buildStandard15MarkPaper(
   const complete = spreadPick(fillPool, 4);
   const answer = spreadPick(ansPool, 3);
 
-  // Build shuffled Word Bank from complete answers (+ clean display)
-  const rawBank = complete
-    .map(q => (q.correctAnswer || '').trim())
-    .filter(Boolean);
-  const uniqueBank = Array.from(new Set(rawBank));
-  // Deterministic gentle shuffle so words aren't in exact A,B,C,D order
+  // Build shuffled Word Bank from:
+  // 1) extraWordBank (exam-level word bank extracted from PDF)
+  // 2) q.options on every complete question (pdfExamParser + Gemini store the box words here!)
+  // 3) q.correctAnswer on complete questions (excluding placeholders like "—")
+  const bankCandidates: string[] = [];
+  const addBankItem = (rawVal?: string) => {
+    const cleaned = String(rawVal || '').trim();
+    if (!cleaned || cleaned === '—' || cleaned === '-' || cleaned.length > 55) return;
+    if (/model answer|إجابة مقالية/i.test(cleaned)) return;
+    // Split pipe-delimited variants into primary token only if concise
+    if (cleaned.includes('|')) {
+      const first = cleaned.split('|')[0].trim();
+      if (first && first.length <= 45) bankCandidates.push(first);
+      return;
+    }
+    bankCandidates.push(cleaned);
+  };
+
+  if (Array.isArray(opts?.extraWordBank)) {
+    opts!.extraWordBank!.forEach(addBankItem);
+  }
+  complete.forEach(q => {
+    if (Array.isArray(q.options)) {
+      q.options.forEach(addBankItem);
+    }
+  });
+  complete.forEach(q => {
+    addBankItem(q.correctAnswer);
+  });
+
+  // Case-insensitive deduplication preserving original display casing
+  const seenLower = new Set<string>();
+  const uniqueBank: string[] = [];
+  for (const w of bankCandidates) {
+    const key = w.toLowerCase();
+    if (!seenLower.has(key)) {
+      seenLower.add(key);
+      uniqueBank.push(w);
+    }
+  }
+  // Deterministic gentle shuffle so words aren't in exact question order
   const wordBank = [...uniqueBank].sort((a, b) => a.length - b.length || a.localeCompare(b));
 
   const totalCount = choose.length + trueFalse.length + complete.length + answer.length;
@@ -450,6 +682,9 @@ interface PrintableInteractiveExamPaperProps {
   subtitle?: string;
   gradeLabel?: string;
   gradeKey?: string;
+  groupName?: string;
+  extraWordBank?: string[];
+  highlightedQuestionId?: string | null;
   defaultLanguage?: 'en' | 'ar';
   durationMinutes?: number;
   questions: PaperQuestion[];
@@ -477,8 +712,11 @@ interface PrintableInteractiveExamPaperProps {
 export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPaperProps> = ({
   title,
   subtitle,
-  gradeLabel = '4',
+  gradeLabel,
   gradeKey,
+  groupName,
+  extraWordBank,
+  highlightedQuestionId = null,
   defaultLanguage = 'en',
   durationMinutes = 15,
   questions,
@@ -505,18 +743,32 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
   const [paperLang, setPaperLang] = useState<'en' | 'ar'>(defaultLanguage);
   const [selectedBankWord, setSelectedBankWord] = useState<string | null>(null);
   const [draggingWord, setDraggingWord] = useState<string | null>(null);
+  const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
   const [blankPrintMode, setBlankPrintMode] = useState<boolean>(false);
 
   // Default is strictly English (Languages / لغات), switchable instantly via EN | عربي toggle
   const isEn = paperLang === 'en';
+  const gradeSourceCombined = [gradeKey, gradeLabel, groupName, subtitle, title].filter(Boolean).join(' • ');
+  const detectedGrade = useMemo(
+    () => detectGradeDisplayInfo(gradeKey || gradeLabel || title || subtitle || groupName),
+    [gradeKey, gradeLabel, groupName, subtitle, title]
+  );
+  const displayGradeLabel = useMemo(() => {
+    const direct = detectGradeDisplayInfo(gradeKey || gradeLabel);
+    if (direct.explicit) return isEn ? direct.enLabel : direct.arLabel;
+    const fromAll = detectGradeDisplayInfo(gradeSourceCombined);
+    if (fromAll.explicit) return isEn ? fromAll.enLabel : fromAll.arLabel;
+    return String(gradeLabel || gradeKey || '').trim() || (isEn ? '—' : '—');
+  }, [gradeKey, gradeLabel, gradeSourceCombined, isEn]);
+
   const theme = useMemo(
-    () => resolveGradePaperTheme(gradeKey || gradeLabel || subtitle || title),
-    [gradeKey, gradeLabel, subtitle, title]
+    () => resolveGradePaperTheme(detectedGrade.explicit ? (gradeKey || gradeLabel || title || subtitle || groupName) : gradeSourceCombined),
+    [detectedGrade.explicit, gradeKey, gradeLabel, groupName, subtitle, title, gradeSourceCombined]
   );
 
   const sections = useMemo(() => {
-    return buildStandard15MarkPaper(questions, { strict15: strict15Marks });
-  }, [questions, strict15Marks]);
+    return buildStandard15MarkPaper(questions, { strict15: strict15Marks, extraWordBank });
+  }, [questions, strict15Marks, extraWordBank]);
 
   const allPaperQuestions = useMemo(
     () => [...sections.choose, ...sections.trueFalse, ...sections.complete, ...sections.answer],
@@ -887,12 +1139,17 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                   >
                     {isEn ? 'Grade' : 'الصف'}
                   </div>
-                  {/* Grade Value */}
+                  {/* Grade Value (+ Group if available) */}
                   <div
-                    className="col-span-5 sm:col-span-6 bg-white px-2 py-1.5 border-r flex items-center justify-center font-black text-slate-900"
+                    className="col-span-5 sm:col-span-6 bg-white px-2 py-1.5 border-r flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 font-black text-slate-900 text-[11px] sm:text-xs"
                     style={{ borderColor: theme.primaryDark }}
                   >
-                    {gradeLabel}
+                    <span>{displayGradeLabel}</span>
+                    {groupName && !blankPrintMode && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">
+                        {groupName}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -944,7 +1201,7 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
               <div className="min-w-0">
                 <h1 className="text-lg sm:text-2xl font-black tracking-tight leading-tight">{title}</h1>
                 <p className="text-[11px] sm:text-xs text-white/90 mt-1 font-semibold">
-                  {subtitle || `${isEn ? 'Grade' : 'الصف'}: ${gradeLabel}`} · {isEn ? 'Time' : 'الزمن'}: {durationMinutes} {isEn ? 'min' : 'دقيقة'} · {isEn ? 'Total' : 'الدرجة الكلية'}: {sections.totalMarks} {isEn ? 'marks' : 'درجة'}
+                  {subtitle || `${isEn ? 'Grade' : 'الصف'}: ${displayGradeLabel}`} · {isEn ? 'Time' : 'الزمن'}: {durationMinutes} {isEn ? 'min' : 'دقيقة'} · {isEn ? 'Total' : 'الدرجة الكلية'}: {sections.totalMarks} {isEn ? 'marks' : 'درجة'}
                 </p>
               </div>
               <img
@@ -970,9 +1227,14 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                   />
                 )}
               </div>
-              <div className="col-span-5 border-b px-3 py-1.5 flex items-center gap-2" style={{ borderColor: theme.borderColor }}>
+              <div className="col-span-5 border-b px-3 py-1.5 flex items-center gap-1.5 flex-wrap" style={{ borderColor: theme.borderColor }}>
                 <span className="font-black shrink-0" style={{ color: theme.primaryDark }}>{isEn ? 'Class / Grade:' : 'الصف:'}</span>
-                <span className="font-bold text-slate-900 truncate">{gradeLabel}</span>
+                <span className="font-bold text-slate-900 truncate">{displayGradeLabel}</span>
+                {groupName && !blankPrintMode && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">
+                    {groupName}
+                  </span>
+                )}
               </div>
               <div className="col-span-7 border-r px-3 py-1.5 flex items-center gap-2" style={{ borderColor: theme.borderColor }}>
                 <span className="font-black shrink-0" style={{ color: theme.primaryDark }}>{isEn ? 'Date:' : 'التاريخ:'}</span>
@@ -1010,7 +1272,11 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                 const opts = Array.isArray(q.options) && q.options.length > 0 ? q.options : [];
                 const res = grading?.map[q.id];
                 return (
-                  <div key={q.id} className="w-full">
+                  <div
+                    key={q.id}
+                    id={`paper-q-${q.id}`}
+                    className={`w-full scroll-mt-28 transition-all ${highlightedQuestionId === q.id ? 'ring-4 ring-blue-500/80 ring-inset bg-blue-50/40' : ''}`}
+                  >
                     <div className="flex items-stretch border-b border-slate-400">
                       <div
                         className="w-8 sm:w-9 shrink-0 font-black text-xs sm:text-sm flex items-center justify-center border-r border-slate-700"
@@ -1095,7 +1361,11 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                 const pickedF = !blankPrintMode && isFalseSelected(q);
                 const res = grading?.map[q.id];
                 return (
-                  <div key={q.id} className="flex items-stretch">
+                  <div
+                    key={q.id}
+                    id={`paper-q-${q.id}`}
+                    className={`flex items-stretch scroll-mt-28 transition-all ${highlightedQuestionId === q.id ? 'ring-4 ring-blue-500/80 ring-inset bg-blue-50/40' : ''}`}
+                  >
                     <div
                       className="w-8 sm:w-9 shrink-0 font-black text-xs sm:text-sm flex items-center justify-center border-r border-slate-700"
                       style={{ backgroundColor: theme.letterTfBg, color: theme.letterTfText }}
@@ -1177,39 +1447,50 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
               </span>
             </h2>
 
-            {/* Interactive Shared Word Bank (Grade-Themed) */}
+            {/* Interactive Shared Word Bank (Grade-Themed: Drag & Drop OR Tap-to-Place) */}
             {sections.wordBank.length > 0 && (
               <div
-                className="mb-2 p-2 rounded-md border-2 border-dashed flex flex-wrap items-center gap-1.5"
+                className="mb-3 p-3 rounded-xl border-2 border-dashed flex flex-wrap items-center gap-2 shadow-2xs"
                 style={{ borderColor: theme.primary, backgroundColor: theme.primarySoft }}
               >
-                <span className="text-[11px] font-black mr-1 ml-1" style={{ color: theme.primaryDark }}>
-                  {isEn ? 'Word Bank:' : 'بنك الكلمات:'}
+                <span className="text-[11px] sm:text-xs font-black mr-1 ml-1 inline-flex items-center gap-1.5" style={{ color: theme.primaryDark }}>
+                  <span>🧩</span>
+                  <span>{isEn ? 'Word Bank (Drag & drop or tap a word):' : 'بنك الكلمات (اسحب الكلمة وأفلتها في المربع أو اضغط عليها):'}</span>
                 </span>
                 {sections.wordBank.map((word, wIdx) => {
                   const isUsed = !blankPrintMode && usedWordsSet.has(word.trim().toLowerCase());
                   const isSelected = selectedBankWord === word;
+                  const isDraggingThis = draggingWord === word;
                   return (
                     <button
                       key={wIdx}
                       type="button"
-                      draggable={!readOnly && !isSubmitted}
+                      draggable={!readOnly && !isSubmitted && !blankPrintMode}
                       onDragStart={e => {
                         setDraggingWord(word);
-                        e.dataTransfer.setData('text/plain', word);
+                        setSelectedBankWord(null);
+                        try {
+                          e.dataTransfer.effectAllowed = 'copyMove';
+                          e.dataTransfer.setData('text/plain', word);
+                        } catch {}
                       }}
-                      onDragEnd={() => setDraggingWord(null)}
+                      onDragEnd={() => {
+                        setDraggingWord(null);
+                        setDragOverQuestionId(null);
+                      }}
                       onClick={() => {
-                        if (readOnly || isSubmitted) return;
+                        if (readOnly || isSubmitted || blankPrintMode) return;
                         setSelectedBankWord(prev => (prev === word ? null : word));
                       }}
                       disabled={readOnly || isSubmitted}
-                      className={`px-2.5 py-1 rounded-full text-xs font-extrabold border inline-flex items-center gap-1 transition-all cursor-grab active:cursor-grabbing disabled:cursor-default ${
+                      className={`px-3 py-1.5 rounded-full text-xs sm:text-[13px] font-extrabold border-2 inline-flex items-center gap-1 transition-all select-none cursor-grab active:cursor-grabbing disabled:cursor-default ${
                         isSelected
-                          ? 'text-white scale-105 shadow-sm'
+                          ? 'text-white scale-105 shadow-md'
+                          : isDraggingThis
+                          ? 'opacity-50 scale-95'
                           : isUsed
                           ? 'bg-white/60 text-slate-400 border-slate-300 line-through'
-                          : 'bg-white hover:opacity-90 shadow-2xs'
+                          : 'bg-white hover:scale-105 shadow-xs'
                       }`}
                       style={
                         isSelected
@@ -1220,15 +1501,17 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                       }
                     >
                       {!readOnly && !isSubmitted && !blankPrintMode && (
-                        <GripVertical className="w-3 h-3 opacity-50 nagah-no-print" />
+                        <GripVertical className="w-3.5 h-3.5 opacity-60 nagah-no-print" />
                       )}
                       <span>{word}</span>
                     </button>
                   );
                 })}
-                {!blankPrintMode && !readOnly && !isSubmitted && selectedBankWord && (
-                  <span className="nagah-no-print text-[10px] font-bold mx-1" style={{ color: theme.primaryDark }}>
-                    {isEn ? '← Tap any blank box to place!' : '← اضغط على خانة الإجابة لوضع الكلمة!'}
+                {!blankPrintMode && !readOnly && !isSubmitted && (selectedBankWord || draggingWord) && (
+                  <span className="nagah-no-print text-[11px] font-black mx-1 animate-pulse" style={{ color: theme.primaryDark }}>
+                    {draggingWord
+                      ? isEn ? '⬇️ Drop inside any answer box below!' : '⬇️ أفلت الكلمة داخل خانة الإجابة!'
+                      : isEn ? '← Tap any blank box to place!' : '← اضغط على خانة الإجابة لوضع الكلمة!'}
                   </span>
                 )}
               </div>
@@ -1238,8 +1521,46 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
               {sections.complete.map((q, idx) => {
                 const val = blankPrintMode ? '' : studentAnswers[q.id] || '';
                 const res = grading?.map[q.id];
+                const isDragOverThis = dragOverQuestionId === q.id;
+                const canDropHere = !blankPrintMode && !readOnly && !isSubmitted;
+                const handleDropWord = (e: React.DragEvent) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!canDropHere) return;
+                  let dropped = '';
+                  try {
+                    dropped = e.dataTransfer?.getData('text/plain') || '';
+                  } catch {}
+                  const finalWord = (dropped || draggingWord || '').trim();
+                  if (finalWord) {
+                    onAnswerChange(q.id, finalWord);
+                  }
+                  setDraggingWord(null);
+                  setDragOverQuestionId(null);
+                  setSelectedBankWord(null);
+                };
                 return (
-                  <div key={q.id} className="flex items-stretch">
+                  <div
+                    key={q.id}
+                    id={`paper-q-${q.id}`}
+                    onDragOver={e => {
+                      if (!canDropHere) return;
+                      e.preventDefault();
+                      try { e.dataTransfer.dropEffect = 'copy'; } catch {}
+                      if (dragOverQuestionId !== q.id) setDragOverQuestionId(q.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverQuestionId === q.id) setDragOverQuestionId(null);
+                    }}
+                    onDrop={handleDropWord}
+                    className={`flex items-stretch scroll-mt-28 transition-all ${
+                      highlightedQuestionId === q.id
+                        ? 'ring-4 ring-blue-500/80 ring-inset bg-blue-50/40'
+                        : isDragOverThis
+                        ? 'bg-emerald-50/80'
+                        : ''
+                    }`}
+                  >
                     <div
                       className="w-8 sm:w-9 shrink-0 font-black text-xs sm:text-sm flex items-center justify-center border-r border-slate-700"
                       style={{ backgroundColor: theme.letterCompleteBg, color: theme.letterCompleteText }}
@@ -1257,27 +1578,25 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     {/* Drop / Tap / Type Target Box */}
                     <div
                       onDragOver={e => {
-                        if (!readOnly && !isSubmitted) e.preventDefault();
-                      }}
-                      onDrop={e => {
+                        if (!canDropHere) return;
                         e.preventDefault();
-                        if (readOnly || isSubmitted) return;
-                        const dropped = e.dataTransfer.getData('text/plain') || draggingWord;
-                        if (dropped) {
-                          onAnswerChange(q.id, dropped);
-                          setDraggingWord(null);
-                          setSelectedBankWord(null);
-                        }
+                        try { e.dataTransfer.dropEffect = 'copy'; } catch {}
+                        if (dragOverQuestionId !== q.id) setDragOverQuestionId(q.id);
                       }}
+                      onDrop={handleDropWord}
                       onClick={() => {
-                        if (selectedBankWord) handleSelectBlank(q.id, selectedBankWord);
+                        if (canDropHere && selectedBankWord) handleSelectBlank(q.id, selectedBankWord);
                       }}
-                      className={`w-36 sm:w-44 shrink-0 border-l border-slate-700 px-1.5 py-1 flex items-center justify-center transition-colors ${
+                      className={`w-40 sm:w-48 shrink-0 border-l border-slate-700 px-1.5 py-1 flex items-center justify-center gap-1 transition-all ${
                         !blankPrintMode && isSubmitted
                           ? res?.isCorrect
                             ? 'bg-emerald-100'
                             : 'bg-red-100'
-                          : selectedBankWord
+                          : isDragOverThis
+                          ? 'bg-emerald-100 ring-2 ring-inset ring-emerald-600 scale-[1.01]'
+                          : draggingWord && canDropHere
+                          ? 'bg-sky-50 ring-2 ring-inset ring-dashed ring-sky-400'
+                          : selectedBankWord && canDropHere
                           ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-500 cursor-pointer'
                           : 'bg-white'
                       }`}
@@ -1296,13 +1615,40 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                           )}
                         </div>
                       ) : (
-                        <input
-                          type="text"
-                          value={val}
-                          onChange={e => onAnswerChange(q.id, e.target.value)}
-                          placeholder={selectedBankWord ? (isEn ? 'Tap to drop...' : 'اضغط للوضع...') : isEn ? 'Type or pick...' : 'اكتب أو اختر...'}
-                          className="w-full text-center font-bold text-xs text-emerald-950 bg-transparent focus:outline-none placeholder:text-slate-400"
-                        />
+                        <>
+                          <input
+                            type="text"
+                            value={val}
+                            onDragOver={e => {
+                              e.preventDefault();
+                              try { e.dataTransfer.dropEffect = 'copy'; } catch {}
+                              if (dragOverQuestionId !== q.id) setDragOverQuestionId(q.id);
+                            }}
+                            onDrop={handleDropWord}
+                            onChange={e => onAnswerChange(q.id, e.target.value)}
+                            placeholder={
+                              isDragOverThis || draggingWord
+                                ? isEn ? 'Drop here!' : 'أفلت هنا!'
+                                : selectedBankWord
+                                ? isEn ? 'Tap to place' : 'اضغط للوضع'
+                                : isEn ? 'Drag / type...' : 'اسحب أو اكتب...'
+                            }
+                            className="w-full text-center font-extrabold text-xs sm:text-[13px] text-emerald-950 bg-transparent focus:outline-none placeholder:text-slate-400"
+                          />
+                          {val && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onAnswerChange(q.id, '');
+                              }}
+                              title={isEn ? 'Clear word' : 'إزالة الكلمة'}
+                              className="nagah-no-print w-4 h-4 rounded-full bg-slate-200 hover:bg-rose-500 hover:text-white text-slate-600 text-[10px] font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -1334,7 +1680,11 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                 const val = blankPrintMode ? '' : studentAnswers[q.id] || '';
                 const res = grading?.map[q.id];
                 return (
-                  <div key={q.id} className="space-y-1">
+                  <div
+                    key={q.id}
+                    id={`paper-q-${q.id}`}
+                    className={`space-y-1 scroll-mt-28 rounded-lg p-1.5 -mx-1.5 transition-all ${highlightedQuestionId === q.id ? 'ring-4 ring-blue-500/80 bg-blue-50/40' : ''}`}
+                  >
                     <div className="flex items-start justify-between gap-2 text-xs sm:text-[13.5px] font-bold text-slate-900">
                       <span>
                         <span className="font-black text-slate-950">{LETTERS[idx]})</span> {q.questionText}

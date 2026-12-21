@@ -1,5 +1,16 @@
-import React, { useEffect, useRef } from 'react';
-import { Trophy, Crown, Star, Sparkles, X, Share2, Award, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Trophy,
+  Crown,
+  Star,
+  Sparkles,
+  X,
+  Share2,
+  Award,
+  Flame,
+  Eye,
+  HeartHandshake
+} from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { audioService } from '../services/audioService';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
@@ -19,6 +30,7 @@ export interface CeremonyBroadcastData {
   sessionName?: string;
   isStarting?: boolean;
   isFinished?: boolean;
+  isCleared?: boolean;
   timestamp?: number;
 }
 
@@ -29,68 +41,173 @@ interface StudentLabCeremonyModalProps {
   onClose: () => void;
 }
 
+function normalizeArabicName(name?: string): string {
+  return String(name || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase();
+}
+
 export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = ({
   ceremony,
   currentStudentCode,
   currentStudentName,
-  onClose,
+  onClose
 }) => {
-  const hasPlayedAudio = useRef(false);
-
-  useEffect(() => {
-    // 1. Play celebration fanfare & cheering audio once
-    if (!hasPlayedAudio.current) {
-      hasPlayedAudio.current = true;
-      try {
-        audioService.playCelebrationCheer();
-      } catch (err) {
-        console.warn('Audio play failed:', err);
-      }
-    }
-
-    // 2. Confetti cannon blast
-    try {
-      const end = Date.now() + 3 * 1000;
-      const colors = ['#f59e0b', '#10b981', '#6366f1', '#ec4899', '#eab308'];
-
-      (function frame() {
-        confetti({
-          particleCount: 4,
-          angle: 60,
-          spread: 55,
-          origin: { x: 0 },
-          colors
-        });
-        confetti({
-          particleCount: 4,
-          angle: 120,
-          spread: 55,
-          origin: { x: 1 },
-          colors
-        });
-
-        if (Date.now() < end) {
-          requestAnimationFrame(frame);
-        }
-      })();
-    } catch {}
-  }, []);
+  const lastPlayedKeyRef = useRef<string>('');
+  const [showFullPodiumOverride, setShowFullPodiumOverride] = useState(false);
+  const [applauseCount, setApplauseCount] = useState(0);
 
   const top3 = Array.isArray(ceremony.top3) ? ceremony.top3 : [];
   const champion = top3[0] || null;
   const second = top3[1] || null;
   const third = top3[2] || null;
+  const currentStep = Number(ceremony.step ?? 3);
 
-  const isCurrentStudentWinner = top3.some(t => {
-    const code = t.studentCode || t.code || t.id;
-    return currentStudentCode && code && String(code).trim().toLowerCase() === String(currentStudentCode).trim().toLowerCase();
-  });
+  // Match student generously by code, id, or normalized Arabic name
+  const matchStudent = (entry: CeremonyBroadcastData['top3'][number] | null): boolean => {
+    if (!entry) return false;
+    const myCode = String(currentStudentCode || '').trim().toLowerCase();
+    const myName = normalizeArabicName(currentStudentName);
+    const eCode = String(entry.studentCode || entry.code || '').trim().toLowerCase();
+    const eId = String(entry.id || '').trim().toLowerCase();
+    const eName = normalizeArabicName(entry.fullName);
+
+    if (myCode && (myCode === eCode || myCode === eId)) return true;
+    if (myName && eName && myName.length >= 4 && myName === eName) return true;
+    return false;
+  };
+
+  // Detect rank (1, 2, or 3)
+  let detectedRank: 1 | 2 | 3 | null = null;
+  if (matchStudent(champion)) detectedRank = 1;
+  else if (matchStudent(second)) detectedRank = 2;
+  else if (matchStudent(third)) detectedRank = 3;
+
+  // Respect live progressive step reveals!
+  // step 1 => only 3rd revealed, step 2 => 3rd & 2nd revealed, step >= 3 => all 3 revealed
+  const isRankRevealed = (rank: 1 | 2 | 3): boolean => {
+    if (currentStep <= 0) return false;
+    if (rank === 3) return currentStep >= 1;
+    if (rank === 2) return currentStep >= 2;
+    return currentStep >= 3;
+  };
+
+  const myRevealedRank: 1 | 2 | 3 | null =
+    detectedRank && isRankRevealed(detectedRank) ? detectedRank : null;
+
+  const myWinnerEntry =
+    myRevealedRank === 1 ? champion : myRevealedRank === 2 ? second : myRevealedRank === 3 ? third : null;
+
+  // Reset full-podium peek when trainer advances to reveal this student's rank
+  useEffect(() => {
+    if (myRevealedRank) {
+      setShowFullPodiumOverride(false);
+    }
+  }, [myRevealedRank]);
+
+  // Trigger rank-specific audio & confetti celebration whenever step or rank changes
+  useEffect(() => {
+    const playKey = `${ceremony.timestamp || 0}-${currentStep}-${myRevealedRank || 'audience'}`;
+    if (lastPlayedKeyRef.current === playKey) return;
+    lastPlayedKeyRef.current = playKey;
+
+    try {
+      if (myRevealedRank === 1) {
+        audioService.playWinnerFanfare?.();
+        audioService.playCelebrationCheer?.();
+      } else if (myRevealedRank === 2) {
+        audioService.playCelebrationCheer?.();
+      } else if (myRevealedRank === 3) {
+        audioService.playStarSuccess?.();
+        audioService.playClapping?.(2.5);
+      } else if (currentStep >= 3) {
+        audioService.playClapping?.(2.5);
+      }
+    } catch {}
+
+    try {
+      const palette =
+        myRevealedRank === 1
+          ? ['#fbbf24', '#f59e0b', '#fef08a', '#ffffff', '#ea580c']
+          : myRevealedRank === 2
+          ? ['#38bdf8', '#e2e8f0', '#60a5fa', '#cbd5e1', '#818cf8']
+          : myRevealedRank === 3
+          ? ['#fb923c', '#d97706', '#fdba74', '#fcd34d', '#f97316']
+          : ['#f59e0b', '#10b981', '#6366f1', '#ec4899', '#38bdf8'];
+
+      const duration = myRevealedRank === 1 ? 4200 : myRevealedRank ? 3200 : 2200;
+      const end = Date.now() + duration;
+      const particleCount = myRevealedRank === 1 ? 6 : 4;
+
+      (function frame() {
+        confetti({
+          particleCount,
+          angle: 60,
+          spread: myRevealedRank === 1 ? 72 : 55,
+          origin: { x: 0, y: 0.7 },
+          colors: palette,
+          zIndex: 300
+        });
+        confetti({
+          particleCount,
+          angle: 120,
+          spread: myRevealedRank === 1 ? 72 : 55,
+          origin: { x: 1, y: 0.7 },
+          colors: palette,
+          zIndex: 300
+        });
+        if (myRevealedRank === 1 && Math.random() < 0.25) {
+          confetti({
+            particleCount: 10,
+            spread: 90,
+            origin: { x: Math.random() * 0.6 + 0.2, y: 0.25 },
+            colors: palette,
+            zIndex: 300
+          });
+        }
+        if (Date.now() < end) {
+          requestAnimationFrame(frame);
+        }
+      })();
+    } catch {}
+  }, [ceremony.timestamp, currentStep, myRevealedRank]);
+
+  const handleClapForHeroes = () => {
+    setApplauseCount((c) => c + 1);
+    try {
+      audioService.playClapping?.(1.5);
+    } catch {}
+    try {
+      confetti({
+        particleCount: 35,
+        spread: 75,
+        origin: { y: 0.75 },
+        colors: ['#fbbf24', '#38bdf8', '#10b981', '#f472b6'],
+        zIndex: 300
+      });
+    } catch {}
+  };
 
   const handleShareWhatsApp = () => {
     const champName = champion?.fullName || 'أحد الأبطال';
     const champPts = champion?.periodPoints ?? champion?.totalPoints ?? 0;
-    const msg = `🏆 حفل تتويج نجوم معمل النجاح للتدريب والاستشارات 🌟\n` +
-      `فرع مركز بدر · فرع النجاح\n\n` +
+    const personalLine = myRevealedRank
+      ? `🎉 بحمد الله حصلت اليوم على ${
+          myRevealedRank === 1
+            ? 'المركز الأول والتاج الذهبي 👑🥇'
+            : myRevealedRank === 2
+            ? 'المركز الثاني والوسام الفضي 🥈✨'
+            : 'المركز الثالث والوسام البرونزي 🥉🔥'
+        }!\n\n`
+      : '';
+
+    const msg =
+      `🏆 حفل تتويج نجوم معمل النجاح للتدريب والاستشارات 🌟\n\n` +
+      personalLine +
       `🥇 المركز الأول: ${champName} (${champPts} نقطة ⭐️)\n` +
       (second ? `🥈 المركز الثاني: ${second.fullName} (${second.periodPoints ?? second.totalPoints ?? 0} نقطة)\n` : '') +
       (third ? `🥉 المركز الثالث: ${third.fullName} (${third.periodPoints ?? third.totalPoints ?? 0} نقطة)\n` : '') +
@@ -99,62 +216,256 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn overflow-y-auto" dir="rtl">
-      {/* Animated Floating Balloons in background */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -bottom-10 left-[10%] w-12 h-16 rounded-full bg-rose-500/30 animate-bounce duration-1000 blur-[1px]" />
-        <div className="absolute -bottom-10 left-[30%] w-14 h-18 rounded-full bg-amber-500/30 animate-bounce duration-700 blur-[1px]" />
-        <div className="absolute -bottom-10 right-[25%] w-16 h-20 rounded-full bg-emerald-500/30 animate-bounce duration-1000 blur-[1px]" />
-        <div className="absolute -bottom-10 right-[10%] w-10 h-14 rounded-full bg-indigo-500/30 animate-bounce duration-700 blur-[1px]" />
-      </div>
+  // =========================================================================
+  // PERSONALIZED FULL-SCREEN CELEBRATION FOR EACH OF THE TOP 3 WINNERS
+  // =========================================================================
+  if (myRevealedRank && myWinnerEntry && !showFullPodiumOverride) {
+    const pointsVal = myWinnerEntry.periodPoints ?? myWinnerEntry.totalPoints ?? 0;
 
-      <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 border-2 border-amber-400 dark:border-amber-500/60 rounded-3xl shadow-2xl p-4 sm:p-6 text-slate-900 dark:text-slate-100 space-y-4 my-auto">
-        {/* Close Button */}
+    const theme =
+      myRevealedRank === 1
+        ? {
+            bg: 'bg-gradient-to-br from-amber-950 via-yellow-900 to-orange-950',
+            glow1: 'bg-amber-400/35',
+            glow2: 'bg-yellow-300/25',
+            border: 'border-amber-300',
+            ring: 'ring-amber-400/60',
+            badgeBg: 'bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 text-slate-950',
+            badgeText: '👑 بطل الجلسة وصاحب التاج الذهبي 👑',
+            rankTitle: 'المركز الأول',
+            headline: `ألف مبروك يا بطل يا ${myWinnerEntry.fullName}!`,
+            subtext: 'أنت نجم القمة اليوم وتستحق التاج الذهبي بكل جدارة واستحقاق! واصل تألقك يا أسطورة المعمل 🌟',
+            medalEmoji: '🥇',
+            pointsBg: 'bg-amber-400 text-slate-950 shadow-[0_0_30px_rgba(251,191,36,0.65)]',
+            btnPrimary: 'bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950',
+            accentText: 'text-amber-200'
+          }
+        : myRevealedRank === 2
+        ? {
+            bg: 'bg-gradient-to-br from-slate-950 via-sky-950 to-indigo-950',
+            glow1: 'bg-sky-400/30',
+            glow2: 'bg-slate-200/20',
+            border: 'border-sky-300',
+            ring: 'ring-sky-300/60',
+            badgeBg: 'bg-gradient-to-r from-slate-100 via-sky-200 to-slate-200 text-slate-950',
+            badgeText: '🥈 فارس التميز والوسام الفضي ✨',
+            rankTitle: 'المركز الثاني',
+            headline: `مبروك التميز يا بطل يا ${myWinnerEntry.fullName}!`,
+            subtext: 'أداء استثنائي ومنافسة بطولية على القمة! خطوة واحدة فقط تفصلك عن التاج الذهبي المرة القادمة 🚀',
+            medalEmoji: '🥈',
+            pointsBg: 'bg-sky-300 text-slate-950 shadow-[0_0_28px_rgba(125,211,252,0.55)]',
+            btnPrimary: 'bg-gradient-to-r from-sky-400 to-blue-500 hover:from-sky-300 hover:to-blue-400 text-white',
+            accentText: 'text-sky-200'
+          }
+        : {
+            bg: 'bg-gradient-to-br from-stone-950 via-orange-950 to-amber-950',
+            glow1: 'bg-orange-400/30',
+            glow2: 'bg-amber-500/25',
+            border: 'border-orange-300',
+            ring: 'ring-orange-400/60',
+            badgeBg: 'bg-gradient-to-r from-orange-300 via-amber-400 to-orange-400 text-slate-950',
+            badgeText: '🥉 نجم الإصرار والوسام البرونزي 🔥',
+            rankTitle: 'المركز الثالث',
+            headline: `أحسنت يا نجم يا ${myWinnerEntry.fullName}!`,
+            subtext: 'صعود مستحق إلى منصة الأبطال! اجتهادك وتفاعلك يشهد لك — القادم أجمل وأقوى بإذن الله 💪',
+            medalEmoji: '🥉',
+            pointsBg: 'bg-orange-400 text-slate-950 shadow-[0_0_28px_rgba(251,146,60,0.55)]',
+            btnPrimary: 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white',
+            accentText: 'text-orange-200'
+          };
+
+    return (
+      <div
+        className={`fixed inset-0 z-[260] ${theme.bg} text-white flex items-center justify-center p-4 overflow-y-auto animate-fadeIn`}
+        dir="rtl"
+      >
+        {/* Ambient radiant lights */}
+        <div className={`fixed -top-24 -right-24 w-96 h-96 rounded-full blur-3xl pointer-events-none animate-pulse ${theme.glow1}`} />
+        <div className={`fixed -bottom-24 -left-24 w-96 h-96 rounded-full blur-3xl pointer-events-none animate-pulse ${theme.glow2}`} />
+
+        {/* Subtle twinkling stars */}
+        <div className="fixed inset-0 pointer-events-none overflow-hidden">
+          {[
+            'top-[12%] left-[12%]',
+            'top-[18%] right-[16%]',
+            'top-[42%] left-[6%]',
+            'top-[55%] right-[8%]',
+            'bottom-[20%] left-[18%]',
+            'bottom-[15%] right-[22%]'
+          ].map((pos, idx) => (
+            <Sparkles
+              key={idx}
+              className={`absolute ${pos} w-6 h-6 sm:w-8 sm:h-8 ${theme.accentText} opacity-60 animate-bounce`}
+              style={{ animationDelay: `${idx * 0.25}s`, animationDuration: `${2.2 + (idx % 3) * 0.6}s` }}
+            />
+          ))}
+        </div>
+
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 left-4 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition-all cursor-pointer z-10"
+          className="fixed top-4 left-4 z-20 p-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white cursor-pointer transition-colors"
           title="إغلاق"
         >
           <X className="w-5 h-5" />
         </button>
 
-        {/* Top Header Badge */}
-        <div className="text-center space-y-1">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500/20 via-amber-400/30 to-amber-500/20 border border-amber-400/50 text-amber-700 dark:text-amber-300 text-xs font-black">
-            <Sparkles className="w-4 h-4 text-amber-500 animate-spin" />
-            <span>حفل التتويج والنتائج الرسمية لمعمل النجاح</span>
-            <Sparkles className="w-4 h-4 text-amber-500 animate-spin" />
+        <div className="relative z-10 w-full max-w-xl text-center space-y-5 my-auto py-4">
+          {/* Top Personalized Rank Ribbon */}
+          <div className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-black shadow-xl ${theme.badgeBg}`}>
+            {myRevealedRank === 1 ? (
+              <Crown className="w-5 h-5 animate-bounce" />
+            ) : myRevealedRank === 2 ? (
+              <Award className="w-5 h-5 animate-pulse" />
+            ) : (
+              <Flame className="w-5 h-5 animate-pulse" />
+            )}
+            <span>{theme.badgeText}</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+
+          {/* Giant Halo Avatar */}
+          <div className="flex justify-center pt-4">
+            <div className="relative">
+              {myRevealedRank === 1 && (
+                <div className="absolute -top-10 left-1/2 -translate-x-1/2 z-20">
+                  <Crown className="w-12 h-12 sm:w-14 sm:h-14 text-amber-300 fill-amber-400 drop-shadow-[0_0_16px_rgba(251,191,36,0.9)] animate-bounce" />
+                </div>
+              )}
+              <div
+                className={`w-32 h-32 sm:w-40 sm:h-40 rounded-full border-4 ${theme.border} ring-8 ${theme.ring} overflow-hidden bg-slate-900/60 shadow-2xl`}
+              >
+                <img
+                  src={getResolvedTraineePhoto(myWinnerEntry.photoUrl)}
+                  onError={handleTraineePhotoError}
+                  alt={myWinnerEntry.fullName}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 text-4xl sm:text-5xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]">
+                {theme.medalEmoji}
+              </span>
+            </div>
+          </div>
+
+          {/* Main Victory Text */}
+          <div className="space-y-2 pt-2">
+            <div className={`text-sm sm:text-base font-black tracking-wide ${theme.accentText}`}>
+              {ceremony.sessionName || 'حفل تتويج أبطال معمل النجاح'} • {theme.rankTitle}
+            </div>
+            <h1 className="text-2xl sm:text-4xl font-black leading-snug drop-shadow-lg">
+              {theme.headline}
+            </h1>
+            <p className="text-xs sm:text-base text-white/90 font-bold max-w-md mx-auto leading-relaxed">
+              {theme.subtext}
+            </p>
+          </div>
+
+          {/* Points & Trophy Pill */}
+          <div className="flex items-center justify-center gap-3 flex-wrap">
+            <div className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl text-lg sm:text-xl font-black ${theme.pointsBg}`}>
+              <Star className="w-6 h-6 fill-current" />
+              <span>{pointsVal} نقطة</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-xs sm:text-sm font-bold">
+              <Trophy className="w-4 h-4 text-amber-300" />
+              <span>{myWinnerEntry.studentCode || myWinnerEntry.code || currentStudentCode || ''}</span>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>شارك فرحتك على واتساب</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFullPodiumOverride(true)}
+              className={`px-5 py-3 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all ${theme.btnPrimary}`}
+            >
+              <Eye className="w-4 h-4" />
+              <span>عرض منصة الأوائل الثلاثة</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm cursor-pointer transition-colors"
+            >
+              إغلاق
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // AUDIENCE VIEW: LIVE TOP 3 PODIUM SHOWCASE (OR PEEK VIEW FOR WINNERS)
+  // =========================================================================
+  return (
+    <div
+      className="fixed inset-0 z-[260] flex items-center justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md animate-fadeIn overflow-y-auto"
+      dir="rtl"
+    >
+      {/* Floating ambient celebration lights */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute -bottom-10 left-[10%] w-16 h-20 rounded-full bg-rose-500/25 animate-bounce blur-[2px]" />
+        <div className="absolute -bottom-10 left-[30%] w-18 h-22 rounded-full bg-amber-500/25 animate-bounce blur-[2px]" style={{ animationDelay: '0.3s' }} />
+        <div className="absolute -bottom-10 right-[25%] w-20 h-24 rounded-full bg-emerald-500/25 animate-bounce blur-[2px]" style={{ animationDelay: '0.5s' }} />
+        <div className="absolute -bottom-10 right-[10%] w-14 h-18 rounded-full bg-sky-500/25 animate-bounce blur-[2px]" style={{ animationDelay: '0.2s' }} />
+      </div>
+
+      <div className="relative w-full max-w-3xl bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 border-2 border-amber-400/70 rounded-3xl shadow-[0_24px_80px_rgba(245,158,11,0.3)] p-4 sm:p-6 text-white space-y-5 my-auto">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-4 left-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer z-10"
+          title="إغلاق"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {/* Top Header */}
+        <div className="text-center space-y-1.5">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black">
+            <Sparkles className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
+            <span>بث مباشر • منصة تتويج أبطال معمل النجاح</span>
+            <Sparkles className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
+          </div>
+          <h2 className="text-xl sm:text-2xl font-black text-white">
             {ceremony.sessionName || 'تتويج أبطال ونجوم اليوم 🌟'}
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            النجاح للتدريب والاستشارات • فرع مركز بدر • فرع النجاح
-          </p>
+          {currentStudentName && !myRevealedRank && (
+            <p className="text-xs sm:text-sm text-amber-200/90 font-bold">
+              🌟 أحسنت مجهودك يا <span className="text-white">{currentStudentName}</span>! صفق الآن لزملائك الأبطال — المرة الجاية مكانك على المنصة بإذن الله!
+            </p>
+          )}
+          {myRevealedRank && (
+            <button
+              type="button"
+              onClick={() => setShowFullPodiumOverride(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500 text-slate-950 text-xs font-black cursor-pointer hover:bg-amber-400"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>العودة لشاشة احتفالي الخاصة</span>
+            </button>
+          )}
         </div>
 
-        {/* Current Student Personal Status Alert */}
-        {currentStudentName && (
-          <div className={`p-3 rounded-2xl border text-center font-bold text-xs sm:text-sm ${
-            isCurrentStudentWinner 
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-600/50 text-emerald-800 dark:text-emerald-200'
-              : 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-600/40 text-amber-800 dark:text-amber-200'
-          }`}>
-            {isCurrentStudentWinner ? (
-              <span>🎉 ألف مبروك يا بطل ({currentStudentName})! لقد صعدت إلى منصة التتويج اليوم بجدارة 🏆!</span>
-            ) : (
-              <span>🌟 أحسنت العمل يا ({currentStudentName})! استمر في التألق والاجتهاد لحصد المركز الأول في الجلسة القادمة.</span>
-            )}
-          </div>
-        )}
-
-        {/* Podium Area: 2nd, 1st (Trophy Spotlight), 3rd */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 items-end pt-3 pb-2">
+        {/* Animated Podium Stage (2nd - 1st - 3rd) respecting live step reveals */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 items-end pt-6 pb-2">
           {/* 2nd Place (Silver) */}
-          <div className="flex flex-col items-center text-center space-y-2">
+          <div
+            className={`flex flex-col items-center text-center space-y-2 transition-all duration-700 ${
+              isRankRevealed(2) ? 'opacity-100 translate-y-0' : 'opacity-25 translate-y-4 blur-[2px]'
+            }`}
+          >
             <div className="relative">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 border-slate-300 dark:border-slate-500 overflow-hidden bg-slate-100 dark:bg-slate-800 shadow-md">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-3 border-sky-300 overflow-hidden bg-slate-800 shadow-[0_0_20px_rgba(125,211,252,0.4)]">
                 <img
                   src={getResolvedTraineePhoto(second?.photoUrl)}
                   onError={handleTraineePhotoError}
@@ -162,27 +473,33 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -top-2 -right-1 text-base">🥈</span>
+              <span className="absolute -top-2 -right-1 text-xl">🥈</span>
             </div>
-            <div className="bg-slate-100 dark:bg-slate-800/80 rounded-2xl p-2 w-full border border-slate-300/60 dark:border-slate-700">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">المركز الثاني</span>
-              <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 truncate">
-                {second?.fullName || '---'}
+            <div className="bg-gradient-to-b from-sky-500/25 to-slate-800/80 rounded-2xl p-2.5 sm:p-3 w-full border border-sky-300/60 min-h-[108px] flex flex-col justify-center">
+              <span className="text-[10px] font-black text-sky-300 block">المركز الثاني</span>
+              <h4 className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
+                {isRankRevealed(2) ? second?.fullName || '---' : 'جارٍ الإعلان...'}
               </h4>
-              <span className="text-xs font-black text-amber-600 dark:text-amber-400 inline-flex items-center gap-1 mt-0.5">
-                <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
-                {second ? (second.periodPoints ?? second.totalPoints ?? 0) : 0} نقطة
-              </span>
+              {isRankRevealed(2) && (
+                <span className="text-xs font-black text-sky-200 inline-flex items-center justify-center gap-1 mt-1">
+                  <Star className="w-3.5 h-3.5 fill-sky-300 text-sky-300" />
+                  {second ? second.periodPoints ?? second.totalPoints ?? 0 : 0}
+                </span>
+              )}
             </div>
           </div>
 
-          {/* 1st Place Champion Spotlight (Gold Trophy & Crown) */}
-          <div className="flex flex-col items-center text-center space-y-2 -translate-y-2 sm:-translate-y-3">
+          {/* 1st Place (Gold Crown Spotlight) */}
+          <div
+            className={`flex flex-col items-center text-center space-y-2 -translate-y-3 sm:-translate-y-5 transition-all duration-700 ${
+              isRankRevealed(1) ? 'opacity-100 translate-y-0 scale-105' : 'opacity-25 translate-y-4 blur-[2px]'
+            }`}
+          >
             <div className="relative">
-              <div className="absolute -top-6 left-1/2 -translate-x-1/2 text-amber-500 animate-pulse">
-                <Crown className="w-7 h-7 sm:w-8 sm:h-8 fill-amber-400 text-amber-500" />
+              <div className="absolute -top-7 left-1/2 -translate-x-1/2">
+                <Crown className="w-8 h-8 sm:w-10 sm:h-10 text-amber-300 fill-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)] animate-pulse" />
               </div>
-              <div className="w-18 h-18 sm:w-22 sm:h-22 rounded-full border-4 border-amber-400 dark:border-amber-500 overflow-hidden bg-amber-50 dark:bg-amber-950/40 shadow-xl ring-4 ring-amber-400/30">
+              <div className="w-20 h-20 sm:w-26 sm:h-26 rounded-full border-4 border-amber-400 overflow-hidden bg-amber-950/60 shadow-[0_0_32px_rgba(251,191,36,0.65)] ring-4 ring-amber-400/30">
                 <img
                   src={getResolvedTraineePhoto(champion?.photoUrl)}
                   onError={handleTraineePhotoError}
@@ -190,29 +507,35 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full shadow-md whitespace-nowrap">
+              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-950 text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md whitespace-nowrap">
                 🥇 البطل
               </span>
             </div>
-            <div className="bg-gradient-to-b from-amber-500/20 to-amber-500/5 dark:from-amber-500/20 dark:to-transparent rounded-2xl p-2.5 sm:p-3 w-full border-2 border-amber-400 dark:border-amber-500/60 shadow-lg">
-              <div className="flex items-center justify-center gap-1 text-amber-600 dark:text-amber-400 mb-0.5">
+            <div className="bg-gradient-to-b from-amber-500/35 to-amber-900/40 rounded-2xl p-3 sm:p-4 w-full border-2 border-amber-400 shadow-xl min-h-[132px] flex flex-col justify-center">
+              <div className="flex items-center justify-center gap-1 text-amber-300 mb-0.5">
                 <Trophy className="w-4 h-4 fill-amber-400" />
                 <span className="text-[11px] font-black">المركز الأول</span>
               </div>
-              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                {champion?.fullName || 'نجم الجلسة'}
+              <h3 className="text-sm sm:text-base font-black text-white truncate">
+                {isRankRevealed(1) ? champion?.fullName || 'نجم الجلسة' : 'من يا ترى؟ 👑'}
               </h3>
-              <div className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-xs shadow-xs">
-                <Star className="w-3.5 h-3.5 fill-slate-950" />
-                <span>{champion ? (champion.periodPoints ?? champion.totalPoints ?? 0) : 0} نقطة</span>
-              </div>
+              {isRankRevealed(1) && (
+                <div className="inline-flex items-center justify-center gap-1 mt-1.5 mx-auto px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs">
+                  <Star className="w-3.5 h-3.5 fill-slate-950" />
+                  <span>{champion ? champion.periodPoints ?? champion.totalPoints ?? 0 : 0} نقطة</span>
+                </div>
+              )}
             </div>
           </div>
 
           {/* 3rd Place (Bronze) */}
-          <div className="flex flex-col items-center text-center space-y-2">
+          <div
+            className={`flex flex-col items-center text-center space-y-2 transition-all duration-700 ${
+              isRankRevealed(3) ? 'opacity-100 translate-y-0' : 'opacity-25 translate-y-4 blur-[2px]'
+            }`}
+          >
             <div className="relative">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 border-amber-700/60 dark:border-amber-600 overflow-hidden bg-amber-50/50 dark:bg-slate-800 shadow-md">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-3 border-orange-400 overflow-hidden bg-slate-800 shadow-[0_0_20px_rgba(251,146,60,0.4)]">
                 <img
                   src={getResolvedTraineePhoto(third?.photoUrl)}
                   onError={handleTraineePhotoError}
@@ -220,33 +543,47 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -top-2 -right-1 text-base">🥉</span>
+              <span className="absolute -top-2 -right-1 text-xl">🥉</span>
             </div>
-            <div className="bg-slate-100 dark:bg-slate-800/80 rounded-2xl p-2 w-full border border-slate-300/60 dark:border-slate-700">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">المركز الثالث</span>
-              <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 truncate">
-                {third?.fullName || '---'}
+            <div className="bg-gradient-to-b from-orange-500/25 to-slate-800/80 rounded-2xl p-2.5 sm:p-3 w-full border border-orange-400/60 min-h-[96px] flex flex-col justify-center">
+              <span className="text-[10px] font-black text-orange-300 block">المركز الثالث</span>
+              <h4 className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
+                {isRankRevealed(3) ? third?.fullName || '---' : 'جارٍ الإعلان...'}
               </h4>
-              <span className="text-xs font-black text-amber-600 dark:text-amber-400 inline-flex items-center gap-1 mt-0.5">
-                <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
-                {third ? (third.periodPoints ?? third.totalPoints ?? 0) : 0} نقطة
-              </span>
+              {isRankRevealed(3) && (
+                <span className="text-xs font-black text-orange-200 inline-flex items-center justify-center gap-1 mt-1">
+                  <Star className="w-3.5 h-3.5 fill-orange-400 text-orange-400" />
+                  {third ? third.periodPoints ?? third.totalPoints ?? 0 : 0}
+                </span>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Action Controls: Share on WhatsApp & Close */}
-        <div className="flex items-center gap-2 pt-2">
+        {/* Interactive Actions: Applause + WhatsApp + Close */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-2">
           <button
-            onClick={handleShareWhatsApp}
-            className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+            type="button"
+            onClick={handleClapForHeroes}
+            className="flex-1 min-w-[160px] py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
-            <Share2 className="w-4 h-4" />
-            <span>مشاركة النتيجة عبر واتساب</span>
+            <HeartHandshake className="w-4 h-4" />
+            <span>
+              👏 صفق للأبطال {applauseCount > 0 ? `(${applauseCount})` : ''}
+            </span>
           </button>
           <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            className="py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+          >
+            <Share2 className="w-4 h-4" />
+            <span className="hidden sm:inline">مشاركة</span>
+          </button>
+          <button
+            type="button"
             onClick={onClose}
-            className="py-2.5 px-5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs sm:text-sm transition-all cursor-pointer"
+            className="py-3 px-5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer"
           >
             متابعة
           </button>

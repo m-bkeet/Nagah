@@ -622,3 +622,268 @@ export function printHtmlAsA4Iframe(htmlContent: string) {
     }
   }, 350);
 }
+
+export interface StudentBookletProfile {
+  packId: BookletPackId;
+  gradeLabelAr: string;
+  gradeLabelEn: string;
+  bookletTitleAr: string;
+  bookletMetaAr: string;
+  examModel1LabelAr: string;
+  examModel2LabelAr: string;
+}
+
+export function detectBookletPackForStudent(entity?: {
+  grade?: string;
+  stage?: string;
+  schoolGrade?: string;
+  courseName?: string;
+  groupName?: string;
+  code?: string;
+} | null): StudentBookletProfile {
+  const txt = `${entity?.grade || ''} ${entity?.stage || ''} ${entity?.schoolGrade || ''} ${entity?.courseName || ''} ${entity?.groupName || ''} ${entity?.code || ''}`.toLowerCase();
+
+  if (/\bs2\b|sec\s*2|ثاني\s*ثانوي|تانية\s*ثانوي|تانيه\s*ثانوي|بكالوريا|baccalaureate/.test(txt)) {
+    return {
+      packId: 'sec2_full',
+      gradeLabelAr: 'الصف الثاني الثانوي (بكالوريا)',
+      gradeLabelEn: 'Sec 2 Baccalaureate',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الثاني الثانوي (بكالوريا)',
+      bookletMetaAr: '14 درساً · الوحدات 1–4 + أسئلة ونموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — تانية ثانوي بكالوريا (16 سؤال)',
+      examModel2LabelAr: 'نموذج امتحان 2 — تانية ثانوي بكالوريا (15 سؤال)'
+    };
+  }
+
+  if (/\bp3\b|prep\s*3|g9\b|ثالث\s*اعدادي|تالتة\s*اعدادي|ثالث\s*إعدادي|تالتة\s*إعدادي|تالته\s*اعدادي|tala|3ع/.test(txt)) {
+    return {
+      packId: 'prep3_full',
+      gradeLabelAr: 'الصف الثالث الإعدادي',
+      gradeLabelEn: 'Prep 3',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الثالث الإعدادي',
+      bookletMetaAr: 'الذكاء الاصطناعي والخوارزميات وبايثون + نموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — تالتة إعدادي (16 سؤال)',
+      examModel2LabelAr: 'نموذج امتحان 2 — تالتة إعدادي (15 سؤال)'
+    };
+  }
+
+  if (/\bp1\b|prep\s*1|g7\b|اول[ىي]\s*[اإ]عدادي|أول[ىي]\s*[اإ]عدادي|الاول\s*[اإ]عدادي|الأول\s*[اإ]عدادي|1ع|^d\d+/i.test(txt.trim())) {
+    return {
+      packId: 'prep1_full',
+      gradeLabelAr: 'الصف الأول الإعدادي',
+      gradeLabelEn: 'Prep 1',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الأول الإعدادي (الترم الأول كامل)',
+      bookletMetaAr: '10 دروس كاملة + خريطة ذهنية + أسئلة ونموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — أولى إعدادي (16 سؤال · 4 أقسام)',
+      examModel2LabelAr: 'نموذج امتحان 2 — أولى إعدادي (15 سؤال · 4 أقسام)'
+    };
+  }
+
+  if (/ict\s*6|\bg6\b|grade\s*6|سادس|ساته|سادسة|6\s*ابتدائي/.test(txt)) {
+    return {
+      packId: 'grade6_full',
+      gradeLabelAr: 'الصف السادس الابتدائي',
+      gradeLabelEn: 'Grade 6',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف السادس الابتدائي (الترم الأول كامل)',
+      bookletMetaAr: 'الشبكات والذكاء الاصطناعي ووسوم HTML + نموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — الصف السادس (16 سؤال · 4 أقسام)',
+      examModel2LabelAr: 'نموذج امتحان 2 — الصف السادس (15 سؤال · 4 أقسام)'
+    };
+  }
+
+  if (/ict\s*5|\bg5\b|grade\s*5|خامس|خامسة|خامسه|5\s*ابتدائي/.test(txt)) {
+    return {
+      packId: 'grade5_full',
+      gradeLabelAr: 'الصف الخامس الابتدائي',
+      gradeLabelEn: 'Grade 5',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الخامس الابتدائي (الترم الأول كامل)',
+      bookletMetaAr: 'الشبكات ووحدات القياس والأمان الرقمي + نموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — الصف الخامس (16 سؤال · 4 أقسام)',
+      examModel2LabelAr: 'نموذج امتحان 2 — الصف الخامس (15 سؤال · 4 أقسام)'
+    };
+  }
+
+  return {
+    packId: 'grade4_full',
+    gradeLabelAr: 'الصف الرابع الابتدائي',
+    gradeLabelEn: 'Grade 4',
+    bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الرابع الابتدائي (الترم الأول كامل)',
+    bookletMetaAr: 'الوحدتان 1 و 2 + خرائط ذهنية + أسئلة ونموذج إجابة',
+    examModel1LabelAr: 'نموذج امتحان 1 — الصف الرابع (16 سؤال · 4 أقسام)',
+    examModel2LabelAr: 'نموذج امتحان 2 — الصف الرابع (15 سؤال · 4 أقسام)'
+  };
+}
+
+export function buildGradeMatchedPaperExamHtml(opts: {
+  packId: BookletPackId;
+  model: 'model1' | 'model2';
+  studentName?: string;
+  includeAnswerKey?: boolean;
+  centerName?: string;
+  authorName?: string;
+  logoUrl?: string;
+}): string {
+  const bank: Array<{
+    questionText: string;
+    questionType?: string;
+    options?: string[];
+    correctAnswer: string;
+    explanation?: string;
+  }> =
+    opts.packId === 'prep1_full'
+      ? PREP1_ICT_TERM1_BANK
+      : opts.packId === 'grade5_full'
+      ? GRADE5_ICT_BANK
+      : opts.packId === 'grade6_full'
+      ? GRADE6_ICT_BANK
+      : opts.packId === 'prep3_full'
+      ? PREP3_ICT_2027_BANK
+      : opts.packId === 'sec2_full'
+      ? SEC2_BACCALAUREATE_BANK
+      : GRADE4_ICT_TERM1_BANK;
+
+  const gradeTitleEn =
+    opts.packId === 'prep1_full'
+      ? 'Prep 1 (ICT)'
+      : opts.packId === 'grade5_full'
+      ? 'Grade 5 (ICT)'
+      : opts.packId === 'grade6_full'
+      ? 'Grade 6 (ICT)'
+      : opts.packId === 'prep3_full'
+      ? 'Prep 3 (ICT & Python)'
+      : opts.packId === 'sec2_full'
+      ? 'Sec 2 Baccalaureate (Programming & AI)'
+      : 'Grade 4 (ICT)';
+
+  const gradeTitleAr =
+    opts.packId === 'prep1_full'
+      ? 'الصف الأول الإعدادي'
+      : opts.packId === 'grade5_full'
+      ? 'الصف الخامس الابتدائي'
+      : opts.packId === 'grade6_full'
+      ? 'الصف السادس الابتدائي'
+      : opts.packId === 'prep3_full'
+      ? 'الصف الثالث الإعدادي'
+      : opts.packId === 'sec2_full'
+      ? 'الصف الثاني الثانوي (بكالوريا)'
+      : 'الصف الرابع الابتدائي';
+
+  const count = opts.model === 'model1' ? 16 : 15;
+  const shifted = opts.model === 'model2' && bank.length > count ? [...bank.slice(Math.floor(bank.length / 3)), ...bank.slice(0, Math.floor(bank.length / 3))] : bank;
+  const picked = shifted.slice(0, Math.min(count, shifted.length));
+
+  const fillQs = picked.filter((q) => q.questionType === 'fill_blanks');
+  const tfQs = picked.filter((q) => q.questionType === 'true_false');
+  const mcqQs = picked.filter((q) => q.questionType === 'mcq');
+  const shortQs = picked.filter((q) => q.questionType === 'short_answer' || (!q.questionType && !q.options?.length));
+
+  const centerName = escapeHtml(opts.centerName || 'مركز النجاح للتدريب والاستشارات');
+  const authorName = escapeHtml(opts.authorName || 'د. محمد رمضان');
+  const studentLine = opts.studentName ? escapeHtml(opts.studentName) : '........................................';
+  const modelTitle = opts.model === 'model1' ? 'Model (1) — Term 1 Exam' : 'Model (2) — Term 1 Exam';
+  const logoImg = opts.logoUrl
+    ? `<img src="${escapeHtml(opts.logoUrl)}" alt="Logo" style="height:44px;width:44px;object-fit:contain;" />`
+    : `<div style="height:42px;width:42px;border-radius:10px;background:#1e3a8a;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:15px;">N</div>`;
+
+  const renderSection = (title: string, items: typeof picked, startNum: number, kind: 'fill' | 'tf' | 'mcq' | 'short') => {
+    if (items.length === 0) return '';
+    return `
+      <div class="exam-sec">
+        <div class="sec-head">${escapeHtml(title)}</div>
+        ${kind === 'fill' ? `<div class="word-bank"><strong>Word Bank:</strong> ${items.map((x) => `<span class="wb-chip">${escapeHtml(x.correctAnswer)}</span>`).join(' ')}</div>` : ''}
+        ${items
+          .map((q, idx) => {
+            const num = startNum + idx;
+            const optsHtml =
+              kind === 'tf'
+                ? `<span class="tf-box">( &nbsp; True &nbsp; / &nbsp; False &nbsp; )</span>`
+                : kind === 'mcq' && Array.isArray(q.options) && q.options.length > 0
+                ? `<div class="mcq-grid">${q.options.map((o, oi) => `<span>${String.fromCharCode(65 + oi)}) ${escapeHtml(o)}</span>`).join('')}</div>`
+                : kind === 'short'
+                ? `<div class="ans-line">Answer: ............................................................................................................</div>`
+                : '';
+            return `<div class="ex-q"><strong>${num}.</strong> ${escapeHtml(q.questionText)} ${optsHtml}</div>`;
+          })
+          .join('')}
+      </div>
+    `;
+  };
+
+  let curNum = 1;
+  const sFill = renderSection('Section A: Complete the following using the Word Bank', fillQs, curNum, 'fill');
+  curNum += fillQs.length;
+  const sTf = renderSection('Section B: Put (True) or (False)', tfQs, curNum, 'tf');
+  curNum += tfQs.length;
+  const sMcq = renderSection('Section C: Choose the correct answer', mcqQs, curNum, 'mcq');
+  curNum += mcqQs.length;
+  const sShort = renderSection('Section D: Answer the following questions', shortQs, curNum, 'short');
+
+  const answerKeyHtml = opts.includeAnswerKey
+    ? `
+    <div style="page-break-before:always;break-before:page;padding-top:8px;">
+      <div class="sec-head" style="background:#047857;">Model Answer Key — نموذج الإجابة المعتمد (${escapeHtml(gradeTitleAr)})</div>
+      ${picked
+        .map(
+          (q, idx) => `
+        <div class="ak-row">
+          <strong>${idx + 1}.</strong> <span style="color:#047857;font-weight:800;">${escapeHtml(q.correctAnswer)}</span>
+          ${q.explanation ? `<span style="color:#475569;"> — ${escapeHtml(q.explanation)}</span>` : ''}
+        </div>`
+        )
+        .join('')}
+    </div>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(gradeTitleEn)} — ${escapeHtml(modelTitle)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { margin: 0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; font-size: 11px; line-height: 1.5; }
+    .hdr { display: flex; align-items: center; justify-content: space-between; border: 2px solid #1e3a8a; border-radius: 10px; padding: 8px 12px; background: #f8fafc; margin-bottom: 10px; }
+    .hdr-mid { text-align: center; flex: 1; padding: 0 10px; }
+    .hdr-mid h1 { margin: 0; font-size: 15px; color: #1e3a8a; }
+    .hdr-mid p { margin: 2px 0 0; font-size: 11px; color: #334155; font-weight: 700; }
+    .meta-strip { display: flex; justify-content: space-between; gap: 12px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; font-weight: 700; background: #fff; }
+    .exam-sec { margin-bottom: 10px; }
+    .sec-head { background: #1e3a8a; color: #fff; padding: 5px 10px; border-radius: 6px; font-weight: 800; font-size: 11.5px; margin-bottom: 6px; }
+    .word-bank { border: 1.5px dashed #2563eb; background: #eff6ff; padding: 6px 10px; border-radius: 8px; margin-bottom: 7px; font-size: 10.5px; }
+    .wb-chip { display: inline-block; background: #fff; border: 1px solid #93c5fd; padding: 1px 7px; border-radius: 5px; margin: 2px 4px 2px 0; font-weight: 700; color: #1e3a8a; }
+    .ex-q { border-bottom: 1px solid #e2e8f0; padding: 5px 4px; break-inside: avoid; }
+    .tf-box { float: right; font-weight: 700; color: #334155; }
+    .mcq-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 16px; margin-top: 3px; padding-left: 14px; color: #1e293b; }
+    .ans-line { margin-top: 5px; color: #64748b; padding-left: 14px; }
+    .ak-row { border-bottom: 1px dashed #cbd5e1; padding: 4px 2px; font-size: 10.5px; break-inside: avoid; }
+    .ftr { margin-top: 10px; border-top: 1px solid #cbd5e1; padding-top: 5px; display: flex; justify-content: space-between; font-size: 10px; color: #475569; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    ${logoImg}
+    <div class="hdr-mid">
+      <h1>${escapeHtml(gradeTitleEn)} — ${escapeHtml(modelTitle)}</h1>
+      <p dir="rtl">${centerName} · امتحان تدريبي موحد — ${escapeHtml(gradeTitleAr)} (الترم الأول)</p>
+    </div>
+    ${logoImg}
+  </div>
+  <div class="meta-strip">
+    <span>Name: ${studentLine}</span>
+    <span>Grade: ${escapeHtml(gradeTitleEn)}</span>
+    <span>Score: ______ / ${picked.length}</span>
+  </div>
+  ${sFill}
+  ${sTf}
+  ${sMcq}
+  ${sShort}
+  <div class="ftr">
+    <span>Prepared by ${authorName}</span>
+    <span dir="rtl">${centerName} — بالتوفيق والتفوق</span>
+  </div>
+  ${answerKeyHtml}
+</body>
+</html>`;
+}
+

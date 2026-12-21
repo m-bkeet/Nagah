@@ -20,6 +20,7 @@ import {
   CERTIFICATE_LIGHT_THEMES,
   CertificateThemeId
 } from '../utils/certificatePrintHelper';
+import { printExecutiveExamReport, synthesizeStudentEvaluation } from '../utils/examReportPrintHelper';
 import {
   translateCourseToEnglish,
   translateTrainerToEnglish,
@@ -811,142 +812,159 @@ export const PrintModal: React.FC = () => {
         const stats = payload.stats || {};
         const totalMarks = Number(payload.totalMarks) || 100;
         const passingMarks = Number(payload.passingMarks) || Math.ceil(totalMarks * 0.5);
+        const passedCount = stats.passed ?? rows.filter((r: any) => r.score !== null && r.score !== undefined && r.attendanceStatus !== 'absent' && Number(r.score) >= passingMarks).length;
+        const highestScore = stats.highest ?? (rows.length > 0 ? Math.max(...rows.map((r: any) => Number(r.score) || 0)) : 0);
 
         return (
           <div className="bg-white text-slate-900 p-6 sm:p-8 rounded-2xl shadow-lg max-w-4xl mx-auto space-y-5 font-sans border border-slate-200" dir="rtl">
-            {/* Official Header */}
-            <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4 gap-4">
-              <div className="flex items-center gap-3">
+            {/* Institutional Masthead */}
+            <div className="flex items-center justify-between border-b-[3px] border-slate-900 pb-4 gap-4">
+              <div className="flex items-center gap-3.5">
                 <img
                   src={centerLogo}
-                  alt={settings?.name || 'شعار السنتر'}
+                  alt={settings?.centerName || settings?.name || 'شعار السنتر'}
                   onError={handleLogoError}
-                  className="w-16 h-16 rounded-2xl object-contain border border-slate-200 bg-white p-1 shrink-0"
+                  className="w-16 h-16 rounded-2xl object-contain border border-slate-200 bg-white p-1.5 shrink-0"
                 />
                 <div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-950">
-                    {settings?.name || 'سنتر النجاح للتدريب والتكنولوجيا'}
+                  <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
+                    {settings?.centerName || settings?.name || 'مركز النجاح للتدريب والاستشارات'}
                   </h2>
                   <p className="text-xs font-bold text-slate-600 mt-0.5">
-                    كشف رصد الدرجات ونتائج الاختبار التقييمي
+                    التقرير التنفيذي المعتمد لنتائج الاختبار التقييمي وتوصيات الأداء
                   </p>
                 </div>
               </div>
-              <div className="text-left space-y-1">
-                <span className="inline-block px-3 py-1 rounded-xl bg-slate-900 text-white text-xs font-black">
+              <div className="text-left space-y-1.5">
+                <span className="inline-block px-3.5 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-black">
                   {payload.examTitle || printData.title}
                 </span>
-                <p className="text-xs font-bold text-slate-600 tabular-nums">
-                  التاريخ: {payload.examDate || new Date().toISOString().split('T')[0]}
+                <p className="text-[11px] font-bold text-slate-600 tabular-nums">
+                  تاريخ التقرير: {payload.examDate || new Date().toISOString().split('T')[0]}
                 </p>
               </div>
             </div>
 
-            {/* Metadata Grid */}
+            {/* Metadata Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
               <div>
-                <span className="text-slate-500 font-bold block">الدورة / البرنامج:</span>
+                <span className="text-[10px] text-slate-500 font-bold block">البرنامج / المادة</span>
                 <strong className="text-slate-950 font-black">{payload.courseName || '—'}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-bold block">المجموعة:</span>
+                <span className="text-[10px] text-slate-500 font-bold block">المجموعة التدريبية</span>
                 <strong className="text-slate-950 font-black">{payload.groupName || '—'}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-bold block">المحاضر المشرف:</span>
+                <span className="text-[10px] text-slate-500 font-bold block">المحاضر المشرف</span>
                 <strong className="text-slate-950 font-black">{payload.trainerName || 'المحاضر المشرف'}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-bold block">الدرجة العظمى / النجاح:</span>
+                <span className="text-[10px] text-slate-500 font-bold block">الدرجة العظمى / النجاح</span>
                 <strong className="text-slate-950 font-black tabular-nums">{totalMarks} / {passingMarks}</strong>
               </div>
             </div>
 
-            {/* Summary Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            {/* Executive KPI Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                <div className="text-[11px] font-bold text-slate-500">إجمالي الطلاب</div>
-                <div className="text-lg font-black text-slate-900 tabular-nums">{stats.total ?? rows.length}</div>
-              </div>
-              <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/70">
-                <div className="text-[11px] font-bold text-indigo-700">تم رصد درجاتهم</div>
-                <div className="text-lg font-black text-indigo-900 tabular-nums">{stats.graded ?? rows.filter((r: any) => r.score !== null).length}</div>
+                <div className="text-[10px] font-bold text-slate-500">تم رصدهم / الإجمالي</div>
+                <div className="text-base font-black text-slate-900 tabular-nums mt-0.5">{stats.graded ?? rows.filter((r: any) => r.score !== null).length} / {stats.total ?? rows.length}</div>
               </div>
               <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70">
-                <div className="text-[11px] font-bold text-emerald-700">متوسط الدرجات</div>
-                <div className="text-lg font-black text-emerald-900 tabular-nums">{stats.avg ?? 0} / {totalMarks}</div>
+                <div className="text-[10px] font-bold text-emerald-700">الناجحون</div>
+                <div className="text-base font-black text-emerald-900 tabular-nums mt-0.5">{passedCount} طالب</div>
               </div>
-              <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70">
-                <div className="text-[11px] font-bold text-amber-800">نسبة النجاح</div>
-                <div className="text-lg font-black text-amber-900 tabular-nums">{stats.passRate ?? 0}%</div>
+              <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/70">
+                <div className="text-[10px] font-bold text-indigo-700">نسبة النجاح</div>
+                <div className="text-base font-black text-indigo-900 tabular-nums mt-0.5">{stats.passRate ?? 0}%</div>
+              </div>
+              <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/70">
+                <div className="text-[10px] font-bold text-blue-700">المتوسط العام</div>
+                <div className="text-base font-black text-blue-900 tabular-nums mt-0.5">{stats.avg ?? 0} / {totalMarks}</div>
+              </div>
+              <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 col-span-2 sm:col-span-1">
+                <div className="text-[10px] font-bold text-amber-800">أعلى درجة</div>
+                <div className="text-base font-black text-amber-900 tabular-nums mt-0.5">{highestScore} / {totalMarks}</div>
               </div>
             </div>
 
-            {/* Results Table */}
+            {/* Executive Results Table */}
             <div className="overflow-hidden rounded-2xl border border-slate-300">
               <table className="w-full text-xs text-right border-collapse">
                 <thead>
-                  <tr className="bg-slate-900 text-white font-black">
-                    <th className="p-2.5 border-b border-slate-700 w-12 text-center">م</th>
-                    <th className="p-2.5 border-b border-slate-700 w-24 text-center">الترتيب</th>
-                    <th className="p-2.5 border-b border-slate-700 w-28">الكود</th>
+                  <tr className="bg-slate-900 text-amber-100 font-black">
+                    <th className="p-2.5 border-b border-slate-700 w-10 text-center">م</th>
+                    <th className="p-2.5 border-b border-slate-700 w-16 text-center">الترتيب</th>
+                    <th className="p-2.5 border-b border-slate-700 w-24">الكود</th>
                     <th className="p-2.5 border-b border-slate-700">اسم المتدرب</th>
-                    <th className="p-2.5 border-b border-slate-700 w-20 text-center">الحالة</th>
                     <th className="p-2.5 border-b border-slate-700 w-24 text-center">الدرجة</th>
-                    <th className="p-2.5 border-b border-slate-700 w-20 text-center">النسبة</th>
+                    <th className="p-2.5 border-b border-slate-700 w-16 text-center">النسبة</th>
                     <th className="p-2.5 border-b border-slate-700 w-24 text-center">التقدير</th>
-                    <th className="p-2.5 border-b border-slate-700">ملاحظات</th>
+                    <th className="p-2.5 border-b border-slate-700">التقييم والتوصية التربوية</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="p-6 text-center text-slate-500 font-bold">
+                      <td colSpan={8} className="p-6 text-center text-slate-500 font-bold">
                         لا توجد بيانات درجات للعرض في هذا الاختبار حتى الآن
                       </td>
                     </tr>
                   ) : (
-                    rows.map((r: any, i: number) => (
-                      <tr key={r.traineeCode || i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
-                        <td className="p-2.5 text-center font-bold text-slate-600 tabular-nums">{r.index ?? i + 1}</td>
-                        <td className="p-2.5 text-center font-black text-amber-700 tabular-nums">
-                          {r.rank ? `#${r.rank}` : '—'}
-                        </td>
-                        <td className="p-2.5 font-mono font-bold text-slate-700">{r.traineeCode || '—'}</td>
-                        <td className="p-2.5 font-black text-slate-900">{r.traineeName}</td>
-                        <td className="p-2.5 text-center font-bold">
-                          {r.attendanceStatus === 'absent' ? (
-                            <span className="text-rose-700">غائب</span>
-                          ) : r.attendanceStatus === 'excused' ? (
-                            <span className="text-blue-700">مستأذن</span>
-                          ) : (
-                            <span className="text-emerald-700">حاضر</span>
-                          )}
-                        </td>
-                        <td className="p-2.5 text-center font-black text-slate-950 tabular-nums">
-                          {r.score !== null && r.score !== undefined ? `${r.score} / ${totalMarks}` : 'لم يُرصد'}
-                        </td>
-                        <td className="p-2.5 text-center font-bold text-slate-700 tabular-nums">
-                          {r.percentage !== null && r.percentage !== undefined ? `${r.percentage}%` : '—'}
-                        </td>
-                        <td className="p-2.5 text-center font-black">
-                          <span
-                            className={`px-2 py-0.5 rounded-lg text-[11px] ${
-                              r.rating === 'ممتاز' || r.rating === 'جيد جداً'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : r.rating === 'جيد' || r.rating === 'مقبول'
-                                ? 'bg-blue-100 text-blue-800'
-                                : r.rating === 'راسب' || r.rating === 'غائب'
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {r.rating || '—'}
-                          </span>
-                        </td>
-                        <td className="p-2.5 text-slate-600">{r.notes || '—'}</td>
-                      </tr>
-                    ))
+                    rows.map((r: any, i: number) => {
+                      const autoEval = r.trainerEvaluation || (r.score !== null && r.score !== undefined
+                        ? synthesizeStudentEvaluation({
+                            score: Number(r.score) || 0,
+                            totalMarks,
+                            passingMarks,
+                            bonusMarks: r.bonusMarks,
+                            answerReview: r.answerReview
+                          })
+                        : (r.notes || '—'));
+                      const rankDisplay = r.rank === 1 ? '🥇 #1' : r.rank === 2 ? '🥈 #2' : r.rank === 3 ? '🥉 #3' : r.rank ? `#${r.rank}` : '—';
+                      return (
+                        <tr key={r.traineeCode || i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
+                          <td className="p-2.5 text-center font-bold text-slate-600 tabular-nums">{r.index ?? i + 1}</td>
+                          <td className="p-2.5 text-center font-black text-amber-700 tabular-nums">{rankDisplay}</td>
+                          <td className="p-2.5 font-mono font-bold text-slate-700">{r.traineeCode || '—'}</td>
+                          <td className="p-2.5 font-black text-slate-900">
+                            {r.traineeName}
+                            {Number(r.bonusMarks || 0) > 0 && (
+                              <span className="mr-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black tabular-nums">
+                                +{r.bonusMarks} بونص
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-center font-black text-slate-950 tabular-nums">
+                            {r.attendanceStatus === 'absent'
+                              ? 'غائب'
+                              : r.score !== null && r.score !== undefined
+                              ? `${r.score} / ${totalMarks}`
+                              : 'لم يُرصد'}
+                          </td>
+                          <td className="p-2.5 text-center font-bold text-slate-700 tabular-nums">
+                            {r.percentage !== null && r.percentage !== undefined ? `${r.percentage}%` : '—'}
+                          </td>
+                          <td className="p-2.5 text-center font-black">
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-[10px] ${
+                                r.rating === 'ممتاز' || r.rating === 'جيد جداً'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : r.rating === 'جيد' || r.rating === 'مقبول'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : r.rating === 'راسب' || r.rating === 'غائب'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {r.rating || '—'}
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-[11px] text-slate-700 leading-snug">{autoEval}</td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -957,18 +975,18 @@ export const PrintModal: React.FC = () => {
               <div className="space-y-2">
                 <p className="font-bold text-slate-600">توقيع المحاضر المشرف</p>
                 <p className="font-black text-slate-900">{payload.trainerName || 'المحاضر المشرف'}</p>
-                <div className="w-36 border-b border-slate-400 mx-auto pt-3" />
+                <div className="w-36 border-b border-dashed border-slate-400 mx-auto pt-3" />
               </div>
               <div className="flex flex-col items-center justify-center">
                 <OfficialSealBadge
-                  centerName={settings?.name || 'أكاديمية النجاح'}
+                  centerName={settings?.centerName || settings?.name || 'مركز النجاح'}
                   size={74}
                 />
               </div>
               <div className="space-y-2">
                 <p className="font-bold text-slate-600">اعتماد إدارة المركز</p>
                 <p className="font-black text-slate-900">{settings?.managerName || 'د. محمد رمضان بخيت'}</p>
-                <div className="w-36 border-b border-slate-400 mx-auto pt-3" />
+                <div className="w-36 border-b border-dashed border-slate-400 mx-auto pt-3" />
               </div>
             </div>
           </div>
@@ -1100,6 +1118,47 @@ export const PrintModal: React.FC = () => {
               >
                 <Trophy className="w-4 h-4 text-amber-300 fill-amber-300" />
                 <span>🎉 إنهاء الحصة واحتفال النجوم</span>
+              </button>
+            )}
+            {printData.type === 'exam_results' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = printData.data || {};
+                  const rws: any[] = Array.isArray(p.rows) ? p.rows : [];
+                  const tm = Number(p.totalMarks) || 100;
+                  const pm = Number(p.passingMarks) || Math.ceil(tm * 0.5);
+                  const passedN = p.stats?.passed ?? rws.filter(r => r.score !== null && r.score !== undefined && r.attendanceStatus !== 'absent' && Number(r.score) >= pm).length;
+                  const maxS = p.stats?.highest ?? (rws.length > 0 ? Math.max(...rws.map(r => Number(r.score) || 0)) : 0);
+                  printExecutiveExamReport({
+                    examTitle: p.examTitle || printData.title,
+                    examDate: p.examDate || new Date().toISOString().split('T')[0],
+                    totalMarks: tm,
+                    passingMarks: pm,
+                    courseName: p.courseName || 'الدورة التدريبية',
+                    groupName: p.groupName || 'المجموعة',
+                    trainerName: p.trainerName || 'المحاضر المشرف',
+                    centerName: settings?.centerName || settings?.name || 'مركز النجاح للتدريب والاستشارات',
+                    logoUrl: centerLogo,
+                    signatureImageUrl: settings?.signatureImageUrl,
+                    trainerSignatureUrl: settings?.trainerSignatureUrl,
+                    sealImageUrl: settings?.sealImageUrl,
+                    stats: {
+                      total: p.stats?.total ?? rws.length,
+                      graded: p.stats?.graded ?? rws.filter(r => r.score !== null).length,
+                      passed: passedN,
+                      avg: p.stats?.avg ?? 0,
+                      highest: maxS,
+                      passRate: p.stats?.passRate ?? 0
+                    },
+                    rows: rws.map(r => ({ ...r, totalMarks: tm }))
+                  });
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+                title="تصدير وطباعة التقرير التنفيذي المنظم A4 PDF"
+              >
+                <Download className="w-4 h-4" />
+                <span>تصدير تقرير رسمي A4 (PDF)</span>
               </button>
             )}
             <button

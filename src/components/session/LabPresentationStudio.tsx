@@ -32,8 +32,14 @@ import {
   MousePointer2,
   Undo2,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  Star,
+  Trophy,
+  RotateCw,
+  Presentation
 } from 'lucide-react';
+import confetti from 'canvas-confetti';
+import { audioService } from '../../services/audioService';
 import {
   saveLocalCourseFile,
   listLocalCourseFiles,
@@ -66,6 +72,16 @@ interface LabQuestionState {
   answers: Record<string, { studentCode: string; studentName: string; answer: string; isCorrect?: boolean }>;
 }
 
+export interface StudioStudentItem {
+  id: string;
+  code?: string;
+  fullName: string;
+  totalPoints?: number;
+  isPresent?: boolean;
+  isOnlineInLab?: boolean;
+  raw?: any;
+}
+
 interface LabPresentationStudioProps {
   courseId?: string;
   courseName?: string;
@@ -73,8 +89,13 @@ interface LabPresentationStudioProps {
   trainerName?: string;
   branchId?: string;
   presentCount?: number;
+  students?: StudioStudentItem[];
+  hideFloatingDock?: boolean;
+  wheelResetSignal?: number;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   onAwardBonusPoints?: (studentCode: string, points: number) => void;
+  onAwardPointsToStudent?: (student: any, points: number, reason: string) => void;
+  onOpenFullWheel?: () => void;
 }
 
 const OPTION_COLORS = [
@@ -86,13 +107,52 @@ const OPTION_COLORS = [
   'bg-cyan-600'
 ];
 
+const WHEEL_SLICE_PALETTE = [
+  '#e11d48', // crimson rose
+  '#2563eb', // royal blue
+  '#f59e0b', // warm amber
+  '#059669', // emerald
+  '#7c3aed', // violet
+  '#0891b2', // cyan
+  '#ea580c', // orange
+  '#db2777', // fuchsia pink
+  '#4f46e5', // indigo
+  '#16a34a', // green
+  '#ca8a04', // gold
+  '#0284c7'  // sky
+];
+
+function getShortWheelLabel(fullName: string): string {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '—';
+  if (parts.length === 1) return parts[0].slice(0, 12);
+  const firstTwo = `${parts[0]} ${parts[1]}`;
+  return firstTwo.length <= 13 ? firstTwo : parts[0].slice(0, 12);
+}
+
+function describeWheelSlicePath(cx: number, cy: number, r: number, startAngleDeg: number, endAngleDeg: number): string {
+  const rad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(rad(startAngleDeg));
+  const y1 = cy + r * Math.sin(rad(startAngleDeg));
+  const x2 = cx + r * Math.cos(rad(endAngleDeg));
+  const y2 = cy + r * Math.sin(rad(endAngleDeg));
+  const largeArc = endAngleDeg - startAngleDeg > 180 ? 1 : 0;
+  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+}
+
 export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   courseId = 'general',
   courseName = 'الدورة الحالية',
   groupName = '',
   trainerName = 'المحاضر',
   branchId = 'global',
-  onShowToast
+  students = [],
+  hideFloatingDock = false,
+  wheelResetSignal = 0,
+  onShowToast,
+  onAwardBonusPoints,
+  onAwardPointsToStudent,
+  onOpenFullWheel
 }) => {
   const [studioMode, setStudioMode] = useState<'screen' | 'pdf' | 'push'>('screen');
   const [wsConnected, setWsConnected] = useState(false);
@@ -173,6 +233,59 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [isSendingQuestion, setIsSendingQuestion] = useState(false);
   const [isRevealing, setIsRevealing] = useState(false);
 
+  // ClassPoint-style Floating Dock: Quick Stars Roster & Exciting Spinning Lucky Wheel
+  const [showQuickStarsTray, setShowQuickStarsTray] = useState(false);
+  const [quickStarsFilter, setQuickStarsFilter] = useState<'present' | 'online' | 'all'>('present');
+  const [quickWheelOpen, setQuickWheelOpen] = useState(false);
+  const [quickWheelExpanded, setQuickWheelExpanded] = useState(false);
+  const [quickWheelSpinning, setQuickWheelSpinning] = useState(false);
+  const [quickWheelRotation, setQuickWheelRotation] = useState(0);
+  const [quickWheelWinner, setQuickWheelWinner] = useState<StudioStudentItem | null>(null);
+  const [wheelSpinSnapshot, setWheelSpinSnapshot] = useState<StudioStudentItem[] | null>(null);
+  const [quickWheelFilter, setQuickWheelFilter] = useState<'present' | 'online' | 'all'>('present');
+  const [wheelAutoRemoveWinner, setWheelAutoRemoveWinner] = useState(true);
+  const [excludedWheelIds, setExcludedWheelIds] = useState<string[]>([]);
+  const [wheelWinnerAutoRemoved, setWheelWinnerAutoRemoved] = useState(false);
+  const [dockRevealed, setDockRevealed] = useState(true);
+  const [dockPinned, setDockPinned] = useState(false);
+  const dockHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quickWheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quickWheelTickTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const quickWheelAutoCloseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Reset wheel exclusions on hourly lab rollover signal
+  useEffect(() => {
+    if (wheelResetSignal > 0) {
+      setExcludedWheelIds([]);
+      setWheelSpinSnapshot(null);
+      setQuickWheelWinner(null);
+    }
+  }, [wheelResetSignal]);
+
+  // Derived student pools (strictly scoped to current group students passed in!)
+  const presentStudentsList = students.filter((s) => Boolean(s.isPresent));
+  const onlineLabStudentsList = students.filter((s) => Boolean(s.isOnlineInLab));
+  const getFilteredPool = (mode: 'present' | 'online' | 'all') =>
+    mode === 'present' ? presentStudentsList : mode === 'online' ? onlineLabStudentsList : students;
+
+  const quickStarsDisplayedStudents = getFilteredPool(quickStarsFilter);
+  const wheelBasePool = getFilteredPool(quickWheelFilter);
+  const wheelActivePool = wheelBasePool.filter((s) => !excludedWheelIds.includes(s.id));
+  const wheelExcludedInPoolCount = wheelBasePool.filter((s) => excludedWheelIds.includes(s.id)).length;
+
+  const scheduleDockAutoHide = () => {
+    if (dockHideTimerRef.current) clearTimeout(dockHideTimerRef.current);
+    if (dockPinned || showQuickStarsTray || quickWheelOpen) return;
+    dockHideTimerRef.current = setTimeout(() => {
+      setDockRevealed(false);
+    }, 650);
+  };
+
+  const revealDockNow = () => {
+    if (dockHideTimerRef.current) clearTimeout(dockHideTimerRef.current);
+    setDockRevealed(true);
+  };
+
   // Load course-level local PDF library whenever courseId changes
   const refreshCourseFiles = useCallback(async () => {
     const items = await listLocalCourseFiles(courseId || 'general');
@@ -245,6 +358,183 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
     };
   }, [pdfBlobUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (quickWheelTimerRef.current) clearTimeout(quickWheelTimerRef.current);
+      quickWheelTickTimersRef.current.forEach((t) => clearTimeout(t));
+      quickWheelTickTimersRef.current = [];
+      if (quickWheelAutoCloseRef.current) clearTimeout(quickWheelAutoCloseRef.current);
+    };
+  }, []);
+
+  // Keyboard slide navigation in PDF presentation mode (no F11 needed!)
+  useEffect(() => {
+    if (studioMode !== 'pdf' || !pdfDoc || isNativePdfView) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft' || e.key === 'PageDown') {
+        e.preventDefault();
+        setPageNumber((p) => Math.min(totalPages || 1, p + 1));
+      } else if (e.key === 'ArrowRight' || e.key === 'PageUp') {
+        e.preventDefault();
+        setPageNumber((p) => Math.max(1, p - 1));
+      } else if (e.key === 'Escape' && isSlideshowFullscreen) {
+        setIsSlideshowFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [studioMode, pdfDoc, isNativePdfView, totalPages, isSlideshowFullscreen]);
+
+  // Quick stars awarding from the floating ClassPoint dock
+  const awardQuickPoints = (student: StudioStudentItem, pts: number, reason: string) => {
+    if (onAwardPointsToStudent && student.raw) {
+      onAwardPointsToStudent(student.raw, pts, reason);
+      return;
+    }
+    if (onAwardBonusPoints && student.code) {
+      onAwardBonusPoints(student.code, pts);
+      onShowToast(`+${pts} نقطة لـ ${student.fullName}`, 'success');
+      return;
+    }
+    onShowToast(`+${pts} نجوم لـ ${student.fullName}`, 'success');
+  };
+
+  const clearWheelTimers = () => {
+    if (quickWheelTimerRef.current) {
+      clearTimeout(quickWheelTimerRef.current);
+      quickWheelTimerRef.current = null;
+    }
+    quickWheelTickTimersRef.current.forEach((t) => clearTimeout(t));
+    quickWheelTickTimersRef.current = [];
+    if (quickWheelAutoCloseRef.current) {
+      clearTimeout(quickWheelAutoCloseRef.current);
+      quickWheelAutoCloseRef.current = null;
+    }
+  };
+
+  // True physics-based spinning SVG Fortune Wheel (aligns exact winner slice under the top pointer!)
+  const runCompactLuckyWheel = () => {
+    setQuickWheelOpen(true);
+    if (quickWheelSpinning) return;
+
+    // Respect selected strict pool (Present | Online PC | All in current group)
+    const basePool = getFilteredPool(quickWheelFilter);
+    if (basePool.length === 0) {
+      onShowToast(
+        quickWheelFilter === 'online'
+          ? 'لا يوجد طلاب متصلون بالأجهزة حالياً من هذه المجموعة'
+          : quickWheelFilter === 'present'
+          ? 'لا يوجد طلاب حاضرون في المجموعة حالياً للسحب'
+          : 'لا يوجد طلاب في المجموعة الحالية للسحب',
+        'warning'
+      );
+      return;
+    }
+
+    const pool = basePool.filter((s) => !excludedWheelIds.includes(s.id));
+    if (pool.length === 0) {
+      onShowToast('تم سحب جميع الطلاب الحاضرين! اضغط "إعادة الكل" لبدء جولة جديدة 🎉', 'info');
+      return;
+    }
+
+    clearWheelTimers();
+    setWheelSpinSnapshot(pool);
+    setQuickWheelWinner(null);
+    setWheelWinnerAutoRemoved(false);
+    setQuickWheelSpinning(true);
+
+    const winnerIdx = Math.floor(Math.random() * pool.length);
+    const winner = pool[winnerIdx];
+    const sliceAngle = 360 / pool.length;
+    // Slice center sits at (winnerIdx + 0.5) * sliceAngle clockwise from 12 o'clock.
+    // To rotate that slice center to the top pointer (0 deg), final rotation % 360 must equal (360 - sliceCenter).
+    const jitter = (Math.random() - 0.5) * sliceAngle * 0.55;
+    const targetMod = (360 - ((winnerIdx + 0.5) * sliceAngle + jitter) + 360) % 360;
+    const currentMod = ((quickWheelRotation % 360) + 360) % 360;
+    const deltaMod = (targetMod - currentMod + 360) % 360;
+    const extraSpins = (6 + Math.floor(Math.random() * 2)) * 360;
+    const nextRotation = quickWheelRotation + extraSpins + deltaMod;
+    setQuickWheelRotation(nextRotation);
+
+    // Schedule thrilling decelerating tick sounds synced with CSS spin curve
+    const totalDurationMs = 3800;
+    const tickCount = 28;
+    for (let i = 0; i < tickCount; i++) {
+      const ratio = i / tickCount;
+      // Ease-in time offsets produce fast ticks early and suspenseful slow ticks near the stop
+      const delay = Math.round(totalDurationMs * Math.pow(ratio, 1.9));
+      const tid = setTimeout(() => {
+        try {
+          audioService.playWheelTick(ratio);
+        } catch {}
+      }, delay);
+      quickWheelTickTimersRef.current.push(tid);
+    }
+
+    quickWheelTimerRef.current = setTimeout(() => {
+      quickWheelTimerRef.current = null;
+      setQuickWheelSpinning(false);
+      setQuickWheelWinner(winner);
+
+      // If teacher enabled auto-remove, mark this winner excluded immediately after landing so they never repeat!
+      if (wheelAutoRemoveWinner) {
+        setExcludedWheelIds((prev) => (prev.includes(winner.id) ? prev : [...prev, winner.id]));
+        setWheelWinnerAutoRemoved(true);
+      } else {
+        setWheelWinnerAutoRemoved(false);
+      }
+
+      try {
+        audioService.playCelebrationCheer();
+      } catch {
+        try {
+          audioService.playStarSuccess();
+          audioService.playClapping(2.5);
+        } catch {}
+      }
+      try {
+        confetti({
+          particleCount: 85,
+          spread: 75,
+          origin: { x: 0.16, y: 0.65 },
+          zIndex: 260
+        });
+        setTimeout(() => {
+          try {
+            confetti({
+              particleCount: 55,
+              spread: 90,
+              origin: { x: 0.25, y: 0.55 },
+              zIndex: 260
+            });
+          } catch {}
+        }, 260);
+      } catch {}
+    }, totalDurationMs + 60);
+  };
+
+  const handleExcludeWinner = (studentId: string, fullName: string) => {
+    setExcludedWheelIds((prev) => (prev.includes(studentId) ? prev : [...prev, studentId]));
+    setWheelWinnerAutoRemoved(true);
+    onShowToast(`تم حذف "${fullName}" من الجولة الحالية ولن يتكرر ✅`, 'info');
+  };
+
+  const handleKeepWinnerInWheel = (studentId: string, fullName: string) => {
+    setExcludedWheelIds((prev) => prev.filter((id) => id !== studentId));
+    setWheelWinnerAutoRemoved(false);
+    onShowToast(`تم إبقاء "${fullName}" داخل العجلة للاستمرار 🔄`, 'info');
+  };
+
+  const handleResetWheelPool = () => {
+    setExcludedWheelIds([]);
+    setWheelWinnerAutoRemoved(false);
+    setQuickWheelWinner(null);
+    setWheelSpinSnapshot(null);
+    onShowToast('تم إعادة جميع الطلاب للعجلة — جولة جديدة! 🎉', 'success');
+  };
 
   const normalizeServerQuestion = (q: any): LabQuestionState => ({
     id: q.id,
@@ -1404,20 +1694,26 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 <span className="w-px h-4 bg-white/15 mx-0.5" aria-hidden="true" />
                 <button
                   type="button"
-                  disabled={!pdfDoc || isNativePdfView || pdfZoom <= 0.75}
-                  onClick={() => setPdfZoom((z) => Math.max(0.75, Math.round((z - 0.15) * 100) / 100))}
+                  disabled={!pdfDoc || isNativePdfView || pdfZoom <= 0.5}
+                  onClick={() => setPdfZoom((z) => Math.max(0.5, Math.round((z - 0.15) * 100) / 100))}
                   title="تصغير"
                   className="p-1.5 rounded-lg hover:bg-slate-700 disabled:opacity-35 cursor-pointer transition-colors"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[11px] font-mono text-slate-300 w-9 text-center tabular-nums">
-                  {Math.round(pdfZoom * 100)}%
-                </span>
                 <button
                   type="button"
-                  disabled={!pdfDoc || isNativePdfView || pdfZoom >= 1.8}
-                  onClick={() => setPdfZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
+                  disabled={!pdfDoc || isNativePdfView}
+                  onClick={() => setPdfZoom(1)}
+                  title="إعادة الضبط لملاءمة الشاشة (100%)"
+                  className="text-[11px] font-mono text-slate-200 hover:text-amber-300 w-10 text-center tabular-nums cursor-pointer"
+                >
+                  {Math.round(pdfZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  disabled={!pdfDoc || isNativePdfView || pdfZoom >= 2.5}
+                  onClick={() => setPdfZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))}
                   title="تكبير"
                   className="p-1.5 rounded-lg hover:bg-slate-700 disabled:opacity-35 cursor-pointer transition-colors"
                 >
@@ -1560,8 +1856,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               </div>
             </div>
 
-            {/* Canvas Stage — Explicit dir="ltr" so mixed English/HTML/Arabic glyphs NEVER scramble or invert! */}
-            <div className="relative bg-slate-100 dark:bg-slate-950 flex-1 min-h-[420px] overflow-auto flex items-start justify-center p-3 sm:p-5">
+            {/* Non-clipping centered scrollable Canvas Stage — small slides stay centered, zoomed slides scroll freely in all 4 directions */}
+            <div className="relative bg-slate-100 dark:bg-slate-950 flex-1 min-h-[420px] overflow-auto p-3 sm:p-5 pb-20">
               {isPdfLoading && (
                 <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center z-20 text-white gap-2 text-xs font-bold">
                   <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
@@ -1577,19 +1873,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   }`}
                 />
               ) : pdfDoc ? (
-                <div dir="ltr" className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block border border-slate-200 dark:border-slate-700">
-                  <canvas ref={pdfCanvasRef} className="block" />
-                  <canvas
-                    ref={drawCanvasRef}
-                    onMouseDown={startDraw}
-                    onMouseMove={moveDraw}
-                    onMouseUp={endDraw}
-                    onMouseLeave={endDraw}
-                    onTouchStart={startDraw}
-                    onTouchMove={moveDraw}
-                    onTouchEnd={endDraw}
-                    className={`absolute inset-0 w-full h-full touch-none ${drawTool !== 'none' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
-                  />
+                <div className="min-w-fit w-full flex items-start justify-center">
+                  <div dir="ltr" className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block border border-slate-200 dark:border-slate-700 mx-auto">
+                    <canvas ref={pdfCanvasRef} className="block" />
+                    <canvas
+                      ref={drawCanvasRef}
+                      onMouseDown={startDraw}
+                      onMouseMove={moveDraw}
+                      onMouseUp={endDraw}
+                      onMouseLeave={endDraw}
+                      onTouchStart={startDraw}
+                      onTouchMove={moveDraw}
+                      onTouchEnd={endDraw}
+                      className={`absolute inset-0 w-full h-full touch-none ${drawTool !== 'none' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="text-center py-16 px-4 space-y-2 my-auto">
@@ -2034,6 +2332,686 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* CLASSPOINT-STYLE FLOATING BOTTOM CLASSROOM DOCK — ONLY shown while actively presenting/sharing, with smooth auto-hide! */}
+      {!hideFloatingDock && (isSlideshowFullscreen || isSharingScreen || isScreenFullscreen) && (
+        <>
+          {/* Invisible Bottom Hover Trigger Zone to reveal hidden dock */}
+          {!dockRevealed && !showQuickStarsTray && !quickWheelOpen && (
+            <div
+              onMouseEnter={revealDockNow}
+              className="fixed bottom-0 inset-x-0 h-5 z-[139] flex items-end justify-center pointer-events-auto"
+            >
+              <button
+                type="button"
+                onClick={revealDockNow}
+                className="mb-1 px-4 py-1 rounded-full bg-slate-900/85 hover:bg-slate-900 text-amber-300 border border-white/20 text-[10px] font-black shadow-lg backdrop-blur-md cursor-pointer transition-all"
+              >
+                ▲ أدوات العرض
+              </button>
+            </div>
+          )}
+
+          <div
+            onMouseEnter={revealDockNow}
+            onMouseLeave={scheduleDockAutoHide}
+            className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[140] bg-slate-900/95 backdrop-blur-md text-white border border-white/15 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 max-w-[96vw] overflow-x-auto transition-all duration-300 ${
+              dockRevealed || showQuickStarsTray || quickWheelOpen || dockPinned
+                ? 'opacity-100 translate-y-0 pointer-events-auto'
+                : 'opacity-0 translate-y-16 pointer-events-none'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                revealDockNow();
+                setShowQuickStarsTray((v) => !v);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                showQuickStarsTray
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-white/10 hover:bg-white/20 text-amber-300'
+              }`}
+              title="شريط منح وخصم النجوم السريع للطلاب الحاضرين في المجموعة الحالية"
+            >
+              <Star className="w-3.5 h-3.5 fill-current" />
+              <span>نجوم الحاضرين</span>
+              <span className="text-[10px] opacity-85 font-mono">
+                ({quickStarsDisplayedStudents.length})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                revealDockNow();
+                if (!quickWheelOpen) {
+                  setQuickWheelOpen(true);
+                } else {
+                  runCompactLuckyWheel();
+                }
+              }}
+              className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors shadow-lg shadow-fuchsia-900/40"
+              title="عجلة الحظ الحماسية (المجموعة الحالية فقط)"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${quickWheelSpinning ? 'animate-spin' : ''}`} />
+              <span>عجلة الحظ</span>
+              <span className="text-[10px] bg-white/20 px-1.5 rounded-full font-mono">
+                {wheelActivePool.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDraftQuestion({
+                  type: 'choices',
+                  questionText: '',
+                  questionImage: undefined,
+                  options: [
+                    { key: 'A', label: 'أ', color: OPTION_COLORS[0] },
+                    { key: 'B', label: 'ب', color: OPTION_COLORS[1] },
+                    { key: 'C', label: 'ج', color: OPTION_COLORS[2] },
+                    { key: 'D', label: 'د', color: OPTION_COLORS[3] }
+                  ],
+                  correctAnswers: [],
+                  defaultPoints: 10,
+                  revealed: false,
+                  closed: false,
+                  answers: {}
+                });
+                setShowQuestionDrawer(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              title="طرح سؤال أو تصويت فوري للطلاب"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>تصويت / سؤال</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openSnipFromActiveSource}
+              className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              title="قص جزء من الشريحة وتحويله إلى سؤال"
+            >
+              <Crop className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">قص لسؤال</span>
+            </button>
+
+            {studioMode === 'pdf' && pdfDoc && (
+              <button
+                type="button"
+                onClick={() => setIsSlideshowFullscreen((v) => !v)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  isSlideshowFullscreen
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+                title="إنهاء العرض التقديمي"
+              >
+                <Presentation className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isSlideshowFullscreen ? 'إنهاء العرض' : 'عرض تقديمي'}</span>
+              </button>
+            )}
+
+            {onOpenFullWheel && (
+              <button
+                type="button"
+                onClick={onOpenFullWheel}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer shrink-0"
+                title="فتح استوديو عجلة الحظ الكامل"
+              >
+                <Trophy className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setDockPinned((v) => !v);
+              }}
+              className={`px-2 py-1 rounded-xl text-[10px] font-bold cursor-pointer shrink-0 border transition-colors ${
+                dockPinned
+                  ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/15'
+              }`}
+              title={dockPinned ? 'إلغاء التثبيت (إخفاء تلقائي)' : 'تثبيت الشريط ظاهراً دائماً'}
+            >
+              {dockPinned ? 'مثبّت' : 'تثبيت'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDockPinned(false);
+                setDockRevealed(false);
+                setShowQuickStarsTray(false);
+              }}
+              className="p-1.5 rounded-xl bg-white/5 hover:bg-white/20 text-slate-300 cursor-pointer shrink-0"
+              title="إخفاء الشريط (انزل بالماوس لأسفل الشاشة لإظهاره)"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Quick Stars Vertical Side Roster — Present / Online Lab PC / All (with + and - points!) */}
+          {showQuickStarsTray && (
+            <div className="fixed bottom-16 right-4 z-[145] w-80 max-h-[calc(100vh-5.5rem)] bg-slate-900/95 backdrop-blur-md text-white border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden" dir="rtl">
+              <div className="shrink-0 px-3 py-2.5 border-b border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                    <Star className="w-3.5 h-3.5 fill-amber-400" />
+                    <span>منح وخصم النجوم</span>
+                    <span className="text-[10px] font-mono bg-amber-500/20 text-amber-200 px-1.5 py-0.5 rounded-full">
+                      {quickStarsDisplayedStudents.length}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickStarsTray(false)}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1 bg-white/5 p-0.5 rounded-xl border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setQuickStarsFilter('present')}
+                    className={`py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                      quickStarsFilter === 'present' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    الحاضرون ({presentStudentsList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickStarsFilter('online')}
+                    className={`py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                      quickStarsFilter === 'online' ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    المتصلون ({onlineLabStudentsList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickStarsFilter('all')}
+                    className={`py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                      quickStarsFilter === 'all' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    المجموعة ({students.length})
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 min-h-0 p-2 overflow-y-auto space-y-1.5">
+                {quickStarsDisplayedStudents.length === 0 ? (
+                  <div className="text-center py-6 px-3 space-y-2">
+                    <p className="text-[11px] text-slate-300 font-bold">
+                      {quickStarsFilter === 'online'
+                        ? 'لا يوجد طلاب متصلون بالأجهزة من المجموعة الحالية الآن'
+                        : students.length === 0
+                        ? 'اختر مجموعة من الأعلى لإظهار طلابها هنا'
+                        : 'لا يوجد طلاب مسجلون حضور حالياً في هذه الجلسة'}
+                    </p>
+                    {students.length > 0 && quickStarsFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickStarsFilter('all')}
+                        className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-amber-200 cursor-pointer"
+                      >
+                        عرض جميع طلاب المجموعة ({students.length})
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  quickStarsDisplayedStudents.map((st) => (
+                    <div
+                      key={st.id}
+                      className="flex flex-col gap-1.5 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold truncate flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              st.isOnlineInLab
+                                ? 'bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)]'
+                                : st.isPresent
+                                ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                                : 'bg-slate-500'
+                            }`}
+                            title={st.isOnlineInLab ? 'متصل على جهاز بالمعمل' : st.isPresent ? 'حاضر بالمعمل' : 'غير حاضر'}
+                          />
+                          <span className="truncate">{st.fullName}</span>
+                        </div>
+                        <div className="text-[10px] text-amber-300 font-mono font-black shrink-0">
+                          ⭐ {st.totalPoints ?? 0}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        {/* Subtract points buttons */}
+                        <div className="flex items-center gap-1">
+                          {([1, 2, 5] as const).map((neg) => (
+                            <button
+                              key={neg}
+                              type="button"
+                              onClick={() => awardQuickPoints(st, -neg, `خصم / تنبيه أثناء الحصة (-${neg})`)}
+                              className="px-1.5 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white text-[10px] font-black cursor-pointer transition-colors"
+                              title={`خصم ${neg} نقاط`}
+                            >
+                              -{neg}
+                            </button>
+                          ))}
+                        </div>
+                        {/* Award points buttons */}
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => awardQuickPoints(st, 1, 'تفاعل سريع أثناء الشرح')}
+                            className="px-1.5 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-slate-950 text-[10px] font-black cursor-pointer"
+                            title="نجمة (+1)"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => awardQuickPoints(st, 5, 'إجابة متميزة أثناء العرض')}
+                            className="px-1.5 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-slate-950 text-[10px] font-black cursor-pointer"
+                            title="+5 نقاط"
+                          >
+                            +5
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => awardQuickPoints(st, 10, 'كأس التميز في المعمل')}
+                            className="p-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                            title="كأس التميز (+10)"
+                          >
+                            <Trophy className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Exciting Spinning SVG Fortune Wheel Card — pinned header & scrollable body so it NEVER clips off top! */}
+          {quickWheelOpen && (() => {
+            const displayWheelPool =
+              wheelSpinSnapshot && (quickWheelSpinning || quickWheelWinner)
+                ? wheelSpinSnapshot
+                : wheelActivePool;
+            const wheelSize = quickWheelExpanded ? 276 : 216;
+            const cx = wheelSize / 2;
+            const cy = wheelSize / 2;
+            const radius = wheelSize / 2 - 14;
+            const sliceAngle = displayWheelPool.length > 0 ? 360 / displayWheelPool.length : 360;
+            const bulbCount = 16;
+
+            return (
+              <div
+                className={`fixed bottom-16 left-4 z-[150] max-h-[calc(100vh-5.5rem)] flex flex-col overflow-hidden ${
+                  quickWheelExpanded ? 'w-[348px]' : 'w-[288px]'
+                } bg-gradient-to-b from-slate-900/98 via-indigo-950/98 to-slate-950/98 backdrop-blur-xl text-white border-2 border-amber-400/80 rounded-3xl shadow-[0_20px_60px_rgba(168,85,247,0.45)] transition-all`}
+                dir="rtl"
+              >
+                {/* Pinned Header (ALWAYS visible and clickable!) */}
+                <div className="shrink-0 flex items-center justify-between gap-1.5 px-3.5 pt-3 pb-2 border-b border-white/10">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                    <Sparkles className={`w-4 h-4 text-amber-400 ${quickWheelSpinning ? 'animate-pulse' : ''}`} />
+                    <span>عجلة الحظ</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickWheelFilter((prev) =>
+                          prev === 'present' ? 'online' : prev === 'online' ? 'all' : 'present'
+                        );
+                        if (!quickWheelSpinning) {
+                          setWheelSpinSnapshot(null);
+                          setQuickWheelWinner(null);
+                        }
+                      }}
+                      className={`px-1.5 py-0.5 rounded-lg text-[9px] font-bold cursor-pointer border ${
+                        quickWheelFilter === 'present'
+                          ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                          : quickWheelFilter === 'online'
+                          ? 'bg-sky-500/25 border-sky-400/50 text-sky-200'
+                          : 'bg-white/10 border-white/15 text-slate-300'
+                      }`}
+                      title="اضغط للتبديل بين: الحاضرون ← المتصلون بالأجهزة ← جميع المجموعة"
+                    >
+                      {quickWheelFilter === 'present'
+                        ? `الحاضرون (${presentStudentsList.length})`
+                        : quickWheelFilter === 'online'
+                        ? `المتصلون (${onlineLabStudentsList.length})`
+                        : `المجموعة (${students.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickWheelExpanded((v) => !v)}
+                      className="p-1 rounded-lg hover:bg-white/10 text-slate-200 cursor-pointer"
+                      title={quickWheelExpanded ? 'تصغير العجلة' : 'تكبير العجلة'}
+                    >
+                      {quickWheelExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickWheelOpen(false)}
+                      className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                      title="إغلاق عجلة الحظ"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Scrollable Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
+                {/* Mode Switcher: Remove Winner vs Keep Winner + Live Counts */}
+                <div className="flex items-center justify-between gap-1.5 bg-white/5 border border-white/10 rounded-xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => setWheelAutoRemoveWinner(true)}
+                    className={`flex-1 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
+                      wheelAutoRemoveWinner
+                        ? 'bg-rose-500 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                    title="بعد اختيار الطالب يتم حذفه من العجلة تلقائياً حتى لا يتكرر"
+                  >
+                    حذف المختار تلقائياً
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWheelAutoRemoveWinner(false)}
+                    className={`flex-1 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
+                      !wheelAutoRemoveWinner
+                        ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                    title="إبقاء جميع الطلاب في العجلة كل مرة"
+                  >
+                    إبقاء الكل مستمراً
+                  </button>
+                </div>
+
+                {/* Remaining / Excluded Counter Bar */}
+                <div className="flex items-center justify-between text-[10px] font-bold px-1">
+                  <span className="text-emerald-300">
+                    المتبقي بالعجلة: <span className="font-mono font-black">{wheelActivePool.length}</span>
+                  </span>
+                  {wheelExcludedInPoolCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleResetWheelPool}
+                      className="text-amber-300 hover:text-amber-200 underline cursor-pointer flex items-center gap-1"
+                    >
+                      <RotateCw className="w-2.5 h-2.5" />
+                      <span>إعادة الكل (تم سحب {wheelExcludedInPoolCount})</span>
+                    </button>
+                  ) : (
+                    <span className="text-slate-400">جولة كاملة جديدة</span>
+                  )}
+                </div>
+
+                {/* Real Spinning SVG Fortune Wheel Stage */}
+                <div className="relative flex items-center justify-center py-1 select-none">
+                  {/* Top Flapping Pointer Arrow */}
+                  <div className="absolute -top-0.5 left-1/2 -translate-x-1/2 z-20 drop-shadow-[0_4px_8px_rgba(0,0,0,0.65)]">
+                    <svg width="28" height="26" viewBox="0 0 28 26">
+                      <polygon points="14,25 3,3 25,3" fill="#fbbf24" stroke="#78350f" strokeWidth="2.2" />
+                      <circle cx="14" cy="7" r="3" fill="#dc2626" />
+                    </svg>
+                  </div>
+
+                  {displayWheelPool.length === 0 ? (
+                    <div
+                      className="rounded-full border-4 border-dashed border-amber-400/60 bg-white/5 flex flex-col items-center justify-center text-center p-4 gap-2"
+                      style={{ width: wheelSize, height: wheelSize }}
+                    >
+                      <Trophy className="w-8 h-8 text-amber-400" />
+                      <p className="text-xs font-black text-amber-200">
+                        {wheelBasePool.length === 0
+                          ? (quickWheelFilter === 'online'
+                              ? 'لا يوجد طلاب متصلون بالأجهزة من المجموعة'
+                              : quickWheelFilter === 'present'
+                              ? 'لا يوجد طلاب حاضرون حالياً'
+                              : 'لا يوجد طلاب بالمجموعة')
+                          : '🎉 انتهت الجولة وتم سحب جميع الطلاب!'}
+                      </p>
+                      {wheelBasePool.length > 0 && excludedWheelIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleResetWheelPool}
+                          className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer shadow-md"
+                        >
+                          إعادة جميع الحاضرين 🔄
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="relative" style={{ width: wheelSize, height: wheelSize }}>
+                      {/* Outer Glowing Rim & Bulb Lights */}
+                      <svg
+                        width={wheelSize}
+                        height={wheelSize}
+                        viewBox={`0 0 ${wheelSize} ${wheelSize}`}
+                        className="absolute inset-0 pointer-events-none z-10"
+                      >
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={radius + 6}
+                          fill="none"
+                          stroke="#f59e0b"
+                          strokeWidth="10"
+                        />
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={radius + 11}
+                          fill="none"
+                          stroke="#fde68a"
+                          strokeWidth="1.5"
+                          opacity="0.7"
+                        />
+                        {Array.from({ length: bulbCount }).map((_, bIdx) => {
+                          const angle = ((bIdx * (360 / bulbCount) - 90) * Math.PI) / 180;
+                          const bx = cx + (radius + 6) * Math.cos(angle);
+                          const by = cy + (radius + 6) * Math.sin(angle);
+                          const isEven = bIdx % 2 === 0;
+                          return (
+                            <circle
+                              key={bIdx}
+                              cx={bx}
+                              cy={by}
+                              r="2.8"
+                              fill={isEven ? '#fef08a' : '#f43f5e'}
+                              className={quickWheelSpinning ? (isEven ? 'animate-pulse' : 'opacity-60') : ''}
+                            />
+                          );
+                        })}
+                      </svg>
+
+                      {/* Rotating Slices Wheel */}
+                      <svg
+                        width={wheelSize}
+                        height={wheelSize}
+                        viewBox={`0 0 ${wheelSize} ${wheelSize}`}
+                        className="rounded-full drop-shadow-[0_10px_25px_rgba(0,0,0,0.6)]"
+                        style={{
+                          transform: `rotate(${quickWheelRotation}deg)`,
+                          transition: quickWheelSpinning
+                            ? 'transform 3.8s cubic-bezier(0.12, 0.85, 0.16, 1)'
+                            : 'none'
+                        }}
+                      >
+                        {displayWheelPool.length === 1 ? (
+                          <g>
+                            <circle cx={cx} cy={cy} r={radius} fill={WHEEL_SLICE_PALETTE[0]} stroke="#fff" strokeWidth="2" />
+                            <text
+                              x={cx}
+                              y={cy - radius * 0.48}
+                              textAnchor="middle"
+                              dominantBaseline="middle"
+                              fill="#ffffff"
+                              fontSize="13"
+                              fontWeight="900"
+                            >
+                              {getShortWheelLabel(displayWheelPool[0].fullName)}
+                            </text>
+                          </g>
+                        ) : (
+                          displayWheelPool.map((st, idx) => {
+                            const startDeg = idx * sliceAngle;
+                            const endDeg = startDeg + sliceAngle;
+                            const midDeg = startDeg + sliceAngle / 2;
+                            const color = WHEEL_SLICE_PALETTE[idx % WHEEL_SLICE_PALETTE.length];
+                            const textRadius = radius * 0.63;
+                            const rad = ((midDeg - 90) * Math.PI) / 180;
+                            const tx = cx + textRadius * Math.cos(rad);
+                            const ty = cy + textRadius * Math.sin(rad);
+                            const fontSize =
+                              displayWheelPool.length <= 6
+                                ? (quickWheelExpanded ? 12.5 : 11)
+                                : displayWheelPool.length <= 10
+                                ? (quickWheelExpanded ? 10.5 : 9)
+                                : 8;
+                            return (
+                              <g key={st.id}>
+                                <path
+                                  d={describeWheelSlicePath(cx, cy, radius, startDeg, endDeg)}
+                                  fill={color}
+                                  stroke="rgba(255,255,255,0.85)"
+                                  strokeWidth="1.8"
+                                />
+                                <text
+                                  x={tx}
+                                  y={ty}
+                                  fill="#ffffff"
+                                  fontSize={fontSize}
+                                  fontWeight="900"
+                                  textAnchor="middle"
+                                  dominantBaseline="middle"
+                                  transform={`rotate(${midDeg + 90}, ${tx}, ${ty})`}
+                                  style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}
+                                >
+                                  {getShortWheelLabel(st.fullName)}
+                                </text>
+                              </g>
+                            );
+                          })
+                        )}
+                      </svg>
+
+                      {/* Center Spin Hub Button */}
+                      <button
+                        type="button"
+                        disabled={quickWheelSpinning}
+                        onClick={runCompactLuckyWheel}
+                        className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-14 h-14 rounded-full border-[3px] border-amber-200 bg-gradient-to-br from-amber-400 via-rose-500 to-fuchsia-600 text-white font-black text-xs shadow-[0_0_24px_rgba(251,191,36,0.75)] flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-transform disabled:opacity-80 ${
+                          quickWheelSpinning ? 'animate-pulse' : 'hover:scale-105'
+                        }`}
+                        title="اضغط للف العجلة!"
+                      >
+                        <RotateCw className={`w-4 h-4 ${quickWheelSpinning ? 'animate-spin' : ''}`} />
+                        <span className="text-[10px] leading-none mt-0.5">{quickWheelSpinning ? '...' : 'لفّ!'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Winner Celebration & Explicit Remove / Keep / Reward Controls */}
+                {quickWheelWinner && !quickWheelSpinning ? (
+                  <div className="space-y-2 animate-fadeIn">
+                    <div className="rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-fuchsia-600/45 via-amber-500/35 to-rose-600/45 px-3 py-2 text-center shadow-lg">
+                      <p className="text-[10px] font-black text-amber-200">
+                        🎉 الطالب المختار:
+                      </p>
+                      <p className="text-sm sm:text-base font-black text-white leading-tight truncate">
+                        {quickWheelWinner.fullName}
+                      </p>
+                      <p className="text-[9px] text-amber-100/90 mt-0.5 font-bold">
+                        {wheelWinnerAutoRemoved
+                          ? '✅ تم حذفه من العجلة ولن يتكرر في السحبة القادمة'
+                          : '🔄 مازال موجوداً في العجلة للسحبات القادمة'}
+                      </p>
+                    </div>
+
+                    {/* Explicit Remove / Keep Toggle Buttons */}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {wheelWinnerAutoRemoved ? (
+                        <button
+                          type="button"
+                          onClick={() => handleKeepWinnerInWheel(quickWheelWinner.id, quickWheelWinner.fullName)}
+                          className="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[10px] font-black cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <RotateCw className="w-3 h-3" />
+                          <span>إبقاءه بالعجلة</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleExcludeWinner(quickWheelWinner.id, quickWheelWinner.fullName)}
+                          className="py-1.5 px-2 rounded-xl bg-rose-500/85 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer flex items-center justify-center gap-1 shadow-sm"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>حذف من العجلة</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={runCompactLuckyWheel}
+                        className="py-1.5 px-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[10px] font-black cursor-pointer flex items-center justify-center gap-1 shadow-sm"
+                      >
+                        <RotateCw className="w-3 h-3" />
+                        <span>سحبة جديدة!</span>
+                      </button>
+                    </div>
+
+                    {/* Instant Star Rewards */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => awardQuickPoints(quickWheelWinner, 5, 'مشاركة من عجلة الحظ')}
+                        className="flex-1 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer shadow-sm"
+                      >
+                        <Star className="w-3.5 h-3.5 fill-slate-950" />
+                        <span>+5 نجوم</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => awardQuickPoints(quickWheelWinner, 10, 'فوز وتفوق في عجلة الحظ')}
+                        className="flex-1 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer shadow-sm"
+                      >
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>+10 كأس</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={quickWheelSpinning || displayWheelPool.length === 0}
+                    onClick={runCompactLuckyWheel}
+                    className="w-full py-2 rounded-2xl bg-gradient-to-r from-fuchsia-600 via-rose-500 to-amber-500 hover:brightness-110 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-60"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{quickWheelSpinning ? 'العجلة تدور... ترقّب الفائز! 🔥' : 'لفّ العجلة الآن! 🎡'}</span>
+                  </button>
+                )}
+                </div>
+              </div>
+            );
+          })()}
+        </>
       )}
     </div>
   );

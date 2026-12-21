@@ -172,7 +172,14 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
       const questionPayload: Partial<ExamQuestion> = {
         questionType,
         questionText: questionText.trim(),
-        options: questionType === 'mcq' ? options.filter(o => o.trim().length > 0) : (questionType === 'true_false' ? tfOptions : []),
+        options:
+          questionType === 'mcq'
+            ? options.filter(o => o.trim().length > 0)
+            : questionType === 'true_false'
+            ? tfOptions
+            : questionType === 'fill_blanks'
+            ? options.map(o => o.trim()).filter(Boolean)
+            : [],
         correctAnswer: correctAnswer.trim(),
         keywords: (questionType === 'short_answer' || questionType === 'fill_blanks') && parsedKeywords.length > 0 ? parsedKeywords : undefined,
         explanation: explanation.trim(),
@@ -651,6 +658,27 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
                     className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold"
                   />
                 </div>
+                {questionType === 'fill_blanks' && (
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-amber-700 dark:text-amber-300">
+                      🧩 كلمات بنك الكلمات للسؤال (للسحب والإفلات — افصل بفاصلة ,):
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="مثال: Wi-Fi, ports, Router, Smart gloves"
+                      value={options.filter(Boolean).join(', ')}
+                      onChange={e =>
+                        setOptions(
+                          e.target.value
+                            .split(/[،,]+/)
+                            .map(s => s.trim())
+                            .filter(Boolean)
+                        )
+                      }
+                      className="w-full p-2.5 bg-amber-50/40 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-700/60 rounded-xl text-xs font-bold"
+                    />
+                  </div>
+                )}
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-300">
                     🔑 الكلمات المفتاحية للتصحيح التلقائي (Answer Keys — افصل بفاصلة ، أو , وبدائل الكلمة بـ /):

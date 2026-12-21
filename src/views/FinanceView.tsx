@@ -99,6 +99,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const [editingTrainerPctId, setEditingTrainerPctId] = useState<string | null>(null);
   const [editingTrainerPctValue, setEditingTrainerPctValue] = useState<number>(50);
   const [isUpdatingTrainerPct, setIsUpdatingTrainerPct] = useState(false);
+  const [expandedTrainerDetailId, setExpandedTrainerDetailId] = useState<string | null>(null);
+  const [groupSplitGroupId, setGroupSplitGroupId] = useState<string>('');
+  const [groupSplitTrainerId, setGroupSplitTrainerId] = useState<string>('');
+  const [groupSplitPct, setGroupSplitPct] = useState<number>(50);
+  const [isSavingGroupSplit, setIsSavingGroupSplit] = useState(false);
   const [pendingProofs, setPendingProofs] = useState<Payment[]>([]);
   const [settlements, setSettlements] = useState<TrainerSettlement[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
@@ -529,6 +534,44 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
   };
 
+  const handleSaveGroupTrainerSplit = async () => {
+    if (!groupSplitGroupId || !groupSplitTrainerId) {
+      showToast('اختر المجموعة والمدرب أولاً', 'error');
+      return;
+    }
+    const clampedPct = Math.min(100, Math.max(0, Number(groupSplitPct) || 0));
+    const targetGroup = (ctxGroups || []).find(g => g.id === groupSplitGroupId);
+    const targetTrainer = trainers.find(t => t.id === groupSplitTrainerId);
+    setIsSavingGroupSplit(true);
+    try {
+      const res = await api.updateGroup(groupSplitGroupId, {
+        trainerId: groupSplitTrainerId,
+        trainerIds: [groupSplitTrainerId],
+        centerSharePercentage: Math.max(0, 100 - clampedPct),
+        splitMode: 'custom_pct',
+        trainerSplitPercentages: { [groupSplitTrainerId]: clampedPct }
+      });
+      if (res?.success) {
+        showToast(
+          `تم ربط "${targetTrainer?.name || 'المدرب'}" بمجموعة "${targetGroup?.name || ''}" بنسبة ${clampedPct}% وإعادة احتساب المالية فوراً!`,
+          'success'
+        );
+        try {
+          new BroadcastChannel('nagah_finance_channel').postMessage({ type: 'FINANCE_MUTATED' });
+          localStorage.setItem('nagah_last_financial_mutation', Date.now().toString());
+        } catch {}
+        if (typeof refreshCoreData === 'function') await refreshCoreData();
+        await loadFinanceData(true);
+      } else {
+        showToast('تعذر حفظ نسبة المجموعة', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'حدث خطأ أثناء تحديث نسبة المجموعة', 'error');
+    } finally {
+      setIsSavingGroupSplit(false);
+    }
+  };
+
   const handleApproveProof = async (proof: Payment) => {
     if (!confirm(`هل أنت متاكد من استلام مبلغ ${proof.amount} ج.م واعتماد قيد الطالب ${proof.traineeName || ''}؟`)) return;
     setIsProcessingProof(true);
@@ -867,6 +910,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         centerShare: number;
         paymentsCount: number;
         weightedPctSum: number;
+        paymentItems: Array<{
+          paymentId: string;
+          traineeName: string;
+          traineeCode: string;
+          groupName: string;
+          month: string;
+          date: string;
+          paymentAmount: number;
+          pct: number;
+          shareAmount: number;
+        }>;
       }
     > = {};
 
@@ -879,6 +933,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         sessionCountsByGroup
       });
       if (alloc.shares.length === 0) continue;
+      const pTrainee = p.traineeId ? traineesList.find((t) => t.id === p.traineeId) : undefined;
+      const pGroup = groupsList.find((g) => g.id === (p.groupId || pTrainee?.groupId));
       const shareCount = alloc.shares.length;
       alloc.shares.forEach((sh, idx) => {
         if (!aggByTrainer[sh.trainerId]) {
@@ -887,7 +943,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             trainerEarned: 0,
             centerShare: 0,
             paymentsCount: 0,
-            weightedPctSum: 0
+            weightedPctSum: 0,
+            paymentItems: []
           };
         }
         // Attribute proportional slice of collected total so sum across co-trainers never double-counts
@@ -904,6 +961,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         aggByTrainer[sh.trainerId].centerShare += centerSlice;
         aggByTrainer[sh.trainerId].paymentsCount += 1;
         aggByTrainer[sh.trainerId].weightedPctSum += sh.pct * alloc.paymentAmount;
+        aggByTrainer[sh.trainerId].paymentItems.push({
+          paymentId: p.id,
+          traineeName: p.traineeName || pTrainee?.fullName || 'طالب',
+          traineeCode: pTrainee?.code || '',
+          groupName: pGroup?.name || p.groupName || '—',
+          month: (p as any).month || (p as any).billingMonth || '',
+          date: p.paymentDate || p.date || '',
+          paymentAmount: alloc.paymentAmount,
+          pct: sh.pct,
+          shareAmount: sh.amount
+        });
       });
     }
 
@@ -911,12 +979,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       .filter((tr) => tr.portalRole !== 'collector')
       .map((tr) => {
         const trainerCourses = courses.filter((c) => c.trainerId === tr.id || (tr.courses && tr.courses.includes(c.id)));
+        const trainerGroups = groupsList.filter(
+          (g) => g.trainerId === tr.id || (Array.isArray(g.trainerIds) && g.trainerIds.includes(tr.id))
+        );
         const bucket = aggByTrainer[tr.id] || {
           totalCollected: 0,
           trainerEarned: 0,
           centerShare: 0,
           paymentsCount: 0,
-          weightedPctSum: 0
+          weightedPctSum: 0,
+          paymentItems: []
         };
         const totalPaymentBasis = validPayments.reduce((s, p) => {
           const alloc = computePaymentTrainerAllocation(p, {
@@ -940,16 +1012,20 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         const totalSettled = trainerSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
         const netDue = Math.max(0, bucket.trainerEarned - totalSettled);
 
+        const sortedItems = [...bucket.paymentItems].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
         return {
           trainer: tr,
           courses: trainerCourses,
+          groups: trainerGroups,
           percentage: effectivePct,
           totalCollected: bucket.totalCollected,
           trainerEarned: bucket.trainerEarned,
           centerShare: bucket.centerShare,
           totalSettled,
           netDue,
-          paymentsCount: bucket.paymentsCount
+          paymentsCount: bucket.paymentsCount,
+          paymentItems: sortedItems
         };
       });
   }, [trainers, courses, ctxGroups, ctxTrainees, trainees, payments, settlements, attendanceRecords]);
@@ -2417,6 +2493,83 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             </div>
           </div>
 
+          {/* Custom Trainer % Per Group Control */}
+          <div className="bg-white dark:bg-slate-800/90 border border-indigo-200 dark:border-indigo-500/30 rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Coins className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>تخصيص نسبة مدرب على مجموعة محددة (مثلاً Sec 2 بنسبة 45% أو 50%)</span>
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  اختر المجموعة والمدرب والنسبة المخصصة لها — يتم إعادة احتساب المالية وتحديث بوابة المدرب وحفظها سحابياً فوراً.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">المجموعة</label>
+                <select
+                  value={groupSplitGroupId}
+                  onChange={(e) => {
+                    const gid = e.target.value;
+                    setGroupSplitGroupId(gid);
+                    const grp = (ctxGroups || []).find(g => g.id === gid);
+                    if (grp) {
+                      if (grp.trainerId) setGroupSplitTrainerId(grp.trainerId);
+                      if (grp.centerSharePercentage !== undefined && grp.centerSharePercentage !== null) {
+                        setGroupSplitPct(Math.max(0, 100 - Number(grp.centerSharePercentage)));
+                      }
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                >
+                  <option value="">-- اختر المجموعة --</option>
+                  {(ctxGroups || []).map(g => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} {g.centerSharePercentage !== undefined ? `(المدرب ${Math.max(0, 100 - Number(g.centerSharePercentage))}%)` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">المدرب</label>
+                <select
+                  value={groupSplitTrainerId}
+                  onChange={(e) => setGroupSplitTrainerId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                >
+                  <option value="">-- اختر المدرب --</option>
+                  {trainers.filter(tr => tr.portalRole !== 'collector').map(tr => (
+                    <option key={tr.id} value={tr.id}>{tr.name} ({tr.code || '—'})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">نسبة المدرب (%)</label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={groupSplitPct}
+                    onChange={(e) => setGroupSplitPct(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-black font-mono text-center text-slate-900 dark:text-white"
+                  />
+                  <span className="text-xs font-bold text-slate-500">%</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveGroupTrainerSplit}
+                disabled={isSavingGroupSplit || !groupSplitGroupId || !groupSplitTrainerId}
+                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer shadow-sm"
+              >
+                {isSavingGroupSplit ? 'جارٍ الحفظ...' : 'حفظ النسبة للمجموعة'}
+              </button>
+            </div>
+          </div>
+
           {/* Trainers Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {trainerSharesBreakdown.length === 0 ? (
@@ -2542,6 +2695,42 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                           </span>
                         </div>
                       </div>
+                    </div>
+
+                    {/* Expandable Student-by-Student Payment Breakdown */}
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedTrainerDetailId(expandedTrainerDetailId === tr.id ? null : tr.id)}
+                        className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-900 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-black flex items-center justify-between cursor-pointer"
+                      >
+                        <span>تفاصيل كل جنيه ({ts.paymentItems.length} إيصال طلاب)</span>
+                        <span>{expandedTrainerDetailId === tr.id ? '▲ إخفاء' : '▼ عرض الأسماء والمبالغ'}</span>
+                      </button>
+                      {expandedTrainerDetailId === tr.id && (
+                        <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 divide-y divide-slate-200/70 dark:divide-slate-800 text-[11px]">
+                          {ts.paymentItems.length === 0 ? (
+                            <div className="p-3 text-center text-slate-500">لا توجد إيصالات مسجلة لهذا المدرب حالياً.</div>
+                          ) : (
+                            ts.paymentItems.map((it) => (
+                              <div key={`${tr.id}-${it.paymentId}`} className="p-2.5 flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-black text-slate-900 dark:text-white truncate">
+                                    {it.traineeName} {it.traineeCode ? `(${it.traineeCode})` : ''}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                    {it.groupName} {it.month ? `· ${it.month}` : ''} {it.date ? `· ${it.date}` : ''}
+                                  </div>
+                                </div>
+                                <div className="text-left shrink-0 font-mono">
+                                  <div className="font-black text-emerald-700 dark:text-emerald-400">+{it.shareAmount.toLocaleString()} ج.م</div>
+                                  <div className="text-[10px] text-slate-500">من {it.paymentAmount.toLocaleString()} ({it.pct}%)</div>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Payout Action Button */}

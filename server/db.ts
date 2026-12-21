@@ -112,6 +112,8 @@ export interface DatabaseSchema {
   termArchives?: any[];
   examTimetable?: any[];
   revisionOverrides?: any[];
+  wallPosts?: any[];
+  deletedWallPostIds?: string[];
 }
 
 const isServerless = Boolean(
@@ -4142,8 +4144,51 @@ class DatabaseManager {
     const prunedNotes: any[] = [];
     const nowIso = new Date().toISOString();
 
+    let mediaPurgedCount = 0;
+    const isDataMedia = (val: unknown): val is string =>
+      typeof val === 'string' && (val.startsWith('data:image') || val.startsWith('data:audio'));
+
     for (const sub of active) {
       if (!sub) continue;
+      if (sub.status === 'graded' || sub.status === 'reviewed') {
+        let freed = 0;
+        for (const k of ['imageBase64', 'fileData', 'mediaBase64', 'photoBase64', 'submissionImage', 'audioBase64']) {
+          if (typeof sub[k] === 'string' && sub[k].length > 0) {
+            freed += sub[k].length;
+            delete sub[k];
+          }
+        }
+        for (const k of ['attachmentUrl', 'mediaUrl', 'imageUrl']) {
+          if (isDataMedia(sub[k])) {
+            freed += sub[k].length;
+            sub[k] = '';
+          }
+        }
+        for (const ak of ['pagesUrls', 'images', 'pageImages', 'attachments']) {
+          if (Array.isArray(sub[ak]) && sub[ak].length > 0) {
+            sub[ak] = sub[ak].filter((item: any) => {
+              if (isDataMedia(item)) {
+                freed += item.length;
+                return false;
+              }
+              if (item && typeof item === 'object') {
+                const payload = item.url || item.data || item.base64;
+                if (isDataMedia(payload)) {
+                  freed += payload.length;
+                  return false;
+                }
+              }
+              return true;
+            });
+          }
+        }
+        if (freed > 0) {
+          sub.isImageArchived = true;
+          sub.imagePurgedAt = nowIso;
+          sub.purgedMediaBytes = (Number(sub.purgedMediaBytes) || 0) + freed;
+          mediaPurgedCount++;
+        }
+      }
       const rawDate = sub.submittedAt || sub.createdAt || '';
       const ts = new Date(rawDate).getTime();
       if (!ts || Number.isNaN(ts) || ts < cutoffMs) {
@@ -4176,6 +4221,7 @@ class DatabaseManager {
     }
 
     if (prunedNotes.length === 0) {
+      if (mediaPurgedCount > 0) this.scheduleLocalSave(300);
       return { prunedCount: 0, remainingCount: active.length, notesCount: this.data.homeworkArchiveNotes.length };
     }
 
@@ -4636,13 +4682,19 @@ class DatabaseManager {
               };
               deltaApplied = true;
             }
-            if (Array.isArray(deltas.wallDelta.posts) && deltas.wallDelta.posts.length > 0) {
-              const delPosts = new Set(deltas.wallDelta.deletedPostIds || []);
+            const hasPosts = Array.isArray(deltas.wallDelta.posts) && deltas.wallDelta.posts.length > 0;
+            const hasDeletes = Array.isArray(deltas.wallDelta.deletedPostIds) && deltas.wallDelta.deletedPostIds.length > 0;
+            if (hasPosts || hasDeletes) {
+              const delPosts = new Set<string>([
+                ...((this.data as any).deletedWallPostIds || []),
+                ...(deltas.wallDelta.deletedPostIds || [])
+              ]);
+              (this.data as any).deletedWallPostIds = Array.from(delPosts).slice(0, 250);
               const pMap = new Map<string, any>();
               for (const p of (Array.isArray((this.data as any).wallPosts) ? (this.data as any).wallPosts : [])) {
                 if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
               }
-              for (const dp of deltas.wallDelta.posts) {
+              for (const dp of (deltas.wallDelta.posts || [])) {
                 if (dp && dp.id && !delPosts.has(dp.id)) {
                   const existing = pMap.get(dp.id);
                   pMap.set(dp.id, existing ? mergeWallPostSmart(existing, dp) : dp);
@@ -4793,8 +4845,56 @@ class DatabaseManager {
               } else if (col === 'settings' && typeof remoteVal === 'object' && !Array.isArray(remoteVal)) {
                 this.data.settings = { ...(this.data.settings || {}), ...remoteVal };
                 deltaApplied = true;
+              } else if (col === 'examResults' && Array.isArray(remoteVal)) {
+                const delEr = new Set(deltas.gradesDelta?.deletedExamResultIds || []);
+                const erMap = new Map<string, any>();
+                const getErTime = (r: any) => new Date(r?.lastModifiedAt || r?.updatedAt || r?.submittedAt || 0).getTime();
+                const mergeEr = (candidate: any) => {
+                  if (!candidate || !candidate.id || delEr.has(candidate.id)) return;
+                  const codeKey = candidate.traineeCode ? String(candidate.traineeCode).trim().toUpperCase() : '';
+                  const studentKey = `${candidate.examId || ''}::${candidate.traineeId || codeKey || candidate.id}`;
+                  const prev = erMap.get(studentKey);
+                  if (!prev) {
+                    erMap.set(studentKey, candidate);
+                    return;
+                  }
+                  const prevTime = getErTime(prev);
+                  const candTime = getErTime(candidate);
+                  const candTrainer = Boolean(candidate.updatedByTrainer);
+                  const prevTrainer = Boolean(prev.updatedByTrainer);
+                  if (candTime > prevTime || (candTime === prevTime && candTrainer && !prevTrainer)) {
+                    erMap.set(studentKey, candidate);
+                  }
+                };
+                for (const rr of remoteVal) mergeEr(rr);
+                for (const lr of (this.data.examResults || [])) mergeEr(lr);
+                for (const dr of (deltas.gradesDelta?.examResults || [])) mergeEr(dr);
+                this.data.examResults = Array.from(erMap.values());
+                deltaApplied = true;
               } else if (Array.isArray(remoteVal)) {
-                (this.data as any)[col] = remoteVal;
+                const mergeProtectCols = new Set([
+                  'payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals',
+                  'secretFinancialArchives', 'certificates', 'homeworkSubmissions',
+                  'traineeBadges', 'badges', 'portalMessages'
+                ]);
+                if (mergeProtectCols.has(col) && Array.isArray((this.data as any)[col]) && (this.data as any)[col].length > 0) {
+                  const localList = (this.data as any)[col] as any[];
+                  const mergedMap = new Map<string, any>();
+                  const getItemTs = (it: any) => new Date(it?.lastModifiedAt || it?.updatedAt || it?.createdAt || it?.submittedAt || 0).getTime();
+                  for (const ri of remoteVal) {
+                    if (ri && ri.id) mergedMap.set(ri.id, ri);
+                  }
+                  for (const li of localList) {
+                    if (!li || !li.id) continue;
+                    const existing = mergedMap.get(li.id);
+                    if (!existing || getItemTs(li) >= getItemTs(existing)) {
+                      mergedMap.set(li.id, li);
+                    }
+                  }
+                  (this.data as any)[col] = Array.from(mergedMap.values());
+                } else {
+                  (this.data as any)[col] = remoteVal;
+                }
                 deltaApplied = true;
               }
             }

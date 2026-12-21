@@ -182,6 +182,7 @@ export const GRADE5_ICT_BANK: CurriculumBankQuestion[] = [
     questionType: 'fill_blanks',
     difficulty: 'medium',
     questionText: '1 Byte equals .......... bits, which is enough to store one character.',
+    options: ['8', 'Multi-Factor', 'Copyright', 'Bluetooth'],
     correctAnswer: '8',
     keywords: ['8', 'eight'],
     marks: 2,
@@ -280,6 +281,7 @@ export const GRADE5_ICT_BANK: CurriculumBankQuestion[] = [
     questionType: 'fill_blanks',
     difficulty: 'medium',
     questionText: 'Using at least two methods to confirm your identity when logging in is called .......... Authentication.',
+    options: ['8', 'Multi-Factor', 'Copyright', 'Bluetooth'],
     correctAnswer: 'Multi-Factor',
     keywords: ['multi-factor', 'multi factor', 'mfa', 'two-factor'],
     marks: 2,
@@ -354,6 +356,36 @@ export const GRADE5_ICT_BANK: CurriculumBankQuestion[] = [
     keywords: ['=sum', 'sum', 'a1:a5'],
     marks: 3,
     explanation: 'Formulas in Excel begin with = followed by the function name SUM and range (A1:A5).'
+  },
+  {
+    id: 'g5-q16',
+    gradeKey: 'grade5',
+    unitNumber: 2,
+    lessonId: 'g5_t1_u2_l1',
+    lessonTitle: 'Unit 2: Digital Safety, MFA & Copyright',
+    questionType: 'fill_blanks',
+    difficulty: 'medium',
+    questionText: 'The international legal protection given to creators over their digital works is called .......... .',
+    options: ['8', 'Multi-Factor', 'Copyright', 'Bluetooth'],
+    correctAnswer: 'Copyright',
+    keywords: ['copyright'],
+    marks: 2,
+    explanation: 'Copyright protects original written, artistic, and software works from unauthorized copying.'
+  },
+  {
+    id: 'g5-q17',
+    gradeKey: 'grade5',
+    unitNumber: 1,
+    lessonId: 'g5_t1_u1_l3',
+    lessonTitle: 'Lesson 3: Computer Networks, Internet & Intranet',
+    questionType: 'fill_blanks',
+    difficulty: 'easy',
+    questionText: '.......... is a short-range wireless technology used to link mobile devices like headphones.',
+    options: ['8', 'Multi-Factor', 'Copyright', 'Bluetooth'],
+    correctAnswer: 'Bluetooth',
+    keywords: ['bluetooth'],
+    marks: 2,
+    explanation: 'Bluetooth connects nearby wireless peripherals over short distances.'
   }
 ];
 
@@ -501,6 +533,7 @@ export const GRADE6_ICT_BANK: CurriculumBankQuestion[] = [
     questionType: 'fill_blanks',
     difficulty: 'medium',
     questionText: 'A .......... converts signals from the Internet Service Provider (ISP) into digital data usable by devices.',
+    options: ['Modem', '<p>', 'Router', 'OneDrive'],
     correctAnswer: 'Modem',
     keywords: ['modem'],
     marks: 2,
@@ -571,6 +604,7 @@ export const GRADE6_ICT_BANK: CurriculumBankQuestion[] = [
     questionType: 'fill_blanks',
     difficulty: 'medium',
     questionText: 'In HTML, the .......... tag is used to write a standard paragraph of text.',
+    options: ['Modem', '<p>', 'Router', 'OneDrive'],
     correctAnswer: '<p>',
     keywords: ['<p>', 'p'],
     marks: 2,
@@ -659,6 +693,36 @@ export const GRADE6_ICT_BANK: CurriculumBankQuestion[] = [
     correctAnswer: 'True',
     marks: 2,
     explanation: 'Scareware uses fear tactics to manipulate users into installing malware or paying for fake tools.'
+  },
+  {
+    id: 'g6-q15',
+    gradeKey: 'grade6',
+    unitNumber: 1,
+    lessonId: 'g6_t1_u1_l2',
+    lessonTitle: 'Lesson 2: Computer Network Devices',
+    questionType: 'fill_blanks',
+    difficulty: 'medium',
+    questionText: 'A .......... acts as a gateway that connects different networks and directs Internet traffic.',
+    options: ['Modem', '<p>', 'Router', 'OneDrive'],
+    correctAnswer: 'Router',
+    keywords: ['router'],
+    marks: 2,
+    explanation: 'A Router connects local networks to the wider Internet.'
+  },
+  {
+    id: 'g6-q16',
+    gradeKey: 'grade6',
+    unitNumber: 2,
+    lessonId: 'g6_t1_u2_l1',
+    lessonTitle: 'Unit 2: Cybersecurity & Cloud Storage',
+    questionType: 'fill_blanks',
+    difficulty: 'easy',
+    questionText: 'Microsoft .......... is a cloud storage service included in Microsoft 365 to save and share files online.',
+    options: ['Modem', '<p>', 'Router', 'OneDrive'],
+    correctAnswer: 'OneDrive',
+    keywords: ['onedrive', 'one drive'],
+    marks: 2,
+    explanation: 'OneDrive stores user files safely in the cloud for access across devices.'
   }
 ];
 
@@ -1049,14 +1113,14 @@ function mapBankToExamQuestions(
   }));
 }
 
-export function getGrade5ExamQuestions(examId: string, count: number = 15, lessonId?: string): ExamQuestion[] {
+export function getGrade5ExamQuestions(examId: string, count: number = 17, lessonId?: string): ExamQuestion[] {
   const filtered = lessonId && lessonId !== 'all'
     ? GRADE5_ICT_BANK.filter(q => q.lessonId === lessonId)
     : GRADE5_ICT_BANK;
   return mapBankToExamQuestions(filtered.length > 0 ? filtered : GRADE5_ICT_BANK, examId, count);
 }
 
-export function getGrade6ExamQuestions(examId: string, count: number = 14, lessonId?: string): ExamQuestion[] {
+export function getGrade6ExamQuestions(examId: string, count: number = 16, lessonId?: string): ExamQuestion[] {
   const filtered = lessonId && lessonId !== 'all'
     ? GRADE6_ICT_BANK.filter(q => q.lessonId === lessonId)
     : GRADE6_ICT_BANK;

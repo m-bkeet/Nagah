@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import crypto from 'crypto';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, doc, getDoc, setDoc, disableNetwork, enableNetwork, setLogLevel, Firestore } from 'firebase/firestore';
@@ -59,11 +60,167 @@ let networkBackoffUntil = 0;
 const QUOTA_BACKOFF_MS = 60 * 60 * 1000; // 1 hour backoff on genuine quota exhaust
 const NETWORK_BACKOFF_MS = 10 * 1000; // 10 second cooldown on transient network/timeout blips
 
-// In-memory Firestore Quota Tracking metrics
+// In-memory Firestore Quota Tracking metrics + Per-Domain Partitioning Engine
+export type QuotaDomain =
+  | 'points'
+  | 'attendance'
+  | 'payments'
+  | 'certificates'
+  | 'grades'
+  | 'trainees'
+  | 'wall'
+  | 'media'
+  | 'system';
+
+interface QuotaDomainConfig {
+  labelAr: string;
+  dailyWriteLimit: number;
+  protected: boolean; // Protected domains keep reserved capacity that wall/media can NEVER touch
+  priority: 1 | 2 | 3 | 4;
+}
+
+const DAILY_FREE_READS = 50000;
+const DAILY_FREE_WRITES = 20000;
+const DAILY_FREE_DELETES = 20000;
+
+export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
+  grades:       { labelAr: 'الدرجات والاختبارات',     dailyWriteLimit: 5000, protected: true,  priority: 1 },
+  points:       { labelAr: 'النجوم والنقاط والشارات', dailyWriteLimit: 4500, protected: true,  priority: 1 },
+  attendance:   { labelAr: 'الحضور والانصراف',        dailyWriteLimit: 3000, protected: true,  priority: 1 },
+  certificates: { labelAr: 'شهادات التقدير والإتمام', dailyWriteLimit: 2500, protected: true,  priority: 1 },
+  trainees:     { labelAr: 'بيانات الطلاب والملفات',  dailyWriteLimit: 2000, protected: true,  priority: 1 },
+  payments:     { labelAr: 'المدفوعات والمالية',      dailyWriteLimit: 1500, protected: true,  priority: 1 },
+  wall:         { labelAr: 'النجاح بوك والمنشورات',   dailyWriteLimit: 1000, protected: false, priority: 2 },
+  media:        { labelAr: 'الصور والفيديوهات والملفات', dailyWriteLimit: 500,  protected: false, priority: 3 },
+  system:       { labelAr: 'المزامنة والإعدادات',     dailyWriteLimit: 500,  protected: false, priority: 2 }
+};
+
+const MAX_CLOUD_MEDIA_BYTES = Math.floor(1.5 * 1024 * 1024); // 1.5 MB max for Firestore media sync; larger files stay local/LAN or Drive/YouTube
+
+const isServerlessRuntime = Boolean(
+  process.env.VERCEL ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.VERCEL_ENV ||
+  process.cwd().startsWith('/var/task') ||
+  process.cwd() === '/'
+);
+const QUOTA_STATE_FILE = isServerlessRuntime
+  ? path.join(os.tmpdir(), 'nagah_data', 'quota_partitions.json')
+  : path.join(process.cwd(), 'data', 'quota_partitions.json');
+
+function createEmptyDomainCounters(): Record<QuotaDomain, number> {
+  return {
+    points: 0,
+    attendance: 0,
+    payments: 0,
+    certificates: 0,
+    grades: 0,
+    trainees: 0,
+    wall: 0,
+    media: 0,
+    system: 0
+  };
+}
+
 let readsCountToday = 0;
 let writesCountToday = 0;
 let deletesCountToday = 0;
+let domainWritesToday: Record<QuotaDomain, number> = createEmptyDomainCounters();
 let currentTrackingDate = new Date().toISOString().split('T')[0];
+
+function loadQuotaStateFromDisk() {
+  try {
+    if (fs.existsSync(QUOTA_STATE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(QUOTA_STATE_FILE, 'utf-8'));
+      if (parsed && parsed.date === currentTrackingDate) {
+        readsCountToday = Number(parsed.readsCountToday) || 0;
+        writesCountToday = Number(parsed.writesCountToday) || 0;
+        deletesCountToday = Number(parsed.deletesCountToday) || 0;
+        domainWritesToday = { ...createEmptyDomainCounters(), ...(parsed.domainWritesToday || {}) };
+      }
+    }
+  } catch {}
+}
+
+let lastQuotaPersistAt = 0;
+function persistQuotaStateToDisk(force = false) {
+  const now = Date.now();
+  if (!force && now - lastQuotaPersistAt < 10000) return;
+  lastQuotaPersistAt = now;
+  try {
+    const dir = path.dirname(QUOTA_STATE_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      QUOTA_STATE_FILE,
+      JSON.stringify({
+        date: currentTrackingDate,
+        readsCountToday,
+        writesCountToday,
+        deletesCountToday,
+        domainWritesToday
+      }),
+      'utf-8'
+    );
+  } catch {}
+}
+
+loadQuotaStateFromDisk();
+
+function inferDomainFromDocId(docId: string): QuotaDomain {
+  const id = String(docId || '').toLowerCase();
+  if (id.includes('point') || id.startsWith('pt_')) return 'points';
+  if (id.includes('attendance')) return 'attendance';
+  if (id.includes('payment')) return 'payments';
+  if (id.includes('certificate') || id.includes('cert')) return 'certificates';
+  if (id.includes('grade') || id.includes('exam')) return 'grades';
+  if (id.includes('trainee') || id.includes('profile')) return 'trainees';
+  if (id.includes('wall') || id.includes('notif')) return 'wall';
+  if (id.startsWith('media_')) return 'media';
+  return 'system';
+}
+
+function inferDomainFromCollection(collectionName: string): QuotaDomain {
+  const c = String(collectionName || '').toLowerCase();
+  if (c.includes('point') || c.includes('badge')) return 'points';
+  if (c.includes('attendance')) return 'attendance';
+  if (c.includes('payment') || c.includes('expense') || c.includes('settlement')) return 'payments';
+  if (c.includes('certificate') || c.includes('attestation')) return 'certificates';
+  if (c.includes('grade') || c.includes('exam') || c.includes('homework')) return 'grades';
+  if (c.includes('trainee') || c.includes('trainer') || c.includes('user')) return 'trainees';
+  if (c.includes('wall') || c.includes('post') || c.includes('comment') || c.includes('message')) return 'wall';
+  if (c.includes('media') || c.includes('screenshot')) return 'media';
+  return 'system';
+}
+
+export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allowed: boolean; reason?: string; borrowed?: boolean } {
+  checkDateRollover();
+  const cfg = DOMAIN_QUOTA_CONFIG[domain] || DOMAIN_QUOTA_CONFIG.system;
+  const used = domainWritesToday[domain] || 0;
+
+  // Hard global safety margin: only stop if approaching full Google free cap (19,500 of 20,000)
+  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - 500) {
+    return { allowed: false, reason: 'daily_hard_cap_reached' };
+  }
+
+  // 1. Within allocated domain quota
+  if (used + estimatedUnits <= cfg.dailyWriteLimit) {
+    return { allowed: true };
+  }
+
+  // 2. Intelligent Auto-Borrowing:
+  // For essential protected domains (grades, points, attendance, certificates, trainees, payments),
+  // automatically borrow unused headroom from the total 20,000 daily free allowance!
+  if (cfg.protected || cfg.priority <= 2) {
+    const totalRemainingGlobal = Math.max(0, DAILY_FREE_WRITES - writesCountToday);
+    if (totalRemainingGlobal > 500) {
+      return { allowed: true, borrowed: true };
+    }
+  }
+
+  // 3. For low-priority non-protected domains (media, wall) exceeding their cap:
+  // Keep saved locally on device disk without consuming core quota
+  return { allowed: false, reason: `domain_budget_cap:${domain}` };
+}
 
 function checkDateRollover() {
   const today = new Date().toISOString().split('T')[0];
@@ -72,6 +229,8 @@ function checkDateRollover() {
     readsCountToday = 0;
     writesCountToday = 0;
     deletesCountToday = 0;
+    domainWritesToday = createEmptyDomainCounters();
+    persistQuotaStateToDisk(true);
     if (isQuotaExceeded) {
       isQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
@@ -86,6 +245,14 @@ function checkDateRollover() {
 export function isFirestoreBlocked(): boolean {
   checkDateRollover();
   const now = Date.now();
+  // If writes are safely below 95% of daily allowance, any previous lockout is immediately cancelled!
+  if (isQuotaExceeded && (writesCountToday < DAILY_FREE_WRITES * 0.95 && readsCountToday < DAILY_FREE_READS * 0.95)) {
+    isQuotaExceeded = false;
+    quotaExceededNoticeTime = 0;
+    const db = getDb();
+    if (db) enableNetwork(db).catch(() => {});
+    return false;
+  }
   if (isQuotaExceeded) {
     if (now - quotaExceededNoticeTime >= QUOTA_BACKOFF_MS) {
       isQuotaExceeded = false;
@@ -109,7 +276,17 @@ export function handleQuotaExceeded(err: any): boolean {
   const errMsg = err?.message || String(err);
   const code = err?.code;
   
+  // Genuine daily exhaustion ONLY if writes or reads are actually near the 20K/50K limit!
+  const isNearDailyCap = writesCountToday >= DAILY_FREE_WRITES * 0.95 || readsCountToday >= DAILY_FREE_READS * 0.95;
+
   const isExhausted = 
+    (errMsg.includes('RESOURCE_EXHAUSTED') || 
+    errMsg.includes('Quota limit exceeded') || 
+    code === 8 || 
+    code === 429 ||
+    code === 'resource-exhausted') && isNearDailyCap;
+
+  const isTransientBurst = 
     errMsg.includes('RESOURCE_EXHAUSTED') || 
     errMsg.includes('Quota limit exceeded') || 
     code === 8 || 
@@ -132,12 +309,19 @@ export function handleQuotaExceeded(err: any): boolean {
     if (!isQuotaExceeded) {
       isQuotaExceeded = true;
       quotaExceededNoticeTime = Date.now();
-      console.warn('[FirestoreStorage] Cloud Firestore write quota limit hit (429 RESOURCE_EXHAUSTED). Pausing remote sync for 1 hour; local disk & vault remain active.');
+      console.warn('[FirestoreStorage] Genuine Cloud Firestore daily write quota reached (20,000 writes). Pausing remote sync until UTC midnight; local disk & vault remain active.');
       const db = getDb();
       if (db) {
         disableNetwork(db).catch(() => {});
       }
     }
+    return true;
+  }
+
+  if (isTransientBurst) {
+    // Burst rate limit on a single document or momentary concurrency: cool down for only 3 seconds, do NOT disable network!
+    networkBackoffUntil = Date.now() + 3000;
+    console.warn('[FirestoreStorage] Momentary Firestore burst rate limit (429/Resource Exhausted). Cooling down for 3s with active auto-retry.');
     return true;
   }
 
@@ -153,16 +337,20 @@ export function handleQuotaExceeded(err: any): boolean {
 export function recordFirestoreRead(count = 1) {
   checkDateRollover();
   readsCountToday += count;
+  persistQuotaStateToDisk();
 }
 
-export function recordFirestoreWrite(count = 1) {
+export function recordFirestoreWrite(count = 1, domain: QuotaDomain = 'system') {
   checkDateRollover();
   writesCountToday += count;
+  domainWritesToday[domain] = (domainWritesToday[domain] || 0) + count;
+  persistQuotaStateToDisk();
 }
 
 export function recordFirestoreDelete(count = 1) {
   checkDateRollover();
   deletesCountToday += count;
+  persistQuotaStateToDisk();
 }
 
 // High-frequency or local-only collections: NEVER auto-pushed unless forceManual = true
@@ -759,15 +947,22 @@ export async function updateSyncMetaHeartbeat(collections: string[], labelOverri
 
 async function writeDeltaDoc(docId: string, payloadObj: any, collectionLabel: string, updateSyncMeta = true): Promise<boolean> {
   if (isFirestoreBlocked()) return false;
+  const domain = inferDomainFromDocId(docId);
   try {
     const now = Date.now();
     const serialized = JSON.stringify(payloadObj);
+    const estUnits = Math.max(1, Math.ceil(serialized.length / 1024));
+    const gate = canWriteDomain(domain, estUnits);
+    if (!gate.allowed) {
+      console.warn(`[FirestoreQuotaPartition] Blocked ${docId} (${gate.reason}) to protect critical pools (points, attendance, payments, certificates).`);
+      return false;
+    }
     await restWriteDoc(docId, {
       payload: { stringValue: serialized },
       isDelta: { booleanValue: true },
       updatedAt: { integerValue: String(now) }
     }, 6000);
-    recordFirestoreWrite(1);
+    recordFirestoreWrite(estUnits, domain);
 
     if (updateSyncMeta && !isFirestoreBlocked()) {
       await updateSyncMetaHeartbeat(['sync_deltas', docId], collectionLabel);
@@ -1352,8 +1547,17 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
 
   const writeAttempt = async (): Promise<boolean> => {
     const now = Date.now();
-    const serialized = JSON.stringify(items ?? []);
+    const domain = inferDomainFromCollection(collectionName);
     const CHUNK_SIZE = 700 * 1024; // 700KB safe chunk size well below Firestore's 1MB limit
+    const serialized = JSON.stringify(items ?? []);
+    const estUnits = serialized.length < CHUNK_SIZE ? 1 : Math.ceil(serialized.length / CHUNK_SIZE) + 1;
+    if (!forceManual) {
+      const gate = canWriteDomain(domain, estUnits);
+      if (!gate.allowed) {
+        console.warn(`[FirestoreQuotaPartition] Skipped collection ${collectionName} (${gate.reason}) to protect critical daily budgets.`);
+        return false;
+      }
+    }
     
     if (serialized.length < CHUNK_SIZE) {
       await restWriteDoc(collectionName, {
@@ -1363,7 +1567,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
         totalParts: { integerValue: '1' },
         updatedAt: { integerValue: String(now) }
       }, 8000);
-      recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
+      recordFirestoreWrite(1, domain);
     } else {
       const totalParts = Math.ceil(serialized.length / CHUNK_SIZE);
       for (let i = 0; i < totalParts; i++) {
@@ -1380,7 +1584,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
         totalParts: { integerValue: String(totalParts) },
         updatedAt: { integerValue: String(now) }
       }, 8000);
-      recordFirestoreWrite(Math.max(totalParts + 1, Math.ceil(serialized.length / 1024)));
+      recordFirestoreWrite(totalParts + 1, domain);
     }
 
     // Update global sync heartbeat in Firestore so all instances (Cloud Run / Vercel) pick up changes
@@ -1791,13 +1995,19 @@ export async function loadFullDbFromFirestore(): Promise<any> {
         if (!result.settings) result.settings = {};
         result.settings.wallProfile = { ...(result.settings.wallProfile || {}), ...deltas.wallDelta.wallSettings };
       }
-      if (Array.isArray(deltas.wallDelta.posts) && deltas.wallDelta.posts.length > 0) {
-        const delPosts = new Set(deltas.wallDelta.deletedPostIds || []);
+      const hasPosts = Array.isArray(deltas.wallDelta.posts) && deltas.wallDelta.posts.length > 0;
+      const hasDeletes = Array.isArray(deltas.wallDelta.deletedPostIds) && deltas.wallDelta.deletedPostIds.length > 0;
+      if (hasPosts || hasDeletes) {
+        const delPosts = new Set<string>([
+          ...(Array.isArray(result.deletedWallPostIds) ? result.deletedWallPostIds : []),
+          ...(deltas.wallDelta.deletedPostIds || [])
+        ]);
+        result.deletedWallPostIds = Array.from(delPosts).slice(0, 250);
         const pMap = new Map<string, any>();
         for (const p of (Array.isArray(result.wallPosts) ? result.wallPosts : [])) {
           if (p && p.id && !delPosts.has(p.id)) pMap.set(p.id, p);
         }
-        for (const dp of deltas.wallDelta.posts) {
+        for (const dp of (deltas.wallDelta.posts || [])) {
           if (dp && dp.id && !delPosts.has(dp.id)) {
             const existing = pMap.get(dp.id);
             pMap.set(dp.id, existing ? mergeWallPostSmart(existing, dp) : dp);
@@ -1861,13 +2071,29 @@ export async function loadFullDbFromFirestore(): Promise<any> {
 
 export function getFirestoreQuotaMetrics() {
   checkDateRollover();
-  const DAILY_FREE_READS = 50000;
-  const DAILY_FREE_WRITES = 20000;
-  const DAILY_FREE_DELETES = 20000;
 
   const now = Date.now();
   const isBackoff = isQuotaExceeded && (now - quotaExceededNoticeTime < QUOTA_BACKOFF_MS);
   const backoffRemaining = isBackoff ? Math.ceil((QUOTA_BACKOFF_MS - (now - quotaExceededNoticeTime)) / 1000) : 0;
+
+  const partitions = (Object.keys(DOMAIN_QUOTA_CONFIG) as QuotaDomain[]).map((domain) => {
+    const cfg = DOMAIN_QUOTA_CONFIG[domain];
+    const used = domainWritesToday[domain] || 0;
+    const remaining = Math.max(0, cfg.dailyWriteLimit - used);
+    const pct = Number(((used / Math.max(1, cfg.dailyWriteLimit)) * 100).toFixed(2));
+    return {
+      domain,
+      labelAr: cfg.labelAr,
+      usedWrites: used,
+      dailyWriteLimit: cfg.dailyWriteLimit,
+      remainingWrites: remaining,
+      percentageUsed: pct,
+      protected: cfg.protected,
+      priority: cfg.priority,
+      blocked: !cfg.protected && used >= cfg.dailyWriteLimit && writesCountToday >= DAILY_FREE_WRITES - 1000,
+      autoBorrowingActive: cfg.protected || cfg.priority <= 2
+    };
+  });
 
   return {
     date: currentTrackingDate,
@@ -1877,7 +2103,8 @@ export function getFirestoreQuotaMetrics() {
     limits: {
       dailyReads: DAILY_FREE_READS,
       dailyWrites: DAILY_FREE_WRITES,
-      dailyDeletes: DAILY_FREE_DELETES
+      dailyDeletes: DAILY_FREE_DELETES,
+      maxCloudMediaBytes: MAX_CLOUD_MEDIA_BYTES
     },
     remaining: {
       reads: Math.max(0, DAILY_FREE_READS - readsCountToday),
@@ -1887,12 +2114,13 @@ export function getFirestoreQuotaMetrics() {
       reads: Number(((readsCountToday / DAILY_FREE_READS) * 100).toFixed(2)),
       writes: Number(((writesCountToday / DAILY_FREE_WRITES) * 100).toFixed(2))
     },
+    partitions,
     circuitBreaker: {
       active: isBackoff,
       remainingSeconds: backoffRemaining,
       lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null
     },
-    health: isBackoff ? 'quota_exhausted_backoff' : (readsCountToday > 45000 ? 'warning_near_limit' : 'optimal')
+    health: isBackoff ? 'quota_exhausted_backoff' : (readsCountToday > 45000 || writesCountToday > 18000 ? 'warning_near_limit' : 'optimal')
   };
 }
 
@@ -1915,6 +2143,17 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
   if (!docId || !buffer || buffer.length === 0) return false;
   if (knownCloudMediaSet.has(docId)) return true;
   if (isFirestoreBlocked()) return false;
+  // Never dump large videos/PPTX/PDF (> 1.5 MB) into Firestore chunks — keep them strictly local/LAN or external Drive/YouTube
+  if (buffer.length > MAX_CLOUD_MEDIA_BYTES) {
+    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > 1.5 MB cap). Keeping locally.`);
+    return false;
+  }
+  const estUnits = Math.max(1, Math.ceil((buffer.length * 1.37) / 1024));
+  const gate = canWriteDomain('media', estUnits);
+  if (!gate.allowed) {
+    console.warn(`[FirestoreQuotaPartition] Media daily budget reached (${gate.reason}). Keeping ${filename} locally to protect points/attendance/payments/certificates.`);
+    return false;
+  }
   const resolvedMime = mimeType || 'image/jpeg';
   const cleanName = filename.toLowerCase();
   try {
@@ -1932,7 +2171,7 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
           itemCount: { integerValue: '1' },
           updatedAt: { integerValue: String(Date.now()) }
         }, 8000);
-        recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)));
+        recordFirestoreWrite(1, 'media');
         knownCloudMediaSet.add(docId);
         return true;
       }
@@ -1960,7 +2199,7 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
             totalParts: { integerValue: String(totalParts) },
             updatedAt: { integerValue: String(Date.now()) }
           }, 9000);
-          recordFirestoreWrite(Math.max(1, Math.ceil(chunk.length / 1024)));
+          recordFirestoreWrite(1, 'media');
         })
       );
     }
@@ -1982,7 +2221,7 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
       itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8000);
-    recordFirestoreWrite(1);
+    recordFirestoreWrite(1, 'media');
     return true;
   } catch (err: any) {
     handleQuotaExceeded(err);
@@ -2002,6 +2241,12 @@ export async function saveMediaPartToFirestore(
     return false;
   }
   if (!chunkBase64 || chunkBase64.length > 850000) return false;
+  const estUnits = Math.max(1, Math.ceil(chunkBase64.length / 1024));
+  const gate = canWriteDomain('media', estUnits);
+  if (!gate.allowed) {
+    console.warn(`[FirestoreQuotaPartition] Blocked media part ${partNumber}/${totalParts} (${gate.reason}).`);
+    return false;
+  }
   try {
     const partDocId = `${docId}_p${partNumber}`;
     await restWriteDoc(partDocId, {
@@ -2012,7 +2257,7 @@ export async function saveMediaPartToFirestore(
       totalParts: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 9000);
-    recordFirestoreWrite(Math.max(1, Math.ceil(chunkBase64.length / 1024)));
+    recordFirestoreWrite(1, 'media');
     return true;
   } catch (err: any) {
     handleQuotaExceeded(err);
@@ -2029,6 +2274,7 @@ export async function finalizeSplitMediaInFirestore(
   if (isFirestoreBlocked()) return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) return false;
+  if (!canWriteDomain('media', 1).allowed) return false;
   try {
     const manifest = JSON.stringify({
       filename: filename.toLowerCase(),
@@ -2047,7 +2293,7 @@ export async function finalizeSplitMediaInFirestore(
       itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8000);
-    recordFirestoreWrite(1);
+    recordFirestoreWrite(1, 'media');
     knownCloudMediaSet.add(docId);
     return true;
   } catch (err: any) {

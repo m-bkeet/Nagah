@@ -94,37 +94,97 @@ export const PREP1_TERM1_SUMMARIES: Prep1LessonSummary[] = [
   {
     lessonId: 'p1_t1_l5',
     lessonNumber: 5,
-    titleEn: 'Lesson 5: Electronic Mail (Email) & Lesson 6: Cloud Computing',
-    titleAr: 'الدرس 5–6: البريد الإلكتروني والحوسبة السحابية',
+    titleEn: 'Lesson 5: Electronic Mail (Email)',
+    titleAr: 'الدرس 5: البريد الإلكتروني',
     keyPointsEn: [
-      'Email format: username@domain.com (e.g., ali@gmail.com). @ separates username from domain name.',
-      'Gmail tools: Compose (new message), Subject (title), Attach (add file), Spam (unwanted ads). Always Sign Out on shared devices.',
-      'Cloud Computing provides services over the Internet via Data Centers (Google Drive, OneDrive, Google Docs, Sheets, Classroom).',
-      'Backup saves an extra copy of data in case a device is lost or broken.'
+      'Email format: username@domain.com (e.g., ali@gmail.com). The @ symbol separates username from domain name.',
+      'Advantages: Free (cost-effective), fast delivery, easy communication, accessible anytime & anywhere, sending attachments.',
+      'Risks: Spam (unwanted ads), phishing/scams, malicious attachments. Always Sign Out on shared devices.'
     ],
     keyPointsAr: [
       'تركيب البريد الإلكتروني: اسم المستخدم + @ + اسم النطاق (Domain).',
-      'مزايا البريد السريع والتكلفة المنخفضة، ومخاطره الرسائل المزعجة Spam والاحتيال.',
-      'الحوسبة السحابية (Google Drive / Docs / Sheets) تحفظ نسخة احتياطية وتعمل من أي جهاز.'
+      'مزاياه: مجاني (Free)، سريع، سهل التواصل، يمكن قراءته في أي وقت ومكان، وإرسال مرفقات.',
+      'مخاطره: الرسائل المزعجة (Spam) والاحتيال الإلكتروني، ويجب تسجيل الخروج من الأجهزة المشتركة.'
+    ]
+  },
+  {
+    lessonId: 'p1_t1_l6',
+    lessonNumber: 6,
+    titleEn: 'Lesson 6: Cloud Computing',
+    titleAr: 'الدرس 6: الحوسبة السحابية',
+    keyPointsEn: [
+      'Cloud Computing provides digital services (storage, apps, backup) over the Internet via remote Data Centers.',
+      'Popular platforms: Google Drive, OneDrive, Google Docs, Google Sheets, Google Classroom.',
+      'Key benefits: Access files from any device, automatic backup, easy sharing and collaboration.',
+      'Disadvantages: Needs an Internet connection; free storage space can be limited.'
+    ],
+    keyPointsAr: [
+      'الحوسبة السحابية توفر خدمات رقمية (تخزين وبرامج ونسخ احتياطي) عبر الإنترنت من خلال مراكز البيانات (Data Centers).',
+      'أشهر المنصات: Google Drive وOneDrive وGoogle Docs وSheets وClassroom.',
+      'مزاياها: الوصول من أي جهاز، النسخ الاحتياطي التلقائي، والمشاركة الجماعية.'
     ]
   },
   {
     lessonId: 'p1_t1_l7',
     lessonNumber: 7,
-    titleEn: 'Lessons 7–10: Google Meet, Databases (Access) & Digital Projects',
-    titleAr: 'الدروس 7–10: Google Meet وقواعد البيانات Access والمشروع الرقمي',
+    titleEn: 'Lesson 7: Google Meet & Collaborative Work',
+    titleAr: 'الدرس 7: الاجتماعات عبر الإنترنت (Google Meet)',
     keyPointsEn: [
-      'Google Meet (meet.google.com): Organizer creates and approves guests; Mute turns off mic; Present Now shares screen; Raise Hand asks to speak.',
-      'Microsoft Access Database stores organized data in Tables: Columns = Fields, Rows = Records. Primary Key (ID) must be unique.',
-      'Table structure is built in Design View; data is entered in Datasheet View. Forms display one record at a time and reduce typing mistakes.',
-      'Queries (Create -> Query Design -> Criteria -> Run) filter matching records using operators (<, >, =, And, Or).',
-      'Google Workspace Project roles: Viewer (read only), Commenter (comment), Editor (edit). Docs = reports, Sheets = charts, Slides = presentation.'
+      'Google Meet (meet.google.com) enables live video meetings and remote classes.',
+      'Organizer creates the meeting link and approves guests. Keep your microphone muted while others speak.',
+      'Key controls: Mute (turn off mic), Present Now (share screen), Raise Hand (request to speak), Chat box.'
     ],
     keyPointsAr: [
-      'Google Meet للاجتماعات: المنسق Organizer، زر Mute لكتم الصوت، Present Now لمشاركة الشاشة.',
-      'قواعد البيانات Access: الأعمدة (Fields الحقول)، الصفوف (Records السجلات)، والمفتاح الأساسي (Primary Key) لا يتكرر.',
-      'الاستعلام Query يبحث بالشروط (Criteria) والنماذج Forms تسهّل إدخال البيانات سجلاً بسجل.',
-      'صلاحيات المشروع الرقمي: مشاهد Viewer، معلق Commenter، محرر Editor.'
+      'Google Meet يتيح عقد الاجتماعات والحصص المرئية عبر الإنترنت.',
+      'المنسق (Organizer) ينشئ الاجتماع ويوافق على دخول الضيوف؛ يجب كتم الميكروفون (Mute) أثناء حديث الآخرين.',
+      'أدوات هامة: Present Now لمشاركة الشاشة، وRaise Hand لطلب الحديث.'
+    ]
+  },
+  {
+    lessonId: 'p1_t1_l8',
+    lessonNumber: 8,
+    titleEn: 'Lesson 8: Database Design (Microsoft Access)',
+    titleAr: 'الدرس 8: تصميم قواعد البيانات (Access)',
+    keyPointsEn: [
+      'A Database stores organized, searchable data in Tables (Columns = Fields, Rows = Records).',
+      'Primary Key (ID) uniquely identifies every record and can NEVER be repeated inside the same table.',
+      'Design View builds table structure (field names & data types); Datasheet View is used to enter actual records.'
+    ],
+    keyPointsAr: [
+      'قاعدة البيانات تخزن بيانات منظمة في جداول: الأعمدة = حقول (Fields)، الصفوف = سجلات (Records).',
+      'المفتاح الأساسي (Primary Key) يميز كل سجل ولا يمكن تكراره داخل نفس الجدول.',
+      'Design View لتصميم الحقول وأنواع البيانات، وDatasheet View لإدخال البيانات.'
+    ]
+  },
+  {
+    lessonId: 'p1_t1_l9',
+    lessonNumber: 9,
+    titleEn: 'Lesson 9: Forms & Queries in Databases',
+    titleAr: 'الدرس 9: النماذج والاستعلامات في قواعد البيانات',
+    keyPointsEn: [
+      'Forms provide a clean graphical interface that displays one record at a time and reduces data-entry errors.',
+      'Queries (Create -> Query Design -> Criteria -> Run) retrieve specific records matching rules/conditions.',
+      'Query criteria operators: = (equal), > (greater than), < (less than), And / Or.'
+    ],
+    keyPointsAr: [
+      'النماذج (Forms) واجهة رسومية تعرض سجلاً واحداً في كل مرة وتقلل أخطاء الإدخال.',
+      'الاستعلامات (Queries) تستخرج بيانات محددة حسب شروط (Criteria) باستخدام المعاملات (= و > و < و And و Or).'
+    ]
+  },
+  {
+    lessonId: 'p1_t1_l10',
+    lessonNumber: 10,
+    titleEn: 'Lesson 10: Executing Your Digital Project',
+    titleAr: 'الدرس 10: مراحل تنفيذ المشروع الرقمي',
+    keyPointsEn: [
+      'Digital project execution stages in order: 1) Initiation (Start & define goals) -> 2) Planning -> 3) Execution -> 4) Monitoring & Evaluation.',
+      'Google Workspace collaboration roles: Viewer (read only), Commenter (add notes/comments), Editor (full editing).',
+      'Tools: Google Docs (reports), Google Sheets (data tables & charts), Google Slides (presentations).'
+    ],
+    keyPointsAr: [
+      'مراحل تنفيذ المشروع الرقمي بالترتيب: 1) البدء والتهيئة (Initiation) ← 2) التخطيط (Planning) ← 3) التنفيذ (Execution) ← 4) المتابعة والتقييم.',
+      'صلاحيات المشاركة: مشاهد (Viewer)، معلق (Commenter)، محرر (Editor).',
+      'الأدوات: Docs للتقارير، Sheets للجداول والرسوم البيانية، وSlides للعروض التقديمية.'
     ]
   }
 ];

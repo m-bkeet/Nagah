@@ -306,6 +306,7 @@ export function parseExamTextIntoQuestions(rawText: string, options?: {
   let examTitle = '';
   let currentSection: SectionType = 'unknown';
   let currentWordBank: string[] = [];
+  const allCollectedWordBank: string[] = [];
   const extractedQuestions: ExtractedQuestion[] = [];
   const answerKeyMap = new Map<number, string>();
   let globalQCounter = 0;
@@ -398,9 +399,10 @@ export function parseExamTextIntoQuestions(rawText: string, options?: {
         const afterColon = !bracketed ? line.match(/.*:\s*([^:]{4,})$/) : null;
         const candidate = (bracketed?.[1] || bracketed?.[2] || afterColon?.[1] || '').trim();
         if (candidate) {
-          const words = candidate.split(/[\-,،/|•]+/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 35);
+          const words = candidate.split(/[\-–,،/|•;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
           if (words.length >= 2) {
             currentWordBank = words;
+            allCollectedWordBank.push(...words);
           }
         }
       }
@@ -423,15 +425,24 @@ export function parseExamTextIntoQuestions(rawText: string, options?: {
 
     // Detect standalone Word Bank line right inside fill_blanks section: ( word1 - word2 - word3 ) or Word Bank: ...
     if (
-      currentSection === 'fill_blanks' &&
-      (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) || /^(?:word\s*(?:bank|box)|words|الكلمات)\s*[:\-]\s*(.+)$/i.test(line))
+      (currentSection === 'fill_blanks' || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]/i.test(line)) &&
+      (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) ||
+        /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]\s*(.+)$/i.test(line) ||
+        (currentSection === 'fill_blanks' && currentWordBank.length === 0 && !/(\.{3,}|_{2,})/.test(line) && !/^\d+[.)\-]/.test(line) && /[\-–,،/|•;\t]/.test(line)))
     ) {
       const inner = line
-        .replace(/^(?:word\s*(?:bank|box)|words|الكلمات)\s*[:\-]\s*/i, '')
+        .replace(/^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]\s*/i, '')
         .replace(/^[\s(\[]+|[\s)\]]+$/g, '');
-      const words = inner.split(/[\-,،/|•]+/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
+      const words = inner.split(/[\-–,،/|•;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40 && !/^(complete|fill|choose|read|answer)/i.test(w));
       if (words.length >= 2) {
         currentWordBank = words;
+        allCollectedWordBank.push(...words);
+        // Backfill any already-parsed fill_blanks questions in this section that didn't receive options yet
+        for (const eq of extractedQuestions) {
+          if (eq.questionType === 'fill_blanks' && (!eq.options || eq.options.length === 0)) {
+            eq.options = [...words];
+          }
+        }
         continue;
       }
     }
@@ -580,6 +591,15 @@ export function parseExamTextIntoQuestions(rawText: string, options?: {
       ? `Interactive Exam${options?.courseName ? ` - ${options.courseName}` : ''}`
       : `اختبار تفاعلي${options?.courseName ? ` - ${options.courseName}` : ''}`);
 
+  const uniqueWordBank = Array.from(new Set(allCollectedWordBank.map(w => w.trim()).filter(Boolean)));
+  if (uniqueWordBank.length > 0) {
+    extractedQuestions.forEach(q => {
+      if (q.questionType === 'fill_blanks' && (!q.options || q.options.length === 0)) {
+        q.options = [...uniqueWordBank];
+      }
+    });
+  }
+
   return {
     title: defaultTitle,
     subject: options?.courseName || (detectedLang === 'en' ? 'ICT / Languages' : 'المادة التدريبية'),
@@ -588,9 +608,10 @@ export function parseExamTextIntoQuestions(rawText: string, options?: {
     totalMarks,
     passingMarks,
     questions: extractedQuestions,
+    ...(uniqueWordBank.length > 0 ? { wordBank: uniqueWordBank } : {}),
     summary:
       detectedLang === 'en'
         ? `Extracted ${extractedQuestions.length} interactive questions directly from the uploaded PDF.`
         : `تم استخراج ${extractedQuestions.length} سؤالاً بنجاح من ملف PDF المرفق.`
-  };
+  } as any;
 }

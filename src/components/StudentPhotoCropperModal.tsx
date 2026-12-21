@@ -35,6 +35,7 @@ interface StudentPhotoCropperModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSavePhoto: (photoBase64: string) => void;
+  onDeletePhoto?: () => void;
   studentName?: string;
   initialImage?: string | null;
 }
@@ -1098,6 +1099,19 @@ export const StudentPhotoCropperModal: React.FC<StudentPhotoCropperModalProps> =
             >
               <Camera className="w-4 h-4" /> الكاميرا
             </button>
+            {onDeletePhoto && (
+              <button
+                onClick={() => {
+                  onDeletePhoto();
+                  stopCamera();
+                  onClose();
+                }}
+                className="px-3 py-2 bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-bold rounded-xl flex items-center gap-1 cursor-pointer transition-colors"
+                title="حذف الصورة الشخصية والعودة للحروف الأولى"
+              >
+                <X className="w-4 h-4" /> حذف الصورة 🗑️
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-3 w-full sm:w-auto">

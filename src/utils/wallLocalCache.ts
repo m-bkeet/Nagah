@@ -13,6 +13,7 @@ const KEY_PENDING_COMMENTS = 'wall_pending_comments';
 const KEY_PENDING_REACTIONS = 'wall_pending_reactions';
 const KEY_PENDING_EDITS = 'wall_pending_edits';
 const KEY_PENDING_DELETES = 'wall_pending_deletes';
+const KEY_SERVER_DELETED_IDS = 'wall_server_deleted_ids';
 const KEY_SAVED_POST_IDS = 'wall_saved_post_ids';
 
 const activeObjectUrlCache = new Map<string, string>();
@@ -267,6 +268,18 @@ export async function removePendingDelete(postId: string): Promise<void> {
   );
 }
 
+export async function getServerDeletedWallPostIds(): Promise<string[]> {
+  const list = await idbGet<string[]>(STORE_KV, KEY_SERVER_DELETED_IDS);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function recordServerDeletedWallPostIds(ids: string[]): Promise<void> {
+  if (!Array.isArray(ids) || ids.length === 0) return;
+  const cur = await getServerDeletedWallPostIds();
+  const merged = Array.from(new Set([...ids, ...cur])).slice(0, 300);
+  await idbSet(STORE_KV, KEY_SERVER_DELETED_IDS, merged);
+}
+
 // Saved / Bookmarked posts on device
 export async function getSavedWallPostIds(): Promise<string[]> {
   const list = await idbGet<string[]>(STORE_KV, KEY_SAVED_POST_IDS);
@@ -281,35 +294,46 @@ export async function toggleSavedWallPostId(postId: string): Promise<string[]> {
 }
 
 // Smart Feed Merger: blends live server posts with device-persisted snapshot, outbox posts,
-// pending likes/reactions, pending comments, edits, and deletes so nothing vanishes on refresh.
-export async function mergeWallFeedWithLocalCache(serverPosts: any[] | null): Promise<any[]> {
-  const [snapshot, outbox, pendingComments, pendingReactions, pendingEdits, pendingDeletes] = await Promise.all([
+// pending likes/reactions, pending comments, edits, and authoritative deletes so deleted posts NEVER resurrect on other devices.
+export async function mergeWallFeedWithLocalCache(
+  serverPosts: any[] | null,
+  serverDeletedIds?: string[]
+): Promise<any[]> {
+  if (Array.isArray(serverDeletedIds) && serverDeletedIds.length > 0) {
+    await recordServerDeletedWallPostIds(serverDeletedIds).catch(() => {});
+  }
+
+  const [snapshot, outbox, pendingComments, pendingReactions, pendingEdits, pendingDeletes, knownServerDeletes] = await Promise.all([
     loadWallFeedSnapshot(),
     getOutboxPosts(),
     getPendingComments(),
     getPendingReactions(),
     getPendingEdits(),
-    getPendingDeletes()
+    getPendingDeletes(),
+    getServerDeletedWallPostIds()
   ]);
 
-  const deleteSet = new Set(pendingDeletes);
-  const byId = new Map<string, any>();
-
-  // 1. Seed with device snapshot of recent user posts (protects against cold serverless restart losing un-synced posts)
+  const deleteSet = new Set<string>([
+    ...pendingDeletes,
+    ...knownServerDeletes,
+    ...(Array.isArray(serverDeletedIds) ? serverDeletedIds : [])
+  ]);
+  const snapshotById = new Map<string, any>();
   for (const sp of snapshot) {
     if (sp && sp.id && !deleteSet.has(sp.id)) {
-      byId.set(sp.id, sp);
+      snapshotById.set(sp.id, sp);
     }
   }
 
-  // 2. Overlay authoritative server posts while preserving richer comments/likes if server had a stale snapshot
+  const byId = new Map<string, any>();
+
   if (Array.isArray(serverPosts)) {
+    // Authoritative server feed received: ONLY render live server posts (+ unsynced local outbox posts),
+    // never resurrecting user posts from old local IndexedDB snapshots that were deleted on the server.
     for (const p of serverPosts) {
       if (!p || !p.id || deleteSet.has(p.id)) continue;
-      const prev = byId.get(p.id);
-      if (!prev) {
-        byId.set(p.id, p);
-      } else if (p.type === 'certificate') {
+      const prev = snapshotById.get(p.id);
+      if (!prev || p.type === 'certificate') {
         byId.set(p.id, p);
       } else {
         const mergedCommentsMap = new Map<string, any>();
@@ -332,19 +356,25 @@ export async function mergeWallFeedWithLocalCache(serverPosts: any[] | null): Pr
         });
       }
     }
+  } else {
+    // Offline / network unavailable fallback: hydrate from local IndexedDB snapshot (excluding deleted IDs)
+    for (const [id, sp] of snapshotById.entries()) {
+      byId.set(id, sp);
+    }
   }
 
-  // 3. Inject unconfirmed/offline outbox posts at top
+  // Inject unconfirmed/offline outbox posts at top (unless globally deleted)
   for (const item of outbox) {
     const p = item.postPreview;
-    if (!p || !p.id || deleteSet.has(p.id)) continue;
+    if (!p || !p.id || deleteSet.has(p.id) || (item.serverId && deleteSet.has(item.serverId))) continue;
     if (!byId.has(p.id) && (!item.serverId || !byId.has(item.serverId))) {
       byId.set(p.id, { ...p, localPendingSync: true });
     }
   }
 
-  // 4. Overlay pending edits, reactions, and comments
+  // Overlay pending edits, reactions, and comments
   for (const [postId, editPatch] of Object.entries(pendingEdits)) {
+    if (deleteSet.has(postId)) continue;
     const cur = byId.get(postId);
     if (cur) {
       byId.set(postId, { ...cur, ...editPatch });
@@ -352,6 +382,7 @@ export async function mergeWallFeedWithLocalCache(serverPosts: any[] | null): Pr
   }
 
   for (const [postId, reactEntry] of Object.entries(pendingReactions)) {
+    if (deleteSet.has(postId)) continue;
     const cur = byId.get(postId);
     if (cur) {
       byId.set(postId, {
@@ -363,6 +394,7 @@ export async function mergeWallFeedWithLocalCache(serverPosts: any[] | null): Pr
   }
 
   for (const pc of pendingComments) {
+    if (deleteSet.has(pc.postId)) continue;
     const cur = byId.get(pc.postId);
     if (cur) {
       const existing = Array.isArray(cur.comments) ? [...cur.comments] : [];
@@ -384,9 +416,10 @@ export async function mergeWallFeedWithLocalCache(serverPosts: any[] | null): Pr
     return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
   });
 
-  if (Array.isArray(serverPosts) && serverPosts.length > 0) {
+  if (Array.isArray(serverPosts)) {
     saveWallFeedSnapshot(result).catch(() => {});
   }
 
   return result;
 }
+

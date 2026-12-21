@@ -410,10 +410,10 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
                 </div>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   quotaData?.firestore?.circuitBreaker?.active
-                    ? 'bg-rose-100 text-rose-700 border border-rose-300'
+                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
                     : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                 }`}>
-                  {quotaData?.firestore?.circuitBreaker?.active ? 'توقف مؤقت للحماية' : 'سليمة وطبيعية ✓'}
+                  {quotaData?.firestore?.circuitBreaker?.active ? 'تهدئة تدفق لحظي (3ث) ⚡' : 'سليمة ونشطة 100% ✓'}
                 </span>
               </div>
 
@@ -459,6 +459,34 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
                   <span>المتبقي: {(firestoreWritesMax - firestoreWritesUsed).toLocaleString()} عملية كتابة</span>
                   <span>{firestoreWritesPct}%</span>
                 </div>
+              </div>
+
+              {/* Intelligent Partitions Breakdown */}
+              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200">
+                    التوزيع الهندسي للكوتا والاستعارة الذكية:
+                  </span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">
+                    استعارة تلقائية نشطة ⚡
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {(quotaData?.firestore?.partitions || []).map((p: any) => (
+                    <div key={p.domain} className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[10px] flex items-center justify-between">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="font-bold text-slate-700 dark:text-slate-300 truncate">{p.labelAr}</span>
+                        {p.protected && <span className="text-[9px] px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-black shrink-0">محمي 🛡️</span>}
+                      </div>
+                      <span className="font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                        {p.usedWrites} / {p.dailyWriteLimit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[9px] text-slate-500 dark:text-slate-400 leading-tight pt-0.5">
+                  🛡️ <strong>حماية وتأمين العمليات:</strong> الامتحانات ورصد الدرجات والنجوم لها أولوية قصوى، وعند زيادة الضغط يستعير النظام تلقائياً من فائض الأقسام الأخرى بدون أي توقف.
+                </p>
               </div>
 
               {/* Firestore Countdown Reset Box */}
@@ -547,8 +575,17 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
           <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
             <h4 className="font-black text-slate-800 dark:text-slate-200 text-xs flex items-center gap-1.5">
               <HelpCircle className="w-4 h-4 text-amber-500" />
-              <span>لماذا توقفت فيرسيال عند الطلاب وكيف تحلها في دقيقة واحدة؟</span>
+              <span>توضيح هندسي: ما سبب رسالة 'توقف مؤقت للحماية' السابقة وكيف تم تأمينها؟</span>
             </h4>
+
+            <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-[11px] text-amber-950 dark:text-amber-200 leading-relaxed space-y-1">
+              <p>
+                💡 <strong>السبب الحقيقي:</strong> عند رفع ملف وسائط (صور أو فيديو)، تم إرسال حزم متتالية سريعة لفايرستور، فاستجابت Google Cloud بتهدئة لحظية للتدفق (Burst 429)، فقام نظام الحماية القديم بإيقاف الاتصال لمدة ساعة لحماية الحساب.
+              </p>
+              <p>
+                ✅ <strong>الوضع الفعلي والحل الهندسي:</strong> كوتا فايرستور اليومية لم تنتهِ إطلاقاً (متبقي أكثر من 19,000 كتابة و49,000 قراءة). تم الآن تقليص التهدئة اللحظية لـ 3 ثوانٍ فقط، ورفع أولوية <strong>الدرجات والاختبارات والنجوم</strong> لأولوية قصوى مع تفعيل <strong>الاستعارة التلقائية الذكية</strong> بحيث لا يتأثر أي امتحان أو رصد درجات إطلاقاً.
+              </p>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
               <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-1">

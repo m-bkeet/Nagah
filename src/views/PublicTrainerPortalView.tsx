@@ -1380,8 +1380,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               />
             )}
 
-            {/* STREAMLINED ALL-VISIBLE NAVIGATION TABS */}
-            <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 shadow-sm grid grid-cols-3 sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center gap-1.5 sm:gap-2">
+            {/* STREAMLINED RESPONSIVE NAVIGATION TABS */}
+            <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 shadow-sm flex overflow-x-auto sm:grid sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center gap-1.5 sm:gap-2">
               {[
                 { id: 'interactive_sessions', label: 'القاعة والتفاعل', shortLabel: 'القاعة', icon: Zap },
                 { id: 'nagah_book', label: 'النجاح بوك', shortLabel: 'النجاح بوك', icon: Globe },
@@ -1410,7 +1410,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id as any)}
-                    className={`flex flex-col lg:flex-row items-center justify-center gap-1 lg:gap-1.5 px-1.5 py-2 lg:px-3.5 lg:py-2 rounded-xl lg:rounded-2xl text-[10px] sm:text-[11px] lg:text-xs font-black transition-all border cursor-pointer text-center leading-tight ${
+                    className={`shrink-0 min-w-[70px] sm:min-w-0 flex flex-col lg:flex-row items-center justify-center gap-1 lg:gap-1.5 px-2 py-2 lg:px-3.5 lg:py-2 rounded-xl lg:rounded-2xl text-[10px] sm:text-[11px] lg:text-xs font-black transition-all border cursor-pointer text-center leading-tight ${
                       isActive
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-600/20'
                         : 'bg-slate-50/70 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-800'

@@ -29,7 +29,9 @@ import {
   Copy,
   Maximize2,
   Minimize2,
-  ChevronUp
+  ChevronUp,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 
 interface QuickQuestionState {
@@ -178,7 +180,8 @@ export const StudentKioskView: React.FC = () => {
     gamePin?: string;
     examId?: string;
     groupId?: string;
-    mode?: 'live' | 'assignment';
+    mode?: 'live' | 'assignment' | 'makeup';
+    targetStudentIds?: string[];
     expiresAt?: number;
     participants?: Array<{
       studentCode: string;
@@ -197,6 +200,7 @@ export const StudentKioskView: React.FC = () => {
   const [savingResultMap, setSavingResultMap] = useState<Record<string, boolean>>({});
   const [joinedActivityMap, setJoinedActivityMap] = useState<Record<string, boolean>>({});
   const [activeLabExamId, setActiveLabExamId] = useState<string | null>(null);
+  const [directPushNotice, setDirectPushNotice] = useState<string>('');
 
   // Master Lab Lock & Ceremony State
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
@@ -229,11 +233,48 @@ export const StudentKioskView: React.FC = () => {
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
   const [isShareFullscreen, setIsShareFullscreen] = useState<boolean>(false);
   const [isBadgeCollapsed, setIsBadgeCollapsed] = useState<boolean>(false);
+  const [shareFitMode, setShareFitMode] = useState<'fit_screen' | 'fit_width'>('fit_screen');
+  const [shareZoom, setShareZoom] = useState<number>(100);
+  const [viewerFitMode, setViewerFitMode] = useState<'fit_width' | 'fit_screen'>('fit_width');
+  const [viewerZoom, setViewerZoom] = useState<number>(100);
+  const [isViewerFullscreen, setIsViewerFullscreen] = useState<boolean>(false);
+  const [gradeUpdatedNotice, setGradeUpdatedNotice] = useState<string>('');
+  const viewerContainerRef = useRef<HTMLDivElement | null>(null);
   const shareContainerRef = useRef<HTMLDivElement | null>(null);
   const lastAwardTimestampRef = useRef<number>(0);
 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
   const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'متدرب';
+
+  // Restore active exam if the student refreshed mid-exam
+  useEffect(() => {
+    if (!activeStudentCode) return;
+    try {
+      const savedExamId = sessionStorage.getItem(`nagah_kiosk_active_exam_${String(activeStudentCode).toUpperCase()}`);
+      if (savedExamId && !activeLabExamId) {
+        setActiveLabExamId(savedExamId);
+      }
+    } catch {}
+  }, [activeStudentCode]);
+
+  const openLabExam = useCallback((examId: string) => {
+    if (!examId) return;
+    setActiveLabExamId(examId);
+    try {
+      if (activeStudentCode) {
+        sessionStorage.setItem(`nagah_kiosk_active_exam_${String(activeStudentCode).toUpperCase()}`, examId);
+      }
+    } catch {}
+  }, [activeStudentCode]);
+
+  const closeLabExam = useCallback(() => {
+    setActiveLabExamId(null);
+    try {
+      if (activeStudentCode) {
+        sessionStorage.removeItem(`nagah_kiosk_active_exam_${String(activeStudentCode).toUpperCase()}`);
+      }
+    } catch {}
+  }, [activeStudentCode]);
 
   const copyNameWithNotice = useCallback((textToCopy: string, notice: string) => {
     try {
@@ -289,8 +330,9 @@ export const StudentKioskView: React.FC = () => {
         setSubmittedAnswer(null);
       }
 
-      if (json.activeCeremony && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
-        if (!dismissedCeremonyTimestamp || json.activeCeremony.timestamp !== dismissedCeremonyTimestamp) {
+      if (json.activeCeremony && !json.activeCeremony.isCleared && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
+        const keyTs = Number(json.activeCeremony.timestamp || 0) + Number(json.activeCeremony.step || 0);
+        if (!dismissedCeremonyTimestamp || keyTs !== dismissedCeremonyTimestamp) {
           setActiveCeremony(json.activeCeremony);
         }
       } else {
@@ -491,14 +533,46 @@ export const StudentKioskView: React.FC = () => {
             }
           }
         } else if (event === 'lab:ceremony') {
-          if (data && Array.isArray(data.top3) && data.top3.length > 0) {
+          if (data && !data.isCleared && Array.isArray(data.top3) && data.top3.length > 0) {
             setActiveCeremony(data);
           } else {
             setActiveCeremony(null);
           }
+        } else if (event === 'lab:hourly_reset') {
+          // Gentle automatic hourly rollover — clears previous hour's student session so next group gets a fresh login screen!
+          try {
+            if (activeStudentCode) {
+              sessionStorage.removeItem(`nagah_kiosk_active_exam_${String(activeStudentCode).toUpperCase()}`);
+            }
+          } catch {}
+          setActiveLabExamId(null);
+          setActiveCeremony(null);
+          setActiveQuestion(null);
+          setSubmittedAnswer(null);
+          setCurrentTrainee(null);
+          setAttendanceFeedback(null);
+          setCheckInTime('');
+          setDirectPushNotice('');
+        } else if (event === 'lab:exam_grade_updated' && data) {
+          const updCode = String(data.traineeCode || '').trim().toUpperCase();
+          const updId = String(data.traineeId || '').trim().toUpperCase();
+          const myUpper = String(activeStudentCode || '').trim().toUpperCase();
+          const myIdUpper = String(currentTrainee?.id || '').trim().toUpperCase();
+          const myAltCode = String(currentTrainee?.studentCode || '').trim().toUpperCase();
+          const isForMe =
+            (updCode && (updCode === myUpper || updCode === myAltCode || updCode === myIdUpper)) ||
+            (updId && (updId === myIdUpper || updId === myUpper || updId === myAltCode));
+          if (isForMe) {
+            try { audioService.playStarSuccess(); } catch {}
+            const bonusText = Number(data.bonusMarks) > 0 ? ` (بها +${data.bonusMarks} بونص ✨)` : '';
+            setGradeUpdatedNotice(`✨ راجع المدرب ورقة إجابتك وحدّث درجتك إلى ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusText}`);
+            window.setTimeout(() => setGradeUpdatedNotice(''), 10000);
+          }
         } else if (event === 'lab:file_push') {
           recordSharedFile(data || null);
           if (data?.openImmediately && !isPowerPointFile(data) && (data?.fileBase64 || data?.fileUrl)) {
+            setViewerFitMode('fit_width');
+            setViewerZoom(100);
             setViewerFile(data);
           }
         } else if (event === 'lab:url_open') {
@@ -507,6 +581,21 @@ export const StudentKioskView: React.FC = () => {
           setActiveExternalActivity(data || null);
           fetchLabAssignments();
           setWallRefreshSignal((v) => v + 1);
+        } else if (event === 'lab:exam_push' && data?.examId) {
+          const pushCode = String(data.studentCode || '').trim().toUpperCase();
+          const pushId = String(data.studentId || '').trim().toUpperCase();
+          const myUpper = String(activeStudentCode || '').trim().toUpperCase();
+          const myIdUpper = String(currentTrainee?.id || '').trim().toUpperCase();
+          const myAltCode = String(currentTrainee?.studentCode || '').trim().toUpperCase();
+          const isForMe =
+            (pushCode && (pushCode === myUpper || pushCode === myAltCode || pushCode === myIdUpper)) ||
+            (pushId && (pushId === myIdUpper || pushId === myUpper || pushId === myAltCode));
+          if (isForMe) {
+            try { audioService.playStarSuccess(); } catch {}
+            setDirectPushNotice(`📩 وصلك بث الاختبار الآن: ${data.title || 'اختبار تفاعلي'} — اضغط لبدء الاختبار!`);
+            setTimeout(() => setDirectPushNotice(''), 9000);
+            fetchKioskPulse();
+          }
         } else if (event === 'wall:updated') {
           setWallRefreshSignal((v) => v + 1);
         } else if (event === 'lab:status' && typeof data?.isOpen === 'boolean') {
@@ -1229,11 +1318,42 @@ export const StudentKioskView: React.FC = () => {
                 )}
               </span>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <span className="hidden md:inline text-[11px] text-slate-400 whitespace-nowrap truncate max-w-[220px]">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
+              <span className="hidden lg:inline text-[11px] text-slate-400 whitespace-nowrap truncate max-w-[180px]">
                 {liveScreenState.title || sourceLabel}
                 {liveScreenState.slideIndex ? ` (${liveScreenState.slideIndex}${liveScreenState.totalSlides ? `/${liveScreenState.totalSlides}` : ''})` : ''}
               </span>
+              <button
+                type="button"
+                onClick={() => setShareFitMode(m => m === 'fit_width' ? 'fit_screen' : 'fit_width')}
+                className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                  shareFitMode === 'fit_width'
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+                title="التبديل بين احتواء العرض مع التمرير واحتواء الشاشة كاملة"
+              >
+                {shareFitMode === 'fit_width' ? 'احتواء العرض' : 'احتواء الشاشة'}
+              </button>
+              <div className="hidden sm:flex items-center gap-0.5 bg-white/10 rounded-lg px-1 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShareZoom(z => Math.max(75, z - 25))}
+                  className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
+                  title="تصغير"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[10px] font-mono px-1 min-w-[34px] text-center">{shareZoom}%</span>
+                <button
+                  type="button"
+                  onClick={() => setShareZoom(z => Math.min(250, z + 25))}
+                  className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
+                  title="تكبير"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={toggleShareFullscreen}
@@ -1247,15 +1367,28 @@ export const StudentKioskView: React.FC = () => {
           </div>
         )}
 
-        {/* Full shared screen frame */}
+        {/* Full shared screen frame — supports Fit-Screen, Fit-Width with scrolling & Zoom */}
         <div
-          className={`flex-1 flex items-center justify-center bg-black overflow-hidden ${isShareFullscreen ? 'cursor-default' : 'cursor-zoom-in'}`}
+          className={`flex-1 bg-black ${
+            shareFitMode === 'fit_width' || shareZoom > 100
+              ? 'overflow-auto flex items-start justify-center p-1 sm:p-2'
+              : 'overflow-hidden flex items-center justify-center'
+          } ${isShareFullscreen ? 'cursor-default' : 'cursor-zoom-in'}`}
           onDoubleClick={toggleShareFullscreen}
         >
           <img
             src={liveScreenFrame}
             alt={liveScreenState.title || sourceLabel}
-            className="w-full h-full object-contain"
+            style={
+              shareFitMode === 'fit_width' || shareZoom > 100
+                ? { width: `${shareZoom}%`, maxWidth: 'none', height: 'auto' }
+                : undefined
+            }
+            className={
+              shareFitMode === 'fit_width' || shareZoom > 100
+                ? 'block select-none'
+                : 'w-full h-full object-contain'
+            }
           />
         </div>
 
@@ -1411,25 +1544,67 @@ export const StudentKioskView: React.FC = () => {
           </div>
         )}
 
-        {/* Active External Challenge or Interactive Lab Exam Banner */}
-        {activeExternalActivity && (
-          activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (
-            <div className="bg-emerald-950 text-white border border-emerald-700 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-emerald-300">اختبار تفاعلي مرسل الآن</p>
-                <h2 className="text-lg font-bold">
-                  {activeExternalActivity.title || 'اختبار إلكتروني أطلقه المدرب'}
-                </h2>
-              </div>
+        {directPushNotice && (
+          <div className="bg-amber-500 text-slate-950 px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-xs sm:text-sm font-black animate-pulse border-2 border-amber-200">
+            <span>{directPushNotice}</span>
+            {activeExternalActivity?.examId && (
               <button
                 type="button"
-                onClick={() => activeExternalActivity.examId && setActiveLabExamId(activeExternalActivity.examId)}
-                className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => {
+                  setDirectPushNotice('');
+                  openLabExam(activeExternalActivity.examId!);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-slate-950 text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
               >
-                بدء الاختبار الآن
+                ابدأ الآن
               </button>
-            </div>
-          ) : (
+            )}
+          </div>
+        )}
+
+        {/* Active External Challenge or Interactive Lab Exam Banner */}
+        {activeExternalActivity && (
+          activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (() => {
+            const isMakeup = activeExternalActivity.mode === 'makeup';
+            const targets = Array.isArray(activeExternalActivity.targetStudentIds)
+              ? activeExternalActivity.targetStudentIds.map((t) => String(t).trim().toUpperCase()).filter(Boolean)
+              : [];
+            const myIdUpper = currentTrainee?.id ? String(currentTrainee.id).trim().toUpperCase() : '';
+            const myCodeUpper = String(activeStudentCode || currentTrainee?.code || '').trim().toUpperCase();
+            const myAltUpper = String(currentTrainee?.studentCode || '').trim().toUpperCase();
+            const isTargeted =
+              !isMakeup ||
+              targets.length === 0 ||
+              (!myIdUpper && !myCodeUpper && !myAltUpper) ||
+              targets.some((t) => t === myIdUpper || t === myCodeUpper || t === myAltUpper);
+            if (!isTargeted) return null;
+            return (
+              <div className={`${isMakeup ? 'bg-amber-950 border-amber-600/80' : 'bg-emerald-950 border-emerald-700'} text-white border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className={`text-xs font-semibold ${isMakeup ? 'text-amber-300' : 'text-emerald-300'}`}>
+                      {isMakeup ? 'اختبار تعويضي للطلاب المتبقين / الغائبين' : 'اختبار تفاعلي مرسل الآن'}
+                    </p>
+                    {isMakeup && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[10px] font-bold">
+                        فرصة تعويضية
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-lg font-bold">
+                    {activeExternalActivity.title || 'اختبار إلكتروني أطلقه المدرب'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => activeExternalActivity.examId && openLabExam(activeExternalActivity.examId)}
+                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isMakeup ? 'بدء الاختبار التعويضي' : 'بدء الاختبار الآن'}
+                </button>
+              </div>
+            );
+          })() : (
             <div className="bg-slate-900 text-white border border-slate-700 rounded-2xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
@@ -1975,67 +2150,227 @@ export const StudentKioskView: React.FC = () => {
             directExamId={activeLabExamId}
             initialStudentCode={activeStudentCode}
             onBack={() => {
-              setActiveLabExamId(null);
+              closeLabExam();
               handleRefreshStats();
             }}
           />
         </div>
       )}
 
-      {/* Inline Viewer for Pushed PDF / Image File */}
-      {viewerFile && (
-        <div className="fixed inset-0 z-[140] bg-slate-950/90 flex flex-col p-3 sm:p-4">
-          <div className="flex items-center justify-between text-white pb-3 gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <FileText className="w-5 h-5 text-sky-400 shrink-0" />
-              <span className="text-sm font-bold truncate">{viewerFile.fileName}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {(viewerFile.fileBase64 || viewerFile.fileUrl) && (
-                <a
-                  href={viewerFile.fileBase64 || viewerFile.fileUrl}
-                  download={viewerFile.fileName}
-                  className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold flex items-center gap-1"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>تحميل</span>
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setViewerFile(null)}
-                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-          <div className="flex-1 bg-white rounded-xl overflow-hidden flex items-center justify-center">
-            {isImageFile(viewerFile) ? (
-              <img
-                src={viewerFile.fileBase64 || viewerFile.fileUrl}
-                alt={viewerFile.fileName}
-                className="max-h-full max-w-full object-contain"
-              />
-            ) : (
-              <iframe
-                src={viewerFile.fileBase64 || viewerFile.fileUrl}
-                title={viewerFile.fileName}
-                className="w-full h-full border-0"
-              />
-            )}
-          </div>
+      {/* Live Trainer Grade Revision Banner */}
+      {gradeUpdatedNotice && (
+        <div
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[250] max-w-[94vw] bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white px-5 py-3 rounded-2xl shadow-2xl border border-emerald-200/60 flex items-center gap-3 text-xs sm:text-sm font-black animate-bounce"
+          dir="rtl"
+        >
+          <Trophy className="w-5 h-5 text-amber-300 shrink-0" />
+          <span>{gradeUpdatedNotice}</span>
+          <button
+            type="button"
+            onClick={() => setGradeUpdatedNotice('')}
+            className="p-1 rounded-lg bg-white/20 hover:bg-white/30 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* Live Interactive Ceremony & Winner Podium Broadcast */}
+      {/* Inline Viewer for Pushed PDF / Image / PowerPoint File — with Fit-Width, Fit-Screen, Zoom, Fullscreen & Scroll */}
+      {viewerFile && (() => {
+        const rawSrc = viewerFile.fileBase64 || viewerFile.fileUrl || '';
+        const isImg = isImageFile(viewerFile);
+        const isPpt = isPowerPointFile(viewerFile);
+        const isDataUri = rawSrc.startsWith('data:');
+        const pdfDisplaySrc =
+          !isImg && !isPpt && rawSrc && !isDataUri
+            ? `${rawSrc.split('#')[0]}#view=${viewerFitMode === 'fit_width' ? 'FitH' : 'Fit'}&zoom=${viewerZoom}&toolbar=1&navpanes=0`
+            : rawSrc;
+
+        const toggleViewerFullscreen = async () => {
+          const next = !isViewerFullscreen;
+          setIsViewerFullscreen(next);
+          try {
+            if (next && viewerContainerRef.current?.requestFullscreen && !document.fullscreenElement) {
+              await viewerContainerRef.current.requestFullscreen();
+            } else if (!next && document.fullscreenElement) {
+              await document.exitFullscreen?.();
+            }
+          } catch {}
+        };
+
+        return (
+          <div
+            ref={viewerContainerRef}
+            className={`fixed inset-0 z-[150] bg-slate-950/95 flex flex-col ${isViewerFullscreen ? 'p-1.5' : 'p-2.5 sm:p-4'}`}
+            dir="rtl"
+          >
+            <div className="shrink-0 flex items-center justify-between text-white pb-2.5 gap-2 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 max-w-[40vw]">
+                <FileText className="w-5 h-5 text-sky-400 shrink-0" />
+                <span className="text-xs sm:text-sm font-bold truncate">{viewerFile.fileName}</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                {/* Fit Width vs Fit Screen */}
+                <div className="flex items-center bg-white/10 rounded-xl p-0.5 border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewerFitMode('fit_width');
+                      setViewerZoom(100);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors ${
+                      viewerFitMode === 'fit_width' ? 'bg-sky-500 text-slate-950' : 'text-slate-200 hover:text-white'
+                    }`}
+                    title="احتواء الملف بعرض الشاشة بالكامل مع التمرير لأعلى وأسفل"
+                  >
+                    احتواء العرض
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewerFitMode('fit_screen');
+                      setViewerZoom(100);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors ${
+                      viewerFitMode === 'fit_screen' ? 'bg-sky-500 text-slate-950' : 'text-slate-200 hover:text-white'
+                    }`}
+                    title="احتواء الصفحة كاملة داخل الشاشة"
+                  >
+                    احتواء الشاشة
+                  </button>
+                </div>
+
+                {/* Zoom Controls */}
+                <div className="flex items-center gap-0.5 bg-white/10 rounded-xl px-1.5 py-0.5 border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setViewerZoom(z => Math.max(50, z - 25))}
+                    className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+                    title="تصغير"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-[11px] font-mono px-1 min-w-[40px] text-center">{viewerZoom}%</span>
+                  <button
+                    type="button"
+                    onClick={() => setViewerZoom(z => Math.min(250, z + 25))}
+                    className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+                    title="تكبير"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* True Fullscreen Toggle */}
+                <button
+                  type="button"
+                  onClick={toggleViewerFullscreen}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  title={isViewerFullscreen ? 'إنهاء ملء الشاشة' : 'عرض ملء الشاشة'}
+                >
+                  {isViewerFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{isViewerFullscreen ? 'تصغير' : 'ملء الشاشة'}</span>
+                </button>
+
+                {rawSrc && (
+                  <a
+                    href={rawSrc}
+                    download={viewerFile.fileName}
+                    className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">تحميل</span>
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+                    setIsViewerFullscreen(false);
+                    setViewerFile(null);
+                  }}
+                  className="p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 cursor-pointer"
+                  title="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 bg-slate-900 rounded-xl overflow-auto border border-white/10">
+              {isImg ? (
+                <div
+                  className={`min-h-full w-full flex ${
+                    viewerFitMode === 'fit_width' || viewerZoom > 100
+                      ? 'items-start justify-center p-2'
+                      : 'items-center justify-center p-2'
+                  }`}
+                >
+                  <img
+                    src={rawSrc}
+                    alt={viewerFile.fileName}
+                    style={
+                      viewerFitMode === 'fit_width' || viewerZoom > 100
+                        ? { width: `${viewerZoom}%`, maxWidth: 'none', height: 'auto' }
+                        : undefined
+                    }
+                    className={
+                      viewerFitMode === 'fit_width' || viewerZoom > 100
+                        ? 'block rounded-lg shadow-xl'
+                        : 'max-h-[calc(100vh-6rem)] max-w-full object-contain rounded-lg'
+                    }
+                  />
+                </div>
+              ) : isPpt ? (
+                <div className="h-full w-full flex flex-col items-center justify-center text-white text-center p-8 gap-4">
+                  <FileText className="w-16 h-16 text-amber-400" />
+                  <h3 className="text-lg font-black">{viewerFile.fileName}</h3>
+                  <p className="text-xs sm:text-sm text-slate-300 max-w-md">
+                    ملف عرض تقديمي (PowerPoint). يمكنك تحميله وفتحه على جهازك أو متابعة العرض المباشر على الشاشة.
+                  </p>
+                  {rawSrc && (
+                    <a
+                      href={rawSrc}
+                      download={viewerFile.fileName}
+                      className="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm flex items-center gap-2 shadow-lg"
+                    >
+                      <Download className="w-5 h-5" />
+                      <span>تحميل العرض التقديمي الآن</span>
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <div
+                  className="h-full w-full overflow-auto bg-white"
+                >
+                  <iframe
+                    key={`${viewerFitMode}-${viewerZoom}`}
+                    src={pdfDisplaySrc}
+                    title={viewerFile.fileName}
+                    style={
+                      viewerFitMode === 'fit_width' || viewerZoom !== 100
+                        ? { width: `${Math.max(100, viewerZoom)}%`, minHeight: '100%', height: '100%' }
+                        : { width: '100%', height: '100%' }
+                    }
+                    className="border-0 block"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Live Interactive Ceremony & Winner Podium Broadcast (Personalized for Top 3!) */}
       {activeCeremony && (
         <StudentLabCeremonyModal
           ceremony={activeCeremony}
           currentStudentCode={activeStudentCode}
           currentStudentName={studentDisplayName}
           onClose={() => {
-            setDismissedCeremonyTimestamp(activeCeremony.timestamp || Date.now());
+            const keyTs = Number(activeCeremony.timestamp || Date.now()) + Number(activeCeremony.step || 0);
+            setDismissedCeremonyTimestamp(keyTs);
             setActiveCeremony(null);
           }}
         />

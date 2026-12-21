@@ -67,7 +67,19 @@ interface QuotaStatusResponse {
     limits?: {
       dailyReads: number;
       dailyWrites: number;
+      maxCloudMediaBytes?: number;
     };
+    partitions?: Array<{
+      domain: string;
+      labelAr: string;
+      usedWrites: number;
+      dailyWriteLimit: number;
+      remainingWrites: number;
+      percentageUsed: number;
+      protected: boolean;
+      priority: number;
+      blocked: boolean;
+    }>;
   };
 }
 
@@ -254,6 +266,79 @@ export const NagahAiDeveloperView: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Per-Domain Firestore Quota Partitioning Shield */}
+          {Array.isArray(quota?.firestore?.partitions) && quota.firestore.partitions.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Layers className="w-5 h-5 text-indigo-500" />
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 dark:text-white">
+                      تقسيم وحماية حصة Firestore اليومية لكل قسم
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      الأقسام المحمية (النجوم، الحضور، المدفوعات، الشهادات) لا تسحب منها المنشورات أو الملفات أبداً • الحد الأقصى للملف السحابي: {quota.firestore.limits?.maxCloudMediaBytes ? `${(quota.firestore.limits.maxCloudMediaBytes / (1024 * 1024)).toFixed(1)} MB` : '1.5 MB'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-bold text-slate-500 tabular-nums">
+                  إجمالي الكتابة اليوم: {quota.firestore.writesToday} / {quota.firestore.limits?.dailyWrites ?? 20000}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {quota.firestore.partitions.map((p) => {
+                  const pct = Math.min(100, Math.max(0, Number(p.percentageUsed) || 0));
+                  const barColor = p.blocked
+                    ? 'bg-rose-500'
+                    : pct >= 80
+                    ? 'bg-amber-500'
+                    : p.protected
+                    ? 'bg-emerald-500'
+                    : 'bg-indigo-500';
+                  return (
+                    <div
+                      key={p.domain}
+                      className={`p-3.5 rounded-2xl border space-y-2 ${
+                        p.blocked
+                          ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70'
+                          : p.protected
+                          ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/50'
+                          : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200/70 dark:border-slate-700/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
+                          {p.labelAr}
+                        </span>
+                        {p.blocked ? (
+                          <span className="text-[10px] font-black text-rose-700 dark:text-rose-300 shrink-0">
+                            موقوف محلياً
+                          </span>
+                        ) : p.protected ? (
+                          <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300 shrink-0">
+                            محمي
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                            محدود
+                          </span>
+                        )}
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                        <span>{p.usedWrites} / {p.dailyWriteLimit}</span>
+                        <span>متبقي: {p.remainingWrites}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Security Checklist + Data Integrity */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

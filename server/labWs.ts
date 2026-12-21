@@ -9,6 +9,7 @@ interface LabClientMeta {
   studentName?: string;
   branchId: string;
   authenticated: boolean;
+  connectedAt: number;
 }
 
 export interface LabScreenState {
@@ -55,8 +56,14 @@ let stateProvider: (() => {
   labStatus: any;
 }) | null = null;
 
+let examProgressHandler: ((payload: any, clientMeta: { studentCode?: string; studentName?: string }) => void) | null = null;
+
 export function registerLabStateProvider(provider: typeof stateProvider) {
   stateProvider = provider;
+}
+
+export function registerExamProgressHandler(handler: typeof examProgressHandler) {
+  examProgressHandler = handler;
 }
 
 function safeSend(ws: WebSocket, payload: Record<string, any>) {
@@ -67,6 +74,25 @@ function safeSend(ws: WebSocket, payload: Record<string, any>) {
   }
 }
 
+export function getLabConnectedStudents() {
+  const byKey = new Map<string, { studentCode: string; studentName: string; branchId: string; connectedAt: number }>();
+  clients.forEach(c => {
+    if (c.role !== 'student' || c.ws.readyState !== WebSocket.OPEN) return;
+    const code = (c.studentCode || '').trim().toUpperCase();
+    if (!code) return;
+    const prev = byKey.get(code);
+    if (!prev || c.connectedAt > prev.connectedAt) {
+      byKey.set(code, {
+        studentCode: code,
+        studentName: c.studentName || code,
+        branchId: c.branchId || 'global',
+        connectedAt: c.connectedAt
+      });
+    }
+  });
+  return Array.from(byKey.values());
+}
+
 export function getLabWsStats() {
   let trainers = 0;
   let students = 0;
@@ -74,7 +100,13 @@ export function getLabWsStats() {
     if (c.role === 'trainer') trainers++;
     else students++;
   });
-  return { total: clients.size, trainers, students, isSharing: currentScreenState.isSharing };
+  return {
+    total: clients.size,
+    trainers,
+    students,
+    isSharing: currentScreenState.isSharing,
+    connectedStudents: getLabConnectedStudents()
+  };
 }
 
 export function getLabScreenState(): LabScreenState {
@@ -202,7 +234,8 @@ export function initLabWebSocket(server: HttpServer) {
       studentCode: studentCode || undefined,
       studentName: studentName || undefined,
       branchId,
-      authenticated: isTrainerAuth
+      authenticated: isTrainerAuth,
+      connectedAt: Date.now()
     };
 
     clients.add(meta);
@@ -260,6 +293,26 @@ export function initLabWebSocket(server: HttpServer) {
 
       if (msg.event === 'ping') {
         safeSend(ws, { event: 'pong', ts: Date.now() });
+        return;
+      }
+
+      if (msg.event === 'student:identify') {
+        const nextCode = String(msg.data?.studentCode || '').trim().toUpperCase();
+        const nextName = String(msg.data?.studentName || '').trim();
+        if (nextCode) meta.studentCode = nextCode;
+        if (nextName) meta.studentName = nextName;
+        broadcastLabEvent('lab:stats', getLabWsStats(), 'trainer');
+        return;
+      }
+
+      if (msg.event === 'student:exam_progress' && msg.data) {
+        const reportedCode = String(msg.data?.studentCode || meta.studentCode || '').trim().toUpperCase();
+        const reportedName = String(msg.data?.studentName || meta.studentName || '').trim();
+        if (reportedCode && !meta.studentCode) meta.studentCode = reportedCode;
+        if (reportedName && !meta.studentName) meta.studentName = reportedName;
+        try {
+          examProgressHandler?.(msg.data, { studentCode: meta.studentCode, studentName: meta.studentName });
+        } catch {}
         return;
       }
 

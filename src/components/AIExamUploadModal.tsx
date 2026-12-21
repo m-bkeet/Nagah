@@ -120,6 +120,7 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
   const [shuffleOptions, setShuffleOptions] = useState<boolean>(true);
   const [instructions, setInstructions] = useState<string>('يرجى قراءة الأسئلة بعناية والإجابة بدقة قبل انتهاء الوقت المحدد.');
   const [questions, setQuestions] = useState<ExtractedQuestionDraft[]>([]);
+  const [extractedWordBank, setExtractedWordBank] = useState<string[]>([]);
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
   const [publishError, setPublishError] = useState<string | null>(null);
 
@@ -139,11 +140,21 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
         if (g?.courseId) setSelectedCourseId(g.courseId);
       } else if (initialCourseId) {
         setSelectedCourseId(initialCourseId);
+      } else if (courses.length > 0 && !selectedCourseId) {
+        setSelectedCourseId(courses[0].id);
       }
+      setSelectedFile(null);
+      setFilePreview(null);
+      setPdfMeta(null);
+      setIsPdf(false);
+      setQuestions([]);
+      setExtractedWordBank([]);
+      setExamTitle('');
+      setStep('upload');
       setPublishError(null);
       setLabBroadcastDone(false);
     }
-  }, [isOpen, initialCourseId, initialGroupId, groups]);
+  }, [isOpen, initialCourseId, initialGroupId, groups, courses]);
 
   const stopLiveCamera = useCallback(() => {
     if (streamRef.current) {
@@ -422,6 +433,16 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
       marks: q.marks || 10
     }));
 
+    const presetBank = Array.from(
+      new Set(
+        mappedQuestions
+          .filter(q => q.questionType === 'fill_blanks')
+          .flatMap(q => [...(q.options || []), q.correctAnswer])
+          .map(w => String(w || '').trim())
+          .filter(Boolean)
+      )
+    );
+    setExtractedWordBank(presetBank);
     setQuestions(mappedQuestions);
     setStep('review');
   };
@@ -466,7 +487,9 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           let qType: ExtractedQuestionDraft['questionType'] = 'mcq';
           if (q.questionType === 'true_false') qType = 'true_false';
           else if (q.questionType === 'fill_blanks') qType = 'fill_blanks';
-          else if (q.questionType === 'short_answer') qType = 'short_answer';
+          else if (q.questionType === 'short_answer') {
+            qType = /(\.{3,}|_{2,}|…{2,})/.test(String(q.questionText || '')) ? 'fill_blanks' : 'short_answer';
+          }
 
           let opts: string[] = [];
           if (Array.isArray(q.options) && q.options.length > 0) {
@@ -499,6 +522,30 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           return;
         }
 
+        const collectedBank = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(d.wordBank) ? d.wordBank : []),
+              ...mappedQuestions
+                .filter(q => q.questionType === 'fill_blanks')
+                .flatMap(q => [
+                  ...(q.options || []),
+                  q.correctAnswer && q.correctAnswer.length <= 55 ? q.correctAnswer.split('|')[0].trim() : ''
+                ])
+            ]
+              .map(w => String(w || '').trim())
+              .filter(w => w && w !== '-' && w !== '—' && w.length <= 55)
+          )
+        );
+        if (collectedBank.length > 0) {
+          mappedQuestions.forEach(q => {
+            if (q.questionType === 'fill_blanks' && (!q.options || q.options.length === 0)) {
+              q.options = [...collectedBank];
+            }
+          });
+        }
+
+        setExtractedWordBank(collectedBank);
         setQuestions(mappedQuestions);
         setStep('review');
       } else {
@@ -568,6 +615,24 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     setIsPublishing(true);
 
     try {
+      const selectedCourse = courses.find(c => c.id === selectedCourseId);
+      const selectedGroup = groups.find(g => g.id === selectedGroupId);
+      const effectiveWordBank = Array.from(
+        new Set(
+          [
+            ...extractedWordBank,
+            ...questions
+              .filter(q => q.questionType === 'fill_blanks' || /(\.{3,}|_{2,}|…{2,})/.test(q.questionText || ''))
+              .flatMap(q => [
+                ...(q.options || []),
+                q.correctAnswer && q.correctAnswer.length <= 55 ? q.correctAnswer.split('|')[0].trim() : ''
+              ])
+          ]
+            .map(w => String(w || '').trim())
+            .filter(w => w && w !== '-' && w !== '—' && w.length <= 55)
+        )
+      );
+
       const res = await api.createFullExam({
         exam: {
           title: examTitle.trim(),
@@ -578,6 +643,9 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           passingMarks: Number(passingMarks) || 60,
           instructions: instructions.trim(),
           language: examLanguage,
+          grade: selectedCourse?.grade || (selectedGroup as any)?.grade,
+          wordBank: effectiveWordBank.length > 0 ? effectiveWordBank : undefined,
+          paperStyle: 'nagah_official',
           policy: {
             shuffleQuestions,
             shuffleOptions,
@@ -586,14 +654,17 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           },
           status: 'ongoing'
         },
-        questions: questions.map(q => ({
-          questionType: q.questionType,
-          questionText: q.questionText,
-          options: q.options,
-          correctAnswer: q.correctAnswer,
-          explanation: q.explanation,
-          marks: q.marks
-        }))
+        questions: questions.map(q => {
+          const isFill = q.questionType === 'fill_blanks' || (q.questionType === 'short_answer' && /(\.{3,}|_{2,}|…{2,})/.test(q.questionText || ''));
+          return {
+            questionType: isFill ? 'fill_blanks' : q.questionType,
+            questionText: q.questionText,
+            options: isFill && (!q.options || q.options.length === 0) ? effectiveWordBank : q.options,
+            correctAnswer: q.correctAnswer,
+            explanation: q.explanation,
+            marks: q.marks
+          };
+        })
       });
 
       if (res.success && res.exam) {
@@ -1206,6 +1277,50 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
                     Answer / مقالي: {questions.filter(q => q.questionType === 'short_answer').length}
                   </span>
                 </div>
+
+                {/* Shared Word Bank Editor for Complete Questions */}
+                {questions.some(q => q.questionType === 'fill_blanks') && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-black text-amber-900 dark:text-amber-300">
+                        🧩 بنك كلمات سؤال أكمل (يسحبها الطالب ويضعها في الفراغات):
+                      </span>
+                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                        افصل الكلمات بفاصلة ( , )
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={
+                        extractedWordBank.length > 0
+                          ? extractedWordBank.join(', ')
+                          : Array.from(
+                              new Set(
+                                questions
+                                  .filter(q => q.questionType === 'fill_blanks')
+                                  .flatMap(q => [...(q.options || []), q.correctAnswer])
+                                  .map(w => String(w || '').trim())
+                                  .filter(Boolean)
+                              )
+                            ).join(', ')
+                      }
+                      onChange={e => {
+                        const list = e.target.value
+                          .split(/[،,|]+/)
+                          .map(s => s.trim())
+                          .filter(Boolean);
+                        setExtractedWordBank(list);
+                        setQuestions(prev =>
+                          prev.map(item =>
+                            item.questionType === 'fill_blanks' ? { ...item, options: list } : item
+                          )
+                        );
+                      }}
+                      placeholder="مثال: Wi-Fi, ports, Router, Smart gloves"
+                      className="w-full p-2.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Questions Cards */}

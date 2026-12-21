@@ -926,7 +926,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(examData)
     }),
-  createFullExam: (data: { exam: Partial<Exam> & { language?: 'ar' | 'en' }; questions: any[] }) =>
+  createFullExam: (data: {
+    exam: Partial<Exam> & {
+      language?: 'ar' | 'en';
+      wordBank?: string[];
+      grade?: string;
+      gradeLabel?: string;
+      gradeKey?: string;
+      paperStyle?: string;
+      strict15?: boolean;
+    };
+    questions: any[];
+  }) =>
     request<{ success: boolean; exam: Exam; questionsCount: number }>('/exams/create-full', {
       method: 'POST',
       body: JSON.stringify(data)
@@ -949,6 +960,7 @@ export const api = {
         suggestedDurationMinutes: number;
         totalMarks: number;
         passingMarks: number;
+        wordBank?: string[];
         questions: any[];
         summary: string;
       };
@@ -1013,11 +1025,28 @@ export const api = {
     request<{ success: boolean; message: string }>(`/exams/${examId}/results/${resultId}`, {
       method: 'DELETE'
     }),
-  updateExamResult: (examId: string, resultId: string, data: Partial<ExamResult>) =>
+  updateExamResult: (examId: string, resultId: string, data: Partial<ExamResult> & Record<string, any>) =>
     request<{ success: boolean; result: ExamResult; message?: string }>(`/exams/${examId}/results/${resultId}`, {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
+  publishExamEvaluations: (
+    examId: string,
+    evaluations: Array<{
+      resultId?: string;
+      traineeId: string;
+      traineeCode?: string;
+      traineeName?: string;
+      trainerEvaluation: string;
+    }>
+  ) =>
+    request<{ success: boolean; count: number; results: ExamResult[]; message?: string }>(
+      `/exams/${examId}/evaluations/publish`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ evaluations })
+      }
+    ),
   grantTraineeRetake: (examId: string, resultId: string, options?: { mode?: 'keep_best' | 'keep_latest' | 'reset_score'; reason?: string }) =>
     request<{ success: boolean; message: string; result: ExamResult }>(`/exams/${examId}/results/${resultId}/grant-retake`, {
       method: 'POST',
