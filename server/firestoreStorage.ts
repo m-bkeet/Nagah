@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, doc, getDoc, setDoc, disableNetwork, enableNetwork, setLogLevel, Firestore } from 'firebase/firestore';
 
@@ -58,8 +59,34 @@ let isQuotaExceeded = false;
 let quotaExceededNoticeTime = 0;
 let lastQuotaErrorMessage: string | null = null;
 let networkBackoffUntil = 0;
-const QUOTA_BACKOFF_MS = 60 * 60 * 1000; // 1 hour backoff on genuine quota exhaust
+let quotaResetUntilMs = 0;
+const QUOTA_BACKOFF_MS = 60 * 60 * 1000; // Fallback 1 hour backoff
 const NETWORK_BACKOFF_MS = 10 * 1000; // 10 second cooldown on transient network/timeout blips
+
+function computeNextPacificMidnightMs(): number {
+  const now = new Date();
+  // Approximate Pacific UTC offset (UTC-8 PST / UTC-7 PDT) safely using Intl
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(now);
+    const get = (type: string) => Number(parts.find(p => p.type === type)?.value || 0);
+    const laHour = get('hour') % 24;
+    const laMin = get('minute');
+    const laSec = get('second');
+    const secsUntilMidnight = ((23 - laHour) * 3600) + ((59 - laMin) * 60) + (60 - laSec) + 30;
+    return now.getTime() + Math.max(60, secsUntilMidnight) * 1000;
+  } catch {
+    return now.getTime() + QUOTA_BACKOFF_MS;
+  }
+}
 
 // In-memory Firestore Quota Tracking metrics + Per-Domain Partitioning Engine
 export type QuotaDomain =
@@ -81,7 +108,7 @@ interface QuotaDomainConfig {
 }
 
 const DAILY_FREE_READS = 50000;
-const DAILY_FREE_WRITES = 20000;
+const DAILY_FREE_WRITES = 40000;
 const DAILY_FREE_DELETES = 20000;
 
 export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
@@ -431,9 +458,11 @@ export function isFirestoreBlocked(): boolean {
   const now = Date.now();
   // Never cancel a genuine Google-reported daily quota lockout based on per-container counters
   if (isQuotaExceeded) {
-    if (now - quotaExceededNoticeTime >= QUOTA_BACKOFF_MS) {
+    const unlockAt = quotaResetUntilMs > 0 ? quotaResetUntilMs : (quotaExceededNoticeTime + QUOTA_BACKOFF_MS);
+    if (now >= unlockAt) {
       isQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
+      quotaResetUntilMs = 0;
       lastQuotaErrorMessage = null;
       const db = getDb();
       if (db) {
@@ -491,11 +520,14 @@ export function handleQuotaExceeded(err: any): boolean {
     errMsg.includes('TimeoutError');
 
   if (isExhausted) {
-    if (!isQuotaExceeded) {
-      isQuotaExceeded = true;
-      quotaExceededNoticeTime = Date.now();
-      lastQuotaErrorMessage = errMsg;
-      console.warn(`[FirestoreStorage] Genuine Cloud Firestore daily quota exhausted: ${errMsg}. Pausing remote sync; local disk & vault remain active.`);
+    const wasAlreadyExceeded = isQuotaExceeded;
+    isQuotaExceeded = true;
+    quotaExceededNoticeTime = Date.now();
+    quotaResetUntilMs = computeNextPacificMidnightMs();
+    lastQuotaErrorMessage = errMsg;
+    if (!wasAlreadyExceeded) {
+      const resetIso = new Date(quotaResetUntilMs).toISOString();
+      console.warn(`[FirestoreStorage] Daily Firestore free-tier quota reached. Pausing remote sync until ${resetIso}; running smoothly from local disk & RAM.`);
       const db = getDb();
       if (db) {
         disableNetwork(db).catch(() => {});
@@ -1142,12 +1174,18 @@ async function restReadDoc(docId: string, timeoutMs = 5000): Promise<RestReadRes
       const status = errBody?.error?.status || '';
       const err: any = new Error(msg);
       err.code = (res.status === 429 || status === 'RESOURCE_EXHAUSTED') ? 'resource-exhausted' : res.status;
-      handleQuotaExceeded(err);
-      console.warn(`[FirestoreStorage] REST read failed for ${docId} (${res.status}): ${msg}`);
+      const handled = handleQuotaExceeded(err);
+      if (!handled) {
+        console.warn(`[FirestoreStorage] REST read failed for ${docId} (${res.status}): ${msg}`);
+      }
       return { status: 'error', error: err, httpStatus: res.status };
     }
-    recordFirestoreRead(1);
-    const body: any = await res.json();
+    const rawText = await res.text();
+    const rawBytes = Buffer.byteLength(rawText, 'utf8');
+    // Firestore Enterprise bills 1 read unit per 4 KiB read (minimum 1)
+    const billableReadUnits = Math.max(1, Math.ceil(rawBytes / 4096));
+    recordFirestoreRead(billableReadUnits);
+    const body: any = rawText ? JSON.parse(rawText) : {};
     return { status: 'ok', fields: body?.fields || {} };
   } catch (err: any) {
     handleQuotaExceeded(err);
@@ -1866,7 +1904,23 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
     const domain = inferDomainFromCollection(collectionName);
     const CHUNK_SIZE = 700 * 1024; // 700KB safe chunk size well below Firestore's 1MB limit
     const serialized = JSON.stringify(items ?? []);
-    const estUnits = serialized.length < CHUNK_SIZE ? 1 : Math.ceil(serialized.length / CHUNK_SIZE) + 1;
+    const rawBytes = Buffer.byteLength(serialized, 'utf8');
+    let payloadToStore = serialized;
+    let encoding = 'plain';
+    // Compress large JSON collections (>= 4KB) with gzip+base64 to cut Firestore 4KB read/write units by ~70-85%
+    if (rawBytes >= 4096) {
+      try {
+        const compressedB64 = zlib.gzipSync(Buffer.from(serialized, 'utf8'), { level: 9 }).toString('base64');
+        if (compressedB64.length < serialized.length * 0.9) {
+          payloadToStore = compressedB64;
+          encoding = 'gzip+base64';
+        }
+      } catch {}
+    }
+    const storedBytes = Buffer.byteLength(payloadToStore, 'utf8');
+    const estUnits = payloadToStore.length < CHUNK_SIZE
+      ? Math.max(1, Math.ceil(storedBytes / 1024))
+      : Math.ceil(storedBytes / 1024) + 1;
     if (!forceManual) {
       const gate = canWriteDomain(domain, estUnits);
       if (!gate.allowed) {
@@ -1875,9 +1929,10 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
       }
     }
     
-    if (serialized.length < CHUNK_SIZE) {
+    if (payloadToStore.length < CHUNK_SIZE) {
       await restWriteDoc(collectionName, {
-        payload: { stringValue: serialized },
+        payload: { stringValue: payloadToStore },
+        encoding: { stringValue: encoding },
         itemCount: { integerValue: String(Array.isArray(items) ? items.length : 1) },
         isSplit: { booleanValue: false },
         totalParts: { integerValue: '1' },
@@ -1885,9 +1940,9 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
       }, 8000);
       recordFirestoreWrite(estUnits, domain);
     } else {
-      const totalParts = Math.ceil(serialized.length / CHUNK_SIZE);
+      const totalParts = Math.ceil(payloadToStore.length / CHUNK_SIZE);
       for (let i = 0; i < totalParts; i++) {
-        const chunk = serialized.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        const chunk = payloadToStore.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         await restWriteDoc(`${collectionName}_p${i + 1}`, {
           payload: { stringValue: chunk },
           part: { integerValue: String(i + 1) },
@@ -1897,6 +1952,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
       }
       await restWriteDoc(collectionName, {
         isSplit: { booleanValue: true },
+        encoding: { stringValue: encoding },
         totalParts: { integerValue: String(totalParts) },
         updatedAt: { integerValue: String(now) }
       }, 8000);
@@ -1933,13 +1989,22 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
   }
 }
 
-export async function loadCollectionFromFirestore(collectionName: string): Promise<any> {
+const collectionReadCache = new Map<string, { data: any; ts: number }>();
+const COLLECTION_READ_CACHE_MS = 2 * 60 * 1000;
+
+export async function loadCollectionFromFirestore(collectionName: string, forceFresh = false): Promise<any> {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return null;
   }
 
+  const now = Date.now();
+  const cached = collectionReadCache.get(collectionName);
+  if (!forceFresh && cached && now - cached.ts < COLLECTION_READ_CACHE_MS) {
+    return cached.data;
+  }
+
   if (isFirestoreBlocked()) {
-    return null;
+    return cached ? cached.data : null;
   }
 
   try {
@@ -1947,6 +2012,15 @@ export async function loadCollectionFromFirestore(collectionName: string): Promi
     if (res.status !== 'ok') return null;
 
     const f = res.fields;
+    const decodePayload = (raw: string) => {
+      if (!raw) return null;
+      const enc = f?.encoding?.stringValue || 'plain';
+      const jsonStr = enc === 'gzip+base64'
+        ? zlib.gunzipSync(Buffer.from(raw, 'base64')).toString('utf8')
+        : raw;
+      return jsonStr ? JSON.parse(jsonStr) : null;
+    };
+
     const isSplit = Boolean(f?.isSplit?.booleanValue);
     if (isSplit) {
       const totalParts = Number(f?.totalParts?.integerValue || f?.totalParts?.doubleValue || 2) || 2;
@@ -1954,15 +2028,21 @@ export async function loadCollectionFromFirestore(collectionName: string): Promi
         Array.from({ length: totalParts }, (_, i) => restReadDoc(`${collectionName}_p${i + 1}`, 7000))
       );
       const fullStr = partResults.map(pr => (pr.status === 'ok' ? (pr.fields?.payload?.stringValue || '') : '')).join('');
-      const parsed = fullStr ? JSON.parse(fullStr) : null;
-      if (parsed !== null) collectionHashes.set(collectionName, hashPayload(parsed));
+      const parsed = decodePayload(fullStr);
+      if (parsed !== null) {
+        collectionHashes.set(collectionName, hashPayload(parsed));
+        collectionReadCache.set(collectionName, { data: parsed, ts: now });
+      }
       return parsed;
     }
 
     const rawPayload = f?.payload?.stringValue;
     if (rawPayload) {
-      const parsed = JSON.parse(rawPayload);
-      collectionHashes.set(collectionName, hashPayload(parsed));
+      const parsed = decodePayload(rawPayload);
+      if (parsed !== null) {
+        collectionHashes.set(collectionName, hashPayload(parsed));
+        collectionReadCache.set(collectionName, { data: parsed, ts: now });
+      }
       return parsed;
     }
     return null;
@@ -2120,8 +2200,16 @@ export async function allocateNextTraineeCode(
   return candidate;
 }
 
+let cachedSyncMetaResult: { lastCollection?: string; updatedAt?: number; version?: number; colVersions?: Record<string, number> } | null = null;
+let cachedSyncMetaAt = 0;
+const GET_SYNC_META_CACHE_MS = 60 * 1000;
+
 export async function getSyncMeta(): Promise<{ lastCollection?: string; updatedAt?: number; version?: number; colVersions?: Record<string, number> } | null> {
-  if (isFirestoreBlocked()) return null;
+  if (isFirestoreBlocked()) return cachedSyncMetaResult;
+  const now = Date.now();
+  if (cachedSyncMetaResult && now - cachedSyncMetaAt < GET_SYNC_META_CACHE_MS) {
+    return cachedSyncMetaResult;
+  }
   const res = await restReadDoc('sync_meta', 3500);
   if (res.status === 'ok') {
     const f = res.fields;
@@ -2142,14 +2230,17 @@ export async function getSyncMeta(): Promise<{ lastCollection?: string; updatedA
         }
       } catch {}
     }
-    return {
+    const metaObj = {
       lastCollection: f.lastCollection?.stringValue || f.lastUpdatedCollection?.stringValue,
       updatedAt: Number(f.updatedAt?.integerValue || f.updatedAt?.doubleValue || 0) || undefined,
       version: Number(f.version?.integerValue || f.version?.doubleValue || 0) || undefined,
       colVersions
     };
+    cachedSyncMetaResult = metaObj;
+    cachedSyncMetaAt = now;
+    return metaObj;
   }
-  return null;
+  return cachedSyncMetaResult;
 }
 
 export async function loadFullDbFromFirestore(): Promise<any> {
@@ -2394,8 +2485,9 @@ export function getFirestoreQuotaMetrics() {
   checkDateRollover();
 
   const now = Date.now();
-  const isBackoff = isQuotaExceeded && (now - quotaExceededNoticeTime < QUOTA_BACKOFF_MS);
-  const backoffRemaining = isBackoff ? Math.ceil((QUOTA_BACKOFF_MS - (now - quotaExceededNoticeTime)) / 1000) : 0;
+  const unlockAt = quotaResetUntilMs > 0 ? quotaResetUntilMs : (quotaExceededNoticeTime + QUOTA_BACKOFF_MS);
+  const isBackoff = isQuotaExceeded && (now < unlockAt);
+  const backoffRemaining = isBackoff ? Math.ceil((unlockAt - now) / 1000) : 0;
 
   const partitions = (Object.keys(DOMAIN_QUOTA_CONFIG) as QuotaDomain[]).map((domain) => {
     const cfg = DOMAIN_QUOTA_CONFIG[domain];
@@ -2427,6 +2519,7 @@ export function getFirestoreQuotaMetrics() {
     readsToday: readsCountToday,
     writesToday: writesCountToday,
     deletesToday: deletesCountToday,
+    isLocalContainerCounter: true,
     resetAtCairo,
     studentLimits: STUDENT_DAILY_LIMITS,
     limits: {

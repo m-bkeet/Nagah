@@ -508,7 +508,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       const rootEl = document.getElementById('root') || document.body;
       if (rootEl) {
         const clone = rootEl.cloneNode(true) as HTMLElement;
-        const unsafeNodes = clone.querySelectorAll('.nagah-overlay-ignore, [class*="z-[99"], script, iframe, object, embed, link[rel="import"], base');
+        const unsafeNodes = clone.querySelectorAll('.nagah-overlay-ignore, [class*="z-[99"], script, iframe, object, embed, foreignObject, animate, set, link[rel="import"], base');
         unsafeNodes.forEach(el => el.remove());
         clone.querySelectorAll('*').forEach(el => {
           Array.from(el.attributes).forEach(attr => {
@@ -516,7 +516,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
             const attrVal = (attr.value || '').trim().toLowerCase();
             if (attrName.startsWith('on')) {
               el.removeAttribute(attr.name);
-            } else if ((attrName === 'href' || attrName === 'src' || attrName === 'xlink:href' || attrName === 'formaction') && (attrVal.startsWith('javascript:') || attrVal.startsWith('data:text/html'))) {
+            } else if (
+              (attrName === 'href' || attrName === 'src' || attrName === 'xlink:href' || attrName === 'formaction') &&
+              (attrVal.startsWith('javascript:') || attrVal.startsWith('vbscript:') || (attrVal.startsWith('data:') && !attrVal.startsWith('data:image/')))
+            ) {
               el.removeAttribute(attr.name);
             }
           });

@@ -303,34 +303,123 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
     setTimeout(() => setActionNotice(null), 6000);
   };
 
-  // 5. One-Click WhatsApp Sharing Flow
+  // 5. One-Click WhatsApp Sharing Flow (Auto Saved Group Link + Arabic Caption + Poster Image)
   const handleShareWhatsApp = async () => {
     setIsGenerating(true);
-    setActionNotice('⏳ جاري تجهيز المشاركة على الواتساب...');
-    
-    // Download and copy image in background
+    setActionNotice('⏳ جاري تجهيز الصورة والنص العربي للمشاركة على جروب الواتساب...');
+
+    const safeFileName = `بطاقة_تميز_${(activeGroup?.name || 'النجاح').replace(/\s+/g, '_')}.png`;
+    let posterBlob: Blob | null = null;
+    let posterFile: File | null = null;
+
     try {
       const canvas = await capturePosterCanvas();
       if (canvas) {
-        const dataUrl = canvas.toDataURL('image/png', 1.0);
-        const link = document.createElement('a');
-        link.download = `بطاقة_تميز_${(activeGroup?.name || 'النجاح').replace(/\s+/g, '_')}.png`;
-        link.href = dataUrl;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        posterBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png', 1.0));
+        if (posterBlob) {
+          posterFile = new File([posterBlob], safeFileName, { type: 'image/png' });
+        }
       }
     } catch {}
 
-    const targetUrl = activeGroup?.whatsappGroupLink?.trim()
-      ? (activeGroup.whatsappGroupLink.trim().startsWith('http') ? activeGroup.whatsappGroupLink.trim() : `https://${activeGroup.whatsappGroupLink.trim()}`)
+    // A) Try native OS Web Share API first — sends BOTH the image file and Arabic caption together in one step!
+    if (posterFile && typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function') {
+      const canShareFiles =
+        typeof (navigator as any).canShare !== 'function' ||
+        (navigator as any).canShare({ files: [posterFile] });
+      if (canShareFiles) {
+        try {
+          await (navigator as any).share({
+            files: [posterFile],
+            text: postCaption,
+            title: activeGroup?.name || 'بطاقة تميز النجاح'
+          });
+          setIsGenerating(false);
+          setActionNotice('✅ تمت مشاركة الصورة والنص العربي معاً بنجاح!');
+          if (onShowToast) onShowToast('تم إرسال الصورة مع النص العربي معاً! 📲', 'success');
+          setTimeout(() => setActionNotice(null), 5000);
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            setIsGenerating(false);
+            setActionNotice(null);
+            return;
+          }
+          // Fall through to desktop clipboard + saved group link flow
+        }
+      }
+    }
+
+    // B) Desktop fallback: put BOTH image/png and text/plain into ONE ClipboardItem so Ctrl+V in WhatsApp Web doesn't lose the image,
+    // and also download a backup PNG to disk.
+    let copiedImage = false;
+    let copiedText = false;
+    if (posterBlob) {
+      try {
+        if (navigator.clipboard && (window as any).ClipboardItem) {
+          try {
+            await navigator.clipboard.write([
+              new (window as any).ClipboardItem({
+                'image/png': posterBlob,
+                'text/plain': new Blob([postCaption], { type: 'text/plain' })
+              })
+            ]);
+            copiedImage = true;
+            copiedText = true;
+            setIsCopiedImage(true);
+            setIsCopiedText(true);
+          } catch {
+            // Some browsers reject combining image/png + text/plain in one ClipboardItem; prioritize the image blob
+            await navigator.clipboard.write([
+              new (window as any).ClipboardItem({ 'image/png': posterBlob })
+            ]);
+            copiedImage = true;
+            setIsCopiedImage(true);
+          }
+        }
+      } catch {}
+
+      try {
+        const objectUrl = URL.createObjectURL(posterBlob);
+        const link = document.createElement('a');
+        link.download = safeFileName;
+        link.href = objectUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+      } catch {}
+    }
+
+    // Only copy text separately if image copy did not succeed (so we don't overwrite the copied image!)
+    if (!copiedImage) {
+      try {
+        await navigator.clipboard.writeText(postCaption);
+        copiedText = true;
+        setIsCopiedText(true);
+      } catch {}
+    }
+
+    const rawGroupLink = activeGroup?.whatsappGroupLink?.trim() || '';
+    const hasSavedGroupLink = Boolean(rawGroupLink);
+    const targetUrl = hasSavedGroupLink
+      ? (rawGroupLink.startsWith('http') ? rawGroupLink : `https://${rawGroupLink}`)
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(postCaption)}`;
 
-    window.open(targetUrl, '_blank');
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
     setIsGenerating(false);
-    setActionNotice('🚀 تم فتح الواتساب بالنص المكتوب وتنزيل صورة المنشور بجودة عالية!');
-    if (onShowToast) onShowToast('تم فتح الواتساب وتجهيز بطاقة التميز بنجاح! 📲', 'success');
-    setTimeout(() => setActionNotice(null), 5000);
+
+    if (hasSavedGroupLink) {
+      const msg = copiedImage && copiedText
+        ? 'تم فتح جروب المجموعة المحفوظ مباشرةً! اضغط Ctrl+V داخل المحادثة للصق النص والصورة (وتم حفظ نسخة احتياطية على جهازك).'
+        : 'تم فتح جروب المجموعة المحفوظ مباشرةً ونسخ النص العربي وتحميل الصورة لإرفاقها فوراً!';
+      setActionNotice(`🚀 ${msg}`);
+      if (onShowToast) onShowToast(msg, 'success');
+    } else {
+      setActionNotice('🚀 لا يوجد رابط جروب محفوظ لهذه المجموعة — تم فتح واتساب بالنص العربي وتنزيل الصورة (احفظ رابط الجروب في وصف المجموعة لفتحه تلقائياً).');
+      if (onShowToast) onShowToast('تم فتح واتساب بالنص العربي وتحميل الصورة! احفظ رابط الجروب لتخطي الاختيار مستقبلاً.', 'info');
+    }
+    setTimeout(() => setActionNotice(null), 7000);
   };
 
   // Helper styles for themes

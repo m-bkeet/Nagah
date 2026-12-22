@@ -4003,19 +4003,19 @@ class DatabaseManager {
     }
     const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (this.hasLocalDbFile && !isServerlessRuntime) {
-      // Local JSON on disk is immediately authoritative; perform one lightweight compact-delta sync on boot
-      // so any students/payments/points/grades/attendance saved on another instance (Dev/Shared/Vercel) are recovered immediately.
+      // Local JSON on disk is immediately authoritative; perform one lightweight sync_meta check (1 read unit) on boot
+      // so unchanged containers never waste hundreds of read units re-downloading full blobs.
       this.isFirestoreHydrated = true;
       setTimeout(() => {
-        this.ensureHydrated(true).catch(() => {});
+        this.ensureHydrated(false).catch(() => {});
         try {
           this.compactDatabase({ pointDays: 14, pointMinKeep: 120, homeworkDays: 7, attendanceDays: 60, auditKeep: 200, onlyIfNeeded: true });
         } catch {}
       }, 400);
     } else if (this.hasLocalDbFile && isServerlessRuntime) {
-      // Serverless (Vercel) WITH bundled data/database.json: keep hasLocalDbFile = true so boot syncs compact deltas + changed collections (<400ms) instead of 35-doc timeouts!
+      // Serverless (Vercel) WITH bundled data/database.json: check sync_meta first (force=false) instead of downloading all blobs on every cold start
       this.isFirestoreHydrated = false;
-      this.hydrationPromise = this.ensureHydrated(true);
+      this.hydrationPromise = this.ensureHydrated(false);
     } else {
       // Blank ephemeral container without bundled DB: hydrate full DB from Firestore once before serving requests
       this.hasLocalDbFile = false;
@@ -4563,7 +4563,7 @@ class DatabaseManager {
   public async ensureHydrated(force = false): Promise<void> {
     const now = Date.now();
     const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    if (!force && isFirestoreBlocked()) {
+    if (isFirestoreBlocked()) {
       this.isFirestoreHydrated = true;
       return;
     }
@@ -4572,8 +4572,8 @@ class DatabaseManager {
       return;
     }
 
-    // Lightweight 1-doc sync_meta heartbeat (3 min on long-lived containers, 60s on Vercel)
-    const CACHE_TTL_MS = isServerlessRuntime ? 60 * 1000 : 180 * 1000;
+    // Lightweight 1-doc sync_meta heartbeat (10 min on long-lived containers, 5 min on Vercel) to preserve 50K daily read-unit cap
+    const CACHE_TTL_MS = isServerlessRuntime ? 5 * 60 * 1000 : 10 * 60 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
@@ -4608,7 +4608,7 @@ class DatabaseManager {
         // Fast delta-only hydration when local/bundled disk already has the DB or container is already hydrated
         if (this.hasLocalDbFile || this.isFirestoreHydrated) {
           let changedDocs: Set<string> | undefined;
-          if (this.hasSyncedDeltasSinceBoot && !force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions) {
+          if (!force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
             const deltaKeys = Object.keys(meta.colVersions).filter(k => k.endsWith('_delta'));
             const syncDeltasVer = Number(meta.colVersions.sync_deltas || 0);
             if (deltaKeys.length > 0) {
@@ -4882,7 +4882,7 @@ class DatabaseManager {
             ];
             for (const col of criticalBootCols) {
               const remoteColVer = Number(meta?.colVersions?.[col] || 0);
-              if (remoteColVer > this.lastRemoteSyncMetaTime || (!remoteColVer && (force || !this.hasLocalDbFile))) {
+              if (remoteColVer > this.lastRemoteSyncMetaTime || (!remoteColVer && !this.hasLocalDbFile)) {
                 changedCoreCols.add(col);
               }
             }

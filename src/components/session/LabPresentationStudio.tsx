@@ -203,6 +203,30 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [pdfZoom, setPdfZoom] = useState<number>(1);
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [isNativePdfView, setIsNativePdfView] = useState<boolean>(false);
+  const [studentBrowseMode, setStudentBrowseMode] = useState<'student' | 'trainer'>('student');
+  const sendBrowseControl = useCallback(
+    (overrides?: Partial<{ mode: 'student' | 'trainer'; currentPage: number; totalPages: number; zoom: number; scrollRatio: number }>) => {
+      const nextMode = overrides?.mode ?? studentBrowseMode;
+      const nextPage = overrides?.currentPage ?? pageNumber;
+      const nextTotal = overrides?.totalPages ?? Math.max(1, totalPages || 1);
+      const nextZoom = overrides?.zoom ?? Math.round(pdfZoom * 100);
+      const nextScroll = overrides?.scrollRatio ?? (nextTotal > 1 ? Math.max(0, Math.min(1, (nextPage - 1) / (nextTotal - 1))) : 0);
+      wsRef.current?.send('trainer:browse_control', {
+        mode: nextMode,
+        currentPage: nextPage,
+        totalPages: nextTotal,
+        zoom: nextZoom,
+        scrollRatio: nextScroll
+      });
+    },
+    [studentBrowseMode, pageNumber, totalPages, pdfZoom]
+  );
+
+  useEffect(() => {
+    if (studentBrowseMode === 'trainer' && studioMode === 'pdf' && totalPages > 0) {
+      sendBrowseControl();
+    }
+  }, [studentBrowseMode, pageNumber, totalPages, pdfZoom, studioMode]);
   const pdfContainerRef = useRef<HTMLDivElement | null>(null);
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1475,6 +1499,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     }
     setIsPushing(true);
     try {
+      // Save locally on trainer's device (IndexedDB) so books/notes stay offline with zero DB bloat
+      try {
+        const isImg = file.type.startsWith('image/');
+        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        const savedMeta = await saveLocalCourseFile({
+          courseId: courseId || 'general',
+          courseName,
+          groupName,
+          gradeKey: resolvedGradeKey,
+          gradeLabel: resolvedGradeLabel,
+          fileName: file.name,
+          fileType: isPdf ? 'pdf' : isImg ? 'image' : 'other',
+          fileSize: file.size,
+          blob: file
+        });
+        setCourseFiles((prev) => (prev.some((f) => f.fileName === savedMeta.fileName) ? prev : [savedMeta, ...prev]));
+      } catch {}
+
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
@@ -1494,7 +1536,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       });
       const data = await res.json();
       if (data?.success) {
-        onShowToast(`تم إرسال "${file.name}" لحظياً لأجهزة الطلاب!`, 'success');
+        sendBrowseControl();
+        onShowToast(`تم إرسال "${file.name}" وحفظه محلياً على جهازك (دون استهلاك قاعدة البيانات)!`, 'success');
       } else {
         throw new Error(data?.error || 'فشل إرسال الملف');
       }
@@ -1860,7 +1903,41 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   </p>
                 </div>
               </div>
-              <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* Live Trainer vs Student Browse Control Toggle */}
+                <div className="inline-flex bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentBrowseMode('trainer');
+                      sendBrowseControl({ mode: 'trainer' });
+                      onShowToast('تم تفعيل وضع "تحكم المدرب فقط" — سيتابع الطلاب صفحتك وتكبيرك لحظياً 🔒', 'info');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                      studentBrowseMode === 'trainer'
+                        ? 'bg-amber-500 text-slate-950 font-black'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    🔒 تحكم المدرب فقط
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentBrowseMode('student');
+                      sendBrowseControl({ mode: 'student' });
+                      onShowToast('تم السماح للطلاب بالتصفح الحر والتكبير وتقليب الصفحات بأنفسهم 🔓', 'success');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                      studentBrowseMode === 'student'
+                        ? 'bg-emerald-600 text-white font-black'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    🔓 تصفح حر للطلاب
+                  </button>
+                </div>
+
                 <input
                   ref={pdfInputRef}
                   type="file"
@@ -2294,6 +2371,38 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </div>
               </div>
             )}
+            {/* Live Trainer/Student Browse Control Toggle in Push Mode */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">تحكم تصفح الكتاب عند الطلاب:</div>
+              <div className="inline-flex w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentBrowseMode('trainer');
+                    sendBrowseControl({ mode: 'trainer' });
+                    onShowToast('تحكم المدرب فقط مفعّل 🔒', 'info');
+                  }}
+                  className={`flex-1 py-1.5 rounded-lg cursor-pointer ${
+                    studentBrowseMode === 'trainer' ? 'bg-amber-500 text-slate-950 font-black' : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  🔒 تحكم المدرب فقط
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentBrowseMode('student');
+                    sendBrowseControl({ mode: 'student' });
+                    onShowToast('التصفح الحر متاح للطلاب 🔓', 'success');
+                  }}
+                  className={`flex-1 py-1.5 rounded-lg cursor-pointer ${
+                    studentBrowseMode === 'student' ? 'bg-emerald-600 text-white font-black' : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  🔓 تصفح حر للطلاب
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

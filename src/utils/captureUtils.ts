@@ -213,7 +213,26 @@ export async function captureA4HtmlStringToCanvas(
   stage.style.padding = '0';
   stage.style.zIndex = '-1';
   stage.style.pointerEvents = 'none';
-  stage.innerHTML = html;
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    doc.querySelectorAll('script, iframe, object, embed, foreignObject, base, link[rel="import"]').forEach(el => el.remove());
+    doc.querySelectorAll('*').forEach(el => {
+      Array.from(el.attributes).forEach(attr => {
+        const name = attr.name.toLowerCase();
+        const val = (attr.value || '').trim().toLowerCase();
+        if (name.startsWith('on')) el.removeAttribute(attr.name);
+        else if (['href', 'src', 'xlink:href', 'formaction'].includes(name) && (val.startsWith('javascript:') || val.startsWith('data:text/html'))) {
+          el.removeAttribute(attr.name);
+        }
+      });
+    });
+    while (doc.body.firstChild) {
+      stage.appendChild(document.importNode(doc.body.firstChild, true));
+    }
+  } catch {
+    stage.textContent = '';
+  }
 
   const target = (stage.firstElementChild as HTMLElement) || stage;
   target.style.width = `${A4_LANDSCAPE_PX.width}px`;

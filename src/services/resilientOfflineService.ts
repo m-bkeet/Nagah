@@ -193,7 +193,7 @@ class ResilientOfflineService {
       // Dispatch a notification callback or event
       const syncBanner = document.getElementById('sync-status-banner');
       if (syncBanner) {
-        syncBanner.innerHTML = `✅ تم مزامنة ${result.syncedCount} عملية معلقة بنجاح!`;
+        syncBanner.textContent = `✅ تم مزامنة ${result.syncedCount} عملية معلقة بنجاح!`;
         setTimeout(() => {
           syncBanner.style.display = 'none';
         }, 4000);

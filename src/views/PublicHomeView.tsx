@@ -15,7 +15,10 @@ import {
   Share2,
   Laptop,
   User,
-  LogIn
+  LogIn,
+  Monitor,
+  ShieldCheck,
+  Copy
 } from 'lucide-react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { useCenter } from '../context/CenterContext';
@@ -24,6 +27,7 @@ import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
 import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
+import { getLiveLabServerUrl, getPublicKioskUrl, isNonLiveLabHost } from '../utils/urlHelper';
 
 interface PublicHomeViewProps {
   onNavigate: (view: string) => void;
@@ -36,6 +40,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const [logoTaps, setLogoTaps] = useState<number>(0);
   const [showLoginModal, setShowLoginModal] = useState<boolean>(false);
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState<boolean>(false);
+  const [showSecretLaunchModal, setShowSecretLaunchModal] = useState<boolean>(false);
   const [showTrainerPasscodeModal, setShowTrainerPasscodeModal] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showIssueModal, setShowIssueModal] = useState<boolean>(false);
@@ -119,19 +124,39 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   const tapTimerRef = React.useRef<NodeJS.Timeout | null>(null);
 
+  React.useEffect(() => {
+    const openGate = () => {
+      if (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true') {
+        setShowSecretLaunchModal(true);
+      } else {
+        setShowAdminPasscodeModal(true);
+      }
+    };
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('gate') === 'lab') {
+        openGate();
+      }
+    } catch {}
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        openGate();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const handleLogoTap = () => {
     if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
     const next = logoTaps + 1;
     if (next >= 5) {
       setLogoTaps(0);
-      const isTrustedDevice = typeof window !== 'undefined' && 
-        (localStorage.getItem('nagah_trusted_device_registered') === 'true' ||
-         sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' || 
-         localStorage.getItem('nagah_admin_passcode_unlocked') === 'true');
-
-      if (isTrustedDevice) {
-        showToast('🔓 جهاز موثوق — جاري فتح الإدارة...', 'success');
-        onNavigate('dashboard');
+      if (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true') {
+        setShowSecretLaunchModal(true);
       } else {
         setShowAdminPasscodeModal(true);
       }
@@ -142,6 +167,8 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       }, 3500);
     }
   };
+
+  const hostInfo = isNonLiveLabHost();
 
   return (
     <div 
@@ -330,9 +357,120 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
           onClose={() => setShowAdminPasscodeModal(false)}
           onSuccess={() => {
             setShowAdminPasscodeModal(false);
-            onNavigate('login');
+            setShowSecretLaunchModal(true);
           }}
         />
+      )}
+
+      {/* Secret Private Launch Menu (Lab / Kiosk / Admin) — never visible to public visitors */}
+      {showSecretLaunchModal && (
+        <div className="fixed inset-0 z-[105] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn" dir="rtl">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-amber-500/40 rounded-3xl shadow-2xl p-6 space-y-4 relative">
+            <button
+              onClick={() => setShowSecretLaunchModal(false)}
+              className="absolute top-4 left-4 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="text-center space-y-1">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-2">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-black text-slate-900 dark:text-white">
+                البوابة السرية للمعمل والإدارة
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                اختر وجهتك الخاصة (تفتح عبر 5 نقرات على الشعار أو Ctrl+Shift+L)
+              </p>
+            </div>
+
+            {!hostInfo.isLiveLabHost && (
+              <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 text-[11px] text-amber-900 dark:text-amber-200 font-bold leading-relaxed">
+                {hostInfo.isVercel
+                  ? 'ملاحظة: رابط فيرسل لا يستضيف اتصالات المعمل المباشرة (WebSocket). أزرار المعمل أدناه تفتح لك سيرفر المعمل الحي مباشرة.'
+                  : 'ملاحظة: أنت على نسخة التطوير (ais-dev) المعزولة — أزرار المعمل أدناه توصلك لسيرفر المعمل الحي المشترك (ais-pre).'}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {hostInfo.isLiveLabHost ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSecretLaunchModal(false);
+                    onNavigate('interactive_sessions');
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-between transition-all cursor-pointer shadow-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Monitor className="w-4 h-4" />
+                    <span>دخول المعمل (شاشة المعلم والبث الحي)</span>
+                  </div>
+                  <ArrowRight className="w-4 h-4 rotate-180" />
+                </button>
+              ) : (
+                <a
+                  href={getLiveLabServerUrl('interactive_sessions')}
+                  className="w-full p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-between transition-all shadow-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Monitor className="w-4 h-4" />
+                    <span>دخول المعمل الحي (السيرفر الرئيسي)</span>
+                  </div>
+                  <ArrowRight className="w-4 h-4 rotate-180" />
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSecretLaunchModal(false);
+                  if (hostInfo.isLiveLabHost) {
+                    onNavigate('kiosk');
+                  } else {
+                    window.location.href = getPublicKioskUrl();
+                  }
+                }}
+                className="w-full p-3 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-xs flex items-center justify-between transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Laptop className="w-4 h-4 text-indigo-500" />
+                  <span>فتح هذا الجهاز كشاشة طالب (Kiosk المعمل)</span>
+                </div>
+                <ArrowRight className="w-4 h-4 rotate-180 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const url = getPublicKioskUrl();
+                  navigator.clipboard?.writeText(url).catch(() => {});
+                  showToast('تم نسخ رابط المعمل الحي للطلاب ✅', 'success');
+                }}
+                className="w-full p-2.5 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-amber-500 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5 text-amber-500" />
+                <span>نسخ رابط دخول الطلاب للمعمل الحي</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSecretLaunchModal(false);
+                  onNavigate('login');
+                }}
+                className="w-full p-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-between transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>دخول لوحة الإدارة الكاملة</span>
+                </div>
+                <ArrowRight className="w-4 h-4 rotate-180" />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Trainer Passcode Gate Modal */}

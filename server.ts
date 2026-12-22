@@ -15,9 +15,12 @@ import {
   authMiddleware,
   requireRole,
   getAllowedCorsOrigin,
+  createRateLimiter,
   STAFF_ROLES,
   LAB_OPERATIONAL_ROLES
 } from "./server/securityMiddleware.ts";
+
+const logErrorLimiter = createRateLimiter(20, 60 * 1000);
 
 const { Pool } = pg;
 
@@ -33,8 +36,26 @@ process.on('unhandledRejection', (reason: any) => {
   console.warn('[Server] Unhandled rejection notice:', msg);
 });
 
-// Scoped CORS for /api routes; public static PWA assets allow cross-origin packaging
+// Security headers + scoped CORS for /api routes; public static PWA assets allow cross-origin packaging
+const PWA_PUBLIC_PATHS = new Set([
+  "/manifest.json",
+  "/manifest-student.json",
+  "/manifest-admin.json",
+  "/manifest-kiosk.json",
+  "/sw.js",
+  "/.well-known/assetlinks.json",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-192.png",
+  "/icon-maskable-512.png",
+  "/apple-touch-icon.png"
+]);
+
 app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+
   const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
   const hostHeader = typeof req.headers.host === "string" ? req.headers.host : undefined;
   const isApiRequest = req.path.startsWith("/api");
@@ -47,7 +68,7 @@ app.use((req, res, next) => {
     }
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, x-branch-id, x-fresh");
-  } else {
+  } else if (PWA_PUBLIC_PATHS.has(req.path)) {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
     res.header("Access-Control-Allow-Headers", "Content-Type");
@@ -182,12 +203,18 @@ app.use("/api", authMiddleware);
 app.use("/api/domain", domainRouter);
 app.use("/api", apiRouter);
 
-app.post("/api/log-error", express.json(), (req, res) => {
+app.post("/api/log-error", logErrorLimiter, express.json({ limit: "32kb" }), (req, res) => {
   try {
     const safeError = String(req.body?.error || '').slice(0, 1000).replace(/[\r\n]+/g, ' ');
     const safeInfo = String(req.body?.info || '').slice(0, 1000).replace(/[\r\n]+/g, ' ');
+    const logPath = path.join(os.tmpdir(), 'nagah-crash-log.txt');
+    try {
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 2 * 1024 * 1024) {
+        fs.truncateSync(logPath, 0);
+      }
+    } catch {}
     const logLine = `[${new Date().toISOString()}] ${safeError} | ${safeInfo}\n`;
-    fs.appendFileSync(path.join(os.tmpdir(), 'nagah-crash-log.txt'), logLine, 'utf-8');
+    fs.appendFileSync(logPath, logLine, 'utf-8');
   } catch {}
   res.sendStatus(200);
 });

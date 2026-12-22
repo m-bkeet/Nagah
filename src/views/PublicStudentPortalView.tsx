@@ -26,7 +26,8 @@ import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
 import { buildRevisionBookletHtml, printHtmlAsA4Iframe, detectBookletPackForStudent, buildGradeMatchedPaperExamHtml } from '../utils/bookletPrintHelper';
-import { connectLabWebSocket } from '../utils/labRealtimeClient';
+import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
+import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena';
 import {
   BookOpen,
   Award,
@@ -334,6 +335,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     updatedAt: number;
   } | null>(null);
   const [isEmbeddedExternalModalOpen, setIsEmbeddedExternalModalOpen] = useState(false);
+  const wsConnRef = useRef<LabWsConnection | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [nagahHootState, setNagahHootState] = useState<any>(null);
+  const [nagahHootTimer, setNagahHootTimer] = useState<number | null>(null);
+  const [isNagahHootOpen, setIsNagahHootOpen] = useState(false);
+  const [nagahHootDismissedRoomId, setNagahHootDismissedRoomId] = useState('');
   const [copiedBroadcastPin, setCopiedBroadcastPin] = useState(false);
   const [activeExamOverlayId, setActiveExamOverlayId] = useState<string | null>(null);
   const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
@@ -993,7 +1000,33 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       studentCode: student.code,
       studentName: student.fullName || student.name,
       branchId: student.branchId || 'branch-1',
+      onStatusChange: setWsConnected,
       onEvent: (event, data) => {
+        if (event === 'lab:init' && data?.nagahhootState) {
+          setNagahHootState(data.nagahhootState);
+          if (typeof data.nagahhootState.timerSeconds === 'number') setNagahHootTimer(data.nagahhootState.timerSeconds);
+          if (data.nagahhootState.isActive && (data.nagahhootState.stage === 'get_ready' || data.nagahhootState.stage === 'question')) {
+            setIsNagahHootOpen(true);
+          }
+          return;
+        }
+        if (event === 'nagahhoot:state') {
+          setNagahHootState(data);
+          if (typeof data?.timerSeconds === 'number') setNagahHootTimer(data.timerSeconds);
+          if (!data?.isActive) {
+            setIsNagahHootOpen(false);
+            setNagahHootDismissedRoomId('');
+          } else if (data.stage === 'lobby') {
+            try { audioService.playStarSuccess(); } catch {}
+          } else if (data.stage === 'get_ready' || data.stage === 'question') {
+            setIsNagahHootOpen((prev) => (nagahHootDismissedRoomId === data.roomId ? prev : true));
+          }
+          return;
+        }
+        if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
+          setNagahHootTimer(data.timerSeconds);
+          return;
+        }
         if (event !== 'lab:exam_grade_updated' || !data) return;
         const updCode = String(data.traineeCode || '').trim().toUpperCase();
         const updId = String(data.traineeId || '').trim().toUpperCase();
@@ -1087,10 +1120,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         showPortalToast(`تم تحديث درجتك وتصحيح ورقة الإجابة من المدرب إلى ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusMsg}`, 'success');
       }
     });
+    wsConnRef.current = conn;
     return () => {
       conn.close();
+      wsConnRef.current = null;
     };
-  }, [isLoggedIn, student?.id, student?.code, student?.fullName, student?.name, student?.branchId, student?.courseName]);
+  }, [isLoggedIn, student?.id, student?.code, student?.fullName, student?.name, student?.branchId, student?.courseName, nagahHootDismissedRoomId]);
 
   // Silent Auto-Healing: if student's server photoUrl is missing or returns 404, recover from browser cache automatically
   useEffect(() => {
@@ -2058,6 +2093,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <User className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
                   <input
                     type="text"
+                    name="nagah_student_code_entry"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
                     required
                     value={studentCodeInput}
                     onChange={(e) => setStudentCodeInput(e.target.value)}
@@ -2078,6 +2118,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <Lock className="w-4 h-4 text-amber-500 absolute right-3 top-3" />
                   <input
                     type={showLoginPassword ? 'text' : 'password'}
+                    name="nagah_student_secret_entry"
+                    autoComplete="new-password"
                     value={studentPasswordInput}
                     onChange={(e) => setStudentPasswordInput(e.target.value)}
                     placeholder="أدخل رقم الهاتف المسجل بالمركز أو كلمة المرور..."
@@ -5433,6 +5475,48 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         starWinnerName={celebrationData.winnerName}
         starWinnerPoints={celebrationData.winnerPoints}
       />
+
+      {/* Live NagahHoot Banner & Fullscreen Player Arena */}
+      {isLoggedIn && nagahHootState?.isActive && !isNagahHootOpen && (
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-md z-50 bg-gradient-to-r from-indigo-600 via-purple-600 to-fuchsia-600 text-white p-4 rounded-2xl shadow-2xl border-2 border-amber-300 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-3xl animate-bounce shrink-0">⚡</span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-black text-amber-200">مسابقة نجاح هوت بدأت الآن!</div>
+              <div className="text-xs font-black truncate">{nagahHootState.title || 'تحدي نجاح هوت'}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsNagahHootOpen(true)}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            ادخل الآن
+          </button>
+        </div>
+      )}
+
+      {isLoggedIn && isNagahHootOpen && nagahHootState?.isActive && (
+        <NagahHootPlayerArena
+          presetStudent={{
+            traineeId: student?.id,
+            traineeCode: student?.code,
+            realName: student?.fullName || student?.name,
+            realPhotoUrl: student?.photoUrl,
+            groupId: student?.groupId,
+            groupName: student?.groupName,
+            branchId: student?.branchId
+          }}
+          externalState={nagahHootState}
+          externalTimer={nagahHootTimer}
+          externalConnected={wsConnected}
+          onSendEvent={(ev, data) => (wsConnRef.current ? wsConnRef.current.send(ev, data) : false)}
+          onClose={() => {
+            if (nagahHootState?.roomId) setNagahHootDismissedRoomId(nagahHootState.roomId);
+            setIsNagahHootOpen(false);
+          }}
+        />
+      )}
 
       {/* Toast Notification Container for Student Portal */}
       {portalToasts.length > 0 && (

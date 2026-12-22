@@ -4,7 +4,8 @@ import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
-import { connectLabWebSocket } from '../utils/labRealtimeClient';
+import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
+import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena';
 import { audioService } from '../services/audioService';
 import {
   CheckCircle2,
@@ -30,9 +31,66 @@ import {
   Maximize2,
   Minimize2,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+
+// Zero-cloud local IndexedDB book cache on student device so received PDFs/notes stay available offline
+const STUDENT_BOOK_CACHE_DB = 'nagah_student_book_cache_v1';
+const STUDENT_BOOK_CACHE_STORE = 'books';
+
+function openStudentBookCacheDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(STUDENT_BOOK_CACHE_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STUDENT_BOOK_CACHE_STORE)) {
+        db.createObjectStore(STUDENT_BOOK_CACHE_STORE, { keyPath: 'cacheKey' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveBookToStudentCache(file: any): Promise<void> {
+  if (!file || !file.fileName || (!file.fileBase64 && !file.fileUrl)) return;
+  try {
+    const db = await openStudentBookCacheDB();
+    const tx = db.transaction(STUDENT_BOOK_CACHE_STORE, 'readwrite');
+    tx.objectStore(STUDENT_BOOK_CACHE_STORE).put({
+      cacheKey: String(file.id || file.fileName),
+      id: file.id || file.fileName,
+      fileName: file.fileName,
+      fileType: file.fileType,
+      fileBase64: file.fileBase64,
+      fileUrl: file.fileUrl,
+      courseName: file.courseName,
+      timestamp: file.timestamp || Date.now(),
+      cachedLocally: true
+    });
+  } catch {}
+}
+
+async function loadAllBooksFromStudentCache(): Promise<any[]> {
+  try {
+    const db = await openStudentBookCacheDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STUDENT_BOOK_CACHE_STORE, 'readonly');
+      const req = tx.objectStore(STUDENT_BOOK_CACHE_STORE).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
 
 interface QuickQuestionState {
   id: string;
@@ -208,7 +266,12 @@ export const StudentKioskView: React.FC = () => {
   const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
 
   // Real-time Lab State (Screen/PPT/PDF share, Files, Links, Nagah Book)
+  const wsConnRef = useRef<LabWsConnection | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  const [nagahHootState, setNagahHootState] = useState<any>(null);
+  const [nagahHootTimer, setNagahHootTimer] = useState<number | null>(null);
+  const [isNagahHootOpen, setIsNagahHootOpen] = useState<boolean>(false);
+  const [nagahHootDismissedRoomId, setNagahHootDismissedRoomId] = useState<string>('');
   const [liveScreenState, setLiveScreenState] = useState<{
     isSharing: boolean;
     sourceType?: string | null;
@@ -237,11 +300,66 @@ export const StudentKioskView: React.FC = () => {
   const [shareZoom, setShareZoom] = useState<number>(100);
   const [viewerFitMode, setViewerFitMode] = useState<'fit_width' | 'fit_screen'>('fit_width');
   const [viewerZoom, setViewerZoom] = useState<number>(100);
+  const [viewerPage, setViewerPage] = useState<number>(1);
+  const [browseControl, setBrowseControl] = useState<{
+    mode: 'trainer' | 'student';
+    currentPage: number;
+    totalPages: number;
+    scrollRatio: number;
+    zoom: number;
+  }>({ mode: 'student', currentPage: 1, totalPages: 1, scrollRatio: 0, zoom: 100 });
   const [isViewerFullscreen, setIsViewerFullscreen] = useState<boolean>(false);
   const [gradeUpdatedNotice, setGradeUpdatedNotice] = useState<string>('');
   const viewerContainerRef = useRef<HTMLDivElement | null>(null);
+  const viewerScrollAreaRef = useRef<HTMLDivElement | null>(null);
   const shareContainerRef = useRef<HTMLDivElement | null>(null);
   const lastAwardTimestampRef = useRef<number>(0);
+
+  // Restore locally cached course books on student device so they remain readable even offline
+  useEffect(() => {
+    let active = true;
+    loadAllBooksFromStudentCache().then((cached) => {
+      if (!active || !cached.length) return;
+      setSharedFilesHistory((prev) => {
+        const merged = [...prev];
+        cached.forEach((item) => {
+          const key = item.id || item.fileName;
+          if (!merged.some((f) => (f.id || f.fileName) === key)) {
+            merged.push(item);
+          }
+        });
+        return merged.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 15);
+      });
+    });
+    return () => { active = false; };
+  }, []);
+
+  // Follow trainer browse control live when trainer locks browsing
+  useEffect(() => {
+    if (browseControl.mode === 'trainer') {
+      if (browseControl.currentPage) setViewerPage(browseControl.currentPage);
+      if (browseControl.zoom) setViewerZoom(Math.max(50, Math.min(250, browseControl.zoom)));
+      if (viewerScrollAreaRef.current && typeof browseControl.scrollRatio === 'number') {
+        const el = viewerScrollAreaRef.current;
+        const target = Math.max(0, el.scrollHeight - el.clientHeight) * browseControl.scrollRatio;
+        el.scrollTo({ top: target, behavior: 'smooth' });
+      }
+    }
+  }, [browseControl]);
+
+  // ArrowLeft / ArrowRight page flipping when viewer is open & free student browse mode is enabled
+  useEffect(() => {
+    if (!viewerFile || browseControl.mode === 'trainer') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        setViewerPage((p) => p + 1);
+      } else if (e.key === 'ArrowRight') {
+        setViewerPage((p) => Math.max(1, p - 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewerFile, browseControl.mode]);
 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
   const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'متدرب';
@@ -287,10 +405,11 @@ export const StudentKioskView: React.FC = () => {
   const recordSharedFile = useCallback((file: PushedFileItem | null) => {
     setPushedFile(file);
     if (!file || !file.fileName) return;
+    saveBookToStudentCache(file).catch(() => {});
     setSharedFilesHistory((prev) => {
       const key = file.id || `${file.fileName}-${file.timestamp || ''}`;
       if (prev.some((f) => (f.id || `${f.fileName}-${f.timestamp || ''}`) === key)) return prev;
-      return [file, ...prev].slice(0, 12);
+      return [file, ...prev].slice(0, 15);
     });
   }, []);
 
@@ -514,7 +633,34 @@ export const StudentKioskView: React.FC = () => {
           if (data?.quickQuestion) setActiveQuestion(data.quickQuestion);
           if (data?.externalActivity) setActiveExternalActivity(data.externalActivity);
           if (data?.activeCeremony?.top3?.length) setActiveCeremony(data.activeCeremony);
+          if (data?.nagahhootState) {
+            setNagahHootState(data.nagahhootState);
+            if (typeof data.nagahhootState.timerSeconds === 'number') setNagahHootTimer(data.nagahhootState.timerSeconds);
+            if (data.nagahhootState.isActive && (data.nagahhootState.stage === 'get_ready' || data.nagahhootState.stage === 'question')) {
+              setIsNagahHootOpen(true);
+            }
+          }
+          if (data?.browseControl) {
+            setBrowseControl(data.browseControl);
+          }
           if (typeof data?.labStatus?.isOpen === 'boolean') setIsLabLocked(!data.labStatus.isOpen);
+        } else if (event === 'lab:browse_control' && data) {
+          setBrowseControl(data);
+        } else if (event === 'nagahhoot:state') {
+          setNagahHootState(data);
+          if (typeof data?.timerSeconds === 'number') setNagahHootTimer(data.timerSeconds);
+          if (!data?.isActive) {
+            setIsNagahHootOpen(false);
+            setNagahHootDismissedRoomId('');
+          } else if (data.stage === 'lobby') {
+            try { audioService.playStarSuccess(); } catch {}
+          } else if (data.stage === 'get_ready' || data.stage === 'question') {
+            if (nagahHootDismissedRoomId !== data.roomId) {
+              setIsNagahHootOpen(true);
+            }
+          }
+        } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
+          setNagahHootTimer(data.timerSeconds);
         } else if (event === 'lab:screen_state') {
           setLiveScreenState(data);
           if (!data?.isSharing) {
@@ -637,8 +783,12 @@ export const StudentKioskView: React.FC = () => {
       }
     });
 
-    return () => conn.close();
-  }, [activeStudentCode, currentTrainee?.id, currentTrainee?.fullName, currentTrainee?.name, recordSharedFile, recordSharedLink, fetchLabAssignments]);
+    wsConnRef.current = conn;
+    return () => {
+      conn.close();
+      wsConnRef.current = null;
+    };
+  }, [activeStudentCode, currentTrainee?.id, currentTrainee?.fullName, currentTrainee?.name, recordSharedFile, recordSharedLink, fetchLabAssignments, nagahHootDismissedRoomId]);
 
   useEffect(() => {
     fetchKioskPulse();
@@ -1074,6 +1224,11 @@ export const StudentKioskView: React.FC = () => {
               <form onSubmit={handleLogin} className="space-y-4">
                 <input
                   type="text"
+                  name="nagah_kiosk_student_code"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
                   autoFocus
                   placeholder="كود الطالب (مثال: C055)"
                   value={studentCodeInput}
@@ -1541,6 +1696,27 @@ export const StudentKioskView: React.FC = () => {
           <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-sm flex items-center justify-center gap-2 text-xs font-bold">
             <Copy className="w-4 h-4" />
             <span>{copiedNotice}</span>
+          </div>
+        )}
+
+        {nagahHootState?.isActive && !isNagahHootOpen && (
+          <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-fuchsia-600 text-white px-5 py-4 rounded-2xl shadow-xl border-2 border-amber-300/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center text-3xl shrink-0 animate-bounce">
+                ⚡
+              </div>
+              <div>
+                <div className="text-xs font-black text-amber-200">مسابقة نجاح هوت المباشرة — بدون كود!</div>
+                <div className="text-base sm:text-lg font-black">{nagahHootState.title || 'تحدي نجاح هوت'}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsNagahHootOpen(true)}
+              className="px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg cursor-pointer whitespace-nowrap"
+            >
+              🎮 ادخل والعب الآن بشخصيتك!
+            </button>
           </div>
         )}
 
@@ -2183,8 +2359,11 @@ export const StudentKioskView: React.FC = () => {
         const isDataUri = rawSrc.startsWith('data:');
         const pdfDisplaySrc =
           !isImg && !isPpt && rawSrc && !isDataUri
-            ? `${rawSrc.split('#')[0]}#view=${viewerFitMode === 'fit_width' ? 'FitH' : 'Fit'}&zoom=${viewerZoom}&toolbar=1&navpanes=0`
-            : rawSrc;
+            ? `${rawSrc.split('#')[0]}#page=${viewerPage}&view=${viewerFitMode === 'fit_width' ? 'FitH' : 'Fit'}&zoom=${viewerZoom}&toolbar=1&navpanes=0`
+            : !isImg && !isPpt && rawSrc && isDataUri
+              ? `${rawSrc.split('#')[0]}#page=${viewerPage}`
+              : rawSrc;
+        const isTrainerControlled = browseControl.mode === 'trainer';
 
         const toggleViewerFullscreen = async () => {
           const next = !isViewerFullscreen;
@@ -2207,18 +2386,54 @@ export const StudentKioskView: React.FC = () => {
             <div className="shrink-0 flex items-center justify-between text-white pb-2.5 gap-2 flex-wrap">
               <div className="flex items-center gap-2 min-w-0 max-w-[40vw]">
                 <FileText className="w-5 h-5 text-sky-400 shrink-0" />
-                <span className="text-xs sm:text-sm font-bold truncate">{viewerFile.fileName}</span>
+                <div className="min-w-0">
+                  <span className="text-xs sm:text-sm font-bold truncate block">{viewerFile.fileName}</span>
+                  <span className="text-[10px] font-bold flex items-center gap-1.5 text-emerald-300">
+                    <span>✓ محفوظ محلياً على جهازك</span>
+                    {isTrainerControlled && (
+                      <span className="text-amber-300">· 🔒 المدرب يتحكم بالتصفح الآن</span>
+                    )}
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                {/* Page Flipping Controls (Unlocked in Free Browse Mode) */}
+                {!isImg && !isPpt && (
+                  <div className="flex items-center gap-0.5 bg-white/10 rounded-xl px-1 py-0.5 border border-white/10">
+                    <button
+                      type="button"
+                      disabled={isTrainerControlled || viewerPage <= 1}
+                      onClick={() => setViewerPage((p) => Math.max(1, p - 1))}
+                      className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
+                      title="الصفحة السابقة (سهم يمين)"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-[11px] font-mono px-1.5 min-w-[44px] text-center">
+                      ص {viewerPage}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isTrainerControlled}
+                      onClick={() => setViewerPage((p) => p + 1)}
+                      className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
+                      title="الصفحة التالية (سهم يسار)"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
                 {/* Fit Width vs Fit Screen */}
                 <div className="flex items-center bg-white/10 rounded-xl p-0.5 border border-white/10">
                   <button
                     type="button"
+                    disabled={isTrainerControlled}
                     onClick={() => {
                       setViewerFitMode('fit_width');
                       setViewerZoom(100);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
                       viewerFitMode === 'fit_width' ? 'bg-sky-500 text-slate-950' : 'text-slate-200 hover:text-white'
                     }`}
                     title="احتواء الملف بعرض الشاشة بالكامل مع التمرير لأعلى وأسفل"
@@ -2227,11 +2442,12 @@ export const StudentKioskView: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    disabled={isTrainerControlled}
                     onClick={() => {
                       setViewerFitMode('fit_screen');
                       setViewerZoom(100);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
                       viewerFitMode === 'fit_screen' ? 'bg-sky-500 text-slate-950' : 'text-slate-200 hover:text-white'
                     }`}
                     title="احتواء الصفحة كاملة داخل الشاشة"
@@ -2244,8 +2460,9 @@ export const StudentKioskView: React.FC = () => {
                 <div className="flex items-center gap-0.5 bg-white/10 rounded-xl px-1.5 py-0.5 border border-white/10">
                   <button
                     type="button"
+                    disabled={isTrainerControlled}
                     onClick={() => setViewerZoom(z => Math.max(50, z - 25))}
-                    className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+                    className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
                     title="تصغير"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
@@ -2253,8 +2470,9 @@ export const StudentKioskView: React.FC = () => {
                   <span className="text-[11px] font-mono px-1 min-w-[40px] text-center">{viewerZoom}%</span>
                   <button
                     type="button"
+                    disabled={isTrainerControlled}
                     onClick={() => setViewerZoom(z => Math.min(250, z + 25))}
-                    className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+                    className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
                     title="تكبير"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
@@ -2298,7 +2516,18 @@ export const StudentKioskView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 bg-slate-900 rounded-xl overflow-auto border border-white/10">
+            <div
+              ref={viewerScrollAreaRef}
+              onWheel={(e) => {
+                if (isTrainerControlled) return;
+                if (e.ctrlKey) return;
+                // Gentle wheel scrolling for images/content
+                if (isImg && viewerScrollAreaRef.current) {
+                  viewerScrollAreaRef.current.scrollTop += e.deltaY;
+                }
+              }}
+              className="flex-1 min-h-0 bg-slate-900 rounded-xl overflow-auto border border-white/10 relative"
+            >
               {isImg ? (
                 <div
                   className={`min-h-full w-full flex ${
@@ -2345,13 +2574,13 @@ export const StudentKioskView: React.FC = () => {
                   className="h-full w-full overflow-auto bg-white"
                 >
                   <iframe
-                    key={`${viewerFitMode}-${viewerZoom}`}
+                    key={`${viewerFitMode}-${viewerZoom}-${viewerPage}`}
                     src={pdfDisplaySrc}
                     title={viewerFile.fileName}
                     style={
                       viewerFitMode === 'fit_width' || viewerZoom !== 100
-                        ? { width: `${Math.max(100, viewerZoom)}%`, minHeight: '100%', height: '100%' }
-                        : { width: '100%', height: '100%' }
+                        ? { width: `${Math.max(100, viewerZoom)}%`, minHeight: '100%', height: '100%', pointerEvents: isTrainerControlled ? 'none' : 'auto' }
+                        : { width: '100%', height: '100%', pointerEvents: isTrainerControlled ? 'none' : 'auto' }
                     }
                     className="border-0 block"
                   />
@@ -2372,6 +2601,29 @@ export const StudentKioskView: React.FC = () => {
             const keyTs = Number(activeCeremony.timestamp || Date.now()) + Number(activeCeremony.step || 0);
             setDismissedCeremonyTimestamp(keyTs);
             setActiveCeremony(null);
+          }}
+        />
+      )}
+
+      {/* Live NagahHoot Interactive Game Arena Overlay (Zero PIN) */}
+      {isNagahHootOpen && nagahHootState?.isActive && (
+        <NagahHootPlayerArena
+          presetStudent={{
+            traineeId: currentTrainee?.id,
+            traineeCode: activeStudentCode || currentTrainee?.code,
+            realName: studentDisplayName || currentTrainee?.fullName || currentTrainee?.name,
+            realPhotoUrl: getResolvedTraineePhoto(currentTrainee),
+            groupId: currentTrainee?.groupId,
+            groupName: currentTrainee?.groupName,
+            branchId: currentTrainee?.branchId
+          }}
+          externalState={nagahHootState}
+          externalTimer={nagahHootTimer}
+          externalConnected={wsConnected}
+          onSendEvent={(ev, data) => (wsConnRef.current ? wsConnRef.current.send(ev, data) : false)}
+          onClose={() => {
+            if (nagahHootState?.roomId) setNagahHootDismissedRoomId(nagahHootState.roomId);
+            setIsNagahHootOpen(false);
           }}
         />
       )}

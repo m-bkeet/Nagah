@@ -58,6 +58,7 @@ const PointsView = lazyWithRetry(() => import('./views/PointsView').then(m => ({
 const ExamsView = lazyWithRetry(() => import('./views/ExamsView').then(m => ({ default: m.ExamsView })));
 const HomeworksView = lazyWithRetry(() => import('./views/HomeworksView').then(m => ({ default: m.HomeworksView })));
 const InteractiveSessionsView = lazyWithRetry(() => import('./views/InteractiveSessionsView').then(m => ({ default: m.InteractiveSessionsView })));
+const NagahHootPlayerArena = lazyWithRetry(() => import('./components/kahoot/NagahHootPlayerArena').then(m => ({ default: m.NagahHootPlayerArena })));
 const MessagesView = lazyWithRetry(() => import('./views/MessagesView').then(m => ({ default: m.MessagesView })));
 const ReportsView = lazyWithRetry(() => import('./views/ReportsView').then(m => ({ default: m.ReportsView })));
 const CertificatesView = lazyWithRetry(() => import('./views/CertificatesView').then(m => ({ default: m.CertificatesView })));
@@ -149,6 +150,7 @@ const AppContent: React.FC = () => {
       else if (['parent', 'parent-portal', 'parent_portal', 'parents'].includes(pathname)) view = 'parent-portal';
       else if (['trainer', 'trainer-portal', 'trainer_portal', 'trainers', 'teacher', 'teacher-portal', 'teacher_portal'].includes(pathname)) view = 'trainer-portal';
       else if (['kiosk', 'lab', 'student-kiosk', 'student_kiosk'].includes(pathname)) view = 'kiosk';
+      else if (['nagahhoot', 'nagah_hoot', 'hoot'].includes(pathname)) view = 'nagahhoot';
       else if (['exam', 'interactive-exam', 'exams'].includes(pathname)) view = 'interactive-exam';
       else if (['login', 'signin', 'auth', 'admin'].includes(pathname)) view = 'login';
     }
@@ -305,6 +307,23 @@ const AppContent: React.FC = () => {
       }
     };
 
+    const PRIVATE_ROBOTS_VIEWS = new Set([
+      'kiosk', 'lab', 'lab_kiosk', 'student_kiosk',
+      'interactive_sessions', 'login', 'signin', 'auth', 'dashboard',
+      'trainer_portal', 'trainer-portal', 'settings', 'finance', 'audit_logs', 'reports'
+    ]);
+    let robotsEl = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+    if (!robotsEl) {
+      robotsEl = document.createElement('meta');
+      robotsEl.name = 'robots';
+      document.head.appendChild(robotsEl);
+    }
+    if (PRIVATE_ROBOTS_VIEWS.has(activeTab)) {
+      robotsEl.setAttribute('content', 'noindex, nofollow, noarchive');
+    } else {
+      robotsEl.setAttribute('content', 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1');
+    }
+
     const meta = PUBLIC_SEO[activeTab];
     if (!meta) return;
 
@@ -315,6 +334,17 @@ const AppContent: React.FC = () => {
     if (canonicalEl) canonicalEl.setAttribute('href', `https://ngah.vercel.app${meta.path}`);
   }, [activeTab]);
 
+  // Ask browser once to lock local IndexedDB/cache as persistent so it resists automatic cache eviction
+  useEffect(() => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persisted?.().then((already) => {
+          if (!already) navigator.storage.persist().catch(() => {});
+        }).catch(() => {});
+      }
+    } catch {}
+  }, []);
+
   // Helper to render public/standalone views without duplicated wrappers
   const renderPublicView = () => {
     switch (activeTab) {
@@ -323,6 +353,10 @@ const AppContent: React.FC = () => {
       case 'lab_kiosk':
       case 'student_kiosk':
         return <StudentKioskView />;
+      case 'nagahhoot':
+      case 'nagah_hoot':
+      case 'hoot':
+        return <NagahHootPlayerArena standalone={true} />;
       case 'projector':
         return <PublicHomeView onNavigate={(view) => setActiveTab(view)} />;
       case 'public':

@@ -288,16 +288,30 @@ export async function pickLaptopDirectory(): Promise<{
       };
     }
 
-    await idbSet(STORE_HANDLES, HANDLE_KEY, handle);
-    localStorage.setItem('local_backup_folder_name', handle.name);
+    // Automatically create or reuse a clean "NAGAH" subfolder inside the chosen drive/folder
+    let targetHandle = handle;
+    try {
+      const pickedName = String(handle.name || '').trim().toUpperCase();
+      if (pickedName !== 'NAGAH' && typeof handle.getDirectoryHandle === 'function') {
+        targetHandle = await handle.getDirectoryHandle('NAGAH', { create: true });
+      }
+    } catch {
+      targetHandle = handle;
+    }
+
+    const finalFolderName = String(targetHandle?.name || handle.name || 'NAGAH');
+    await idbSet(STORE_HANDLES, HANDLE_KEY, targetHandle);
+    localStorage.setItem('local_backup_folder_name', finalFolderName);
     localStorage.setItem('auto_local_backup_enabled', 'true');
+    localStorage.setItem('nagah_folder_setup_dismissed', 'true');
     const meta = (await idbGet<any>(STORE_SNAPSHOTS, META_KEY)) || {};
     await idbSet(STORE_SNAPSHOTS, META_KEY, {
       ...meta,
-      folderName: handle.name,
+      folderName: finalFolderName,
+      parentFolderName: handle.name,
       linkedAt: new Date().toISOString()
     });
-    return { success: true, folderName: handle.name };
+    return { success: true, folderName: finalFolderName };
   } catch (err: any) {
     if (err?.name === 'AbortError') {
       return { success: false, cancelled: true };

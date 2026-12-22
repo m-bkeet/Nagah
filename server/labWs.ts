@@ -126,6 +126,22 @@ let currentActiveUrl: {
   title?: string;
   timestamp: number;
 } | null = null;
+export interface LabBrowseControlState {
+  mode: 'trainer' | 'student';
+  currentPage: number;
+  totalPages: number;
+  scrollRatio: number;
+  zoom: number;
+  updatedAt: number;
+}
+let labBrowseControl: LabBrowseControlState = {
+  mode: 'student',
+  currentPage: 1,
+  totalPages: 1,
+  scrollRatio: 0,
+  zoom: 100,
+  updatedAt: 0
+};
 let stateProvider: (() => {
   quickQuestion: any;
   externalActivity: any;
@@ -476,18 +492,22 @@ function safeSend(ws: WebSocket, payload: Record<string, any>) {
   }
 }
 
-export function getLabConnectedStudents() {
+export function getLabConnectedStudents(branchId?: string) {
   const byKey = new Map<string, { studentCode: string; studentName: string; branchId: string; connectedAt: number }>();
   clients.forEach(c => {
     if (c.role !== 'student' || c.ws.readyState !== WebSocket.OPEN) return;
     const code = (c.studentCode || '').trim().toUpperCase();
     if (!code) return;
+    const clientBranch = c.branchId || 'global';
+    if (branchId && branchId !== 'global' && branchId !== 'all' && clientBranch !== 'global' && clientBranch !== branchId) {
+      return;
+    }
     const prev = byKey.get(code);
     if (!prev || c.connectedAt > prev.connectedAt) {
       byKey.set(code, {
         studentCode: code,
         studentName: c.studentName || code,
-        branchId: c.branchId || 'global',
+        branchId: clientBranch,
         connectedAt: c.connectedAt
       });
     }
@@ -495,10 +515,13 @@ export function getLabConnectedStudents() {
   return Array.from(byKey.values());
 }
 
-export function getLabWsStats() {
+export function getLabWsStats(branchId?: string) {
   let trainers = 0;
   let students = 0;
   clients.forEach(c => {
+    const clientBranch = c.branchId || 'global';
+    const matchesBranch = !branchId || branchId === 'global' || branchId === 'all' || clientBranch === 'global' || clientBranch === branchId;
+    if (!matchesBranch) return;
     if (c.role === 'trainer') trainers++;
     else students++;
   });
@@ -507,7 +530,7 @@ export function getLabWsStats() {
     trainers,
     students,
     isSharing: currentScreenState.isSharing,
-    connectedStudents: getLabConnectedStudents()
+    connectedStudents: getLabConnectedStudents(branchId)
   };
 }
 
@@ -536,6 +559,18 @@ export function broadcastLabEvent(event: string, data: any, targetRole?: 'traine
         c.ws.send(msg);
       } catch {}
     }
+  });
+}
+
+export function broadcastLabStatsByBranch() {
+  const ts = Date.now();
+  clients.forEach(c => {
+    if (c.role !== 'trainer' || c.ws.readyState !== WebSocket.OPEN) return;
+    safeSend(c.ws, {
+      event: 'lab:stats',
+      data: getLabWsStats(c.branchId),
+      ts
+    });
   });
 }
 
@@ -675,12 +710,13 @@ export function initLabWebSocket(server: HttpServer) {
         activeCeremony: snapshot.activeCeremony,
         labStatus: snapshot.labStatus,
         nagahhootState: sanitizeNagahHootState(meta.role),
-        stats: getLabWsStats()
+        browseControl: labBrowseControl,
+        stats: getLabWsStats(meta.branchId)
       },
       ts: Date.now()
     });
 
-    broadcastLabEvent('lab:stats', getLabWsStats(), 'trainer');
+    broadcastLabStatsByBranch();
 
     ws.on('message', (raw) => {
       let msg: any = null;
@@ -699,9 +735,11 @@ export function initLabWebSocket(server: HttpServer) {
       if (msg.event === 'student:identify') {
         const nextCode = String(msg.data?.studentCode || '').trim().toUpperCase();
         const nextName = String(msg.data?.studentName || '').trim();
+        const nextBranch = String(msg.data?.branchId || '').trim();
         if (nextCode) meta.studentCode = nextCode;
         if (nextName) meta.studentName = nextName;
-        broadcastLabEvent('lab:stats', getLabWsStats(), 'trainer');
+        if (nextBranch && nextBranch !== 'all') meta.branchId = nextBranch;
+        broadcastLabStatsByBranch();
         return;
       }
 
@@ -797,7 +835,7 @@ export function initLabWebSocket(server: HttpServer) {
           : [];
 
         const resetScores = Boolean(d.resetPlayers);
-        const preservedPlayers = resetScores
+        const preservedPlayers: Record<string, NagahHootPlayer> = resetScores
           ? {}
           : Object.fromEntries(
               Object.entries(nagahHootRoom.players)
@@ -816,6 +854,55 @@ export function initLabWebSocket(server: HttpServer) {
                   }
                 ])
             );
+
+        // Automatically pull currently connected lab students so they appear immediately with avatars (zero PIN needed!)
+        const avatarPool = ['🚀', '🦁', '🦊', '🦉', '🐼', '🐉', '🤖', '🦄', '🐯', '🦅', '🐱', '🐺', '🦖', '🐙', '🧠', '⚡'];
+        const hatPool = ['👑', '🎓', '🕶️', '🎧', '🎩', '🧢', '⭐', '🔥', ''];
+        const autoPull = d.autoPullConnected !== false;
+        if (autoPull) {
+          const targetBranch = d.branchId && d.branchId !== 'all' ? String(d.branchId) : meta.branchId;
+          const onlineStudents = getLabConnectedStudents(targetBranch);
+          onlineStudents.forEach((st, idx) => {
+            const key = st.studentCode.toUpperCase();
+            if (!preservedPlayers[key]) {
+              const firstTwo = (st.studentName || key).trim().split(/\s+/).slice(0, 2).join(' ');
+              preservedPlayers[key] = {
+                id: key,
+                nickname: firstTwo.slice(0, 36),
+                realName: st.studentName,
+                traineeCode: key,
+                avatar: avatarPool[idx % avatarPool.length],
+                hat: hatPool[idx % hatPool.length],
+                score: 0,
+                streak: 0,
+                correctCount: 0,
+                answeredCount: 0,
+                isBot: false
+              };
+            }
+          });
+          if (Array.isArray(d.extraStudents)) {
+            d.extraStudents.forEach((st: any, idx: number) => {
+              const key = String(st?.studentCode || st?.code || '').trim().toUpperCase();
+              if (!key || preservedPlayers[key]) return;
+              const rawName = String(st?.studentName || st?.name || key).trim();
+              const firstTwo = rawName.split(/\s+/).slice(0, 2).join(' ');
+              preservedPlayers[key] = {
+                id: key,
+                nickname: firstTwo.slice(0, 36),
+                realName: rawName,
+                traineeCode: key,
+                avatar: avatarPool[(onlineStudents.length + idx) % avatarPool.length],
+                hat: hatPool[(onlineStudents.length + idx) % hatPool.length],
+                score: 0,
+                streak: 0,
+                correctCount: 0,
+                answeredCount: 0,
+                isBot: false
+              };
+            });
+          }
+        }
 
         nagahHootRoom = {
           isActive: true,
@@ -847,6 +934,86 @@ export function initLabWebSocket(server: HttpServer) {
           matchRecorded: false,
           updatedAt: Date.now()
         };
+        broadcastNagahHootState();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:pull_connected_students') {
+        if (!nagahHootRoom.isActive) return;
+        const avatarPool = ['🚀', '🦁', '🦊', '🦉', '🐼', '🐉', '🤖', '🦄', '🐯', '🦅', '🐱', '🐺', '🦖', '🐙', '🧠', '⚡'];
+        const hatPool = ['👑', '🎓', '🕶️', '🎧', '🎩', '🧢', '⭐', '🔥', ''];
+        const targetBranch = msg.data?.branchId && msg.data.branchId !== 'all' ? String(msg.data.branchId) : meta.branchId;
+        const onlineStudents = getLabConnectedStudents(targetBranch);
+        let added = 0;
+        const existingCount = Object.keys(nagahHootRoom.players).length;
+        onlineStudents.forEach((st, idx) => {
+          const key = st.studentCode.toUpperCase();
+          if (!nagahHootRoom.players[key]) {
+            const firstTwo = (st.studentName || key).trim().split(/\s+/).slice(0, 2).join(' ');
+            nagahHootRoom.players[key] = {
+              id: key,
+              nickname: firstTwo.slice(0, 36),
+              realName: st.studentName,
+              traineeCode: key,
+              avatar: avatarPool[(existingCount + idx) % avatarPool.length],
+              hat: hatPool[(existingCount + idx) % hatPool.length],
+              score: 0,
+              streak: 0,
+              correctCount: 0,
+              answeredCount: 0,
+              isBot: false
+            };
+            added++;
+          }
+        });
+        // Also allow pulling a provided list of active lab device students from client fallback
+        if (Array.isArray(msg.data?.extraStudents)) {
+          msg.data.extraStudents.forEach((st: any, idx: number) => {
+            const key = String(st?.code || st?.studentCode || '').trim().toUpperCase();
+            if (!key || nagahHootRoom.players[key]) return;
+            const rawName = String(st?.name || st?.studentName || key).trim();
+            const firstTwo = rawName.split(/\s+/).slice(0, 2).join(' ');
+            nagahHootRoom.players[key] = {
+              id: key,
+              nickname: firstTwo.slice(0, 36),
+              realName: rawName,
+              traineeCode: key,
+              avatar: avatarPool[(existingCount + added + idx) % avatarPool.length],
+              hat: hatPool[(existingCount + added + idx) % hatPool.length],
+              score: 0,
+              streak: 0,
+              correctCount: 0,
+              answeredCount: 0,
+              isBot: false
+            };
+            added++;
+          });
+        }
+        nagahHootRoom.updatedAt = Date.now();
+        broadcastNagahHootState();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:update_questions' && Array.isArray(msg.data?.questions)) {
+        if (!nagahHootRoom.isActive) return;
+        nagahHootRoom.questions = msg.data.questions.map((q: any, idx: number) => ({
+          id: String(q.id || `nh-q-${idx + 1}`),
+          type: q.type || 'mcq',
+          question: String(q.question || ''),
+          questionAr: q.questionAr,
+          questionEn: q.questionEn,
+          options: Array.isArray(q.options) ? q.options.map(String) : ['A', 'B', 'C', 'D'],
+          optionsAr: Array.isArray(q.optionsAr) ? q.optionsAr.map(String) : undefined,
+          optionsEn: Array.isArray(q.optionsEn) ? q.optionsEn.map(String) : undefined,
+          correctIndex: Number(q.correctIndex) || 0,
+          timeLimit: Number(q.timeLimit) || nagahHootRoom.defaultTimeLimit || 20,
+          pointsType: q.pointsType || 'normal',
+          explanation: String(q.explanation || ''),
+          explanationAr: q.explanationAr,
+          explanationEn: q.explanationEn,
+          emojiOrTheme: q.emojiOrTheme
+        }));
+        nagahHootRoom.updatedAt = Date.now();
         broadcastNagahHootState();
         return;
       }
@@ -962,12 +1129,23 @@ export function initLabWebSocket(server: HttpServer) {
         setLabActiveUrl(null);
       } else if (msg.event === 'trainer:slide_annotation') {
         broadcastLabEvent('lab:slide_annotation', msg.data, 'student');
+      } else if (msg.event === 'trainer:browse_control' && msg.data) {
+        const d = msg.data;
+        labBrowseControl = {
+          mode: d.mode === 'trainer' ? 'trainer' : 'student',
+          currentPage: Math.max(1, Number(d.currentPage) || labBrowseControl.currentPage || 1),
+          totalPages: Math.max(1, Number(d.totalPages) || labBrowseControl.totalPages || 1),
+          scrollRatio: Math.max(0, Math.min(1, Number(d.scrollRatio) || 0)),
+          zoom: Math.max(50, Math.min(250, Number(d.zoom) || labBrowseControl.zoom || 100)),
+          updatedAt: Date.now()
+        };
+        broadcastLabEvent('lab:browse_control', labBrowseControl);
       }
     });
 
     ws.on('close', () => {
       clients.delete(meta);
-      broadcastLabEvent('lab:stats', getLabWsStats(), 'trainer');
+      broadcastLabStatsByBranch();
     });
 
     ws.on('error', () => {

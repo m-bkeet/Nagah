@@ -218,6 +218,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     score: number;
     totalMarks: number;
     percentage: number;
+    cheatWarningsCount: number;
   }>) => {
     if (isPreviewMode || !examId) return;
     const rawCode = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
@@ -240,7 +241,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       questionOrder: questions.map(q => q.id),
       score: override?.score,
       totalMarks: override?.totalMarks,
-      percentage: override?.percentage
+      percentage: override?.percentage,
+      cheatWarningsCount: override?.cheatWarningsCount ?? cheatWarningsCount
     };
     const sentViaWs = wsConnRef.current?.send('student:exam_progress', payload);
     if (!sentViaWs) {
@@ -250,7 +252,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         body: JSON.stringify(payload)
       }).catch(() => {});
     }
-  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions, currentIndex]);
+  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions, currentIndex, cheatWarningsCount]);
 
   const scrollToPaperQuestion = (qId: string) => {
     setHighlightedPaperQId(qId);
@@ -263,7 +265,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     }, 1800);
   };
 
-  // Anti-cheat lockdown listener
+  // Anti-cheat lockdown listener — notifies trainer LIVE via zero-quota WebSocket
   useEffect(() => {
     if (phase !== 'testing' || isPreviewMode) return;
     const handleVisibilityChange = () => {
@@ -271,13 +273,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         setCheatWarningsCount(prev => {
           const next = prev + 1;
           setShowCheatWarningModal(true);
+          emitLiveProgress({ cheatWarningsCount: next });
           return next;
         });
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [phase, isPreviewMode]);
+  }, [phase, isPreviewMode, emitLiveProgress]);
 
   // Result state
   const [submissionResult, setSubmissionResult] = useState<any>(null);
@@ -961,11 +964,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       let totalMarks = 0;
       const review = questions.map((q, idx) => {
         const studentAns = (canonicalAnswers[q.id] || studentAnswers[q.id] || '').trim();
-        const correctAns = (q.correctAnswer || '').trim();
+        const qAny = q as any;
+        const correctAns = String(
+          q.correctAnswer ?? qAny.modelAnswer ?? qAny.answer ?? qAny.correctOption ?? qAny.expectedAnswer ?? ''
+        ).trim();
         const qMarks = Number(q.marks) || 10;
         totalMarks += qMarks;
 
-        const evalRes = evaluateAnswerByKeywords(q, studentAns);
+        const evalRes = evaluateAnswerByKeywords({ ...q, correctAnswer: correctAns }, studentAns);
         earnedMarks += evalRes.marksEarned;
 
         return {
@@ -978,7 +984,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           isCorrect: evalRes.isCorrect,
           marksEarned: evalRes.marksEarned,
           marksTotal: qMarks,
-          explanation: evalRes.feedback
+          explanation: !correctAns
+            ? 'تعذر استرجاع نموذج الإجابة لهذا السؤال من السيرفر حالياً — يرجى إعادة فتح المعاينة على السيرفر الرئيسي.'
+            : evalRes.feedback
             ? `${q.explanation ? q.explanation + ' — ' : ''}${evalRes.feedback}`
             : (q.explanation || '')
         };

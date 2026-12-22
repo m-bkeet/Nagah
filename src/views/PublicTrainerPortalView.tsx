@@ -37,8 +37,15 @@ import {
   Globe,
   Link2,
   Plus,
-  ExternalLink
+  ExternalLink,
+  FolderOpen,
+  HardDrive
 } from 'lucide-react';
+import {
+  pickLaptopDirectory,
+  getLaptopStorageStatus,
+  saveFullBackupToLaptop
+} from '../services/laptopLocalStorage';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { Trainer, Group, Course, Trainee, AttendanceRecord, HomeworkSubmission, Payment, SystemNotification } from '../types';
 import { NextLectureCard } from '../components/trainer/NextLectureCard';
@@ -136,6 +143,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [homeworkSubTab, setHomeworkSubTab] = useState<'recaps' | 'submissions' | 'nagah_cup'>('recaps');
   const [isBookletStudioOpen, setIsBookletStudioOpen] = useState<boolean>(false);
   const [isTrainerDispatchOpen, setIsTrainerDispatchOpen] = useState<boolean>(false);
+  const [sessionInitialTab, setSessionInitialTab] = useState<'roster' | 'studio' | 'activities' | 'recap' | 'calendar' | 'exams'>('roster');
+  const [nagahHootSignal, setNagahHootSignal] = useState<number>(0);
 
   // Credentials & Mandatory Password Setup State
   const [newPhone, setNewPhone] = useState('');
@@ -154,6 +163,78 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [profileModalTrainee, setProfileModalTrainee] = useState<Trainee | null>(null);
 
   const [isLabActive, setIsLabActive] = useState<boolean>(() => isTrainerSessionActive(trainer?.branchId || 'b1'));
+  const [trainerFolderName, setTrainerFolderName] = useState<string | null>(null);
+  const [isBackingUpLocal, setIsBackingUpLocal] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    getLaptopStorageStatus()
+      .then((status) => {
+        if (active && status?.folderName) setTrainerFolderName(status.folderName);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const buildTrainerOfflineSnapshot = () => ({
+    exportedAt: new Date().toISOString(),
+    source: 'trainer_portal_offline_snapshot',
+    trainer: trainer ? {
+      id: trainer.id,
+      code: trainer.code,
+      name: trainer.name,
+      branchId: trainer.branchId,
+      specialty: trainer.specialty,
+      phone: trainer.phone
+    } : null,
+    groups,
+    courses,
+    trainees,
+    attendance,
+    homeworkSubmissions,
+    collectedPayments
+  });
+
+  const handleTrainerPickLocalFolder = async () => {
+    setIsBackingUpLocal(true);
+    try {
+      const picked = await pickLaptopDirectory();
+      if (picked.success && picked.folderName) {
+        setTrainerFolderName(picked.folderName);
+        const snap = buildTrainerOfflineSnapshot();
+        const saved = await saveFullBackupToLaptop(snap, false);
+        if (saved.savedToFolder) {
+          showToast(`تم ربط مجلد الحفظ المحلي (${picked.folderName}) وحفظ نسخة كاملة لبياناتك بنجاح!`, 'success');
+        } else {
+          showToast(`تم ربط المجلد (${picked.folderName}) وحفظ البيانات محلياً في المتصفح.`, 'success');
+        }
+      } else if (picked.error && !/cancel|abort|إلغاء/i.test(picked.error)) {
+        showToast(picked.error, 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر فتح اختيار المجلد المحلي', 'error');
+    } finally {
+      setIsBackingUpLocal(false);
+    }
+  };
+
+  const handleTrainerQuickLocalSave = async () => {
+    setIsBackingUpLocal(true);
+    try {
+      const snap = buildTrainerOfflineSnapshot();
+      const saved = await saveFullBackupToLaptop(snap, true);
+      if (saved.savedToFolder) {
+        if (saved.folderName) setTrainerFolderName(saved.folderName);
+        showToast(`تم حفظ نسخة احتياطية كاملة داخل مجلد (${saved.folderName || trainerFolderName || 'NAGAH'}) بدون إنترنت!`, 'success');
+      } else {
+        showToast('تم حفظ البيانات محلياً على الجهاز (IndexedDB/OPFS). اختر مجلداً لحفظ نسخة JSON مباشرة.', 'info');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر الحفظ المحلي', 'error');
+    } finally {
+      setIsBackingUpLocal(false);
+    }
+  };
 
   useEffect(() => {
     if (trainer) {
@@ -1345,6 +1426,37 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   )}
                 </div>
 
+                {/* Trainer Local Offline Folder Backup */}
+                <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+                  <button
+                    type="button"
+                    disabled={isBackingUpLocal}
+                    onClick={handleTrainerPickLocalFolder}
+                    title="اختيار أو تغيير مجلد الحفظ المحلي على جهازك للاحتفاظ بالبيانات بدون إنترنت"
+                    className={`flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl font-black text-xs flex items-center gap-1.5 border transition-all cursor-pointer disabled:opacity-60 ${
+                      trainerFolderName
+                        ? 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
+                        : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate max-w-[120px]">
+                      {trainerFolderName ? `مجلد: ${trainerFolderName}` : 'مجلد الحفظ المحلي'}
+                    </span>
+                  </button>
+                  {trainerFolderName && (
+                    <button
+                      type="button"
+                      disabled={isBackingUpLocal}
+                      onClick={handleTrainerQuickLocalSave}
+                      title="حفظ نسخة احتياطية الآن داخل المجلد المحلي"
+                      className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35 cursor-pointer disabled:opacity-60 shrink-0"
+                    >
+                      <HardDrive className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
                 {!isCollector && (
                   <button
                     type="button"
@@ -1453,10 +1565,44 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             )}
 
             {!isCollector && activeTab === 'interactive_sessions' && trainer && memoizedTrainerScope && (
-              <div className="animate-fadeIn">
+              <div className="animate-fadeIn space-y-3">
+                {/* Direct 1-click Trainer shortcuts to every tool inside the Live Lab Cockpit */}
+                <div className="flex flex-wrap items-center gap-1.5 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs">
+                  {[
+                    { id: 'roster' as const, label: 'الحضور والمعمل' },
+                    { id: 'studio' as const, label: 'البث والعرض والكتب' },
+                    { id: 'exams' as const, label: 'الاختبارات ومكافح الغش' },
+                    { id: 'activities' as const, label: 'الأنشطة والمسابقات' },
+                    { id: 'recap' as const, label: 'الملخصات والواجب' },
+                    { id: 'calendar' as const, label: 'التقويم' }
+                  ].map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSessionInitialTab(s.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                        sessionInitialTab === s.id
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setNagahHootSignal((n) => n + 1)}
+                    className="mr-auto px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>تشغيل نجاح هوت (NagahHoot)</span>
+                  </button>
+                </div>
+
                 <InteractiveSessionsView
-                  initialTab="roster"
+                  initialTab={sessionInitialTab}
                   trainerScope={memoizedTrainerScope}
+                  openNagahHootSignal={nagahHootSignal}
                 />
               </div>
             )}

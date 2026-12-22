@@ -7585,11 +7585,26 @@ apiRouter.delete('/finance/owner-withdrawal/:id', requireRole(ADMIN_FINANCE_ROLE
   }
 });
 
-apiRouter.post('/finance/reset-and-archive', requireRole(ADMIN_FINANCE_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/finance/reset-and-archive', requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { archiveTitle, pin, userId, userName } = req.body;
-    const MASTER_PIN = '1234';
-    if (pin !== MASTER_PIN && pin !== 'admin' && pin !== '0000') {
+    const { archiveTitle, pin, userId, userName } = req.body || {};
+    const configuredPin = String(
+      process.env.SECRET_TREASURY_PASSCODE ||
+      process.env.ADMIN_PASSCODE ||
+      db.getData().settings?.adminPasscode ||
+      ''
+    ).trim();
+    const isAdminUser = req.user?.role === 'super_admin' || req.user?.role === 'admin';
+    if (!isAdminUser) {
+      return res.status(403).json({ error: '403 FORBIDDEN: تصفير الحسابات والأرشفة متاح لمدير النظام فقط.' });
+    }
+    if (!configuredPin) {
+      return res.status(403).json({ error: 'يرجى تعيين رمز الأمان السري للمدير (SECRET_TREASURY_PASSCODE أو رمز الإدارة في الإعدادات) قبل تنفيذ التصفير.' });
+    }
+    const providedPin = Buffer.from(String(pin || '').trim());
+    const expectedPin = Buffer.from(configuredPin);
+    const pinMatches = providedPin.length === expectedPin.length && crypto.timingSafeEqual(providedPin, expectedPin);
+    if (!pinMatches) {
       return res.status(403).json({ error: 'رمز الأمان السري للمدير غير صحيح. مطلوب الرمز السري الصحيح لإتمام تصفير الحسابات والأرشفة.' });
     }
 
@@ -7697,12 +7712,22 @@ apiRouter.post('/finance/reset-and-archive', requireRole(ADMIN_FINANCE_ROLES), a
 
 apiRouter.post('/finance/secret-archives', requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { pin } = req.body;
-    const MASTER_PIN = process.env.SECRET_TREASURY_PASSCODE || '1234';
-    const isMasterPin = String(pin || '') === String(MASTER_PIN);
+    const { pin } = req.body || {};
+    const configuredPin = String(
+      process.env.SECRET_TREASURY_PASSCODE ||
+      process.env.ADMIN_PASSCODE ||
+      db.getData().settings?.adminPasscode ||
+      ''
+    ).trim();
     const isAdminUser = req.user?.role === 'super_admin' || req.user?.role === 'admin';
+    let isMasterPin = false;
+    if (configuredPin && pin) {
+      const providedBuf = Buffer.from(String(pin).trim());
+      const expectedBuf = Buffer.from(configuredPin);
+      isMasterPin = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
+    }
 
-    if (!isMasterPin && !isAdminUser) {
+    if (!isAdminUser && !isMasterPin) {
       return res.status(403).json({ error: '403 FORBIDDEN: الاطلاع على السجل المالي السري متاح لمدير المركز فقط.' });
     }
 
@@ -7732,14 +7757,27 @@ apiRouter.post('/finance/secret-archives', requireRole(ADMIN_FINANCE_ROLES), pas
 
 apiRouter.post('/finance/reset-secret-treasury', requireRole(['super_admin', 'admin']), passcodeRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { pin, userId, userName } = req.body;
+    const { pin, userId, userName } = req.body || {};
 
-    // 1. Server-Side Authorization Check: Admin only (verified via signed token)
-    const MASTER_PIN = process.env.SECRET_TREASURY_PASSCODE || '1234';
-    const isMasterPin = String(pin || '') === String(MASTER_PIN);
+    // 1. Server-Side Authorization Check: Admin only (verified via signed token + configured secret)
+    const configuredPin = String(
+      process.env.SECRET_TREASURY_PASSCODE ||
+      process.env.ADMIN_PASSCODE ||
+      db.getData().settings?.adminPasscode ||
+      ''
+    ).trim();
     const isAdminUser = req.user?.role === 'super_admin' || req.user?.role === 'admin';
+    if (!isAdminUser) {
+      return res.status(403).json({ error: '403 FORBIDDEN: تصفير الخزنة السرية متاح حصرياً لمدير النظام.' });
+    }
+    if (!configuredPin) {
+      return res.status(403).json({ error: 'يرجى تعيين رمز الخزنة السرية (SECRET_TREASURY_PASSCODE أو رمز الإدارة في الإعدادات) أولاً.' });
+    }
+    const providedBuf = Buffer.from(String(pin || '').trim());
+    const expectedBuf = Buffer.from(configuredPin);
+    const isMasterPin = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
 
-    if (!isAdminUser || !isMasterPin) {
+    if (!isMasterPin) {
       return res.status(403).json({ 
         error: '403 FORBIDDEN: تصفير الخزنة السرية متاح حصرياً لمدير النظام مع رمز الأمان الصحيح.' 
       });
@@ -7902,8 +7940,8 @@ export async function awardTraineePoints(
   if (!student) {
     student = await TraineeRepo.getById(studentIdentifier);
   }
-  // Fallback remote lookup if student was created in another serverless container
-  if (!student) {
+  // Fallback remote lookup if student was created in another serverless container (cached for 2m inside loadCollectionFromFirestore)
+  if (!student && !String(studentIdentifier || '').includes('DEMO')) {
     try {
       const remoteTrainees = await loadCollectionFromFirestore('trainees');
       if (Array.isArray(remoteTrainees)) {
@@ -10041,7 +10079,9 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
 
 function evaluateSingleQuestionDeterministic(q: any, rawStudentAns: string, defaultMarks = 10) {
   const studentAns = String(rawStudentAns ?? '').trim();
-  const correctAns = String(q?.correctAnswer ?? '').trim();
+  const correctAns = String(
+    q?.correctAnswer ?? q?.modelAnswer ?? q?.answer ?? q?.correctOption ?? q?.expectedAnswer ?? ''
+  ).trim();
   const qMarks = Number(q?.marks) || defaultMarks;
   const qType = String(q?.questionType || '').toLowerCase();
 
@@ -10113,28 +10153,42 @@ apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], 
     }
 
     const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
+    const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
     const serverById = new Map<string, any>(serverQuestions.map((q: any) => [String(q.id), q]));
+    const serverByText = new Map<string, any>();
+    serverQuestions.forEach((q: any) => {
+      const k = normKeyText(q?.questionText);
+      if (k) serverByText.set(k, q);
+    });
+
+    const extractBestAnswerKey = (obj: any) =>
+      String(obj?.correctAnswer ?? obj?.modelAnswer ?? obj?.answer ?? obj?.correctOption ?? obj?.expectedAnswer ?? '').trim();
 
     // Preserve client presentation order if questionsFallback is provided, while merging authoritative server keys
     const questionsToGrade: any[] =
       fallbackList.length > 0
         ? fallbackList.map((fq: any, idx: number) => {
-            const sq = serverById.get(String(fq?.id || '')) || serverQuestions[idx];
-            if (!sq) return fq;
+            const sq =
+              serverById.get(String(fq?.id || '')) ||
+              serverByText.get(normKeyText(fq?.questionText)) ||
+              serverQuestions[idx];
+            if (!sq) {
+              return { ...fq, correctAnswer: extractBestAnswerKey(fq) };
+            }
+            const sqKey = extractBestAnswerKey(sq);
+            const fqKey = extractBestAnswerKey(fq);
             return {
               ...fq,
               id: sq.id || fq.id,
               questionType: sq.questionType || fq.questionType,
               questionText: sq.questionText || fq.questionText,
-              correctAnswer: (sq.correctAnswer !== undefined && String(sq.correctAnswer).trim() !== '')
-                ? sq.correctAnswer
-                : (fq.correctAnswer || ''),
+              correctAnswer: sqKey !== '' ? sqKey : fqKey,
               keywords: Array.isArray(sq.keywords) && sq.keywords.length > 0 ? sq.keywords : fq.keywords,
               explanation: sq.explanation || fq.explanation || '',
               marks: Number(fq.marks) || Number(sq.marks) || 10
             };
           })
-        : serverQuestions;
+        : serverQuestions.map((sq: any) => ({ ...sq, correctAnswer: extractBestAnswerKey(sq) }));
 
     const submittedAnswers = (answers && typeof answers === 'object') ? answers : {};
     let earnedScore = 0;
@@ -15503,6 +15557,8 @@ interface LiveExamProgressEntry {
   score?: number;
   totalMarks?: number;
   percentage?: number;
+  cheatWarningsCount?: number;
+  lastCheatWarningAt?: number;
   startedAt?: number;
   submittedAt?: number;
   updatedAt: number;
@@ -15527,13 +15583,18 @@ function markStudentRecentlySeen(studentCode: string, studentName?: string) {
   });
 }
 
-function getAllConnectedLabStudentsEnriched() {
+function getAllConnectedLabStudentsEnriched(branchId?: string) {
   const dbData = db.getData();
+  const normalizedBranch = branchId && branchId !== 'all' && branchId !== 'global' ? String(branchId).trim() : '';
   const allTrainees: any[] = Array.isArray(dbData.trainees) ? dbData.trainees : [];
   const allGroups: any[] = Array.isArray(dbData.groups) ? dbData.groups : [];
   const groupNameMap = new Map<string, string>();
+  const groupBranchMap = new Map<string, string>();
   allGroups.forEach((g: any) => {
-    if (g?.id) groupNameMap.set(String(g.id), String(g.name || ''));
+    if (g?.id) {
+      groupNameMap.set(String(g.id), String(g.name || ''));
+      if (g.branchId) groupBranchMap.set(String(g.id), String(g.branchId));
+    }
   });
   const traineeByCode = new Map<string, any>();
   allTrainees.forEach((t: any) => {
@@ -15549,14 +15610,21 @@ function getAllConnectedLabStudentsEnriched() {
     studentId?: string;
     groupId?: string;
     groupName?: string;
+    branchId?: string;
     connectedAt: number;
   }>();
 
-  const upsert = (rawCode: string, rawName: string, ts: number) => {
+  const upsert = (rawCode: string, rawName: string, ts: number, explicitBranch?: string) => {
     const codeUpper = String(rawCode || '').trim().toUpperCase();
     if (!codeUpper) return;
     const matched = traineeByCode.get(codeUpper);
     const gid = matched ? String(matched.groupId || matched.currentGroupId || '') : '';
+    const resolvedBranch = String(
+      matched?.branchId || (gid ? groupBranchMap.get(gid) : '') || (explicitBranch && explicitBranch !== 'global' ? explicitBranch : '') || ''
+    ).trim();
+    if (normalizedBranch && resolvedBranch && resolvedBranch !== normalizedBranch) {
+      return;
+    }
     const prev = merged.get(codeUpper);
     merged.set(codeUpper, {
       studentCode: codeUpper,
@@ -15564,12 +15632,13 @@ function getAllConnectedLabStudentsEnriched() {
       studentId: matched?.id ? String(matched.id) : prev?.studentId,
       groupId: gid || prev?.groupId,
       groupName: (gid ? groupNameMap.get(gid) : '') || prev?.groupName || '',
+      branchId: resolvedBranch || prev?.branchId || undefined,
       connectedAt: Math.max(ts || 0, prev?.connectedAt || 0)
     });
   };
 
-  // 1. Live WebSocket students
-  getLabConnectedStudents().forEach((c) => upsert(c.studentCode, c.studentName, c.connectedAt));
+  // 1. Live WebSocket students (branch-scoped)
+  getLabConnectedStudents(normalizedBranch || undefined).forEach((c) => upsert(c.studentCode, c.studentName, c.connectedAt, c.branchId));
   // 2. Recent HTTP kiosk pulse / active exam solving students (within 3 minutes)
   const cutoff = Date.now() - 3 * 60 * 1000;
   recentPulseStudents.forEach((v) => {
@@ -15580,7 +15649,7 @@ function getAllConnectedLabStudentsEnriched() {
   devices.forEach((d: any) => {
     if (d?.isOnline && d?.currentTraineeCode) {
       const hb = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
-      if (hb >= cutoff) upsert(d.currentTraineeCode, d.currentTraineeName || '', hb);
+      if (hb >= cutoff) upsert(d.currentTraineeCode, d.currentTraineeName || '', hb, d.branchId);
     }
   });
 
@@ -15708,6 +15777,16 @@ function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; s
       raw?.percentage !== undefined && Number.isFinite(Number(raw.percentage))
         ? Number(raw.percentage)
         : existing?.percentage,
+    cheatWarningsCount: (() => {
+      const incoming = raw?.cheatWarningsCount !== undefined ? Math.max(0, Math.floor(Number(raw.cheatWarningsCount) || 0)) : 0;
+      const prev = existing?.cheatWarningsCount ?? 0;
+      return Math.max(prev, incoming);
+    })(),
+    lastCheatWarningAt: (() => {
+      const incoming = raw?.cheatWarningsCount !== undefined ? Math.max(0, Math.floor(Number(raw.cheatWarningsCount) || 0)) : 0;
+      const prev = existing?.cheatWarningsCount ?? 0;
+      return incoming > prev ? now : existing?.lastCheatWarningAt;
+    })(),
     startedAt: existing?.startedAt || now,
     submittedAt: nextStatus === 'submitted' ? (existing?.submittedAt || now) : existing?.submittedAt,
     updatedAt: now
@@ -16551,6 +16630,9 @@ apiRouter.post('/lab/exam-progress', (req: Request, res: Response) => {
 apiRouter.get('/lab/active-activity/live-monitor', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const examId = String(req.query.examId || activeLabExternalActivity?.examId || '').trim();
   const activeExamId = String(activeLabExternalActivity?.examId || '').trim();
+  const requestedBranchId = String(
+    req.query.branchId || req.headers['x-branch-id'] || (req as any).user?.branchId || ''
+  ).trim();
   // Merge progress for requested examId (and fall back cleanly when viewing active broadcast)
   const mergedProgress: Record<string, LiveExamProgressEntry> = {
     ...(activeExamId && labExamLiveProgress[activeExamId] ? labExamLiveProgress[activeExamId] : {}),
@@ -16559,7 +16641,7 @@ apiRouter.get('/lab/active-activity/live-monitor', requireRole(LAB_OPERATIONAL_R
   res.json({
     success: true,
     activity: activeLabExternalActivity || masterBroadcast.activeExternalSession || null,
-    connectedStudents: getAllConnectedLabStudentsEnriched(),
+    connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || undefined),
     liveProgress: mergedProgress,
     serverTime: Date.now()
   });

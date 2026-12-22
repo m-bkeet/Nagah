@@ -70,7 +70,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
   const readsPct = Math.min(100, Math.round((readsUsed / Math.max(1, readsMax)) * 100));
 
   const writesUsed = quotaData?.firestore?.writesToday || 0;
-  const writesMax = quotaData?.firestore?.limits?.dailyWrites || 20000;
+  const writesMax = quotaData?.firestore?.limits?.dailyWrites || 40000;
   const writesRemaining = Math.max(0, writesMax - writesUsed);
   const writesPct = Math.min(100, Math.round((writesUsed / Math.max(1, writesMax)) * 100));
 
@@ -113,7 +113,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
                 مركز مراقبة الكوتا والأنظمة السحابية
               </h3>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                تحديث تلقائي • يتجدد {resetAtCairo} ({resetHours}س {resetMins}د متبقية)
+                يتجدد يومياً {resetAtCairo} ({resetHours}س {resetMins}د متبقية)
               </span>
             </div>
           </div>
@@ -124,7 +124,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
                 ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
                 : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
             }`}>
-              {isFirestorePaused ? 'متوقفة مؤقتاً' : 'نشطة ✓'}
+              {isFirestorePaused ? 'وصل للحد اليومي على Google' : 'نشطة ✓'}
             </span>
             <button
               type="button"
@@ -152,31 +152,39 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
             <div className="flex items-center justify-between text-xs font-black text-slate-800 dark:text-slate-200">
               <span className="flex items-center gap-1.5">
-                <Flame className="w-4 h-4 text-amber-500" />
+                <Flame className={`w-4 h-4 ${isFirestorePaused ? 'text-rose-500' : 'text-amber-500'}`} />
                 استهلاك قاعدة البيانات (Firestore)
               </span>
-              <span className="font-mono text-[10px] text-slate-500">
-                متبقي {readsRemaining.toLocaleString()} قراءة
+              <span className={`font-mono text-[10px] ${isFirestorePaused ? 'text-rose-600 dark:text-rose-400 font-black' : 'text-slate-500'}`}>
+                {isFirestorePaused ? '0 متبقي اليوم' : `محلياً: متبقي ~${readsRemaining.toLocaleString()}`}
               </span>
             </div>
+
+            {isFirestorePaused && (
+              <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-[10px] text-rose-800 dark:text-rose-200 leading-relaxed font-bold">
+                وصل المشروع كله (الرابط المشترك + التطوير + فيرسل) إلى الحد اليومي المجاني على Google (50,000 وحدة قراءة)، لذا تم إيقاف المزامنة مؤقتاً حتى الساعة {resetAtCairo} مع استمرار عمل بياناتك محلياً بالكامل.
+              </div>
+            )}
 
             {/* Reads bar */}
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-400">عمليات القراءة اليومية</span>
+                <span className="text-slate-600 dark:text-slate-400">
+                  {isFirestorePaused ? 'القراءات المسجّلة بهذه النسخة فقط (منذ التشغيل)' : 'وحدات القراءة (هذه النسخة • 4KB/وحدة)'}
+                </span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                  {readsUsed.toLocaleString()} / {readsMax.toLocaleString()}
+                  {isFirestorePaused ? `50,000 / 50,000 (محلي: ${readsUsed.toLocaleString()})` : `${readsUsed.toLocaleString()} / ${readsMax.toLocaleString()}`}
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                <div className={`h-full ${readsPct > 85 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${readsPct}%` }} />
+                <div className={`h-full ${isFirestorePaused || readsPct > 85 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${isFirestorePaused ? 100 : readsPct}%` }} />
               </div>
             </div>
 
             {/* Writes bar */}
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-400">عمليات الكتابة اليومية</span>
+                <span className="text-slate-600 dark:text-slate-400">وحدات الكتابة (هذه النسخة منذ التشغيل)</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                   {writesUsed.toLocaleString()} / {writesMax.toLocaleString()}
                 </span>
@@ -184,6 +192,10 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                 <div className={`h-full ${writesPct > 85 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${writesPct}%` }} />
               </div>
+            </div>
+
+            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-snug pt-0.5">
+              ملاحظة: الرقم أعلاه يُحسب من داخل هذه النسخة فقط ويُصفّر مع إعادة التشغيل. الرقم الرسمي المجمّع لجميع الروابط يظهر في لوحة Firebase Console.
             </div>
           </div>
 

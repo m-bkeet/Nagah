@@ -32,15 +32,10 @@ export const LoginView: React.FC = () => {
   const effectiveSubtitle = settings?.centerSubtitle || 'نظام الإدارة والتشغيل السحابي المتكامل';
   
   const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState(() => {
-    return localStorage.getItem('nagah_trusted_device_registered') === 'true' ||
-           sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' ||
-           localStorage.getItem('nagah_admin_passcode_unlocked') === 'true';
+    return sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true';
   });
   const [showPasscodeModal, setShowPasscodeModal] = useState(() => {
-    const isUnlocked = localStorage.getItem('nagah_trusted_device_registered') === 'true' ||
-                       sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' ||
-                       localStorage.getItem('nagah_admin_passcode_unlocked') === 'true';
-    return !isUnlocked;
+    return sessionStorage.getItem('nagah_admin_passcode_unlocked') !== 'true';
   });
 
   // Admin form state
