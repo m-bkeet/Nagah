@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
-import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart } from './firestoreStorage';
+import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart, syncWallPostsBatchToFirestore, isFirestoreBlocked } from './firestoreStorage';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
 import {
   buildGroupSessionCountsByTrainer,
@@ -4396,7 +4396,10 @@ class DatabaseManager {
   }
 
   private dirtyCollections = new Set<string>();
+  private pendingWallSync = false;
   private dirtyFlushTimer: NodeJS.Timeout | null = null;
+  private dirtyFlushRetryTimer: NodeJS.Timeout | null = null;
+  private dirtyFlushRetryCount = 0;
   private dirtyFlushPromise: Promise<{ flushed: string[]; failed: string[]; totalWrites: number }> | null = null;
 
   public isHydrated(): boolean {
@@ -4407,15 +4410,48 @@ class DatabaseManager {
     return Array.from(this.dirtyCollections);
   }
 
+  public markWallSyncPending() {
+    this.pendingWallSync = true;
+    this.scheduleDirtyFlushRetry();
+  }
+
+  private scheduleDirtyFlushRetry() {
+    if (this.dirtyFlushRetryTimer) {
+      clearTimeout(this.dirtyFlushRetryTimer);
+      this.dirtyFlushRetryTimer = null;
+    }
+    if (this.dirtyCollections.size === 0) {
+      this.dirtyFlushRetryCount = 0;
+      return;
+    }
+    if (this.dirtyFlushRetryCount >= 12 || isFirestoreBlocked()) {
+      return;
+    }
+    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (isServerlessRuntime) return;
+    const delayMs = Math.min(60000, Math.round(12000 * Math.pow(1.5, Math.min(this.dirtyFlushRetryCount, 4))));
+    this.dirtyFlushRetryTimer = setTimeout(() => {
+      this.dirtyFlushRetryTimer = null;
+      this.flushDirtyCollectionsToCloud().catch(() => {});
+    }, delayMs);
+  }
+
   public async markCollectionsDirty(collections: string[], immediate = false): Promise<boolean> {
     const valid = (collections || []).filter(c => c && CORE_COLLECTION_SET.has(c));
     if (valid.length === 0) return true;
     for (const c of valid) {
       this.dirtyCollections.add(c);
     }
+    this.dirtyFlushRetryCount = 0;
 
-    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    if (immediate || isServerlessRuntime) {
+    // Only true ephemeral serverless functions (Vercel / AWS Lambda) flush synchronously;
+    // Cloud Run and local servers coalesce rapid edits for 4s to save write units.
+    const isEphemeralServerless = Boolean(
+      process.env.VERCEL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.VERCEL_ENV
+    );
+    if (immediate || isEphemeralServerless) {
       if (this.dirtyFlushTimer) {
         clearTimeout(this.dirtyFlushTimer);
         this.dirtyFlushTimer = null;
@@ -4424,7 +4460,7 @@ class DatabaseManager {
       return res.failed.length === 0;
     }
 
-    // Quota-smart 4-second coalesced batching: rapid edits to the same collection become 1 single Firestore write
+    // Quota-smart 4-second coalesced batching on Cloud Run and local desktop dev
     if (this.dirtyFlushTimer) {
       clearTimeout(this.dirtyFlushTimer);
     }
@@ -4440,18 +4476,24 @@ class DatabaseManager {
       clearTimeout(this.dirtyFlushTimer);
       this.dirtyFlushTimer = null;
     }
-    if (this.dirtyCollections.size === 0) {
+    if (this.dirtyFlushRetryTimer) {
+      clearTimeout(this.dirtyFlushRetryTimer);
+      this.dirtyFlushRetryTimer = null;
+    }
+    if (this.dirtyCollections.size === 0 && !this.pendingWallSync) {
+      this.dirtyFlushRetryCount = 0;
       return { flushed: [], failed: [], totalWrites: 0 };
     }
     if (this.dirtyFlushPromise) {
       await this.dirtyFlushPromise.catch(() => {});
-      if (this.dirtyCollections.size === 0) {
+      if (this.dirtyCollections.size === 0 && !this.pendingWallSync) {
         return { flushed: [], failed: [], totalWrites: 0 };
       }
     }
 
     const toFlush = Array.from(this.dirtyCollections);
     this.dirtyCollections.clear();
+    const shouldFlushWall = this.pendingWallSync;
 
     this.dirtyFlushPromise = (async () => {
       const flushed: string[] = [];
@@ -4474,6 +4516,24 @@ class DatabaseManager {
         }
       }
 
+      if (shouldFlushWall) {
+        try {
+          const wallOk = await syncWallPostsBatchToFirestore({
+            posts: Array.isArray(memData.wallPosts) ? memData.wallPosts : [],
+            deletedPostIds: Array.isArray(memData.deletedWallPostIds) ? memData.deletedWallPostIds : [],
+            wallSettings: memData.settings?.wallProfile
+          });
+          if (wallOk) {
+            this.pendingWallSync = false;
+            flushed.push('wall_live_delta');
+          } else {
+            failed.push('wall_live_delta');
+          }
+        } catch {
+          failed.push('wall_live_delta');
+        }
+      }
+
       if (flushed.length > 0) {
         await updateSyncMetaHeartbeat(flushed, flushed[flushed.length - 1]).catch(() => {});
         const now = Date.now();
@@ -4481,6 +4541,13 @@ class DatabaseManager {
         if (this.data?.settings) {
           (this.data.settings as any)._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
         }
+      }
+
+      if (failed.length > 0 || this.dirtyCollections.size > 0 || this.pendingWallSync) {
+        this.dirtyFlushRetryCount++;
+        this.scheduleDirtyFlushRetry();
+      } else {
+        this.dirtyFlushRetryCount = 0;
       }
 
       return { flushed, failed, totalWrites: flushed.length + (flushed.length > 0 ? 1 : 0) };
@@ -4496,14 +4563,17 @@ class DatabaseManager {
   public async ensureHydrated(force = false): Promise<void> {
     const now = Date.now();
     const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    if (!force && isFirestoreBlocked()) {
+      this.isFirestoreHydrated = true;
+      return;
+    }
     // Protect recent local mutations against immediate stale reads from background replication
     if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 3000) {
       return;
     }
 
-    // Balanced 1-doc sync_meta heartbeat (25s across runtimes):
-    // keeps cross-environment updates responsive while reducing heartbeat reads under traffic
-    const CACHE_TTL_MS = 25 * 1000;
+    // Lightweight 1-doc sync_meta heartbeat (3 min on long-lived containers, 60s on Vercel)
+    const CACHE_TTL_MS = isServerlessRuntime ? 60 * 1000 : 180 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
@@ -4515,12 +4585,19 @@ class DatabaseManager {
     this.hydrationPromise = (async () => {
       this.lastHydrationTime = Date.now();
       try {
+        // Opportunistically push any pending failed dirty collections before pulling remote state
+        if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreBlocked()) {
+          await this.flushDirtyCollectionsToCloud().catch(() => {});
+        }
+
         // Fast sync: check 1-doc sync_meta heartbeat first
         const meta = await getSyncMeta();
         const remoteTime = meta?.updatedAt || 0;
 
-        // Skip only if we already synced deltas since boot AND remote hasn't advanced AND not forced
-        if (this.hasLocalDbFile && this.hasSyncedDeltasSinceBoot && !force && (!remoteTime || remoteTime <= this.lastRemoteSyncMetaTime)) {
+        // If local DB file already matches or beats remote sync_meta timestamp, skip cold-boot read storm!
+        if (this.hasLocalDbFile && !force && (!remoteTime || remoteTime <= this.lastRemoteSyncMetaTime)) {
+          this.hasSyncedDeltasSinceBoot = true;
+          this.isFirestoreHydrated = true;
           return;
         }
 
@@ -4528,17 +4605,23 @@ class DatabaseManager {
           return;
         }
 
-        // Fast delta-only hydration when local/bundled disk already has the DB or remote changed via compact sync_deltas
-        if (this.hasLocalDbFile || (this.isFirestoreHydrated && !force && meta?.lastCollection === 'sync_deltas')) {
+        // Fast delta-only hydration when local/bundled disk already has the DB or container is already hydrated
+        if (this.hasLocalDbFile || this.isFirestoreHydrated) {
           let changedDocs: Set<string> | undefined;
           if (this.hasSyncedDeltasSinceBoot && !force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions) {
             const deltaKeys = Object.keys(meta.colVersions).filter(k => k.endsWith('_delta'));
+            const syncDeltasVer = Number(meta.colVersions.sync_deltas || 0);
             if (deltaKeys.length > 0) {
               changedDocs = new Set<string>();
               for (const dk of deltaKeys) {
                 if (Number(meta.colVersions[dk] || 0) > this.lastRemoteSyncMetaTime) {
                   changedDocs.add(dk);
                 }
+              }
+              // If legacy container bumped sync_deltas without tagging wall_live_delta specifically, still check wall/certs deltas
+              if (syncDeltasVer > this.lastRemoteSyncMetaTime && !meta.colVersions.wall_live_delta) {
+                changedDocs.add('wall_live_delta');
+                changedDocs.add('certificates_live_delta');
               }
             }
           }
@@ -4780,9 +4863,32 @@ class DatabaseManager {
           if (meta?.lastCollection && CORE_COLLECTION_SET.has(meta.lastCollection) && remoteTime > this.lastRemoteSyncMetaTime) {
             changedCoreCols.add(meta.lastCollection);
           }
-          // Skip full-collection pull for trainees/payments/attendance/examResults/sessionGrades if covered by deltas,
-          // UNLESS trainees itself was explicitly updated (e.g., deletion/compaction/bulk update)
-          const targetedCols = Array.from(changedCoreCols).slice(0, 6);
+          // On a fresh cold boot (Vercel / freshly started container) OR forced sync when colVersions is empty,
+          // check critical academic & config collections so nothing is missed due to stale bundled _lastRemoteSyncMetaTime
+          const hasIncompleteVersions = !meta?.colVersions || Object.keys(meta.colVersions).length === 0;
+          if (!this.hasSyncedDeltasSinceBoot || (force && hasIncompleteVersions)) {
+            const criticalBootCols = [
+              'exams',
+              'questions',
+              'certificates',
+              'groups',
+              'courses',
+              'trainers',
+              'assignments',
+              'homeworkSubmissions',
+              'interactiveSessions',
+              'settings',
+              'examResults'
+            ];
+            for (const col of criticalBootCols) {
+              const remoteColVer = Number(meta?.colVersions?.[col] || 0);
+              if (remoteColVer > this.lastRemoteSyncMetaTime || (!remoteColVer && (force || !this.hasLocalDbFile))) {
+                changedCoreCols.add(col);
+              }
+            }
+          }
+          // Ensure all changed core collections are synced without dropping any beyond 8
+          const targetedCols = Array.from(changedCoreCols);
           if (targetedCols.length > 0) {
             const loadedPairs = await Promise.all(
               targetedCols.map(async (col) => ({
@@ -4875,7 +4981,7 @@ class DatabaseManager {
                 const mergeProtectCols = new Set([
                   'payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals',
                   'secretFinancialArchives', 'certificates', 'homeworkSubmissions',
-                  'traineeBadges', 'badges', 'portalMessages'
+                  'traineeBadges', 'badges', 'portalMessages', 'exams', 'questions'
                 ]);
                 if (mergeProtectCols.has(col) && Array.isArray((this.data as any)[col]) && (this.data as any)[col].length > 0) {
                   const localList = (this.data as any)[col] as any[];
@@ -4900,7 +5006,9 @@ class DatabaseManager {
             }
           }
 
-          this.hasSyncedDeltasSinceBoot = true;
+          if (meta !== null) {
+            this.hasSyncedDeltasSinceBoot = true;
+          }
           if (remoteTime > 0) {
             this.lastRemoteSyncMetaTime = remoteTime;
             if (this.data.settings) {
@@ -5126,6 +5234,7 @@ class DatabaseManager {
             const tempFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
             fs.writeFileSync(tempFile, jsonStr, 'utf-8');
             fs.renameSync(tempFile, DB_FILE);
+            this.hasLocalDbFile = true;
           } catch (diskErr) {
             console.warn('[DB] Non-critical disk sync notice after hydration:', diskErr);
           }

@@ -373,6 +373,20 @@ export function evaluateAnswerByKeywords(
     };
   }
 
+  // Universal normalized direct match check for all question types (MCQ, fill_blanks, short_answer, etc.)
+  const normStu = normalizeExamTokenText(studentAns);
+  const normCorrect = normalizeExamTokenText(correctAns);
+  if (normStu && normCorrect && (normStu === normCorrect || normalizeCompactText(studentAns) === normalizeCompactText(correctAns))) {
+    return {
+      isCorrect: true,
+      marksEarned: qMarks,
+      marksTotal: qMarks,
+      matchedKeywords: extractFallbackKeywords(correctAns),
+      missingKeywords: [],
+      feedback: 'إجابة صحيحة ومطابقة للمعنى والكلمات المفتاحية ✅'
+    };
+  }
+
   if (qType === 'mcq') {
     const ok =
       normalizeCompactText(studentAns) === normalizeCompactText(correctAns) &&

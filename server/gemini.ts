@@ -3559,3 +3559,314 @@ export async function gradeHomeworkBatchWithAI(
 
   return { results: batch.map(buildFallbackItem), usedLiveAi: false };
 }
+
+export interface NagahHootBilingualQuestion {
+  id: string;
+  type: 'mcq' | 'true_false';
+  question: string;
+  questionAr: string;
+  questionEn: string;
+  options: string[];
+  optionsAr: string[];
+  optionsEn: string[];
+  correctIndex: number;
+  timeLimit: number;
+  pointsType: 'normal' | 'double' | 'no_points';
+  explanation: string;
+  explanationAr: string;
+  explanationEn: string;
+  emojiOrTheme: string;
+}
+
+export interface NagahHootGeneratedGame {
+  id: string;
+  title: string;
+  description: string;
+  subject: string;
+  grade: string;
+  track: 'languages' | 'arabic';
+  coverEmoji: string;
+  timeLimitDefault: number;
+  pageRange?: string;
+  questions: NagahHootBilingualQuestion[];
+}
+
+export async function generateNagahHootBilingualQuiz(params: {
+  topic?: string;
+  grade?: string;
+  subject?: string;
+  track?: 'languages' | 'arabic';
+  extractedText?: string;
+  pageImages?: string[];
+  pageFrom?: number;
+  pageTo?: number;
+  questionCount?: number;
+  defaultTimeLimit?: number;
+}): Promise<{ game: NagahHootGeneratedGame; usedLiveAi: boolean }> {
+  const track = params.track === 'arabic' ? 'arabic' : 'languages';
+  const grade = params.grade || 'الصف الحالي';
+  const subject = params.subject || 'تكنولوجيا المعلومات والاتصالات (ICT)';
+  const count = Math.min(20, Math.max(3, Number(params.questionCount) || 10));
+  const timeLimit = Math.min(60, Math.max(10, Number(params.defaultTimeLimit) || 20));
+  const pFrom = params.pageFrom ? Number(params.pageFrom) : undefined;
+  const pTo = params.pageTo ? Number(params.pageTo) : undefined;
+  const pageRangeLabel = pFrom ? `من صفحة ${pFrom} إلى ${pTo || pFrom}` : 'الصفحات المختارة';
+  const rawText = String(params.extractedText || '').trim();
+  const pageImgs = Array.isArray(params.pageImages) ? params.pageImages.slice(0, 5) : [];
+
+  if (process.env.GEMINI_API_KEY && (rawText.length >= 20 || pageImgs.length > 0 || (params.topic || '').trim().length > 2)) {
+    try {
+      const ai = getAI();
+      const inputBlocks: any[] = [];
+
+      for (const img of pageImgs) {
+        const cleanB64 = String(img || '').replace(/^data:[^;]+;base64,/, '').trim();
+        if (cleanB64.length > 40) {
+          inputBlocks.push({
+            type: 'image',
+            mime_type: img.includes('image/png') ? 'image/png' : 'image/jpeg',
+            data: cleanB64
+          });
+        }
+      }
+
+      const instructionPrompt = `You are a master ICT & Computer Science curriculum assessment designer for Nagah Training Center in Egypt.
+Generate an engaging, classroom-ready bilingual NagahHoot (Kahoot-style) interactive quiz of EXACTLY ${count} questions strictly grounded in the provided pages (${pageRangeLabel}) and curriculum metadata:
+- Grade / Level: ${grade}
+- Subject: ${subject}
+- Student Track: ${track === 'arabic' ? 'Arabic Curriculum (منهج عربي — primary question text in clear Arabic)' : 'Languages / English Curriculum (منهج لغات — primary question text in clear Academic English)'}
+${params.topic ? `- Topic Focus: ${params.topic}` : ''}
+
+RULES:
+1. Ground EVERY question directly in the extracted book text or attached page images (${pageRangeLabel}). Do NOT fabricate unrelated topics if book content is provided.
+2. Mix 'mcq' (4 clear distinct choices) and 'true_false' (2 choices: ["True ✅", "False ❌"] in English / ["صواب ✅", "خطأ ❌"] in Arabic).
+3. Set the primary fields ("question", "options", "explanation") in ${track === 'arabic' ? 'Arabic' : 'English'}, AND populate BOTH "questionAr"/"questionEn", "optionsAr"/"optionsEn", and "explanationAr"/"explanationEn" concisely so live bilingual translation and explanation work seamlessly!
+4. Make the last 2 questions "pointsType": "double", and the rest "normal".
+5. Set "timeLimit" to ${timeLimit} seconds (or 15 for true_false).
+${rawText ? `\n--- BOOK PAGES TEXT (${pageRangeLabel}) ---\n${rawText.slice(0, 26000)}\n--- END BOOK PAGES TEXT ---` : ''}`;
+
+      inputBlocks.push({ type: 'text', text: instructionPrompt });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: inputBlocks,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              description: { type: 'string' },
+              questions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    type: { type: 'string', enum: ['mcq', 'true_false'] },
+                    questionAr: { type: 'string' },
+                    questionEn: { type: 'string' },
+                    optionsAr: { type: 'array', items: { type: 'string' } },
+                    optionsEn: { type: 'array', items: { type: 'string' } },
+                    correctIndex: { type: 'integer' },
+                    pointsType: { type: 'string', enum: ['normal', 'double'] },
+                    explanationAr: { type: 'string' },
+                    explanationEn: { type: 'string' },
+                    emojiOrTheme: { type: 'string' }
+                  },
+                  required: [
+                    'type',
+                    'questionAr',
+                    'questionEn',
+                    'optionsAr',
+                    'optionsEn',
+                    'correctIndex',
+                    'explanationAr',
+                    'explanationEn'
+                  ]
+                }
+              }
+            },
+            required: ['title', 'description', 'questions']
+          }
+        }
+      });
+
+      const outText = interaction.output_text;
+      if (outText) {
+        const cleanJson = outText.replace(/```json\s*|\s*```/g, '').trim();
+        const parsed = JSON.parse(cleanJson);
+        if (parsed && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+          const normalizedQuestions: NagahHootBilingualQuestion[] = parsed.questions.slice(0, count).map((q: any, idx: number, arr: any[]) => {
+            const isArPrimary = track === 'arabic';
+            const optsAr = Array.isArray(q.optionsAr) && q.optionsAr.length >= 2 ? q.optionsAr.map(String) : ['صواب ✅', 'خطأ ❌'];
+            const optsEn = Array.isArray(q.optionsEn) && q.optionsEn.length >= 2 ? q.optionsEn.map(String) : ['True ✅', 'False ❌'];
+            const primaryOpts = isArPrimary ? optsAr : optsEn;
+            const cIdx = Math.max(0, Math.min(Number(q.correctIndex) || 0, primaryOpts.length - 1));
+            return {
+              id: `nh-book-${Date.now()}-${idx + 1}`,
+              type: q.type === 'true_false' || primaryOpts.length === 2 ? 'true_false' : 'mcq',
+              question: isArPrimary ? String(q.questionAr || q.questionEn) : String(q.questionEn || q.questionAr),
+              questionAr: String(q.questionAr || ''),
+              questionEn: String(q.questionEn || ''),
+              options: primaryOpts,
+              optionsAr: optsAr,
+              optionsEn: optsEn,
+              correctIndex: cIdx,
+              timeLimit: q.type === 'true_false' ? Math.max(10, timeLimit - 5) : timeLimit,
+              pointsType: q.pointsType === 'double' || idx >= arr.length - 2 ? 'double' : 'normal',
+              explanation: isArPrimary
+                ? String(q.explanationAr || q.explanationEn || '')
+                : String(q.explanationEn || q.explanationAr || ''),
+              explanationAr: String(q.explanationAr || ''),
+              explanationEn: String(q.explanationEn || ''),
+              emojiOrTheme: String(q.emojiOrTheme || (idx % 2 === 0 ? '📘' : '⚡'))
+            };
+          });
+
+          return {
+            usedLiveAi: true,
+            game: {
+              id: `nh-book-${Date.now()}`,
+              title: String(parsed.title || `تحدي ${subject} (${pageRangeLabel})`),
+              description: String(parsed.description || `مسابقة تفاعلية من الكتاب (${pageRangeLabel})`),
+              subject,
+              grade,
+              track,
+              coverEmoji: '📘',
+              timeLimitDefault: timeLimit,
+              pageRange: pageRangeLabel,
+              questions: normalizedQuestions
+            }
+          };
+        }
+      }
+    } catch (err: any) {
+      console.warn('[NagahHoot Book AI] fallback triggered:', err?.message || err);
+    }
+  }
+
+  // Smart deterministic fallback: first try parsing any real questions in extractedText, else use curriculum quiz
+  if (rawText.length >= 25) {
+    const parsedExam = parseExamTextIntoQuestions(rawText, {
+      courseName: `${subject} ${grade}`,
+      targetLanguage: track === 'arabic' ? 'ar' : 'en'
+    });
+    if (parsedExam?.questions?.length > 0) {
+      const converted: NagahHootBilingualQuestion[] = [];
+      for (const pq of parsedExam.questions) {
+        if (pq.questionType === 'true_false') {
+          const isTrue = /^true|صواب|صح/i.test(String(pq.correctAnswer || '').trim());
+          converted.push({
+            id: `nh-parse-${converted.length + 1}`,
+            type: 'true_false',
+            question: pq.questionText,
+            questionAr: pq.questionText,
+            questionEn: pq.questionText,
+            options: track === 'arabic' ? ['صواب ✅', 'خطأ ❌'] : ['True ✅', 'False ❌'],
+            optionsAr: ['صواب ✅', 'خطأ ❌'],
+            optionsEn: ['True ✅', 'False ❌'],
+            correctIndex: isTrue ? 0 : 1,
+            timeLimit: Math.max(10, timeLimit - 5),
+            pointsType: 'normal',
+            explanation: pq.explanation || `الإجابة المعتمدة من ${pageRangeLabel}`,
+            explanationAr: pq.explanation || `الإجابة المعتمدة من ${pageRangeLabel}`,
+            explanationEn: pq.explanation || `Verified answer from ${pageRangeLabel}`,
+            emojiOrTheme: '📘'
+          });
+        } else if (Array.isArray(pq.options) && pq.options.length >= 2) {
+          const opts = pq.options.slice(0, 4);
+          const idx = Math.max(
+            0,
+            opts.findIndex((o) => o.trim().toLowerCase() === String(pq.correctAnswer || '').trim().toLowerCase())
+          );
+          converted.push({
+            id: `nh-parse-${converted.length + 1}`,
+            type: 'mcq',
+            question: pq.questionText,
+            questionAr: pq.questionText,
+            questionEn: pq.questionText,
+            options: opts,
+            optionsAr: opts,
+            optionsEn: opts,
+            correctIndex: idx,
+            timeLimit,
+            pointsType: 'normal',
+            explanation: pq.explanation || `مستخرج من ${pageRangeLabel}`,
+            explanationAr: pq.explanation || `مستخرج من ${pageRangeLabel}`,
+            explanationEn: pq.explanation || `Extracted from ${pageRangeLabel}`,
+            emojiOrTheme: '⚡'
+          });
+        }
+        if (converted.length >= count) break;
+      }
+
+      if (converted.length > 0) {
+        if (converted.length >= 2) {
+          converted[converted.length - 1].pointsType = 'double';
+        }
+        return {
+          usedLiveAi: false,
+          game: {
+            id: `nh-parsed-${Date.now()}`,
+            title: `أسئلة الكتاب (${pageRangeLabel}) — ${subject}`,
+            description: `تم استخراج ${converted.length} سؤال مباشرة من صفحات الكتاب`,
+            subject,
+            grade,
+            track,
+            coverEmoji: '📘',
+            timeLimitDefault: timeLimit,
+            pageRange: pageRangeLabel,
+            questions: converted
+          }
+        };
+      }
+    }
+  }
+
+  const fallbackGame = await generateKahootQuiz({
+    topic: params.topic || `${subject} (${pageRangeLabel})`,
+    grade,
+    subject,
+    questionCount: count,
+    pageStart: pFrom,
+    pageEnd: pTo
+  });
+
+  const normalizedFallback: NagahHootBilingualQuestion[] = (fallbackGame.questions || []).slice(0, count).map((q: any, idx: number, arr: any[]) => ({
+    id: String(q.id || `nh-fb-${idx + 1}`),
+    type: q.type === 'true_false' ? 'true_false' : 'mcq',
+    question: String(q.question || ''),
+    questionAr: String(q.question || ''),
+    questionEn: String(q.question || ''),
+    options: Array.isArray(q.options) ? q.options.map(String) : ['أ', 'ب', 'ج', 'د'],
+    optionsAr: Array.isArray(q.options) ? q.options.map(String) : ['أ', 'ب', 'ج', 'د'],
+    optionsEn: Array.isArray(q.options) ? q.options.map(String) : ['A', 'B', 'C', 'D'],
+    correctIndex: Number(q.correctIndex) || 0,
+    timeLimit: q.type === 'true_false' ? Math.max(10, timeLimit - 5) : timeLimit,
+    pointsType: idx >= arr.length - 2 ? 'double' : 'normal',
+    explanation: String(q.explanation || ''),
+    explanationAr: String(q.explanation || ''),
+    explanationEn: String(q.explanation || ''),
+    emojiOrTheme: String(q.emojiOrTheme || '⚡')
+  }));
+
+  return {
+    usedLiveAi: false,
+    game: {
+      id: fallbackGame.id || `nh-fb-${Date.now()}`,
+      title: fallbackGame.title || `تحدي ${subject} (${pageRangeLabel})`,
+      description: fallbackGame.description || `مسابقة تفاعلية (${pageRangeLabel})`,
+      subject,
+      grade,
+      track,
+      coverEmoji: '⚡',
+      timeLimitDefault: timeLimit,
+      pageRange: pageRangeLabel,
+      questions: normalizedFallback
+    }
+  };
+}
+

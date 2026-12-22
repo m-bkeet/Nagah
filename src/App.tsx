@@ -79,6 +79,7 @@ const PublicInteractiveExamView = lazyWithRetry(() => import('./views/PublicInte
 const PublicVerificationView = lazyWithRetry(() => import('./views/PublicVerificationView').then(m => ({ default: m.PublicVerificationView })));
 
 import { IdleSleepWatcher } from './components/IdleSleepWatcher';
+import { AutoLocalBackupWatcher } from './components/AutoLocalBackupWatcher';
 import { hasPermission } from './utils/permissions';
 import { ShieldAlert, LayoutDashboard, Loader2 } from 'lucide-react';
 
@@ -545,6 +546,7 @@ const AppContent: React.FC = () => {
       <AudioAutoplayUnlockBanner />
       <PwaUpdateToast />
       <IdleSleepWatcher />
+      <AutoLocalBackupWatcher />
     </div>
   );
 };

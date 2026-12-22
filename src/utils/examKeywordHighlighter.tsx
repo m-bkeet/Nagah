@@ -1,0 +1,756 @@
+import React, { useState } from 'react';
+
+interface KeywordGroup {
+  id: string;
+  terms: string[];
+  colorClass: string;
+  printStyle: React.CSSProperties;
+  hintAr: string;
+}
+
+// Comprehensive English -> Arabic ICT & Academic Word Dictionary (hover or tap any English word!)
+export const EN_TO_AR_WORD_DICT: Record<string, string> = {
+  // Question verbs & structure words
+  which: 'أيّ / ما هو',
+  what: 'ما / ماذا',
+  where: 'أين',
+  when: 'متى',
+  who: 'مَن',
+  why: 'لماذا',
+  how: 'كيف',
+  mention: 'اذكر',
+  explain: 'اشرح / وضّح',
+  define: 'عرّف',
+  choose: 'اختر',
+  select: 'حدّد / اختر',
+  complete: 'أكمل',
+  answer: 'أجب',
+  true: 'صح',
+  false: 'خطأ',
+  correct: 'صحيح',
+  wrong: 'خطأ',
+  right: 'صواب',
+  following: 'التالي / التالية',
+  sentence: 'جملة',
+  sentences: 'جمل',
+  statement: 'عبارة',
+  two: 'اثنان / علامتان',
+  signs: 'علامات',
+  help: 'يساعد',
+  helps: 'يساعد',
+  identify: 'يتعرّف على / يحدّد',
+  purpose: 'الغرض / الهدف',
+  between: 'بين',
+  inside: 'داخل',
+  outside: 'خارج',
+  over: 'عبر',
+  through: 'من خلال',
+  using: 'باستخدام',
+  use: 'يستخدم',
+  uses: 'يستخدم',
+  used: 'مُستخدم',
+  make: 'يصنع / ينشئ',
+  makes: 'يجعل / يصنع',
+  create: 'ينشئ',
+  creating: 'إنشاء',
+  calculate: 'يحسب',
+  calculates: 'يحسب',
+  total: 'المجموع / الإجمالي',
+  equal: 'يساوي',
+  equals: 'يساوي',
+  mean: 'يعني',
+  stands: 'يرمز إلى / يختصر',
+  called: 'يُسمى',
+  known: 'معروف بـ',
+  instead: 'بدلاً من',
+  generally: 'عموماً / بشكل عام',
+  faster: 'أسرع',
+  slower: 'أبطأ',
+  slow: 'بطيء',
+  fast: 'سريع',
+  stable: 'مستقر / ثابت',
+  safer: 'أكثر أماناً',
+  secure: 'آمن',
+  security: 'الأمان',
+  private: 'خاص / مغلق',
+  public: 'عام',
+  restricted: 'مقتصر على',
+  exclusively: 'حصرياً',
+  single: 'واحد / مفرد',
+  same: 'نفس',
+  different: 'مختلف',
+  forget: 'ينسى',
+  common: 'شائع',
+  problem: 'مشكلة',
+  problems: 'مشكلات',
+  fix: 'يُصلح / يحل',
+  restart: 'إعادة تشغيل',
+  arrange: 'يرتب',
+  alphabetically: 'أبجدياً',
+  feature: 'ميزة / خاصية',
+  tool: 'أداة',
+  tools: 'أدوات',
+  based: 'مستند إلى / مبني على',
+  person: 'شخص',
+  "person's": 'الشخص',
+  experiences: 'خبرات / تجارب',
+  point: 'نقطة / وجهة',
+  view: 'نظر / رؤية',
+
+  // Renewable Energy / Science / General Terms (from screenshot & lessons)
+  geothermal: 'الطاقة الحرارية الأرضية',
+  energy: 'طاقة',
+  earth: 'الأرض',
+  "earth's": 'الأرض',
+  internal: 'داخلي / باطنية',
+  heat: 'حرارة',
+  generate: 'يولّد',
+  generates: 'يولّد',
+  electricity: 'كهرباء',
+  solar: 'شمسي',
+  wind: 'رياح',
+  hydropower: 'طاقة مائية',
+
+  // ICT Hardware, Devices & Networks
+  computer: 'كمبيوتر / حاسوب',
+  laptop: 'كمبيوتر محمول (لابتوب)',
+  device: 'جهاز',
+  devices: 'أجهزة',
+  hardware: 'المكونات المادية',
+  software: 'البرمجيات',
+  program: 'برنامج',
+  application: 'تطبيق',
+  operating: 'تشغيل',
+  system: 'نظام',
+  interface: 'واجهة تفاعل',
+  user: 'المستخدم',
+  users: 'المستخدمون',
+  cpu: 'وحدة المعالجة المركزية',
+  processor: 'المعالج',
+  cycles: 'دورات',
+  executes: 'ينفذ',
+  second: 'ثانية',
+  gigahertz: 'جيجا هرتز',
+  ghz: 'جيجا هرتز',
+  memory: 'ذاكرة',
+  storage: 'تخزين',
+  space: 'مساحة',
+  unit: 'وحدة',
+  measure: 'يقيس',
+  measures: 'يقيس',
+  speed: 'سرعة',
+  bit: 'بت (أصغر وحدة)',
+  bits: 'بتات',
+  byte: 'بايت (٨ بت)',
+  bytes: 'بايت',
+  kilobyte: 'كيلوبايت',
+  megabyte: 'ميجابايت',
+  megabytes: 'ميجابايت',
+  gigabyte: 'جيجابايت',
+  terabyte: 'تيرابايت',
+  mbps: 'ميجابت في الثانية',
+  character: 'حرف أو رمز واحد',
+  enough: 'كافٍ',
+  store: 'يخزن / يحفظ',
+  cable: 'كابل / سلك',
+  wire: 'سلك',
+  wired: 'سلكي',
+  wireless: 'لاسلكي',
+  hdmi: 'كابل صوت وصورة عالي الدقة',
+  transmits: 'ينقل',
+  'high-definition': 'عالي الدقة',
+  audio: 'صوت',
+  video: 'فيديو / صورة',
+  screen: 'شاشة',
+  monitor: 'شاشة العرض',
+  keyboard: 'لوحة المفاتيح',
+  mouse: 'الفأرة',
+  scanner: 'الماسح الضوئي (لإدخال الصور)',
+  printer: 'الطابعة',
+  speakers: 'مكبرات الصوت',
+  headphones: 'سماعات الرأس',
+  input: 'إدخال',
+  output: 'إخراج',
+  photos: 'صور',
+  drawings: 'رسومات',
+  braille: 'طريقة برايل (لقراءة المكفوفين)',
+  blind: 'المكفوفين',
+  visually: 'بصرياً',
+  impaired: 'ضعاف البصر',
+
+  // Networks & Cloud
+  network: 'شبكة',
+  networks: 'شبكات',
+  internet: 'الإنترنت (شبكة عامة)',
+  intranet: 'الإنترانت (شبكة داخلية مغلقة)',
+  router: 'الراوتر (جهاز التوجيه)',
+  gateway: 'بوابة ربط',
+  modem: 'المودم',
+  switch: 'المحول الشبكي',
+  ethernet: 'كابل شبكة إيثرنت',
+  wifi: 'واي فاي',
+  'wi-fi': 'واي فاي',
+  bluetooth: 'بلوتوث (لاسلكي قصير المدى)',
+  'short-range': 'قصير المدى',
+  link: 'يربط',
+  connect: 'يوصل / يربط',
+  connects: 'يوصل / يربط',
+  connection: 'اتصال',
+  isp: 'مزود خدمة الإنترنت',
+  provider: 'مزود الخدمة',
+  cloud: 'السحابة / الحوسبة السحابية',
+  model: 'نموذج',
+  providing: 'توفير / تقديم',
+  digital: 'رقمي / رقمية',
+  services: 'خدمات',
+  service: 'خدمة',
+  iot: 'إنترنت الأشياء',
+  smart: 'ذكي',
+  household: 'منزلي',
+  fridge: 'ثلاجة',
+  speaker: 'مكبر صوت',
+  download: 'تحميل',
+  downloads: 'التحميلات',
+
+  // Office, Files & Web
+  word: 'برنامج الوورد (لكتابة التقارير)',
+  excel: 'برنامج إكسل (للجداول الحسابية)',
+  powerpoint: 'برنامج العروض التقديمية',
+  reports: 'تقارير',
+  formal: 'رسمي',
+  write: 'يكتب',
+  spreadsheets: 'جداول حسابية',
+  formula: 'معادلة / صيغة',
+  cells: 'خلايا',
+  sort: 'فرز / ترتيب',
+  folder: 'مجلد',
+  folders: 'مجلدات',
+  'sub-folders': 'مجلدات فرعية',
+  main: 'رئيسي',
+  organize: 'ينظم',
+  categorize: 'يصنف',
+  find: 'يجد / يعثر على',
+  files: 'ملفات',
+  quickly: 'بسرعة',
+  easily: 'بسهولة',
+  qr: 'رمز الاستجابة السريعة',
+  code: 'رمز / كود',
+  scanned: 'ممسوح ضوئياً',
+  smartphone: 'هاتف ذكي',
+  camera: 'كاميرا',
+  webpage: 'صفحة ويب',
+  information: 'معلومات',
+  egyptian: 'مصري',
+  library: 'مكتبة',
+  trusted: 'موثوق',
+  scientific: 'علمي',
+  educational: 'تعليمي',
+  sources: 'مصادر',
+  ekb: 'بنك المعرفة المصري',
+  facts: 'حقائق',
+  opinions: 'آراء',
+
+  // Digital Safety, Cyber & Copyright
+  copyright: 'حقوق النشر والملكية الفكرية',
+  letter: 'حرف',
+  circle: 'دائرة',
+  international: 'دولي / عالمي',
+  symbol: 'رمز',
+  protect: 'يحمي',
+  protection: 'حماية',
+  legal: 'قانوني',
+  creators: 'المبدعون / المؤلفون',
+  works: 'أعمال',
+  phishing: 'التصيد الاحتيالي',
+  smishing: 'التصيد عبر الرسائل النصية',
+  attempts: 'محاولات',
+  sent: 'مُرسلة',
+  text: 'نص / نصية',
+  messages: 'رسائل',
+  email: 'بريد إلكتروني',
+  fake: 'مزيف / وهمي',
+  scam: 'احتيالي / نصب',
+  website: 'موقع إلكتروني',
+  websites: 'مواقع إلكترونية',
+  shopping: 'تسوق',
+  prize: 'جائزة',
+  prizes: 'جوائز',
+  reward: 'مكافأة',
+  hackers: 'المخترقون',
+  steal: 'يسرق',
+  password: 'كلمة المرور',
+  accounts: 'حسابات',
+  online: 'عبر الإنترنت',
+  authentication: 'المصادقة / التحقق من الهوية',
+  'multi-factor': 'متعدد العوامل',
+  methods: 'طرق',
+  confirm: 'تأكيد',
+  identity: 'الهوية',
+  logging: 'تسجيل الدخول',
+  gps: 'نظام تحديد المواقع العالمي',
+  gpr: 'الرادار المخترق للأرض',
+  magnetometer: 'مقياس المغناطيسية',
+  satellites: 'الأقمار الصناعية',
+  cyberbullying: 'التنمر الإلكتروني'
+};
+
+export function lookupEnglishWordArabicMeaning(word: string): string | null {
+  const clean = String(word || '').trim().toLowerCase().replace(/^[^a-z0-9'-]+|[^a-z0-9'-]+$/gi, '');
+  if (!clean || clean.length < 2) return null;
+  if (EN_TO_AR_WORD_DICT[clean]) return EN_TO_AR_WORD_DICT[clean];
+
+  // Try stripping 's / plural s / es / ing / ed
+  const withoutPossessive = clean.replace(/['’]s$/, '');
+  if (EN_TO_AR_WORD_DICT[withoutPossessive]) return EN_TO_AR_WORD_DICT[withoutPossessive];
+
+  if (clean.endsWith('s') && clean.length > 3) {
+    const sing1 = clean.slice(0, -1);
+    if (EN_TO_AR_WORD_DICT[sing1]) return EN_TO_AR_WORD_DICT[sing1];
+    if (clean.endsWith('es') && clean.length > 4) {
+      const sing2 = clean.slice(0, -2);
+      if (EN_TO_AR_WORD_DICT[sing2]) return EN_TO_AR_WORD_DICT[sing2];
+    }
+  }
+  if (clean.endsWith('ed') && clean.length > 4) {
+    const stem = clean.slice(0, -2);
+    if (EN_TO_AR_WORD_DICT[stem]) return EN_TO_AR_WORD_DICT[stem];
+    if (EN_TO_AR_WORD_DICT[stem + 'e']) return EN_TO_AR_WORD_DICT[stem + 'e'];
+  }
+  if (clean.endsWith('ing') && clean.length > 5) {
+    const stem = clean.slice(0, -3);
+    if (EN_TO_AR_WORD_DICT[stem]) return EN_TO_AR_WORD_DICT[stem];
+    if (EN_TO_AR_WORD_DICT[stem + 'e']) return EN_TO_AR_WORD_DICT[stem + 'e'];
+  }
+  return null;
+}
+
+const WordTranslatorToken: React.FC<{
+  wordText: string;
+  meaningAr: string;
+  highlightClass?: string;
+  hintAr?: string;
+}> = ({ wordText, meaningAr, highlightClass, hintAr }) => {
+  const [pinnedOpen, setPinnedOpen] = useState(false);
+
+  return (
+    <span
+      className="relative inline-block group/word"
+      onClick={e => {
+        // Allow tapping on touch devices to show/hide meaning without interfering with parent clicks
+        e.stopPropagation();
+        setPinnedOpen(prev => !prev);
+      }}
+      onMouseLeave={() => {
+        if (pinnedOpen) setPinnedOpen(false);
+      }}
+    >
+      <span
+        className={
+          highlightClass
+            ? `${highlightClass} cursor-help`
+            : 'underline decoration-dotted decoration-sky-400/90 underline-offset-4 hover:bg-sky-100/70 dark:hover:bg-sky-900/40 rounded px-0.5 cursor-help transition-colors'
+        }
+      >
+        {wordText}
+      </span>
+      <span
+        dir="rtl"
+        role="tooltip"
+        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-[90] whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shadow-xl border border-sky-400/50 transition-all duration-150 ${
+          pinnedOpen
+            ? 'opacity-100 translate-y-0 scale-100'
+            : 'opacity-0 translate-y-1 scale-95 group-hover/word:opacity-100 group-hover/word:translate-y-0 group-hover/word:scale-100'
+        }`}
+      >
+        <span className="text-sky-300 font-mono text-[10px] ml-1.5">{wordText}:</span>
+        <span>{meaningAr}</span>
+        {hintAr && !meaningAr.includes(hintAr) && (
+          <span className="block text-[9px] text-amber-300 font-normal mt-0.5 max-w-[220px] whitespace-normal text-right">
+            {hintAr}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+};
+
+// Color-coded Answer-Key memory clues (inspired by ICT teacher mnemonics!)
+const KEYWORD_GROUPS: KeywordGroup[] = [
+  {
+    id: 'm_rule',
+    terms: ['magnetometer', 'magnetic field', 'magnetic', 'metal', 'metals', 'measure', 'measures', 'detect', 'underground'],
+    colorClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-950/60 border-b-2 border-emerald-500 font-black px-1 rounded',
+    printStyle: { color: '#047857', backgroundColor: '#d1fae5', borderBottom: '2px solid #059669', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'قاعدة حرف M: Magnetometer يقيس المجال المغناطيسي لاكتشاف المعادن'
+  },
+  {
+    id: 'spam_rule',
+    terms: ['unwanted message', 'unwanted messages', 'unwanted email', 'unwanted emails', 'spam', 'junk mail', 'رسائل مزعجة', 'رسالة غير مرغوب فيها'],
+    colorClass: 'text-rose-700 dark:text-rose-300 bg-rose-100/80 dark:bg-rose-950/60 border-b-2 border-rose-500 font-black px-1 rounded',
+    printStyle: { color: '#be123c', backgroundColor: '#ffe4e6', borderBottom: '2px solid #e11d48', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'الرسائل غير المرغوب فيها (Unwanted message) = Spam'
+  },
+  {
+    id: 'port_rule',
+    terms: ['port', 'ports', 'hole', 'plug', 'plugs', 'slot', 'connect to the internet', 'المنفذ', 'فتحة'],
+    colorClass: 'text-amber-800 dark:text-amber-300 bg-amber-100/90 dark:bg-amber-950/60 border-b-2 border-amber-500 font-black px-1 rounded',
+    printStyle: { color: '#92400e', backgroundColor: '#fef3c7', borderBottom: '2px solid #d97706', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'الفتحة (Hole) التي نوصل بها الكابل = Port'
+  },
+  {
+    id: 'gpr_gps_rule',
+    terms: ['ground penetrating radar', 'gpr', 'buried', 'non-metallic', 'global positioning system', 'gps', 'satellites', 'satellite', 'location'],
+    colorClass: 'text-indigo-700 dark:text-indigo-300 bg-indigo-100/80 dark:bg-indigo-950/60 border-b-2 border-indigo-500 font-black px-1 rounded',
+    printStyle: { color: '#4338ca', backgroundColor: '#e0e7ff', borderBottom: '2px solid #4f46e5', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'GPR للأشياء المدفونة، و GPS لتحديد المواقع بالأقمار الصناعية'
+  },
+  {
+    id: 'network_rule',
+    terms: ['ethernet', 'cable', 'wi-fi', 'wifi', 'wireless', 'bluetooth', 'router', 'intranet', 'internet', 'lan', 'كابل إيثرنت', 'بلوتوث', 'واي فاي'],
+    colorClass: 'text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-950/60 border-b-2 border-sky-500 font-black px-1 rounded',
+    printStyle: { color: '#0369a1', backgroundColor: '#e0f2fe', borderBottom: '2px solid #0284c7', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'مصطلح خاص بالشبكات والتوصيل'
+  },
+  {
+    id: 'security_rule',
+    terms: ['password', 'phishing', 'smishing', 'malware', 'virus', 'cyberbullying', 'firewall', 'hacker', 'hackers', 'encryption', 'copyright', 'backup', 'التصيد', 'التنمر', 'كلمة المرور', 'النسخ الاحتياطي'],
+    colorClass: 'text-purple-700 dark:text-purple-300 bg-purple-100/80 dark:bg-purple-950/60 border-b-2 border-purple-500 font-black px-1 rounded',
+    printStyle: { color: '#6b21a8', backgroundColor: '#f3e8ff', borderBottom: '2px solid #7e22ce', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'مصطلح خاص بالأمان الرقمي وحماية البيانات'
+  },
+  {
+    id: 'hardware_rule',
+    terms: ['cpu', 'central processing unit', 'ram', 'rom', 'bit', 'byte', 'input', 'output', 'scanner', 'printer', 'keyboard', 'screen', 'flash memory', 'وحدة المعالجة'],
+    colorClass: 'text-cyan-800 dark:text-cyan-300 bg-cyan-100/80 dark:bg-cyan-950/60 border-b-2 border-cyan-500 font-black px-1 rounded',
+    printStyle: { color: '#155e75', backgroundColor: '#cffafe', borderBottom: '2px solid #0891b2', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    hintAr: 'مصطلح خاص بمكونات الكمبيوتر والذاكرة'
+  }
+];
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Renders question text with color-coded keyword mnemonics AND instant hover/tap
+ * Arabic translation tooltips on English words during interactive screen solving.
+ */
+export function renderHighlightedQuestionText(
+  text: string,
+  customKeywords?: string[],
+  options?: { printMode?: boolean; enabled?: boolean }
+): React.ReactNode {
+  const raw = String(text || '');
+  if (!raw || options?.enabled === false) return raw;
+
+  const termMeta = new Map<string, { colorClass: string; printStyle: React.CSSProperties; hintAr: string }>();
+
+  if (Array.isArray(customKeywords)) {
+    for (const kw of customKeywords) {
+      const cleaned = String(kw || '').trim();
+      if (cleaned.length >= 2) {
+        termMeta.set(cleaned.toLowerCase(), {
+          colorClass: 'text-orange-800 dark:text-orange-300 bg-orange-100/90 dark:bg-orange-950/60 border-b-2 border-orange-500 font-black px-1 rounded',
+          printStyle: { color: '#9a3412', backgroundColor: '#ffedd5', borderBottom: '2px solid #ea580c', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+          hintAr: 'كلمة مفتاحية محددة من المعلم'
+        });
+      }
+    }
+  }
+
+  for (const grp of KEYWORD_GROUPS) {
+    for (const t of grp.terms) {
+      const k = t.toLowerCase();
+      if (!termMeta.has(k)) {
+        termMeta.set(k, {
+          colorClass: grp.colorClass,
+          printStyle: grp.printStyle,
+          hintAr: grp.hintAr
+        });
+      }
+    }
+  }
+
+  // Print Mode: render clean inline spans without hover DOM clutter
+  if (options?.printMode) {
+    const allTerms = Array.from(termMeta.keys()).sort((a, b) => b.length - a.length);
+    if (allTerms.length === 0) return raw;
+    const patternStr = allTerms
+      .map(t => (/^[a-z0-9\s\-]+$/i.test(t) ? `\\b${escapeRegex(t)}\\b` : escapeRegex(t)))
+      .join('|');
+    try {
+      const regex = new RegExp(`(${patternStr})`, 'gi');
+      const parts = raw.split(regex);
+      if (parts.length <= 1) return raw;
+      return parts.map((part, idx) => {
+        const meta = termMeta.get(part.toLowerCase());
+        if (!meta) return <React.Fragment key={idx}>{part}</React.Fragment>;
+        return <span key={idx} style={meta.printStyle}>{part}</span>;
+      });
+    } catch {
+      return raw;
+    }
+  }
+
+  // Interactive Screen Mode: keyword highlights + hover/tap Arabic tooltip on any English word!
+  const allTerms = Array.from(termMeta.keys()).sort((a, b) => b.length - a.length);
+  const patternStr = allTerms
+    .map(t => (/^[a-z0-9\s\-]+$/i.test(t) ? `\\b${escapeRegex(t)}\\b` : escapeRegex(t)))
+    .join('|');
+
+  let regex: RegExp | null = null;
+  if (patternStr) {
+    try {
+      regex = new RegExp(`(${patternStr})`, 'gi');
+    } catch {
+      regex = null;
+    }
+  }
+
+  const renderPlainSegmentWithWordTooltips = (segment: string, keyPrefix: string) => {
+    // Split English words ([A-Za-z][A-Za-z'-]{1,}) while preserving punctuation/spaces/Arabic text
+    const wordTokens = segment.split(/([A-Za-z][A-Za-z'’-]{1,})/g);
+    if (wordTokens.length <= 1) return <React.Fragment key={keyPrefix}>{segment}</React.Fragment>;
+    return wordTokens.map((tok, wIdx) => {
+      if (/^[A-Za-z][A-Za-z'’-]{1,}$/.test(tok)) {
+        const meaning = lookupEnglishWordArabicMeaning(tok);
+        if (meaning) {
+          return (
+            <WordTranslatorToken
+              key={`${keyPrefix}-w-${wIdx}`}
+              wordText={tok}
+              meaningAr={meaning}
+            />
+          );
+        }
+      }
+      return <React.Fragment key={`${keyPrefix}-t-${wIdx}`}>{tok}</React.Fragment>;
+    });
+  };
+
+  if (!regex) {
+    return renderPlainSegmentWithWordTooltips(raw, 'root');
+  }
+
+  const parts = raw.split(regex);
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    const meta = termMeta.get(part.toLowerCase());
+    if (meta) {
+      const meaning = lookupEnglishWordArabicMeaning(part) || meta.hintAr;
+      return (
+        <WordTranslatorToken
+          key={`kw-${idx}`}
+          wordText={part}
+          meaningAr={meaning}
+          highlightClass={meta.colorClass}
+          hintAr={meaning !== meta.hintAr ? meta.hintAr : undefined}
+        />
+      );
+    }
+    return <React.Fragment key={`seg-${idx}`}>{renderPlainSegmentWithWordTooltips(part, `seg-${idx}`)}</React.Fragment>;
+  });
+}
+
+/**
+ * Returns a clear Arabic explanation & question comprehension guide — uses stored Arabic
+ * explanation first, enriches English explanations with Arabic meaning, or produces
+ * smart curriculum + word-by-word Arabic guidance so students never have to ask!
+ */
+export function resolveArabicQuestionExplanation(q: {
+  questionText?: string;
+  explanation?: string;
+  correctAnswer?: string;
+  keywords?: string[];
+}): string {
+  const stored = String(q?.explanation || '').trim();
+  if (stored && stored.length > 4 && /[\u0600-\u06FF]/.test(stored)) {
+    return stored;
+  }
+
+  const txt = `${q?.questionText || ''} ${q?.correctAnswer || ''}`.toLowerCase();
+
+  if (txt.includes('geothermal')) {
+    return 'معنى السؤال: الطاقة الحرارية الأرضية (Geothermal energy) تستفيد من الحرارة الداخلية لباطن الأرض (Earth\'s internal heat) لتوليد الكهرباء (Generate electricity) كطاقة متجددة نظيفة.';
+  }
+  if (txt.includes('operating system') || (txt.includes('interface') && txt.includes('hardware') && txt.includes('software'))) {
+    return 'معنى السؤال: نظام التشغيل (Operating System مثل Windows أو Android) هو الوسيط أو الواجهة (Interface) التي تربط بين المستخدم والكمبيوتر (Hardware) والبرامج (Software).';
+  }
+  if (txt.includes('digital services over the internet') || txt.includes('cloud computing')) {
+    return 'معنى السؤال: الحوسبة السحابية (Cloud Computing) هي نموذج لتقديم الخدمات الرقمية وحفظ الملفات والوصول إليها عبر الإنترنت من أي مكان.';
+  }
+  if (txt.includes('formal research reports') || (txt.includes('reports') && txt.includes('word'))) {
+    return 'معنى السؤال: برنامج مايكروسوفت وورد (Microsoft Word) يُستخدم لكتابة التقارير البحثية الرسمية، بينما Excel للرسوم والجداول وPowerPoint للعروض التقديمية.';
+  }
+  if (txt.includes('hdmi') || (txt.includes('audio and video') && txt.includes('cable'))) {
+    return 'معنى السؤال: أي كابل ينقل الصوت والصورة عالية الدقة معاً؟ الإجابة: كابل HDMI (ينقل الصوت والفيديو في سلك واحد).';
+  }
+  if (txt.includes('1 byte') || (txt.includes('byte') && txt.includes('bit'))) {
+    return 'قاعدة وحدات التخزين: كل 1 بايت (Byte) = 8 بت (Bits)، وهي المساحة اللازمة لتخزين حرف واحد.';
+  }
+  if (txt.includes('intranet') || (txt.includes('private network') && txt.includes('school'))) {
+    return 'الفرق بين الشبكتين: الإنترانت (Intranet) شبكة خاصة ومغلقة داخل مدرسة أو شركة واحدة، أما الإنترنت (Internet) شبكة عامة مفتوحة للعالم كله.';
+  }
+  if (txt.includes('internet of things') || txt.includes('household devices')) {
+    return 'إنترنت الأشياء (IoT) هي التقنية التي تربط الأجهزة المنزلية الذكية (مثل الثلاجة الذكية أو السماعة) بالإنترنت عبر الواي فاي للتحكم بها عن بُعد.';
+  }
+  if (txt.includes('sub-folder') || txt.includes('main folder')) {
+    return 'معنى السؤال: لماذا ننشئ مجلدات فرعية (Sub-folders) داخل المجلد الرئيسي؟ لتنظيم الملفات وتصنيفها والعثور عليها بسرعة وسهولة.';
+  }
+  if (txt.includes('qr code')) {
+    return 'رمز الاستجابة السريعة (QR Code) يُمسح بكاميرا الموبايل لفتح رابط موقع أو معلومات رقمية بسرعة دون كتابة.';
+  }
+  if (txt.includes('smishing')) {
+    return 'التصيد عبر الرسائل النصية (Smishing = SMS + Phishing) هو محاولة خداعك عبر رسائل الموبايل النصية لسرقة بياناتك.';
+  }
+  if (txt.includes('multi-factor') || txt.includes('two methods to confirm your identity')) {
+    return 'المصادقة متعددة العوامل (Multi-Factor Authentication - MFA) تعني استخدام طريقتين على الأقل لتأكيد هويتك (مثل كلمة المرور + كود يُرسل للهاتف).';
+  }
+  if (txt.includes('same password')) {
+    return 'فكرة السؤال: هل يُنصح باستخدام نفس كلمة المرور لجميع حساباتك؟ لا (False)، لأن اختراق حساب واحد قد يعرض باقي الحسابات للخطر.';
+  }
+  if (txt.includes('scam website') || txt.includes('fake')) {
+    return 'من علامات المواقع المزيفة: وجود أخطاء إملائية، أو رابط مشبوه بدون قفل HTTPS، أو وعود بجوائز مالية كبيرة غير حقيقية.';
+  }
+  if (txt.includes('egyptian knowledge bank') || txt.includes('ekb')) {
+    return 'بنك المعرفة المصري (EKB) هو المكتبة الرقمية المصرية المجانية التي توفر مصادر علمية وتعليمية موثوقة للطلاب.';
+  }
+  if (txt.includes('mbps') || txt.includes('speed of a network')) {
+    return 'وحدة قياس سرعة الإنترنت والشبكة هي ميجابت في الثانية (Mbps)، بينما تقاس سعة التخزين بالبايت والكيلوبايت والميجابايت.';
+  }
+  if (txt.includes('=sum') || txt.includes('a1 to a5')) {
+    return 'في Excel: أي معادلة تبدأ بعلامة يساوي (=)، والدالة SUM تجمع الخلايا — مثال: =SUM(A1:A5).';
+  }
+  if (txt.includes('copyright')) {
+    return 'حقوق النشر (Copyright ©) هي الحماية القانونية الدولية لأعمال المؤلفين والمبدعين الرقمية، ويُرمز لها بحرف C داخل دائرة.';
+  }
+  if (txt.includes('scanner')) {
+    return 'الماسح الضوئي (Scanner) جهاز إدخال يحول الصور والمستندات الورقية إلى ملفات رقمية داخل الكمبيوتر.';
+  }
+  if (txt.includes('braille')) {
+    return 'طريقة برايل (Braille) نظام يعتمد على النقاط البارزة لمساعدة المكفوفين وضعاف البصر على القراءة باللمس.';
+  }
+  if (txt.includes('magnetometer') || (txt.includes('magnetic') && txt.includes('metal'))) {
+    return 'جهاز مقياس المغناطيسية (Magnetometer) يُستخدم لقياس المجال المغناطيسي (Magnetic field) واكتشاف المعادن المدفونة تحت الأرض.';
+  }
+  if (txt.includes('unwanted message') || txt.includes('spam')) {
+    return 'الرسائل المزعجة أو غير المرغوب فيها (Unwanted messages) تُسمى Spam وغالباً تأتي من جهات مجهولة أو تحتوي على إعلانات/روابط خطرة.';
+  }
+  if (txt.includes('port') && (txt.includes('hole') || txt.includes('plug') || txt.includes('connect'))) {
+    return 'المنفذ (Port) هو الفتحة الموجودة في الجهاز لتوصيل الكابلات مثل كابل الإنترنت (Ethernet) أو الـ USB.';
+  }
+  if (txt.includes('ground penetrating radar') || txt.includes('gpr')) {
+    return 'الرادار المخترق للأرض (GPR) يُستخدم لاكتشاف الأجسام المدفونة تحت سطح الأرض (مثل الآثار أو الأنابيب) دون حفر.';
+  }
+  if (txt.includes('gps') || txt.includes('global positioning')) {
+    return 'نظام تحديد المواقع العالمي (GPS) يعتمد على الأقمار الصناعية لتحديد مكان أي شخص أو شيء بدقة على الخريطة.';
+  }
+  if (txt.includes('ethernet')) {
+    return 'كابل الإيثرنت (Ethernet cable) يوصل الكمبيوتر بالراوتر سلكياً، وهو أسرع وأكثر استقراراً من الـ Wi-Fi.';
+  }
+  if (txt.includes('bluetooth')) {
+    return 'البلوتوث (Bluetooth) تقنية لاسلكية قصيرة المدى لربط الأجهزة القريبة (مثل السماعات أو نقل الملفات بين الموبايلات).';
+  }
+  if (txt.includes('phishing')) {
+    return 'التصيد الاحتيالي (Phishing) محاولة خداعك برسائل مزيفة لسرقة كلمة المرور أو بياناتك الشخصية.';
+  }
+  if (txt.includes('cpu') || txt.includes('central processing') || txt.includes('gigahertz') || txt.includes('ghz')) {
+    return 'وحدة المعالجة المركزية (CPU) هي «عقل الكمبيوتر» المسؤول عن معالجة البيانات، وتُقاس سرعتها بوحدة الجيجا هرتز (GHz).';
+  }
+  if (txt.includes('backup')) {
+    return 'النسخ الاحتياطي (Backup) هو حفظ نسخة إضافية من ملفاتك لحمايتها من الضياع عند تعطل الجهاز.';
+  }
+
+  // Smart word-by-word Arabic glossary breakdown if question is in English
+  const words = String(q?.questionText || '').match(/[A-Za-z][A-Za-z'’-]{2,}/g) || [];
+  const meanings: string[] = [];
+  const seen = new Set<string>();
+  for (const w of words) {
+    const k = w.toLowerCase();
+    if (seen.has(k)) continue;
+    const ar = lookupEnglishWordArabicMeaning(w);
+    if (ar) {
+      seen.add(k);
+      meanings.push(`${w} (${ar})`);
+    }
+    if (meanings.length >= 6) break;
+  }
+
+  if (meanings.length > 0) {
+    return `معاني أهم كلمات السؤال: ${meanings.join(' • ')}${Array.isArray(q?.keywords) && q.keywords.length > 0 ? ` — مفاتيح الحل: ${q.keywords.join(', ')}` : ''}.`;
+  }
+
+  if (Array.isArray(q?.keywords) && q.keywords.length > 0) {
+    return `ركز على الكلمات المفتاحية التالية للوصول للإجابة الصحيحة: ${q.keywords.join(' • ')}`;
+  }
+
+  return 'اقرأ الكلمات الملوّنة أو قف بالماوس على أي كلمة إنجليزية لإظهار معناها بالعربي فوراً ومساعدتك على فهم السؤال بسهولة.';
+}
+
+/**
+ * Software Anti-Shoulder-Surfing Privacy Screen Overlay.
+ */
+export const ExamPrivacyOverlay: React.FC<{
+  enabled: boolean;
+  studentLabel?: string;
+}> = ({ enabled, studentLabel }) => {
+  const [focusY, setFocusY] = React.useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight * 0.45 : 320
+  );
+
+  React.useEffect(() => {
+    if (!enabled) return;
+    const onMove = (e: MouseEvent) => setFocusY(e.clientY);
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches[0]) setFocusY(e.touches[0].clientY);
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('touchmove', onTouch, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('touchmove', onTouch);
+    };
+  }, [enabled]);
+
+  if (!enabled) return null;
+
+  const bandHalf = 95;
+  const topHeight = Math.max(0, focusY - bandHalf);
+  const bottomTop = focusY + bandHalf;
+
+  return (
+    <div className="fixed inset-0 z-[35] pointer-events-none select-none overflow-hidden" aria-hidden="true">
+      <div
+        className="absolute left-0 right-0 top-0 transition-[height] duration-75"
+        style={{
+          height: `${topHeight}px`,
+          backgroundColor: 'rgba(2, 6, 23, 0.78)',
+          backdropFilter: 'blur(7px)'
+        }}
+      />
+      <div
+        className="absolute left-0 right-0 bottom-0 transition-[top] duration-75"
+        style={{
+          top: `${bottomTop}px`,
+          backgroundColor: 'rgba(2, 6, 23, 0.78)',
+          backdropFilter: 'blur(7px)'
+        }}
+      />
+      <div
+        className="absolute inset-0 opacity-[0.06]"
+        style={{
+          backgroundImage: 'repeating-linear-gradient(90deg, #000 0px, #000 2px, transparent 2px, transparent 5px)'
+        }}
+      />
+      {studentLabel && (
+        <div className="absolute inset-0 flex flex-wrap items-center justify-around opacity-[0.05] -rotate-12 scale-125">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <span key={i} className="text-base font-black text-slate-900 dark:text-white tracking-widest m-6 whitespace-nowrap">
+              {studentLabel}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

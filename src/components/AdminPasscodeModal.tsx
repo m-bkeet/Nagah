@@ -42,8 +42,12 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
 
       if (res?.verified) {
         sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
-        try { localStorage.setItem('nagah_admin_passcode_unlocked', 'true'); } catch {}
-        showToast('تم التحقق بنجاح! مرحباً بك 🔓', 'success');
+        try { 
+          localStorage.setItem('nagah_admin_passcode_unlocked', 'true');
+          localStorage.setItem('nagah_trusted_device_registered', 'true');
+          localStorage.setItem('nagah_trusted_device_timestamp', String(Date.now()));
+        } catch {}
+        showToast('تم التحقق بنجاح! تم اعتماد هذا الجهاز كجهاز موثوق 🔓', 'success');
         setPasscode('');
         onSuccess();
       } else {

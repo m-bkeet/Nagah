@@ -11,11 +11,17 @@ export interface KahootQuestionItem {
   id: string;
   type: 'mcq' | 'true_false' | 'short_answer' | 'puzzle' | 'poll';
   question: string;
+  questionAr?: string;
+  questionEn?: string;
   options: string[];
+  optionsAr?: string[];
+  optionsEn?: string[];
   correctIndex: number;
   timeLimit: number;
   pointsType: 'normal' | 'double' | 'no_points';
   explanation: string;
+  explanationAr?: string;
+  explanationEn?: string;
   emojiOrTheme?: string;
   category?: string;
 }

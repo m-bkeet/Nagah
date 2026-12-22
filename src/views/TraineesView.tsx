@@ -446,8 +446,20 @@ export const TraineesView: React.FC = () => {
   const [isVaultUnlocked, setIsVaultUnlocked] = useState<boolean>(false);
   const [vaultPinInput, setVaultPinInput] = useState<string>('');
   const [careNotes, setCareNotes] = useState<any[]>([]);
+  const [isSavingCareNote, setIsSavingCareNote] = useState<boolean>(false);
   const [newCareNote, setNewCareNote] = useState<string>('');
   const [careCategory, setCareCategory] = useState<'psychological' | 'social' | 'academic_support' | 'counselor_plan'>('psychological');
+
+  useEffect(() => {
+    const sourceTrainee = traineeProfileData?.trainee || activeTrainee;
+    const incoming = Array.isArray((sourceTrainee as any)?.careNotes) ? (sourceTrainee as any).careNotes : [];
+    setCareNotes(incoming);
+  }, [activeTrainee?.id, traineeProfileData?.trainee]);
+
+  useEffect(() => {
+    setIsVaultUnlocked(false);
+    setVaultPinInput('');
+  }, [activeTrainee?.id]);
 
   // Form states
   const [formData, setFormData] = useState<any>({
@@ -5443,44 +5455,98 @@ export const TraineesView: React.FC = () => {
                         <div className="flex justify-end">
                           <button
                             type="button"
-                            onClick={() => {
-                              if (!newCareNote.trim()) return;
+                            disabled={isSavingCareNote || !newCareNote.trim()}
+                            onClick={async () => {
+                              if (!newCareNote.trim() || !activeTrainee?.id) return;
                               const noteObj = {
                                 id: 'care-' + Date.now(),
                                 category: careCategory,
-                                text: newCareNote,
+                                text: newCareNote.trim(),
                                 createdAt: new Date().toISOString(),
                                 author: 'إدارة المركز / المرشد'
                               };
-                              setCareNotes([noteObj, ...careNotes]);
+                              const nextNotes = [noteObj, ...careNotes];
+                              setCareNotes(nextNotes);
                               setNewCareNote('');
-                              showToast('تم حفظ التقرير السري بالخزنة بنجاح 🔒', 'success');
+                              setIsSavingCareNote(true);
+                              try {
+                                const res = await api.updateTrainee(activeTrainee.id, { careNotes: nextNotes });
+                                const savedNotes = Array.isArray(res?.trainee?.careNotes) ? res.trainee.careNotes : nextNotes;
+                                setCareNotes(savedNotes);
+                                setActiveTrainee((prev) => (prev ? { ...prev, careNotes: savedNotes } : prev));
+                                setTraineeProfileData((prev: any) =>
+                                  prev?.trainee ? { ...prev, trainee: { ...prev.trainee, careNotes: savedNotes } } : prev
+                                );
+                                setTrainees((prev) =>
+                                  prev.map((t) => (t.id === activeTrainee.id ? { ...t, careNotes: savedNotes } : t))
+                                );
+                                showToast('تم حفظ التقرير السري بالخزنة وتأمينه نهائياً 🔒', 'success');
+                              } catch (err: any) {
+                                showToast(err?.message || 'تعذر حفظ التقرير على السيرفر، حاول مرة أخرى', 'error');
+                              } finally {
+                                setIsSavingCareNote(false);
+                              }
                             }}
-                            className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-2xs cursor-pointer"
+                            className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold rounded-xl shadow-2xs cursor-pointer"
                           >
-                            + حفظ التقرير بالخزنة
+                            {isSavingCareNote ? 'جاري الحفظ...' : '+ حفظ التقرير بالخزنة'}
                           </button>
                         </div>
                       </div>
 
                       {/* Care notes list */}
-                      <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar">
+                      <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
                         {careNotes.length === 0 ? (
                           <p className="text-slate-400 dark:text-slate-500 text-center py-4">لا توجد تقارير سرية مسجلة سابقاً لهذا الطالب.</p>
                         ) : (
                           careNotes.map((cn) => (
-                            <div key={cn.id} className="p-3 bg-white dark:bg-slate-900/70 rounded-xl border border-slate-200/80 dark:border-slate-750 flex items-start justify-between shadow-2xs">
-                              <div>
-                                <div className="flex items-center gap-2 mb-1">
-                                  <span className="text-[10px] bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded font-bold">
-                                    {cn.category === 'psychological' ? '🧠 نفسي وسلوكي' :
+                            <div key={cn.id} className="p-3 bg-white dark:bg-slate-900/70 rounded-xl border border-slate-200/80 dark:border-slate-750 flex items-start justify-between gap-2 shadow-2xs">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center flex-wrap gap-2 mb-1">
+                                  <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                                    cn.category === 'exam_analysis'
+                                      ? 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300'
+                                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                  }`}>
+                                    {cn.category === 'exam_analysis' ? '⚡ تحليل آلي للبديهة والأداء' :
+                                     cn.category === 'psychological' ? '🧠 نفسي وسلوكي' :
                                      cn.category === 'social' ? '👨‍👩‍👧‍👦 اجتماعي' :
                                      cn.category === 'academic_support' ? '📚 دعم تعليمي' : '📝 مرشد طلابي'}
                                   </span>
-                                  <span className="text-[10px] text-slate-400 dark:text-slate-500">({new Date(cn.createdAt).toLocaleDateString('ar-EG')})</span>
+                                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                    ({new Date(cn.createdAt).toLocaleDateString('ar-EG')})
+                                  </span>
+                                  {cn.author && (
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">• {cn.author}</span>
+                                  )}
                                 </div>
-                                <p className="text-slate-800 dark:text-slate-200 text-xs">{cn.text}</p>
+                                <p className="text-slate-800 dark:text-slate-200 text-xs whitespace-pre-line leading-relaxed">{cn.text}</p>
                               </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!activeTrainee?.id || isSavingCareNote) return;
+                                  const nextNotes = careNotes.filter((item) => item.id !== cn.id);
+                                  setCareNotes(nextNotes);
+                                  setIsSavingCareNote(true);
+                                  try {
+                                    await api.updateTrainee(activeTrainee.id, { careNotes: nextNotes });
+                                    setActiveTrainee((prev) => (prev ? { ...prev, careNotes: nextNotes } : prev));
+                                    setTrainees((prev) =>
+                                      prev.map((t) => (t.id === activeTrainee.id ? { ...t, careNotes: nextNotes } : t))
+                                    );
+                                    showToast('تم حذف الملاحظة من الخزنة', 'info');
+                                  } catch {
+                                    showToast('تعذر حذف الملاحظة', 'error');
+                                  } finally {
+                                    setIsSavingCareNote(false);
+                                  }
+                                }}
+                                title="حذف من الخزنة"
+                                className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           ))
                         )}

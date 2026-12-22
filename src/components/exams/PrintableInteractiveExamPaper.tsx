@@ -11,9 +11,11 @@ import {
   Zap,
   Award,
   Check,
-  X
+  X,
+  HelpCircle
 } from 'lucide-react';
 import { evaluateAnswerByKeywords } from '../../utils/examAnswerEvaluator';
+import { renderHighlightedQuestionText, resolveArabicQuestionExplanation } from '../../utils/examKeywordHighlighter';
 
 export type ExamPaperStyle = 'nagah_official' | 'review_violet';
 
@@ -704,6 +706,9 @@ interface PrintableInteractiveExamPaperProps {
   logoUrl?: string;
   scoreOverride?: { score: number; totalMarks: number; percentage: number; rating?: string } | null;
   reviewByQuestionText?: Record<string, { isCorrect: boolean; correctAnswer?: string; marksEarned?: number; marksTotal?: number; explanation?: string }>;
+  reviewByQuestionId?: Record<string, { isCorrect: boolean; correctAnswer?: string; marksEarned?: number; marksTotal?: number; explanation?: string }>;
+  language?: 'en' | 'ar';
+  onLanguageChange?: (lang: 'en' | 'ar') => void;
   allowBlankPrint?: boolean;
   readOnly?: boolean;
   hideToolbar?: boolean;
@@ -718,6 +723,8 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
   extraWordBank,
   highlightedQuestionId = null,
   defaultLanguage = 'en',
+  language,
+  onLanguageChange,
   durationMinutes = 15,
   questions,
   studentName = '',
@@ -735,16 +742,27 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
   centerName = 'Nagah Training & Consulting',
   logoUrl = '/logo.png',
   scoreOverride = null,
+  reviewByQuestionText,
+  reviewByQuestionId,
   allowBlankPrint = true,
   readOnly = false,
   hideToolbar = false
 }) => {
   const [paperStyle, setPaperStyle] = useState<ExamPaperStyle>(defaultStyle);
-  const [paperLang, setPaperLang] = useState<'en' | 'ar'>(defaultLanguage);
+  const [internalPaperLang, setInternalPaperLang] = useState<'en' | 'ar'>(defaultLanguage);
+  const paperLang = language ?? internalPaperLang;
+  const handleSetPaperLang = (next: 'en' | 'ar') => {
+    setInternalPaperLang(next);
+    onLanguageChange?.(next);
+  };
   const [selectedBankWord, setSelectedBankWord] = useState<string | null>(null);
   const [draggingWord, setDraggingWord] = useState<string | null>(null);
   const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
   const [blankPrintMode, setBlankPrintMode] = useState<boolean>(false);
+  const [openExplanations, setOpenExplanations] = useState<Record<string, boolean>>({});
+  const toggleQuestionExplanation = (qId: string) => {
+    setOpenExplanations(prev => ({ ...prev, [qId]: !prev[qId] }));
+  };
 
   // Default is strictly English (Languages / لغات), switchable instantly via EN | عربي toggle
   const isEn = paperLang === 'en';
@@ -775,15 +793,31 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
     [sections]
   );
 
-  // Local auto-grading map (matches platform Answer-Key evaluator!)
+  // Local + server-review grading map (respects authoritative answerReview when server stripped keys!)
   const grading = useMemo(() => {
     if (!isSubmitted) return null;
     let earned = 0;
     let total = 0;
-    const map: Record<string, { isCorrect: boolean; earned: number; total: number; feedback?: string }> = {};
+    const map: Record<string, { isCorrect: boolean; earned: number; total: number; feedback?: string; correctAnswer?: string; explanation?: string }> = {};
     for (const q of allPaperQuestions) {
       const qMax = strict15Marks ? 1 : Number(q.marks) || 1;
       total += qMax;
+      const srvRev = reviewByQuestionId?.[q.id] || reviewByQuestionText?.[q.questionText];
+      if (srvRev) {
+        const srvTotal = Number(srvRev.marksTotal) || qMax;
+        const srvEarned = srvRev.marksEarned !== undefined ? Number(srvRev.marksEarned) : (srvRev.isCorrect ? srvTotal : 0);
+        const scaledEarned = strict15Marks ? (srvRev.isCorrect ? 1 : Math.round((srvEarned / Math.max(srvTotal, 1)) * 10) / 10) : srvEarned;
+        earned += scaledEarned;
+        map[q.id] = {
+          isCorrect: Boolean(srvRev.isCorrect),
+          earned: Math.round(scaledEarned * 10) / 10,
+          total: strict15Marks ? 1 : srvTotal,
+          feedback: srvRev.explanation,
+          correctAnswer: srvRev.correctAnswer || q.correctAnswer,
+          explanation: srvRev.explanation || q.explanation
+        };
+        continue;
+      }
       const ans = (studentAnswers[q.id] || '').trim();
       const evalRes = evaluateAnswerByKeywords({ ...q, marks: qMax }, ans);
       const qEarned = Math.min(qMax, Number(evalRes.marksEarned) || (evalRes.isCorrect ? qMax : 0));
@@ -792,7 +826,9 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
         isCorrect: evalRes.isCorrect,
         earned: Math.round(qEarned * 10) / 10,
         total: qMax,
-        feedback: evalRes.feedback
+        feedback: evalRes.feedback,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation
       };
     }
     const finalEarned = scoreOverride ? scoreOverride.score : Math.round(earned * 10) / 10;
@@ -802,7 +838,7 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
       scoreOverride?.rating ||
       (pct >= 90 ? (isEn ? 'Excellent' : 'ممتاز') : pct >= 80 ? (isEn ? 'Very Good' : 'جيد جداً') : pct >= 65 ? (isEn ? 'Good' : 'جيد') : pct >= 50 ? (isEn ? 'Pass' : 'مقبول') : isEn ? 'Review' : 'يحتاج مراجعة');
     return { map, earned: finalEarned, total: finalTotal, pct, rating };
-  }, [isSubmitted, allPaperQuestions, studentAnswers, strict15Marks, scoreOverride, isEn]);
+  }, [isSubmitted, allPaperQuestions, studentAnswers, strict15Marks, scoreOverride, isEn, reviewByQuestionId, reviewByQuestionText]);
 
   const answeredCount = useMemo(() => {
     return allPaperQuestions.filter(q => String(studentAnswers[q.id] || '').trim().length > 0).length;
@@ -934,7 +970,7 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
             <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800 p-0.5">
               <button
                 type="button"
-                onClick={() => setPaperLang('en')}
+                onClick={() => handleSetPaperLang('en')}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
                   isEn
                     ? 'bg-slate-900 text-white shadow-xs'
@@ -945,7 +981,7 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
               </button>
               <button
                 type="button"
-                onClick={() => setPaperLang('ar')}
+                onClick={() => handleSetPaperLang('ar')}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
                   !isEn
                     ? 'bg-slate-900 text-white shadow-xs'
@@ -1284,13 +1320,34 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                       >
                         {LETTERS[idx]}
                       </div>
-                      <div className="flex-1 px-2.5 py-1.5 text-xs sm:text-[13.5px] font-bold text-slate-900 flex items-center justify-between gap-2">
-                        <span>{q.questionText}</span>
-                        {!blankPrintMode && isSubmitted && res && (
-                          <span className={`shrink-0 flex items-center gap-0.5 text-[11px] font-black ${res.isCorrect ? 'text-emerald-700' : 'text-red-600'}`}>
-                            {res.isCorrect ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
-                            <span>{res.earned}/{res.total}</span>
-                          </span>
+                      <div className="flex-1 px-2.5 py-1.5 text-xs sm:text-[13.5px] font-bold text-slate-900 flex flex-col gap-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>{renderHighlightedQuestionText(q.questionText, q.keywords, { printMode: blankPrintMode })}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!blankPrintMode && (
+                              <button
+                                type="button"
+                                onClick={() => toggleQuestionExplanation(q.id)}
+                                className="nagah-no-print px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                                title="إظهار شرح وتبسيط السؤال بالعربي"
+                              >
+                                <HelpCircle className="w-3 h-3" />
+                                <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                              </button>
+                            )}
+                            {!blankPrintMode && isSubmitted && res && (
+                              <span className={`shrink-0 flex items-center gap-0.5 text-[11px] font-black ${res.isCorrect ? 'text-emerald-700' : 'text-red-600'}`}>
+                                {res.isCorrect ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                                <span>{res.earned}/{res.total}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {!blankPrintMode && openExplanations[q.id] && (
+                          <div dir="rtl" className="nagah-no-print mt-1 p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
+                            <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                            {resolveArabicQuestionExplanation(q)}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1301,7 +1358,8 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     >
                       {opts.map((opt, oIdx) => {
                         const chosen = !blankPrintMode && isOptionSelected(q, opt);
-                        const isRightOpt = isSubmitted && opt.trim().toLowerCase() === (q.correctAnswer || '').trim().toLowerCase();
+                        const effectiveCorrectAns = res?.correctAnswer || q.correctAnswer || '';
+                        const isRightOpt = isSubmitted && opt.trim().toLowerCase() === effectiveCorrectAns.trim().toLowerCase();
                         const tint = !isViolet ? getOfficialOptionTint(oIdx) : 'bg-slate-50';
                         let cellClass = tint;
                         if (!blankPrintMode && isSubmitted) {
@@ -1372,11 +1430,30 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     >
                       {LETTERS[idx]}
                     </div>
-                    <div className="flex-1 px-2.5 py-1.5 sm:py-2 text-xs sm:text-[13.5px] font-semibold text-slate-900 flex flex-col justify-center">
-                      <span>{q.questionText}</span>
+                    <div className="flex-1 px-2.5 py-1.5 sm:py-2 text-xs sm:text-[13.5px] font-semibold text-slate-900 flex flex-col justify-center gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>{renderHighlightedQuestionText(q.questionText, q.keywords, { printMode: blankPrintMode })}</span>
+                        {!blankPrintMode && (
+                          <button
+                            type="button"
+                            onClick={() => toggleQuestionExplanation(q.id)}
+                            className="nagah-no-print shrink-0 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                            title="إظهار شرح وتبسيط السؤال بالعربي"
+                          >
+                            <HelpCircle className="w-3 h-3" />
+                            <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                          </button>
+                        )}
+                      </div>
+                      {!blankPrintMode && openExplanations[q.id] && (
+                        <div dir="rtl" className="nagah-no-print p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
+                          <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                          {resolveArabicQuestionExplanation(q)}
+                        </div>
+                      )}
                       {!blankPrintMode && isSubmitted && res && !res.isCorrect && (
                         <span className="text-[11px] font-bold text-emerald-700 mt-0.5">
-                          {isEn ? 'Correct:' : 'الإجابة الصحيحة:'} {q.correctAnswer} {q.explanation ? `— ${q.explanation}` : ''}
+                          {isEn ? 'Correct:' : 'الإجابة الصحيحة:'} {res.correctAnswer || q.correctAnswer} {(res.explanation || q.explanation) ? `— ${res.explanation || q.explanation}` : ''}
                         </span>
                       )}
                     </div>
@@ -1567,11 +1644,30 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     >
                       {LETTERS[idx]}
                     </div>
-                    <div className="flex-1 px-2.5 py-1.5 sm:py-2 text-xs sm:text-[13.5px] font-semibold text-slate-900 flex flex-col justify-center">
-                      <span>{q.questionText}</span>
+                    <div className="flex-1 px-2.5 py-1.5 sm:py-2 text-xs sm:text-[13.5px] font-semibold text-slate-900 flex flex-col justify-center gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>{renderHighlightedQuestionText(q.questionText, q.keywords, { printMode: blankPrintMode })}</span>
+                        {!blankPrintMode && (
+                          <button
+                            type="button"
+                            onClick={() => toggleQuestionExplanation(q.id)}
+                            className="nagah-no-print shrink-0 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                            title="إظهار شرح وتبسيط السؤال بالعربي"
+                          >
+                            <HelpCircle className="w-3 h-3" />
+                            <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                          </button>
+                        )}
+                      </div>
+                      {!blankPrintMode && openExplanations[q.id] && (
+                        <div dir="rtl" className="nagah-no-print p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
+                          <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                          {resolveArabicQuestionExplanation(q)}
+                        </div>
+                      )}
                       {!blankPrintMode && isSubmitted && res && !res.isCorrect && (
                         <span className="text-[11px] font-bold text-emerald-700 mt-0.5">
-                          {isEn ? 'Model answer:' : 'الإجابة النموذجية:'} {q.correctAnswer}
+                          {isEn ? 'Model answer:' : 'الإجابة النموذجية:'} {res.correctAnswer || q.correctAnswer}
                         </span>
                       )}
                     </div>
@@ -1686,16 +1782,35 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     className={`space-y-1 scroll-mt-28 rounded-lg p-1.5 -mx-1.5 transition-all ${highlightedQuestionId === q.id ? 'ring-4 ring-blue-500/80 bg-blue-50/40' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2 text-xs sm:text-[13.5px] font-bold text-slate-900">
-                      <span>
-                        <span className="font-black text-slate-950">{LETTERS[idx]})</span> {q.questionText}
-                      </span>
-                      {!blankPrintMode && isSubmitted && res && (
-                        <span className={`shrink-0 text-[11px] font-black flex items-center gap-1 ${res.isCorrect ? 'text-emerald-700' : 'text-amber-700'}`}>
-                          {res.isCorrect ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-                          <span>{res.earned}/{res.total}</span>
+                        <span>
+                          <span className="font-black text-slate-950">{LETTERS[idx]})</span> {renderHighlightedQuestionText(q.questionText, q.keywords, { printMode: blankPrintMode })}
                         </span>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!blankPrintMode && (
+                          <button
+                            type="button"
+                            onClick={() => toggleQuestionExplanation(q.id)}
+                            className="nagah-no-print px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                            title="إظهار شرح وتبسيط السؤال بالعربي"
+                          >
+                            <HelpCircle className="w-3 h-3" />
+                            <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                          </button>
+                        )}
+                        {!blankPrintMode && isSubmitted && res && (
+                          <span className={`shrink-0 text-[11px] font-black flex items-center gap-1 ${res.isCorrect ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {res.isCorrect ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                            <span>{res.earned}/{res.total}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    {!blankPrintMode && openExplanations[q.id] && (
+                      <div dir="rtl" className="nagah-no-print p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
+                        <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                        {resolveArabicQuestionExplanation(q)}
+                      </div>
+                    )}
                     {blankPrintMode ? (
                       <div className="space-y-4 pt-2 pb-1">
                         <div className="border-b border-dotted border-slate-500 w-full h-3" />
@@ -1722,7 +1837,7 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     )}
                     {!blankPrintMode && isSubmitted && res && (
                       <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50/80 border border-emerald-200 rounded px-2 py-1">
-                        <strong>{isEn ? 'Model Answer Key:' : 'مفتاح الإجابة النموذجية:'}</strong> {q.correctAnswer}
+                        <strong>{isEn ? 'Model Answer Key:' : 'مفتاح الإجابة النموذجية:'}</strong> {res.correctAnswer || q.correctAnswer}
                         {Array.isArray(q.keywords) && q.keywords.length > 0 && (
                           <span className="text-emerald-700"> · ({isEn ? 'Keywords:' : 'الكلمات المفتاحية:'} {q.keywords.join(', ')})</span>
                         )}

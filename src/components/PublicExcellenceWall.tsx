@@ -1125,7 +1125,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       return;
     }
 
+    const localId = `local-post-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const payload = {
+      clientLocalId: localId,
       authorCode: postAuthorCode,
       authorName: postAuthorName || (mode === 'admin' ? effectiveCenterName : ''),
       authorPhoto: localAvatarUrl || currentUser?.photo || '',
@@ -1135,8 +1137,6 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       imageUrl: postImage || undefined,
       attachment: postAttachment || undefined
     };
-
-    const localId = `local-post-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const optimisticPost: WallPost = {
       id: localId,
       authorName: payload.authorName || 'متدرب',

@@ -4,6 +4,8 @@
  * grades, and full backups stay safely stored on the user's laptop and can be renewed/archived on demand.
  */
 
+import { WINDOWS_DISK_BRIDGE_URL } from '../utils/windowsDiskBridgeInstaller';
+
 const IDB_NAME = 'NagahLaptopVaultDB';
 const IDB_VERSION = 1;
 const STORE_HANDLES = 'handles';
@@ -16,14 +18,139 @@ const FULL_BACKUP_KEY = 'laptop_full_backup';
 
 export interface LaptopStorageStatus {
   supportsFolderPicker: boolean;
+  opfsSupported: boolean;
   isEmbeddedIframe: boolean;
   folderName: string | null;
   hasHandle: boolean;
   hasPermission: boolean;
+  needsPermission: boolean;
   lastSavedAt: string | null;
+  lastFolderSavedAt: string | null;
+  lastFolderWriteError: string | null;
   lastRenewedAt: string | null;
   estimatedBytes: number;
   sessionRecordsCount: number;
+  diskBridgeConnected: boolean;
+  diskBridgeDir: string | null;
+  diskBridgeUpdatedAt: string | null;
+  diskBridgeLabFiles: number;
+}
+
+const LAB_EXAM_BACKUP_KEY = 'lab_exam_submissions';
+
+/**
+ * Ask the browser to mark IndexedDB / OPFS as persistent so Chrome/Edge won't silently evict
+ * stored folder handles, OPFS files, or local backup snapshots under storage pressure.
+ */
+export async function requestPersistentBrowserStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+      const already = typeof navigator.storage.persisted === 'function' ? await navigator.storage.persisted() : false;
+      if (already) return true;
+      return await navigator.storage.persist();
+    }
+  } catch {}
+  return false;
+}
+
+async function writeOpfsJsonFile(filename: string, contentObj: any): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage || typeof navigator.storage.getDirectory !== 'function') {
+      return false;
+    }
+    const root = await navigator.storage.getDirectory();
+    const fileHandle = await root.getFileHandle(filename, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(JSON.stringify(contentObj));
+    await writable.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readOpfsJsonFile<T = any>(filename: string): Promise<T | null> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage || typeof navigator.storage.getDirectory !== 'function') {
+      return null;
+    }
+    const root = await navigator.storage.getDirectory();
+    const fileHandle = await root.getFileHandle(filename, { create: false });
+    const file = await fileHandle.getFile();
+    const text = await file.text();
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+export interface DiskBridgeHealth {
+  connected: boolean;
+  dir: string | null;
+  fixedExists: boolean;
+  fixedUpdatedAt: string | null;
+  labFilesCount: number;
+}
+
+export async function checkWindowsDiskBridgeHealth(timeoutMs = 900): Promise<DiskBridgeHealth> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const res = await fetch(`${WINDOWS_DISK_BRIDGE_URL}/health`, {
+      method: 'GET',
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      return { connected: false, dir: null, fixedExists: false, fixedUpdatedAt: null, labFilesCount: 0 };
+    }
+    const data = await res.json();
+    return {
+      connected: Boolean(data?.ok),
+      dir: data?.dir || null,
+      fixedExists: Boolean(data?.fixedExists),
+      fixedUpdatedAt: data?.fixedUpdatedAt || null,
+      labFilesCount: Number(data?.labFilesCount || 0)
+    };
+  } catch {
+    return { connected: false, dir: null, fixedExists: false, fixedUpdatedAt: null, labFilesCount: 0 };
+  }
+}
+
+async function postToWindowsDiskBridge(routeWithQuery: string, payload: any, timeoutMs = 2500): Promise<{ ok: boolean; dir?: string; savedAt?: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const res = await fetch(`${WINDOWS_DISK_BRIDGE_URL}${routeWithQuery}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload, null, 2),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return { ok: false };
+    const data = await res.json().catch(() => ({ ok: true }));
+    return { ok: Boolean(data?.ok ?? true), dir: data?.dir, savedAt: data?.savedAt };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function readFullBackupFromWindowsDiskBridge(timeoutMs = 3000): Promise<any | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const res = await fetch(`${WINDOWS_DISK_BRIDGE_URL}/read-full`, {
+      method: 'GET',
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 function openVaultDB(): Promise<IDBDatabase> {
@@ -116,15 +243,51 @@ export async function pickLaptopDirectory(): Promise<{
   cancelled?: boolean;
   error?: string;
 }> {
+  let inIframe = false;
+  try {
+    inIframe = typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    inIframe = true;
+  }
+
   if (typeof window === 'undefined' || !('showDirectoryPicker' in window)) {
     return {
       success: false,
       needsNewTab: true,
-      error: 'متصفحك أو نافذة المعاينة لا تدعم اختيار مجلد مباشر على اللاب. افتح الرابط في تبويب مستقل أو استخدم التنزيل المباشر.'
+      error: 'هذا المتصفح لا يدعم ربط المجلدات مباشرة. استخدم أداة الهارد التلقائية (C:\\Nagah_Local_Storage) لربط الجهاز بدون قيود المتصفح.'
     };
   }
+
+  if (inIframe) {
+    return {
+      success: false,
+      needsNewTab: true,
+      error: 'نافذة المعاينة المصغرة تمنع ربط مجلدات الويندوز. افتح المنصة في تبويب مستقل أو شغّل أداة الهارد (.bat).'
+    };
+  }
+
   try {
-    const handle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
+    let handle: any;
+    try {
+      handle = await (window as any).showDirectoryPicker({
+        id: 'nagah_local_vault',
+        mode: 'readwrite',
+        startIn: 'documents'
+      });
+    } catch (firstErr: any) {
+      if (firstErr?.name === 'AbortError') throw firstErr;
+      // Retry with minimal options if id/startIn is unsupported by this Chromium build
+      handle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
+    }
+
+    const granted = await verifyDirectoryPermission(handle, true);
+    if (!granted) {
+      return {
+        success: false,
+        error: 'لم يتم منح المتصفح إذن الكتابة داخل المجلد المختار.'
+      };
+    }
+
     await idbSet(STORE_HANDLES, HANDLE_KEY, handle);
     localStorage.setItem('local_backup_folder_name', handle.name);
     localStorage.setItem('auto_local_backup_enabled', 'true');
@@ -139,21 +302,33 @@ export async function pickLaptopDirectory(): Promise<{
     if (err?.name === 'AbortError') {
       return { success: false, cancelled: true };
     }
-    if (err?.name === 'SecurityError' || String(err?.message || '').includes('Not allowed') || String(err?.message || '').includes('Cross origin sub frames')) {
+    const msg = String(err?.message || '');
+    if (
+      err?.name === 'SecurityError' ||
+      msg.includes('system files') ||
+      msg.includes('Not allowed') ||
+      msg.includes('Cross origin')
+    ) {
       return {
         success: false,
-        needsNewTab: true,
-        error: 'لا يمكن فتح مجلدات اللاب من داخل نافذة المعاينة المصغرة. افتح المنصة في تبويب متصفح مستقل.'
+        error: 'ويندوز والمتصفح يمنعان ربط مجلد رئيسي مباشر (مثل C:\\ أو سطح المكتب أو التنزيلات). أنشئ مجلداً فرعياً باسم مثل Nagah_Backup بالداخل واختره — أو شغّل أداة الهارد (.bat) للحفظ أوتوماتيك في C:\\Nagah_Local_Storage.'
       };
     }
-    return { success: false, error: err?.message || 'تعذر تحديد مجلد اللاب' };
+    return { success: false, error: msg || 'تعذر تحديد مجلد اللاب' };
   }
 }
 
-async function writeFileToFolder(handle: any, filename: string, contentObj: any): Promise<boolean> {
+async function writeFileToFolder(
+  handle: any,
+  filename: string,
+  contentObj: any,
+  alreadyVerified = false
+): Promise<boolean> {
   if (!handle) return false;
-  const hasPerm = await verifyDirectoryPermission(handle, false);
-  if (!hasPerm) return false;
+  if (!alreadyVerified) {
+    const hasPerm = await verifyDirectoryPermission(handle, false);
+    if (!hasPerm) return false;
+  }
   const fileHandle = await handle.getFileHandle(filename, { create: true });
   const writable = await fileHandle.createWritable();
   await writable.write(JSON.stringify(contentObj, null, 2));
@@ -190,20 +365,25 @@ export async function saveLocalSessionData(entry: {
     sessionRecordsCount: sortedEntries.length
   });
 
-  let savedToFolder = false;
-  let folderName: string | undefined = localStorage.getItem('local_backup_folder_name') || undefined;
+  const sessionPayload = {
+    updatedAt: nowIso,
+    sessions: compactedMap
+  };
+
+  // Write silently to OPFS + Windows Hard-Drive Bridge + Linked Folder
+  writeOpfsJsonFile('Nagah_Local_Data.json', sessionPayload).catch(() => {});
+  const bridgeRes = await postToWindowsDiskBridge('/save-session', sessionPayload);
+
+  let savedToFolder = bridgeRes.ok;
+  let folderName: string | undefined = bridgeRes.dir || localStorage.getItem('local_backup_folder_name') || undefined;
   try {
     const handle = await getStoredDirectoryHandle();
     if (handle) {
-      folderName = handle.name;
-      savedToFolder = await writeFileToFolder(handle, 'Nagah_Local_Data.json', {
-        updatedAt: nowIso,
-        sessions: compactedMap
-      });
+      if (!bridgeRes.dir) folderName = handle.name;
+      const wrotePicked = await writeFileToFolder(handle, 'Nagah_Local_Data.json', sessionPayload);
+      if (wrotePicked) savedToFolder = true;
     }
-  } catch {
-    savedToFolder = false;
-  }
+  } catch {}
 
   return { savedToIndexedDb: true, savedToFolder, folderName };
 }
@@ -211,38 +391,149 @@ export async function saveLocalSessionData(entry: {
 export async function saveFullBackupToLaptop(
   backupData: any,
   promptPermissionIfNeeded = false
-): Promise<{ savedToIndexedDb: boolean; savedToFolder: boolean; folderName?: string }> {
+): Promise<{
+  savedToIndexedDb: boolean;
+  savedToOpfs: boolean;
+  savedToDiskBridge: boolean;
+  diskBridgeDir?: string | null;
+  savedToFolder: boolean;
+  hasHandle: boolean;
+  needsPermission: boolean;
+  folderName?: string;
+  folderSavedAt?: string | null;
+  error?: string;
+}> {
   const nowIso = new Date().toISOString();
   await idbSet(STORE_SNAPSHOTS, FULL_BACKUP_KEY, {
     savedAt: nowIso,
     data: backupData
   });
 
-  const meta = (await idbGet<any>(STORE_SNAPSHOTS, META_KEY)) || {};
-  await idbSet(STORE_SNAPSHOTS, META_KEY, {
-    ...meta,
-    lastSavedAt: nowIso
+  // Always mirror into Origin Private File System (OPFS) — zero prompts, disk-backed
+  const savedToOpfs = await writeOpfsJsonFile('Nagah_MS_Fixed_Backup.json', {
+    savedAt: nowIso,
+    data: backupData
   });
 
+  // Write straight to real Windows hard drive (C:\Nagah_Local_Storage) if service is installed
+  const bridgeRes = await postToWindowsDiskBridge('/save-full', backupData, 3500);
+  const savedToDiskBridge = bridgeRes.ok;
+  const diskBridgeDir = bridgeRes.dir || null;
+
+  const meta = (await idbGet<any>(STORE_SNAPSHOTS, META_KEY)) || {};
   let savedToFolder = false;
+  let hasHandle = false;
+  let needsPermission = false;
   let folderName: string | undefined = localStorage.getItem('local_backup_folder_name') || undefined;
+  let folderSavedAt: string | null = savedToDiskBridge ? nowIso : (meta.lastFolderSavedAt || null);
+  let writeError: string | undefined;
+
   try {
     const handle = await getStoredDirectoryHandle();
     if (handle) {
+      hasHandle = true;
       folderName = handle.name;
       const granted = await verifyDirectoryPermission(handle, promptPermissionIfNeeded);
       if (granted) {
-        savedToFolder = await writeFileToFolder(handle, 'Nagah_MS_Fixed_Backup.json', backupData);
+        savedToFolder = await writeFileToFolder(handle, 'Nagah_MS_Fixed_Backup.json', backupData, true);
+        if (savedToFolder) {
+          folderSavedAt = nowIso;
+        }
+      } else {
+        needsPermission = true;
       }
     }
-  } catch {
+  } catch (err: any) {
     savedToFolder = false;
+    writeError = err?.message || 'تعذر الكتابة في مجلد الجهاز';
   }
 
-  return { savedToIndexedDb: true, savedToFolder, folderName };
+  const anyHardDriveSuccess = savedToDiskBridge || savedToFolder;
+  await idbSet(STORE_SNAPSHOTS, META_KEY, {
+    ...meta,
+    lastSavedAt: nowIso,
+    lastFolderSavedAt: folderSavedAt,
+    lastFolderWriteError: anyHardDriveSuccess
+      ? null
+      : (writeError || (needsPermission ? 'بانتظار موافقة المتصفح على تعديل المجلد' : (!hasHandle ? 'لم يتم تفعيل خدمة الهارد أو ربط مجلد بعد' : null)))
+  });
+
+  return {
+    savedToIndexedDb: true,
+    savedToOpfs,
+    savedToDiskBridge,
+    diskBridgeDir,
+    savedToFolder,
+    hasHandle,
+    needsPermission,
+    folderName,
+    folderSavedAt,
+    error: writeError
+  };
+}
+
+/**
+ * Persists submitted student exam results on the lab PC itself:
+ * 1. Persistent IndexedDB vault + OPFS disk file (survives crashes & reloads, 0 prompts)
+ * 2. Real Windows Hard-Drive Bridge (C:\Nagah_Local_Storage\Lab_Exams\) if active
+ * 3. Directly into the device's linked local folder (Nagah_Lab_Exam_Backup.json) if linked & permitted
+ */
+export async function saveLabExamResultToDevice(entry: {
+  examId: string | number;
+  examTitle?: string;
+  traineeCode?: string;
+  traineeName?: string;
+  savedAt?: string;
+  result: any;
+}): Promise<{ savedToIndexedDb: boolean; savedToOpfs: boolean; savedToDiskBridge: boolean; savedToFolder: boolean }> {
+  try {
+    const existing = (await idbGet<any[]>(STORE_SNAPSHOTS, LAB_EXAM_BACKUP_KEY)) || [];
+    const list = Array.isArray(existing) ? existing : [];
+    const normalized = { ...entry, savedAt: entry.savedAt || new Date().toISOString() };
+    const filtered = list.filter(
+      (item: any) =>
+        !(
+          String(item?.examId) === String(normalized.examId) &&
+          String(item?.traineeCode || '').toUpperCase() === String(normalized.traineeCode || '').toUpperCase()
+        )
+    );
+    filtered.unshift(normalized);
+    const trimmed = filtered.slice(0, 200);
+    await idbSet(STORE_SNAPSHOTS, LAB_EXAM_BACKUP_KEY, trimmed);
+
+    const labBundlePayload = {
+      updatedAt: new Date().toISOString(),
+      count: trimmed.length,
+      submissions: trimmed
+    };
+
+    const savedToOpfs = await writeOpfsJsonFile('Nagah_Lab_Exam_Backup.json', labBundlePayload);
+    const qs = `?examId=${encodeURIComponent(String(normalized.examId || 'exam'))}&code=${encodeURIComponent(String(normalized.traineeCode || normalized.traineeName || 'student'))}`;
+    const bridgeRes = await postToWindowsDiskBridge(`/save-lab${qs}`, labBundlePayload);
+
+    let savedToFolder = false;
+    try {
+      const handle = await getStoredDirectoryHandle();
+      if (handle) {
+        const granted = await verifyDirectoryPermission(handle, false);
+        if (granted) {
+          savedToFolder = await writeFileToFolder(handle, 'Nagah_Lab_Exam_Backup.json', labBundlePayload, true);
+        }
+      }
+    } catch {
+      savedToFolder = false;
+    }
+
+    return { savedToIndexedDb: true, savedToOpfs, savedToDiskBridge: bridgeRes.ok, savedToFolder };
+  } catch {
+    return { savedToIndexedDb: false, savedToOpfs: false, savedToDiskBridge: false, savedToFolder: false };
+  }
 }
 
 export async function readBackupFromLaptopFolder(): Promise<any | null> {
+  const fromBridge = await readFullBackupFromWindowsDiskBridge();
+  if (fromBridge) return fromBridge;
+
   try {
     const handle = await getStoredDirectoryHandle();
     if (handle) {
@@ -256,11 +547,86 @@ export async function readBackupFromLaptopFolder(): Promise<any | null> {
     }
   } catch {}
   const cached = await idbGet<{ savedAt: string; data: any }>(STORE_SNAPSHOTS, FULL_BACKUP_KEY);
-  return cached?.data || null;
+  if (cached?.data) return cached.data;
+  const fromOpfs = await readOpfsJsonFile<{ savedAt?: string; data?: any }>('Nagah_MS_Fixed_Backup.json');
+  return fromOpfs?.data || fromOpfs || null;
+}
+
+export async function getCachedFullBackupFromLaptop(): Promise<{ savedAt: string; data: any } | null> {
+  const cached = await idbGet<{ savedAt: string; data: any }>(STORE_SNAPSHOTS, FULL_BACKUP_KEY);
+  if (cached?.data) return cached;
+  const fromOpfs = await readOpfsJsonFile<{ savedAt?: string; data?: any }>('Nagah_MS_Fixed_Backup.json');
+  if (fromOpfs?.data) return { savedAt: fromOpfs.savedAt || new Date().toISOString(), data: fromOpfs.data };
+  return null;
+}
+
+/**
+ * Silent device backup reader (NEVER shows permission popups).
+ * Used automatically on app boot to reconcile device storage with server/cloud.
+ */
+export async function readSilentDeviceBackup(): Promise<{ source: 'bridge' | 'folder' | 'opfs' | 'indexeddb'; data: any } | null> {
+  try {
+    const fromBridge = await readFullBackupFromWindowsDiskBridge(1800);
+    if (fromBridge && typeof fromBridge === 'object') {
+      return { source: 'bridge', data: fromBridge?.data || fromBridge };
+    }
+  } catch {}
+
+  try {
+    const handle = await getStoredDirectoryHandle();
+    if (handle) {
+      const granted = await verifyDirectoryPermission(handle, false);
+      if (granted) {
+        const fileHandle = await handle.getFileHandle('Nagah_MS_Fixed_Backup.json', { create: false });
+        const file = await fileHandle.getFile();
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          return { source: 'folder', data: parsed?.data || parsed };
+        }
+      }
+    }
+  } catch {}
+
+  try {
+    const fromOpfs = await readOpfsJsonFile<{ savedAt?: string; data?: any }>('Nagah_MS_Fixed_Backup.json');
+    const opfsData = fromOpfs?.data || fromOpfs;
+    if (opfsData && typeof opfsData === 'object') {
+      return { source: 'opfs', data: opfsData };
+    }
+  } catch {}
+
+  try {
+    const cached = await idbGet<{ savedAt: string; data: any }>(STORE_SNAPSHOTS, FULL_BACKUP_KEY);
+    if (cached?.data && typeof cached.data === 'object') {
+      return { source: 'indexeddb', data: cached.data };
+    }
+  } catch {}
+
+  return null;
+}
+
+export function downloadBackupJsonFile(backupData: any, customPrefix = 'Nagah_Local_Backup'): string {
+  const now = new Date();
+  const stamp = `${now.toISOString().slice(0, 10)}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
+  const filename = `${customPrefix}_${stamp}.json`;
+  if (typeof document !== 'undefined') {
+    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return filename;
 }
 
 export async function getLaptopStorageStatus(): Promise<LaptopStorageStatus> {
   const supportsFolderPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+  const opfsSupported = typeof navigator !== 'undefined' && Boolean(navigator.storage && typeof navigator.storage.getDirectory === 'function');
   let isEmbeddedIframe = false;
   try {
     isEmbeddedIframe = typeof window !== 'undefined' && window.self !== window.top;
@@ -268,7 +634,10 @@ export async function getLaptopStorageStatus(): Promise<LaptopStorageStatus> {
     isEmbeddedIframe = true;
   }
 
-  const handle = await getStoredDirectoryHandle();
+  const [handle, bridgeHealth] = await Promise.all([
+    getStoredDirectoryHandle(),
+    checkWindowsDiskBridgeHealth(700)
+  ]);
   const hasHandle = Boolean(handle);
   const hasPermission = handle ? await verifyDirectoryPermission(handle, false) : false;
   const folderName = handle?.name || localStorage.getItem('local_backup_folder_name') || null;
@@ -285,14 +654,22 @@ export async function getLaptopStorageStatus(): Promise<LaptopStorageStatus> {
 
   return {
     supportsFolderPicker,
+    opfsSupported,
     isEmbeddedIframe,
     folderName,
     hasHandle,
     hasPermission,
+    needsPermission: hasHandle && !hasPermission,
     lastSavedAt: meta.lastSavedAt || null,
+    lastFolderSavedAt: bridgeHealth.fixedUpdatedAt || meta.lastFolderSavedAt || null,
+    lastFolderWriteError: bridgeHealth.connected ? null : (meta.lastFolderWriteError || null),
     lastRenewedAt: meta.lastRenewedAt || null,
     estimatedBytes,
-    sessionRecordsCount: Object.keys(sessions).length
+    sessionRecordsCount: Object.keys(sessions).length,
+    diskBridgeConnected: bridgeHealth.connected,
+    diskBridgeDir: bridgeHealth.dir,
+    diskBridgeUpdatedAt: bridgeHealth.fixedUpdatedAt,
+    diskBridgeLabFiles: bridgeHealth.labFilesCount
   };
 }
 

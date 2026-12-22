@@ -878,6 +878,44 @@ export const CoursesView: React.FC = () => {
                 <Clock className="w-4 h-4 shrink-0 text-amber-400" />
                 <span>نظام المنهج المقرر: <strong>محاضرة لمدة ساعة واحدة فقط</strong>، بواقع <strong>يومان أسبوعياً</strong> (إجمالي ساعتين أسبوعياً).</span>
               </div>
+
+              {/* Quick Arabic & Languages ICT Course Coding Presets */}
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+                <div className="text-[11px] font-bold text-slate-300">
+                  تعبئة سريعة لأكواد مادة الكمبيوتر (العربي ICT-A · اللغات ICT):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { code: 'ICT4-A', name: 'ICT4-A (رابع عربي)', grade: 'الصف الرابع الابتدائي' },
+                    { code: 'ICT5-A', name: 'ICT5-A (خامس عربي)', grade: 'الصف الخامس الابتدائي' },
+                    { code: 'ICT6-A', name: 'ICT6-A (سادس عربي)', grade: 'الصف السادس الابتدائي' },
+                    { code: 'ICT-P1-A', name: 'ICT-P1-A (أولى إعدادي عربي)', grade: 'الصف الأول الإعدادي' },
+                    { code: 'ICT-P2-A', name: 'ICT-P2-A (تانية إعدادي عربي)', grade: 'الصف الثاني الإعدادي' },
+                    { code: 'ICT-P3-A', name: 'ICT-P3-A (تالتة إعدادي عربي)', grade: 'الصف الثالث الإعدادي' },
+                    { code: 'ICT-S1-A', name: 'ICT-S1-A (أولى ثانوي عربي)', grade: 'الصف الأول الثانوي' },
+                    { code: 'ICT-S2-A', name: 'ICT-S2-A (تانية ثانوي عربي)', grade: 'الصف الثاني الثانوي' }
+                  ].map((preset) => (
+                    <button
+                      key={preset.code}
+                      type="button"
+                      onClick={() =>
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          name: preset.code,
+                          code: preset.code,
+                          grade: preset.grade,
+                          category: 'مادة الكمبيوتر',
+                          track: 'arabic'
+                        }))
+                      }
+                      className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 text-amber-300 border border-amber-500/30 font-mono font-bold text-[11px] cursor-pointer transition-colors"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-slate-300 font-bold mb-1">اسم الدورة التدريبية</label>
                 <input

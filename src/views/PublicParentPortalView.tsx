@@ -3264,6 +3264,35 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                   {selectedExamReview.score >= (selectedExamReview.passingMarks || selectedExamReview.totalMarks * 0.6) ? 'اجتياز وتفوق بنجاح ✅' : 'يحتاج إلى مراجعة وتركيز ⚠️'}
                 </span>
               </div>
+              {selectedExamReview.behavioralReport && (
+                <div className="w-full mt-2 p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-700/60 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-indigo-900 dark:text-indigo-200">⚡ تقرير الأداء وسرعة البديهة والتركيز</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">
+                      {selectedExamReview.behavioralReport.speedRating}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
+                      <span className="text-[10px] text-slate-500 block">متوسط زمن السؤال</span>
+                      <strong className="font-mono text-indigo-600 dark:text-indigo-300">{selectedExamReview.behavioralReport.avgSecondsPerQuestion} ث</strong>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
+                      <span className="text-[10px] text-slate-500 block">مؤشر البديهة</span>
+                      <strong className="font-mono text-emerald-600 dark:text-emerald-300">{selectedExamReview.behavioralReport.intuitionScore}/100</strong>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
+                      <span className="text-[10px] text-slate-500 block">التركيز والانضباط</span>
+                      <strong className="font-mono text-amber-600 dark:text-amber-300">{selectedExamReview.behavioralReport.focusWarnings === 0 ? 'ممتاز ✓' : `${selectedExamReview.behavioralReport.focusWarnings} تنبيه`}</strong>
+                    </div>
+                  </div>
+                  {Array.isArray(selectedExamReview.behavioralReport.improvements) && selectedExamReview.behavioralReport.improvements.length > 0 && (
+                    <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      توصية المتابعة لولي الأمر: {selectedExamReview.behavioralReport.improvements.join(' • ')}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Answer Review Questions List */}

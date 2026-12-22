@@ -434,8 +434,8 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <button
           type="button"
           onClick={() => setIsQuotaModalOpen(true)}
-          className="hidden lg:flex p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 items-center gap-1.5 transition-all cursor-pointer shrink-0"
-          title="الكوتا السحابية"
+          className="flex p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 items-center gap-1.5 transition-all cursor-pointer shrink-0"
+          title="مراقب الكوتا والسحابة"
         >
           <Cloud className="w-4 h-4 text-amber-600 dark:text-amber-400" />
         </button>

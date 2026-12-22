@@ -16,7 +16,8 @@ import {
   Save,
   UserCheck,
   UserPlus,
-  DollarSign
+  DollarSign,
+  Plus
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, Payment } from '../../types';
 import { formatTimeAMPM } from '../../utils/timeFormat';
@@ -34,6 +35,7 @@ interface TrainerGroupsManagerProps {
   onRefreshData: () => void;
   onOpenStudentProfile?: (trainee: Trainee) => void;
   onOpenAddStudent?: (defaultGroupId?: string) => void;
+  onOpenAddGroup?: () => void;
   onCollectSubscription?: (trainee: Trainee) => void;
 }
 
@@ -62,6 +64,7 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
   onRefreshData,
   onOpenStudentProfile,
   onOpenAddStudent,
+  onOpenAddGroup,
   onCollectSubscription
 }) => {
   const [isLocalAddStudentOpen, setIsLocalAddStudentOpen] = useState(false);
@@ -235,14 +238,24 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center flex-wrap gap-2.5 text-xs">
+          {!collectorMode && onOpenAddGroup && (
+            <button
+              type="button"
+              onClick={onOpenAddGroup}
+              className="px-4 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center gap-1.5 shadow-md shadow-indigo-600/20 cursor-pointer transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>+ فتح مجموعة على دورة قائمة</span>
+            </button>
+          )}
           <div className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center shadow-xs">
             <span className="text-slate-500 dark:text-slate-400 block text-[10px]">مجموعاتك النشطة</span>
-            <span className="text-indigo-600 dark:text-indigo-400 font-mono font-black text-sm">{trainerGroups.length} مجموعة</span>
+            <span className="text-indigo-600 dark:text-indigo-400 font-mono font-black text-sm tabular-nums">{trainerGroups.length} مجموعة</span>
           </div>
           <div className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center shadow-xs">
             <span className="text-slate-500 dark:text-slate-400 block text-[10px]">إجمالي الطلاب</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-mono font-black text-sm">{trainees.length} طالب</span>
+            <span className="text-emerald-600 dark:text-emerald-400 font-mono font-black text-sm tabular-nums">{trainees.length} طالب</span>
           </div>
         </div>
       </div>
@@ -254,8 +267,18 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
           <h3 className="text-xs font-bold text-slate-600 dark:text-slate-400 px-1">المجموعات التدريبية المتاحة ({trainerGroups.length}):</h3>
 
           {trainerGroups.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-center text-slate-500 dark:text-slate-400 text-xs font-bold">
-              لا توجد مجموعات مسندة لك حالياً.
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-center text-slate-500 dark:text-slate-400 text-xs font-bold space-y-3">
+              <p>لا توجد مجموعات مسندة لك حالياً.</p>
+              {!collectorMode && onOpenAddGroup && (
+                <button
+                  type="button"
+                  onClick={onOpenAddGroup}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>إضافة مجموعة جديدة الآن</span>
+                </button>
+              )}
             </div>
           ) : (
             trainerGroups.map(g => {
@@ -273,9 +296,9 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                       : 'bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-xs'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h4 className="font-black text-sm text-slate-900 dark:text-white">{g.name}</h4>
-                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono font-bold border border-indigo-200 dark:border-indigo-500/30">
+                    <span className="text-[11px] font-mono font-bold text-indigo-700 dark:text-indigo-300 tabular-nums shrink-0">
                       {gTraineesCount} طالب
                     </span>
                   </div>
@@ -283,7 +306,10 @@ export const TrainerGroupsManager: React.FC<TrainerGroupsManagerProps> = ({
                   <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
                     <div className="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-300 font-bold">
                       <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                      <span>{crs?.name || 'الدورة التدريبية'}</span>
+                      <span>
+                        {crs?.name || 'الدورة التدريبية'}
+                        {(crs as any)?.track === 'arabic' || /-A$/i.test(crs?.code || '') ? ' · منهج عربي' : ''}
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[11px]">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Plus,
@@ -72,6 +72,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
   // Curriculum Fast-Load State
   const [selectedCurriculumId, setSelectedCurriculumId] = useState<string>('ict-primary-6-ar');
   const [selectedSec2Scope, setSelectedSec2Scope] = useState<string>('quick-10');
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isOpen && exam) {
@@ -138,6 +139,9 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
     setKeywordsInput(Array.isArray(q.keywords) ? q.keywords.join(', ') : '');
     setExplanation(q.explanation || '');
     setMarks(q.marks || 10);
+    requestAnimationFrame(() => {
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   };
 
   const handleSaveQuestion = async () => {
@@ -292,8 +296,8 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[94vh] overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[94dvh] overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
         
         {/* Top Header */}
         <div className="shrink-0 p-5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white flex flex-wrap items-center justify-between gap-3 shadow-md">
@@ -355,6 +359,9 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
               onClick={() => {
                 resetForm();
                 setIsAddingNew(true);
+                requestAnimationFrame(() => {
+                  scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                });
               }}
               className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
             >
@@ -409,6 +416,11 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
           </div>
         </div>
 
+        {/* Scrollable Modal Body: Exam Settings + Question Editor Form + Questions List */}
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar"
+        >
         {/* Collapsible Exam Settings Panel */}
         {isEditingExamMeta && (
           <div className="p-4 sm:p-5 bg-blue-50/50 dark:bg-slate-800/90 border-b border-blue-100 dark:border-slate-700 space-y-4 animate-in slide-in-from-top duration-150">
@@ -730,7 +742,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
         )}
 
         {/* Questions List Body */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-4">
+        <div className="p-4 sm:p-6 space-y-4">
           {isLoading ? (
             <div className="text-center py-12 space-y-3">
               <RefreshCw className="w-8 h-8 animate-spin text-blue-500 mx-auto" />
@@ -872,6 +884,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
               ))}
             </div>
           )}
+        </div>
         </div>
 
         {/* Footer */}

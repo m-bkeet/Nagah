@@ -143,6 +143,7 @@ export interface Trainee {
   passwordChangedAt?: string;
   parentPasswordChangedAt?: string;
   englishTraineeName?: string;
+  careNotes?: TraineeCareNote[];
   socialLinks?: {
     facebook?: string;
     twitter?: string;
@@ -150,6 +151,24 @@ export interface Trainee {
     github?: string;
     youtube?: string;
     instagram?: string;
+  };
+}
+
+export interface TraineeCareNote {
+  id: string;
+  category: 'psychological' | 'social' | 'academic_support' | 'counselor_plan' | 'exam_analysis';
+  text: string;
+  createdAt: string;
+  author?: string;
+  examId?: string;
+  examTitle?: string;
+  metrics?: {
+    accuracyPct: number;
+    avgSecondsPerQuestion: number;
+    totalTimeSeconds: number;
+    speedRating: string;
+    intuitionScore: number;
+    focusWarnings: number;
   };
 }
 
@@ -571,6 +590,7 @@ export interface ExamPolicyConfig {
   certificateTemplateId?: string;
   sendParentNotification?: boolean;
   proctorCode?: string;
+  practiceMode?: boolean;
 }
 
 export interface Exam {
@@ -678,6 +698,22 @@ export interface StudentExamSubmission {
   certificateId?: string;
 }
 
+export interface ExamBehavioralReport {
+  totalTimeSeconds: number;
+  avgSecondsPerQuestion: number;
+  speedRating: 'فائق السرعة والتركيز' | 'سريع ومتزن' | 'متأني ومنظم' | 'يحتاج مزيداً من التدريب على إدارة الوقت';
+  intuitionScore: number; // 0 - 100
+  accuracyPct: number;
+  correctCount: number;
+  wrongCount: number;
+  focusWarnings: number;
+  focusDiscipline: string;
+  strengths: string[];
+  improvements: string[];
+  summaryAr: string;
+  generatedAt: string;
+}
+
 export interface ExamResult {
   id: string;
   examId: string;
@@ -692,6 +728,7 @@ export interface ExamResult {
   notes?: string;
   submittedAt?: string;
   submissionId?: string;
+  behavioralReport?: ExamBehavioralReport;
 }
 
 export interface InteractiveSession {

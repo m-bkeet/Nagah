@@ -21,6 +21,7 @@ import { GradeStudyAndPracticeHub } from '../components/homeworks/GradeStudyAndP
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { captureA4HtmlStringToCanvas } from '../utils/captureUtils';
 import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml, CERTIFICATE_LIGHT_THEMES, CertificateThemeId } from '../utils/certificatePrintHelper';
+import { buildWallCertificateSrcDoc, FullscreenScaledCertIframe } from '../components/WallMediaAndCertBlocks';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
@@ -4895,23 +4896,20 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       </div>
 
                       {/* Iframe Preview Container */}
-                      <div className="flex-1 bg-slate-200 dark:bg-slate-950 p-2 sm:p-4 overflow-auto flex items-center justify-center">
-                        <div className="w-full aspect-[1.414/1] max-w-4xl bg-white shadow-2xl rounded-2xl overflow-hidden border border-slate-300">
-                          <iframe
-                            title="Certificate Preview"
-                            srcDoc={buildA4CertificateStandaloneHtml({
-                              ...previewModalCert,
-                              templateTheme: previewTheme,
-                              isEnglish: previewIsEnglish,
-                              language: previewIsEnglish ? 'en' : 'ar',
-                              traineeName: previewIsEnglish && (englishNameInput.trim() || student?.englishName) ? (englishNameInput.trim() || student?.englishName) : (previewModalCert.traineeName || student?.fullName),
-                              traineeNameEn: (englishNameInput.trim() || student?.englishName || previewModalCert.traineeNameEn || undefined),
-                              traineePhoto: getResolvedTraineePhoto(student) || student?.photoUrl || previewModalCert.traineePhoto || undefined,
-                              traineeCode: previewModalCert.traineeCode || student?.code
-                            })}
-                            className="w-full h-full border-0"
-                          />
-                        </div>
+                      <div className="flex-1 min-h-0 bg-slate-200 dark:bg-slate-950 p-2 sm:p-4 overflow-hidden flex items-center justify-center">
+                        <FullscreenScaledCertIframe
+                          title="Certificate Preview"
+                          srcDoc={buildWallCertificateSrcDoc({
+                            ...previewModalCert,
+                            templateTheme: previewTheme,
+                            isEnglish: previewIsEnglish,
+                            language: previewIsEnglish ? 'en' : 'ar',
+                            traineeName: previewIsEnglish && (englishNameInput.trim() || student?.englishName) ? (englishNameInput.trim() || student?.englishName) : (previewModalCert.traineeName || student?.fullName),
+                            traineeNameEn: (englishNameInput.trim() || student?.englishName || previewModalCert.traineeNameEn || undefined),
+                            traineePhoto: getResolvedTraineePhoto(student) || student?.photoUrl || previewModalCert.traineePhoto || undefined,
+                            traineeCode: previewModalCert.traineeCode || student?.code
+                          })}
+                        />
                       </div>
                     </div>
                   </div>
@@ -5608,6 +5606,35 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200 dark:border-amber-800 text-[11px] font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
                       <strong className="text-amber-800 dark:text-amber-300 block mb-0.5">التقييم والتوصية من المدرب:</strong>
                       {selectedExamReview.trainerEvaluation}
+                    </div>
+                  )}
+                </div>
+              )}
+              {selectedExamReview.behavioralReport && (
+                <div className="w-full mt-2 p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-700/60 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-indigo-900 dark:text-indigo-200">⚡ تقرير الأداء وسرعة البديهة والتركيز</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">
+                      {selectedExamReview.behavioralReport.speedRating}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
+                      <span className="text-[10px] text-slate-500 block">زمن السؤال</span>
+                      <strong className="font-mono text-indigo-600 dark:text-indigo-300">{selectedExamReview.behavioralReport.avgSecondsPerQuestion} ث</strong>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
+                      <span className="text-[10px] text-slate-500 block">مؤشر البديهة</span>
+                      <strong className="font-mono text-emerald-600 dark:text-emerald-300">{selectedExamReview.behavioralReport.intuitionScore}/100</strong>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
+                      <span className="text-[10px] text-slate-500 block">الانضباط</span>
+                      <strong className="font-mono text-amber-600 dark:text-amber-300">{selectedExamReview.behavioralReport.focusWarnings === 0 ? 'ممتاز ✓' : `${selectedExamReview.behavioralReport.focusWarnings} تنبيه`}</strong>
+                    </div>
+                  </div>
+                  {Array.isArray(selectedExamReview.behavioralReport.improvements) && selectedExamReview.behavioralReport.improvements.length > 0 && (
+                    <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      توصية التطوير: {selectedExamReview.behavioralReport.improvements.join(' • ')}
                     </div>
                   )}
                 </div>

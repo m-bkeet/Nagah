@@ -26,11 +26,25 @@ import {
   Grid,
   Square,
   Circle as CircleIcon,
-  Minus
+  Minus,
+  Mic,
+  MicOff,
+  Wand2,
+  Undo2
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { audioService } from '../services/audioService';
+import {
+  DrawPoint,
+  HIGHLIGHTER_COLORS,
+  detectAndSnapShape,
+  drawRecognizedShape,
+  renderSmoothStroke,
+  getWordSuggestions,
+  applySuggestionToText,
+  recognizeHandwrittenGlyph
+} from '../utils/smartDrawEngine';
 
 interface StudentCollab {
   id: string;
@@ -44,6 +58,9 @@ interface StudentCollab {
 interface SmartWhiteboardModalProps {
   isOpen: boolean;
   onClose: () => void;
+  defaultFullscreen?: boolean;
+  autoBroadcast?: boolean;
+  onBroadcastFrame?: (dataUrl: string) => void;
 }
 
 // Built-in Algorithm and Diagram Templates
@@ -112,28 +129,79 @@ export function useRealtimeSession(sessionId: string) {
   }
 ];
 
-export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOpen, onClose }) => {
+export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
+  isOpen,
+  onClose,
+  defaultFullscreen = false,
+  autoBroadcast = false,
+  onBroadcastFrame
+}) => {
   const { activeBranchId, showToast } = useCenter();
 
   // Canvas & Context References
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const historyRef = useRef<ImageData[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
 
-  // Board State
-  const [activeTool, setActiveTool] = useState<'pen' | 'highlighter' | 'eraser' | 'text' | 'rect' | 'circle' | 'line'>('pen');
-  const [brushColor, setBrushColor] = useState<string>('#3b82f6');
-  const [brushSize, setBrushSize] = useState<number>(4);
-  const [boardBg, setBoardBg] = useState<'black' | 'white' | 'grid'>('black');
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
+  // Board State — DEFAULTS TO CRISP WHITE SMART BOARD!
+  const [activeTool, setActiveTool] = useState<'pen' | 'handwriting' | 'highlighter' | 'eraser' | 'text' | 'rect' | 'circle' | 'line'>('pen');
+  const [brushColor, setBrushColor] = useState<string>('#0f172a');
+  const [highlighterColorId, setHighlighterColorId] = useState<string>('yellow');
+  const [brushSize, setBrushSize] = useState<number>(3);
+  const [boardBg, setBoardBg] = useState<'white' | 'grid' | 'black'>('white');
+  const [autoShapeEnabled, setAutoShapeEnabled] = useState<boolean>(true);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(defaultFullscreen);
+  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(autoBroadcast);
   const [showStudentsPanel, setShowStudentsPanel] = useState<boolean>(false);
   const [showAlgoPicker, setShowAlgoPicker] = useState<boolean>(false);
 
-  // Text Stamp State
+  // Voice Dictation (Speech-to-Text onto Whiteboard right where the pen/cursor sits!)
+  const [isListeningVoice, setIsListeningVoice] = useState<boolean>(false);
+  const [voiceLang, setVoiceLang] = useState<'ar-EG' | 'en-US'>('ar-EG');
+  const recognitionRef = useRef<any>(null);
+  const activeStrokeRef = useRef<DrawPoint[]>([]);
+  const baseSnapshotRef = useRef<ImageData | null>(null);
+  const strokeCountRef = useRef<number>(0);
+  const lastPenPosRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Handwriting-to-Text Multi-Stroke Buffer & Exact Pen-Spot Floating Prediction Anchor
+  const hwStrokesRef = useRef<DrawPoint[][]>([]);
+  const hwPreGlyphSnapshotRef = useRef<ImageData | null>(null);
+  const hwConvertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [smartWordAnchor, setSmartWordAnchor] = useState<{
+    x: number;
+    baselineY: number;
+    popupY: number;
+    fontSize: number;
+    text: string;
+    alternatives: string[];
+    wordSnapshot: ImageData | null;
+  } | null>(null);
+
+  // Text Stamp + Autocomplete State
   const [textInputPos, setTextInputPos] = useState<{ x: number; y: number } | null>(null);
   const [textInputValue, setTextInputValue] = useState<string>('');
+  const wordSuggestions = getWordSuggestions(textInputValue, 6, true);
+  const smartWordSuggestions = smartWordAnchor ? getWordSuggestions(smartWordAnchor.text, 6, true) : [];
+
+  const selectedHighlighter = HIGHLIGHTER_COLORS.find(h => h.id === highlighterColorId) || HIGHLIGHTER_COLORS[0];
+
+  // Sync defaultFullscreen / autoBroadcast when modal opens inside Presentation Studio
+  useEffect(() => {
+    if (isOpen) {
+      if (defaultFullscreen) setIsFullscreen(true);
+      if (autoBroadcast) setIsBroadcasting(true);
+    } else {
+      if (hwConvertTimerRef.current) {
+        clearTimeout(hwConvertTimerRef.current);
+        hwConvertTimerRef.current = null;
+      }
+      hwStrokesRef.current = [];
+      setSmartWordAnchor(null);
+    }
+  }, [isOpen, defaultFullscreen, autoBroadcast]);
 
   // Interactive Student Attendees (Synced with Active Branch)
   const [students, setStudents] = useState<StudentCollab[]>([
@@ -347,10 +415,155 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     return { x: 0, y: 0 };
   };
 
-  // Start Drawing Handler
+  // Helper: Emit composite frame to BroadcastChannel + Lab Presentation Studio students
+  const emitLiveBroadcastFrame = (force = false) => {
+    const canvas = canvasRef.current;
+    if (!canvas || (!isBroadcasting && !autoBroadcast && !force)) return;
+    try {
+      const exportCanvas = document.createElement('canvas');
+      const maxW = 1280;
+      const ratio = canvas.width > maxW ? maxW / canvas.width : 1;
+      exportCanvas.width = Math.max(1, Math.floor(canvas.width * ratio));
+      exportCanvas.height = Math.max(1, Math.floor(canvas.height * ratio));
+      const expCtx = exportCanvas.getContext('2d');
+      if (!expCtx) return;
+
+      expCtx.fillStyle = boardBg === 'black' ? '#020617' : boardBg === 'grid' ? '#0f172a' : '#f8fafc';
+      expCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+      expCtx.drawImage(canvas, 0, 0, exportCanvas.width, exportCanvas.height);
+
+      const frameData = exportCanvas.toDataURL('image/jpeg', 0.78);
+      if (broadcastChannelRef.current) {
+        broadcastChannelRef.current.postMessage({
+          type: 'FULL_FRAME_BROADCAST',
+          timestamp: Date.now(),
+          image: frameData
+        });
+      }
+      if (onBroadcastFrame) {
+        onBroadcastFrame(frameData);
+      }
+    } catch {}
+  };
+
+  // Emit initial frame automatically when opened inside Lab Presentation Studio
+  useEffect(() => {
+    if (!isOpen || (!autoBroadcast && !onBroadcastFrame)) return;
+    const t = setTimeout(() => emitLiveBroadcastFrame(true), 160);
+    return () => clearTimeout(t);
+  }, [isOpen, boardBg]);
+
+  const pushUndoSnapshot = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
+    try {
+      historyRef.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      if (historyRef.current.length > 25) historyRef.current.shift();
+      setCanUndo(true);
+    } catch {}
+  };
+
+  const handleUndo = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || historyRef.current.length === 0) return;
+    const prev = historyRef.current.pop();
+    if (prev) ctx.putImageData(prev, 0, 0);
+    setCanUndo(historyRef.current.length > 0);
+    setSmartWordAnchor(null);
+    emitLiveBroadcastFrame();
+  };
+
+  const stampSmartTextAtAnchor = (
+    snapshot: ImageData | null,
+    x: number,
+    baselineY: number,
+    fontSize: number,
+    text: string
+  ) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    if (snapshot) {
+      ctx.putImageData(snapshot, 0, 0);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = `bold ${fontSize}px 'Cairo', 'Segoe UI', Arial, sans-serif`;
+    ctx.fillStyle = boardBg === 'black' && brushColor === '#0f172a' ? '#ffffff' : brushColor;
+    ctx.textAlign = /[\u0600-\u06FF]/.test(text) ? 'right' : 'left';
+    ctx.fillText(text, x, baselineY);
+    ctx.restore();
+    emitLiveBroadcastFrame();
+  };
+
+  const commitHandwritingGlyph = () => {
+    if (hwConvertTimerRef.current) {
+      clearTimeout(hwConvertTimerRef.current);
+      hwConvertTimerRef.current = null;
+    }
+    const strokes = hwStrokesRef.current;
+    const preSnap = hwPreGlyphSnapshotRef.current;
+    hwStrokesRef.current = [];
+    hwPreGlyphSnapshotRef.current = null;
+
+    if (!strokes || strokes.length === 0) return;
+    const result = recognizeHandwrittenGlyph(strokes);
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!result || !canvas || !ctx) return;
+
+    const { char, alternatives, box } = result;
+    const proportionalFont = Math.max(24, Math.min(110, Math.round(box.height * 1.04)));
+
+    // Restore canvas before the hand strokes so we replace hand-drawing cleanly with crisp text
+    if (preSnap) {
+      ctx.putImageData(preSnap, 0, 0);
+    }
+
+    // Check if continuing a word on roughly the same horizontal baseline
+    const canAppendToWord =
+      smartWordAnchor &&
+      Math.abs((box.minY + box.height * 0.86) - smartWordAnchor.baselineY) < Math.max(55, smartWordAnchor.fontSize * 1.25) &&
+      box.minX >= smartWordAnchor.x - 20 &&
+      box.minX <= smartWordAnchor.x + Math.max(360, smartWordAnchor.text.length * smartWordAnchor.fontSize * 0.9 + 140);
+
+    if (canAppendToWord && smartWordAnchor) {
+      const nextText = `${smartWordAnchor.text}${char}`;
+      const baseSnap = smartWordAnchor.wordSnapshot || preSnap;
+      stampSmartTextAtAnchor(baseSnap, smartWordAnchor.x, smartWordAnchor.baselineY, smartWordAnchor.fontSize, nextText);
+      setSmartWordAnchor({
+        ...smartWordAnchor,
+        popupY: Math.max(smartWordAnchor.popupY, box.maxY + 10),
+        text: nextText,
+        alternatives
+      });
+    } else {
+      const baselineY = box.minY + Math.max(22, box.height * 0.88);
+      stampSmartTextAtAnchor(preSnap, box.minX, baselineY, proportionalFont, char);
+      setSmartWordAnchor({
+        x: box.minX,
+        baselineY,
+        popupY: box.maxY + 10,
+        fontSize: proportionalFont,
+        text: char,
+        alternatives,
+        wordSnapshot: preSnap
+      });
+    }
+
+    lastPenPosRef.current = { x: box.minX, y: box.minY + box.height * 0.88 };
+    audioService.playChime([680, 920]);
+  };
+
+  // Start Drawing Handler (Zero-lag single-pass stroke + snapshot for auto-shape, handwriting & true highlighter)
   const handleStartDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    const coords = getCoordinates(e);
+    lastPenPosRef.current = coords;
+
     if (activeTool === 'text') {
-      const coords = getCoordinates(e);
+      setSmartWordAnchor(null);
       setTextInputPos(coords);
       setTextInputValue('');
       return;
@@ -361,32 +574,57 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const coords = getCoordinates(e);
+    // If user starts a handwriting stroke while a previous character timer is pending, check distance
+    if (activeTool === 'handwriting' && hwConvertTimerRef.current && hwStrokesRef.current.length > 0) {
+      let prevMinX = Infinity, prevMaxX = -Infinity, prevMinY = Infinity, prevMaxY = -Infinity;
+      for (const s of hwStrokesRef.current) {
+        for (const p of s) {
+          if (p.x < prevMinX) prevMinX = p.x;
+          if (p.x > prevMaxX) prevMaxX = p.x;
+          if (p.y < prevMinY) prevMinY = p.y;
+          if (p.y > prevMaxY) prevMaxY = p.y;
+        }
+      }
+      const prevW = Math.max(24, prevMaxX - prevMinX);
+      const isFarFromCurrentGlyph =
+        coords.x < prevMinX - prevW * 0.8 ||
+        coords.x > prevMaxX + prevW * 0.9 ||
+        coords.y < prevMinY - 50 ||
+        coords.y > prevMaxY + 50;
+
+      if (isFarFromCurrentGlyph) {
+        commitHandwritingGlyph();
+      } else {
+        clearTimeout(hwConvertTimerRef.current);
+        hwConvertTimerRef.current = null;
+      }
+    }
+
+    if (activeTool !== 'handwriting' || hwStrokesRef.current.length === 0) {
+      pushUndoSnapshot();
+    }
+
     setIsDrawing(true);
     setStartPoint(coords);
+    activeStrokeRef.current = [coords];
 
-    // Save snapshot for shapes (rect, circle, line)
-    const dpr = window.devicePixelRatio || 1;
-    setSnapshotData(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    baseSnapshotRef.current = snap;
+    setSnapshotData(snap);
 
-    ctx.beginPath();
-    ctx.moveTo(coords.x, coords.y);
+    if (activeTool === 'handwriting' && hwStrokesRef.current.length === 0) {
+      hwPreGlyphSnapshotRef.current = snap;
+    }
 
     if (activeTool === 'eraser') {
+      ctx.beginPath();
+      ctx.moveTo(coords.x, coords.y);
       ctx.globalCompositeOperation = 'destination-out';
       ctx.lineWidth = brushSize * 6;
-    } else if (activeTool === 'highlighter') {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)'; // Crisp Neon Yellow
-      ctx.lineWidth = brushSize * 4;
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = brushColor;
-      ctx.lineWidth = brushSize;
     }
   };
 
-  // Active Drawing Handler
+  // Active Drawing Handler (Smooth single-pass rendering — zero stacking darkness!)
   const handleDrawMove = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
     const canvas = canvasRef.current;
@@ -395,36 +633,50 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     if (!ctx) return;
 
     const coords = getCoordinates(e);
+    lastPenPosRef.current = coords;
 
-    if (activeTool === 'pen' || activeTool === 'highlighter' || activeTool === 'eraser') {
+    if (activeTool === 'eraser') {
       ctx.lineTo(coords.x, coords.y);
       ctx.stroke();
+      return;
+    }
 
-      // Sync with broadcast if active
+    if (activeTool === 'pen' || activeTool === 'highlighter' || activeTool === 'handwriting') {
+      activeStrokeRef.current.push(coords);
+      if (baseSnapshotRef.current) {
+        ctx.putImageData(baseSnapshotRef.current, 0, 0);
+      }
+      const isHl = activeTool === 'highlighter';
+      renderSmoothStroke(
+        ctx,
+        activeStrokeRef.current,
+        isHl ? selectedHighlighter.rgba : activeTool === 'handwriting' ? '#2563eb' : brushColor,
+        isHl ? Math.max(20, brushSize * 6) : activeTool === 'handwriting' ? Math.max(3.5, brushSize) : brushSize,
+        isHl,
+        isHl && boardBg === 'black' ? 'source-over' : undefined
+      );
+
       if (isBroadcasting && broadcastChannelRef.current) {
         broadcastChannelRef.current.postMessage({
           type: 'TRAINER_DRAW_EVENT',
           action: 'move',
           x: coords.x,
           y: coords.y,
-          color: brushColor,
+          color: isHl ? selectedHighlighter.rgba : brushColor,
           size: brushSize,
           tool: activeTool
         });
       }
-    } else if (snapshotData) {
-      // Shape Preview: restore snapshot then draw current preview
-      ctx.putImageData(snapshotData, 0, 0);
+    } else if (baseSnapshotRef.current) {
+      ctx.putImageData(baseSnapshotRef.current, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
       ctx.strokeStyle = brushColor;
       ctx.lineWidth = brushSize;
 
       if (activeTool === 'rect') {
-        const width = coords.x - startPoint.x;
-        const height = coords.y - startPoint.y;
-        ctx.strokeRect(startPoint.x, startPoint.y, width, height);
+        ctx.strokeRect(startPoint.x, startPoint.y, coords.x - startPoint.x, coords.y - startPoint.y);
       } else if (activeTool === 'circle') {
-        const radius = Math.sqrt(Math.pow(coords.x - startPoint.x, 2) + Math.pow(coords.y - startPoint.y, 2));
+        const radius = Math.hypot(coords.x - startPoint.x, coords.y - startPoint.y);
         ctx.beginPath();
         ctx.arc(startPoint.x, startPoint.y, radius, 0, 2 * Math.PI);
         ctx.stroke();
@@ -437,28 +689,157 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     }
   };
 
-  // Stop Drawing Handler
+  // Stop Drawing Handler (with Auto-Shape Snap + Handwriting-to-Text + Live Student Broadcast!)
   const handleStopDraw = () => {
     if (!isDrawing) return;
     setIsDrawing(false);
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.closePath();
-      ctx.globalCompositeOperation = 'source-over'; // Reset to default
+    const pts = [...activeStrokeRef.current];
+
+    if (activeTool === 'handwriting' && pts.length >= 2) {
+      hwStrokesRef.current.push(pts);
+      activeStrokeRef.current = [];
+      baseSnapshotRef.current = null;
+      if (ctx) {
+        ctx.closePath();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      if (hwConvertTimerRef.current) clearTimeout(hwConvertTimerRef.current);
+      hwConvertTimerRef.current = setTimeout(() => {
+        commitHandwritingGlyph();
+      }, 520);
+      return;
     }
 
-    // Auto backup to localStorage for live recovery
-    try {
-      const data = canvas.toDataURL('image/png');
-      localStorage.setItem('nagah_last_whiteboard_frame', data);
-    } catch (err) {
-      // Ignore quota exceeded
+    if (ctx) {
+      if (autoShapeEnabled && activeTool === 'pen' && pts.length >= 6 && baseSnapshotRef.current) {
+        const recognized = detectAndSnapShape(pts);
+        if (recognized) {
+          ctx.putImageData(baseSnapshotRef.current, 0, 0);
+          drawRecognizedShape(ctx, recognized, brushColor, brushSize);
+        }
+      }
+      ctx.closePath();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    activeStrokeRef.current = [];
+    baseSnapshotRef.current = null;
+    strokeCountRef.current += 1;
+    emitLiveBroadcastFrame();
+
+    if (strokeCountRef.current % 4 === 0) {
+      try {
+        localStorage.setItem('nagah_last_whiteboard_frame', canvas.toDataURL('image/png'));
+      } catch {}
     }
   };
 
-  // Commit Text to Canvas
+  // Toggle Voice-to-Text Dictation directly onto the Whiteboard at exact pen/cursor coordinates!
+  const toggleVoiceDictation = () => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('الإملاء الصوتي غير مدعوم في هذا المتصفح (جرّب Google Chrome)', 'warning');
+      return;
+    }
+
+    if (isListeningVoice && recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      setIsListeningVoice(false);
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = voiceLang;
+      rec.continuous = true;
+      rec.interimResults = false;
+      recognitionRef.current = rec;
+
+      rec.onresult = (event: any) => {
+        let finalText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            finalText += event.results[i][0].transcript + ' ';
+          }
+        }
+        const cleaned = finalText.trim();
+        if (!cleaned) return;
+
+        // 1. If floating text input box is open, insert there
+        if (textInputPos) {
+          setTextInputValue(prev => `${prev} ${cleaned}`.trim());
+          return;
+        }
+
+        // 2. If Smart Handwriting Word Anchor is open right under the pen, replace/insert directly there!
+        if (smartWordAnchor) {
+          const nextWord = cleaned;
+          stampSmartTextAtAnchor(
+            smartWordAnchor.wordSnapshot,
+            smartWordAnchor.x,
+            smartWordAnchor.baselineY,
+            smartWordAnchor.fontSize,
+            nextWord
+          );
+          setSmartWordAnchor(prev => (prev ? { ...prev, text: nextWord } : null));
+          audioService.playChime([660, 880]);
+          return;
+        }
+
+        // 3. Otherwise place right at the last clicked/touched pen spot on the board (or clean line)!
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        pushUndoSnapshot();
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+        const anchor = lastPenPosRef.current;
+        const targetX = anchor ? anchor.x : (voiceLang === 'ar-EG' ? w - 48 : 48);
+        const targetY = anchor ? anchor.y : (72 + ((strokeCountRef.current % 8) * 44) % Math.max(120, h - 160));
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.font = `bold ${Math.max(20, brushSize * 5)}px 'Cairo', sans-serif`;
+        ctx.fillStyle = boardBg === 'black' ? '#ffffff' : brushColor;
+        ctx.textAlign = /[\u0600-\u06FF]/.test(cleaned) ? 'right' : 'left';
+        ctx.fillText(cleaned, targetX, targetY);
+        ctx.restore();
+        if (anchor) {
+          lastPenPosRef.current = { x: anchor.x, y: anchor.y + 38 };
+        }
+        strokeCountRef.current += 1;
+        emitLiveBroadcastFrame();
+        audioService.playChime([660, 880]);
+      };
+
+      rec.onerror = () => {
+        setIsListeningVoice(false);
+      };
+      rec.onend = () => {
+        setIsListeningVoice(false);
+      };
+
+      rec.start();
+      setIsListeningVoice(true);
+      showToast(`تم تشغيل الإملاء الصوتي (${voiceLang === 'ar-EG' ? 'عربي' : 'English'}) — تكلّم وسيُكتب في موضع القلم`, 'success');
+    } catch {
+      setIsListeningVoice(false);
+    }
+  };
+
+  // Stop voice recognition when closing modal
+  useEffect(() => {
+    if (!isOpen && recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      setIsListeningVoice(false);
+    }
+  }, [isOpen]);
+
+  // Commit Text to Canvas right at clicked pen location
   const handleCommitText = () => {
     if (!textInputPos || !textInputValue.trim()) {
       setTextInputPos(null);
@@ -469,15 +850,18 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    pushUndoSnapshot();
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
-    ctx.font = `bold ${Math.max(16, brushSize * 4)}px 'Cairo', sans-serif`;
-    ctx.fillStyle = brushColor;
+    ctx.font = `bold ${Math.max(18, brushSize * 5)}px 'Cairo', sans-serif`;
+    ctx.fillStyle = boardBg === 'black' && brushColor === '#0f172a' ? '#ffffff' : brushColor;
+    ctx.textAlign = /[\u0600-\u06FF]/.test(textInputValue) ? 'right' : 'left';
     ctx.fillText(textInputValue, textInputPos.x, textInputPos.y);
     ctx.restore();
 
     setTextInputPos(null);
     setTextInputValue('');
+    emitLiveBroadcastFrame();
     audioService.playChime([600, 800]);
   };
 
@@ -526,6 +910,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     ctx.restore();
 
     setShowAlgoPicker(false);
+    emitLiveBroadcastFrame();
     audioService.playChime([400, 600, 800, 1000]);
     showToast(`تم إدراج قالب: ${template.title} على السبورة بنجاح 📋`, 'success');
   };
@@ -548,10 +933,12 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          pushUndoSnapshot();
           const dpr = window.devicePixelRatio || 1;
           const w = canvas.width / dpr;
           const h = canvas.height / dpr;
           ctx.drawImage(video, 0, 0, w, h);
+          emitLiveBroadcastFrame();
           audioService.playChime([500, 700, 900]);
           showToast('تم التقاط الشاشة ووضعها على السبورة للشرح فوقها بنجاح! 🎯', 'success');
         }
@@ -573,6 +960,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    pushUndoSnapshot();
     const dpr = window.devicePixelRatio || 1;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -580,7 +968,9 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
       drawGridBackground(ctx, canvas.width / dpr, canvas.height / dpr);
     }
 
+    setSmartWordAnchor(null);
     localStorage.removeItem('nagah_last_whiteboard_frame');
+    emitLiveBroadcastFrame();
     audioService.playChime([300, 200]);
     showToast('تم تنظيف ومسح السبورة بالكامل 🧹', 'info');
   };
@@ -616,19 +1006,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
 
   // Broadcast Frame to Students Live
   const handleBroadcastToStudents = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const frameData = canvas.toDataURL('image/png');
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'FULL_FRAME_BROADCAST',
-        timestamp: Date.now(),
-        image: frameData
-      });
-    }
-
     setIsBroadcasting(true);
+    emitLiveBroadcastFrame(true);
     audioService.playSessionEndFanfare();
     showToast('تم بث محتوى السبورة التفاعلية لأجهزة وشاشات جميع الطلاب بنجاح 📡⚡', 'success');
   };
@@ -744,7 +1123,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-white">السبورة التفاعلية الذكية (Smart Blackboard)</h2>
+                <h2 className="text-base sm:text-lg font-black text-white">السبورة البيضاء الذكية (Smart Whiteboard)</h2>
                 {isBroadcasting && (
                   <span className="px-2 py-0.5 bg-red-500/20 border border-red-500/40 text-red-400 text-[10px] font-bold rounded-full flex items-center gap-1 animate-pulse">
                     <Radio className="w-3 h-3" />
@@ -752,7 +1131,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 hidden sm:block">محرك رسم فائق الدقة (HiDPI) مع دعم الأكواد، البث المباشر، وتعاون الطلاب</p>
+              <p className="text-[11px] text-slate-400 hidden sm:block">تعديل تلقائي للأشكال · إكمال تلقائي للكلمات · إملاء صوتي · هايلايتر شفاف</p>
             </div>
           </div>
 
@@ -896,42 +1275,157 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
               style={{ touchAction: 'none' }}
             />
 
-            {/* Interactive Text Input Overlay Box */}
+            {/* Smart Handwriting Recognition Live Prediction Strip Anchored Directly Under Pen Coordinates! */}
+            {smartWordAnchor && (
+              <div
+                className="absolute z-30 bg-slate-900/95 border border-indigo-400/70 rounded-xl p-2 shadow-2xl backdrop-blur-md space-y-1.5 max-w-[90vw]"
+                style={{
+                  left: `${Math.max(12, Math.min(smartWordAnchor.x, (containerRef.current?.clientWidth || 640) - 340))}px`,
+                  top: `${Math.max(12, Math.min(smartWordAnchor.popupY, (containerRef.current?.clientHeight || 420) - 110))}px`
+                }}
+              >
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-mono font-black text-amber-300 px-1.5 py-0.5 rounded bg-white/10">
+                    {smartWordAnchor.text}
+                  </span>
+                  {smartWordAnchor.alternatives.length > 0 && (
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">تبديل الحرف:</span>
+                      {smartWordAnchor.alternatives.slice(0, 3).map((alt) => (
+                        <button
+                          key={alt}
+                          type="button"
+                          onClick={() => {
+                            const updatedText = smartWordAnchor.text.slice(0, -1) + alt;
+                            stampSmartTextAtAnchor(
+                              smartWordAnchor.wordSnapshot,
+                              smartWordAnchor.x,
+                              smartWordAnchor.baselineY,
+                              smartWordAnchor.fontSize,
+                              updatedText
+                            );
+                            setSmartWordAnchor(prev => (prev ? { ...prev, text: updatedText } : null));
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-indigo-600 text-white font-mono text-[11px] font-bold cursor-pointer"
+                        >
+                          {alt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={toggleVoiceDictation}
+                    className={`p-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                      isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-800 hover:bg-slate-700 text-sky-300'
+                    }`}
+                    title="أملِ الكلمة بالصوت ليتم وضعها في نفس مكان القلم"
+                  >
+                    {isListeningVoice ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3" />}
+                    <span>بالصوت</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSmartWordAnchor(null)}
+                    className="p-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                    title="تثبيت النص والبدء بكلمة جديدة"
+                  >
+                    <Check className="w-3 h-3" />
+                  </button>
+                </div>
+
+                {smartWordSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
+                    {smartWordSuggestions.map((word) => (
+                      <button
+                        key={word}
+                        type="button"
+                        onClick={() => {
+                          stampSmartTextAtAnchor(
+                            smartWordAnchor.wordSnapshot,
+                            smartWordAnchor.x,
+                            smartWordAnchor.baselineY,
+                            smartWordAnchor.fontSize,
+                            word
+                          );
+                          setSmartWordAnchor(null);
+                          audioService.playChime([720, 960]);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-indigo-600/30 hover:bg-indigo-500 text-indigo-100 hover:text-white text-[11px] font-bold border border-indigo-400/40 cursor-pointer transition-colors"
+                      >
+                        {word}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Interactive Text Input Overlay Box with Smart Word Suggestions & Voice */}
             {textInputPos && (
               <div
-                className="absolute z-30 p-2 bg-slate-900/95 border-2 border-amber-400 rounded-xl shadow-2xl flex items-center gap-2"
-                style={{ left: `${textInputPos.x}px`, top: `${textInputPos.y}px` }}
+                className="absolute z-30 p-2.5 bg-white dark:bg-slate-900 border-2 border-blue-500 rounded-xl shadow-2xl space-y-2 max-w-[92vw]"
+                style={{
+                  left: `${Math.min(textInputPos.x, Math.max(12, (containerRef.current?.clientWidth || 600) - 320))}px`,
+                  top: `${Math.min(textInputPos.y, Math.max(12, (containerRef.current?.clientHeight || 400) - 120))}px`
+                }}
               >
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="اكتب الشرح أو الملاحظة هنا..."
-                  value={textInputValue}
-                  onChange={e => setTextInputValue(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') handleCommitText();
-                    if (e.key === 'Escape') setTextInputPos(null);
-                  }}
-                  className="bg-slate-800 border border-slate-700 text-white px-3 py-1.5 rounded-lg text-xs w-64 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-                <button
-                  onClick={handleCommitText}
-                  className="p-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg"
-                  title="تأكيد الكتابة على السبورة"
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setTextInputPos(null)}
-                  className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-lg"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="اكتب حرفاً أو كلمة لاقتراح الإكمال..."
+                    value={textInputValue}
+                    onChange={e => setTextInputValue(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') handleCommitText();
+                      if (e.key === 'Escape') setTextInputPos(null);
+                    }}
+                    className="bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white px-3 py-1.5 rounded-lg text-xs w-56 sm:w-64 font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={toggleVoiceDictation}
+                    className={`p-1.5 rounded-lg ${isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
+                    title="إملاء صوتي في نفس المكان"
+                  >
+                    {isListeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </button>
+                  <button
+                    onClick={handleCommitText}
+                    className="p-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg"
+                    title="تأكيد الكتابة"
+                  >
+                    <Check className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setTextInputPos(null)}
+                    className="p-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-lg"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Auto-complete Word Suggestions Strip */}
+                {wordSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-200 dark:border-slate-800">
+                    {wordSuggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setTextInputValue(applySuggestionToText(textInputValue, s))}
+                        className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             {/* Bottom Floating Control Dock */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-slate-900/90 backdrop-blur-md p-2 sm:p-2.5 rounded-2xl border border-slate-700/80 shadow-2xl flex flex-wrap items-center justify-center gap-2 sm:gap-3 max-w-[95vw]">
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 backdrop-blur-md p-2 sm:p-2.5 rounded-2xl border border-slate-700/80 shadow-2xl flex flex-wrap items-center justify-center gap-2 max-w-[96vw]">
               
               {/* Primary Tools Group */}
               <div className="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
@@ -940,17 +1434,32 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                   className={`p-2 rounded-lg transition-all ${
                     activeTool === 'pen' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="القلم الحر (Smooth Pen)"
+                  title="القلم الحر"
                 >
                   <Pen className="w-4 h-4" />
                 </button>
 
                 <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTool(prev => (prev === 'handwriting' ? 'pen' : 'handwriting'));
+                    showToast('اكتب أي حرف بخط يدك على السبورة وسيتحول تلقائياً لنص منسق مع اقتراح الكلمات', 'info');
+                  }}
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-black flex items-center gap-1 transition-all ${
+                    activeTool === 'handwriting' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                  title="تحويل خط اليد إلى نص تلقائياً في نفس موضع القلم + توقعات الكلمات"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">يد ← نص</span>
+                </button>
+
+                <button
                   onClick={() => setActiveTool('highlighter')}
                   className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'highlighter' ? 'bg-amber-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'
+                    activeTool === 'highlighter' ? 'bg-amber-400 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="قلم التمييز النيون (Neon Highlighter)"
+                  title="هايلايتر شفاف (لا يخفي الكلام)"
                 >
                   <Highlighter className="w-4 h-4" />
                 </button>
@@ -960,7 +1469,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                   className={`p-2 rounded-lg transition-all ${
                     activeTool === 'eraser' ? 'bg-pink-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="الممحاة الذكية (Eraser)"
+                  title="الممحاة"
                 >
                   <Eraser className="w-4 h-4" />
                 </button>
@@ -970,9 +1479,59 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                   className={`p-2 rounded-lg transition-all ${
                     activeTool === 'text' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
                   }`}
-                  title="إدراج نصوص وشروحات (Text Tool)"
+                  title="كتابة نص في موضع الضغط (مع اقتراح الكلمات)"
                 >
                   <Type className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onClick={handleUndo}
+                  className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-30 transition-all"
+                  title="تراجع عن آخر خطوة"
+                >
+                  <Undo2 className="w-4 h-4" />
+                </button>
+
+                {/* Auto-Shape Snap Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoShapeEnabled(prev => {
+                      const next = !prev;
+                      showToast(next ? 'تم تفعيل تعديل الأشكال التلقائي (دائرة/خط/مثلث/مربع)' : 'تم إيقاف تعديل الأشكال التلقائي', 'info');
+                      return next;
+                    });
+                  }}
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all ${
+                    autoShapeEnabled ? 'bg-violet-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                  }`}
+                  title="تصحيح الدائرة والخط المستقيم والمثلث والمربع تلقائياً"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">أشكال ذكية</span>
+                </button>
+
+                {/* Voice Dictation Button + Language Switch */}
+                <button
+                  type="button"
+                  onClick={toggleVoiceDictation}
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all ${
+                    isListeningVoice ? 'bg-rose-600 text-white animate-pulse shadow-md' : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                  title="الكتابة بالصوت مباشرة على السبورة في موضع القلم"
+                >
+                  {isListeningVoice ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{isListeningVoice ? 'يسمعك...' : 'صوت'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVoiceLang(prev => (prev === 'ar-EG' ? 'en-US' : 'ar-EG'))}
+                  className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[9px] font-mono font-black text-amber-300"
+                  title="تبديل لغة الإملاء الصوتي"
+                >
+                  {voiceLang === 'ar-EG' ? 'AR' : 'EN'}
                 </button>
               </div>
 
@@ -987,7 +1546,6 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                 >
                   <Minus className="w-4 h-4" />
                 </button>
-
                 <button
                   onClick={() => setActiveTool('rect')}
                   className={`p-2 rounded-lg transition-all ${
@@ -997,7 +1555,6 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                 >
                   <Square className="w-4 h-4" />
                 </button>
-
                 <button
                   onClick={() => setActiveTool('circle')}
                   className={`p-2 rounded-lg transition-all ${
@@ -1009,34 +1566,50 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({ isOp
                 </button>
               </div>
 
-              {/* Color Palette */}
+              {/* Color Palette — switches to true translucent highlighter swatches when Highlighter is active! */}
               <div className="flex items-center gap-1.5 border-r border-slate-800 pr-2">
-                {['#38bdf8', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#ffffff', '#000000'].map(color => (
-                  <button
-                    key={color}
-                    onClick={() => {
-                      setBrushColor(color);
-                      if (activeTool === 'eraser') setActiveTool('pen');
-                    }}
-                    className={`w-6 h-6 rounded-full border-2 transition-all transform hover:scale-125 ${
-                      brushColor === color ? 'scale-125 border-white ring-2 ring-blue-500' : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: color }}
-                    title={color}
-                  />
-                ))}
+                {activeTool === 'highlighter' ? (
+                  HIGHLIGHTER_COLORS.map(h => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => setHighlighterColorId(h.id)}
+                      className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-125 ${
+                        highlighterColorId === h.id ? 'scale-125 border-white ring-2 ring-amber-300' : 'border-slate-600'
+                      }`}
+                      style={{ backgroundColor: h.hex }}
+                      title={`هايلايتر ${h.label} شفاف`}
+                    />
+                  ))
+                ) : (
+                  ['#0f172a', '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#ec4899', '#ffffff'].map(color => (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() => {
+                        setBrushColor(color);
+                        if (activeTool === 'eraser') setActiveTool('pen');
+                      }}
+                      className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-125 ${
+                        brushColor === color ? 'scale-125 border-white ring-2 ring-blue-500' : 'border-slate-600'
+                      }`}
+                      style={{ backgroundColor: color }}
+                      title={color}
+                    />
+                  ))
+                )}
               </div>
 
               {/* Brush Thickness Slider */}
-              <div className="flex items-center gap-1.5 px-2">
-                <span className="text-[10px] text-slate-400 font-bold">السمك:</span>
+              <div className="flex items-center gap-1.5 px-1">
                 <input
                   type="range"
                   min="2"
-                  max="24"
+                  max="20"
                   value={brushSize}
                   onChange={e => setBrushSize(Number(e.target.value))}
-                  className="w-16 sm:w-20 accent-blue-500 cursor-pointer"
+                  className="w-14 sm:w-18 accent-blue-500 cursor-pointer"
+                  title="السمك"
                 />
               </div>
 

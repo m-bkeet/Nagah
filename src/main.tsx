@@ -18,13 +18,63 @@ if (typeof window !== 'undefined') {
   }
 }
 
-// PWA Service Worker management
+// PWA Service Worker management & auto-update recovery
+if (typeof window !== 'undefined') {
+  (window as any).purgeNagahPwaCacheAndReload = async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        for (const reg of registrations) {
+          await reg.unregister();
+        }
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        for (const key of keys) {
+          await caches.delete(key);
+        }
+      }
+      sessionStorage.clear();
+      localStorage.removeItem('nagah_offline_cache_v1');
+    } catch (e) {
+      console.warn('Cache purge error:', e);
+    } finally {
+      window.location.reload();
+    }
+  };
+}
+
 if ('serviceWorker' in navigator) {
   if (import.meta.env.PROD && !window.location.hostname.includes('ais-dev')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js')
-        .then(reg => console.log('[PWA] Service Worker active:', reg.scope))
-        .catch(err => console.error('[PWA] Registration failed:', err));
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          console.log('[PWA] Service Worker active:', reg.scope);
+
+          // Check for worker updates
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (newWorker) {
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  console.log('[PWA] New version detected, updating immediately...');
+                  newWorker.postMessage({ type: 'SKIP_WAITING' });
+                }
+              });
+            }
+          });
+        })
+        .catch((err) => console.error('[PWA] Registration failed:', err));
+
+      // Reload smoothly when new Service Worker assumes control
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!refreshing) {
+          refreshing = true;
+          window.location.reload();
+        }
+      });
     });
   } else {
     // In dev / preview mode, ensure clean state without service worker interference

@@ -81,9 +81,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     setIsHonorCertOpen(true);
   };
 
-  const displayRevenue = financeSummary?.totalRevenue ?? financeSummary?.currentMonthRevenue ?? 0;
-  const displayExpenses = financeSummary?.totalExpenses ?? financeSummary?.currentMonthExpenses ?? 0;
-  const displayTreasury = financeSummary?.netTreasury ?? financeSummary?.currentMonthNetTreasury ?? 0;
+  const displayRevenue = financeSummary?.cumulativeRevenue ?? financeSummary?.totalRevenue ?? 0;
+  const displayExpenses = financeSummary?.cumulativeExpenses ?? financeSummary?.totalExpenses ?? 0;
+  const displayTreasury = financeSummary?.cumulativeNetTreasury ?? financeSummary?.netTreasury ?? 0;
 
   const activeBranch = branches.find(b => b.id === activeBranchId);
 
@@ -302,13 +302,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   setShowRev(!showRev);
                 }}
                 className="w-5 h-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/40 text-[10px] flex items-center justify-center shrink-0 cursor-pointer"
-                title={showRev ? 'إخفاء' : 'إظهار'}
+                title={showRev ? 'إخفاء الأرقام' : 'إظهار الأرقام'}
               >
                 {showRev ? '👁️' : '🔒'}
               </button>
             </div>
             <div className="text-xs sm:text-sm font-black text-emerald-700 dark:text-emerald-300 font-mono truncate">
-              {showRev ? `${displayRevenue.toLocaleString()} ج.م` : '•••••• ج.م'}
+              {showRev ? (
+                <span>{displayRevenue.toLocaleString()} ج.م</span>
+              ) : (
+                <span dir="ltr" className="tracking-widest opacity-60 font-sans">••••••</span>
+              )}
+            </div>
+            <div className="text-[9px] text-slate-500 dark:text-slate-400 font-medium truncate">
+              {showRev ? `هذا الشهر: ${(financeSummary?.currentMonthRevenue || 0).toLocaleString()} ج.م` : 'مخفي لحماية الخصوصية'}
             </div>
           </div>
 
@@ -333,13 +340,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   setShowExp(!showExp);
                 }}
                 className="w-5 h-5 rounded-full bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-[10px] flex items-center justify-center shrink-0 cursor-pointer"
-                title={showExp ? 'إخفاء' : 'إظهار'}
+                title={showExp ? 'إخفاء الأرقام' : 'إظهار الأرقام'}
               >
                 {showExp ? '👁️' : '🔒'}
               </button>
             </div>
             <div className="text-xs sm:text-sm font-black text-rose-700 dark:text-rose-300 font-mono truncate">
-              {showExp ? `${displayExpenses.toLocaleString()} ج.م` : '•••••• ج.م'}
+              {showExp ? (
+                <span>{displayExpenses.toLocaleString()} ج.م</span>
+              ) : (
+                <span dir="ltr" className="tracking-widest opacity-60 font-sans">••••••</span>
+              )}
+            </div>
+            <div className="text-[9px] text-slate-500 dark:text-slate-400 font-medium truncate">
+              {showExp ? `هذا الشهر: ${(financeSummary?.currentMonthExpenses || 0).toLocaleString()} ج.م` : 'مخفي لحماية الخصوصية'}
             </div>
           </div>
 
@@ -364,13 +378,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   setShowTres(!showTres);
                 }}
                 className="w-5 h-5 rounded-full bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] flex items-center justify-center shrink-0 cursor-pointer"
-                title={showTres ? 'إخفاء' : 'إظهار'}
+                title={showTres ? 'إخفاء الأرقام' : 'إظهار الأرقام'}
               >
                 {showTres ? '👁️' : '🔒'}
               </button>
             </div>
             <div className="text-xs sm:text-sm font-black text-amber-700 dark:text-amber-300 font-mono truncate">
-              {showTres ? `${displayTreasury.toLocaleString()} ج.م` : '•••••• ج.م'}
+              {showTres ? (
+                <span>{displayTreasury.toLocaleString()} ج.م</span>
+              ) : (
+                <span dir="ltr" className="tracking-widest opacity-60 font-sans">••••••</span>
+              )}
+            </div>
+            <div className="text-[9px] text-slate-500 dark:text-slate-400 font-medium truncate">
+              {showTres ? 'السيولة المتاحة بالخزنة' : 'الرصيد محمي — اضغط 🔒 للعرض'}
             </div>
           </div>
 

@@ -175,7 +175,12 @@ app.use(async (req, res, next) => {
       urlPath.startsWith('/classroom/') ||
       urlPath.startsWith('/rtc/') ||
       urlPath.startsWith('/system/quota') ||
-      urlPath.startsWith('/audit-logs');
+      urlPath.startsWith('/audit-logs') ||
+      urlPath.startsWith('/backup') ||
+      urlPath.startsWith('/notifications') ||
+      urlPath.startsWith('/public/exams/') ||
+      urlPath.startsWith('/public/trainees/') ||
+      urlPath.startsWith('/student/messages/');
 
     if (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute)) {
       const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';

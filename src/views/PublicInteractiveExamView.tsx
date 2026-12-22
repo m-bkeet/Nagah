@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Clock,
   Award,
@@ -29,11 +29,25 @@ import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
 import { evaluateAnswerByKeywords } from '../utils/examAnswerEvaluator';
 import {
+  requestPersistentBrowserStorage,
+  saveLabExamResultToDevice
+} from '../services/laptopLocalStorage';
+import {
   PrintableInteractiveExamPaper,
   buildStandard15MarkPaper,
   detectGradeDisplayInfo,
   isCompletePaperQuestion
 } from '../components/exams/PrintableInteractiveExamPaper';
+import {
+  renderHighlightedQuestionText,
+  resolveArabicQuestionExplanation,
+  ExamPrivacyOverlay
+} from '../utils/examKeywordHighlighter';
+import {
+  localizeExamQuestionsAndMeta,
+  translateStudentAnswersForLang,
+  mapAnswersToServerCanonical
+} from '../utils/bilingualExamTranslator';
 
 // Seeded PRNG + Fisher-Yates Shuffle for Per-Student Anti-Cheat Ordering
 function hashSeedString(str: string): number {
@@ -115,6 +129,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // Exam and questions data
   const [examData, setExamData] = useState<any>(null);
   const [questions, setQuestions] = useState<any[]>([]);
+  const [examLang, setExamLang] = useState<'ar' | 'en'>('ar');
+
+  const handleToggleExamLanguage = useCallback((nextLang: 'en' | 'ar') => {
+    setExamLang(nextLang);
+    setStudentAnswers(prev => translateStudentAnswersForLang(prev, nextLang));
+  }, []);
+
+  const localizedExam = useMemo(
+    () => localizeExamQuestionsAndMeta(examData, questions, examLang),
+    [examData, questions, examLang]
+  );
+  const displayQuestions = localizedExam.questions;
 
   // Student identification state
   const [studentCodeInput, setStudentCodeInput] = useState<string>(() => {
@@ -144,16 +170,40 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [examZoomScale, setExamZoomScale] = useState<number>(1.0);
   const [highlightedPaperQId, setHighlightedPaperQId] = useState<string | null>(null);
   const [draggingStepWord, setDraggingStepWord] = useState<string | null>(null);
+  const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(false);
+  const [userExplanationsOpen, setUserExplanationsOpen] = useState<Record<string, boolean>>({});
   const [cheatWarningsCount, setCheatWarningsCount] = useState<number>(0);
   const [showCheatWarningModal, setShowCheatWarningModal] = useState<boolean>(false);
   const [timeNoticeBanner, setTimeNoticeBanner] = useState<{ text: string; isAdd: boolean } | null>(null);
+  const [practiceCheckMap, setPracticeCheckMap] = useState<Record<string, { checking?: boolean; isCorrect: boolean; correctAnswer: string; explanation: string; feedback?: string }>>({});
+  const [practiceModeOverride, setPracticeModeOverride] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('practiceMode') === '1';
+  });
+  const isPracticeMode = Boolean(practiceModeOverride || examData?.practiceMode || examData?.policy?.practiceMode);
   const wsConnRef = useRef<LabWsConnection | null>(null);
   const appliedTimeSyncIdsRef = useRef<Set<number>>(new Set());
   const progressThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timeLeftRef = useRef<number>(1800);
+  const questionTimingsRef = useRef<Record<string, number>>({});
+  const activeQuestionStartRef = useRef<{ qId: string; enteredAt: number } | null>(null);
   useEffect(() => {
     timeLeftRef.current = timeLeftSeconds;
   }, [timeLeftSeconds]);
+
+  const flushCurrentQuestionTiming = useCallback((nextQId?: string) => {
+    const now = Date.now();
+    const prev = activeQuestionStartRef.current;
+    if (prev && prev.qId && now > prev.enteredAt) {
+      const elapsedSec = Math.round(((now - prev.enteredAt) / 1000) * 10) / 10;
+      if (elapsedSec > 0 && elapsedSec < 3600) {
+        questionTimingsRef.current[prev.qId] = Math.round(((questionTimingsRef.current[prev.qId] || 0) + elapsedSec) * 10) / 10;
+      }
+    }
+    if (nextQId) {
+      activeQuestionStartRef.current = { qId: nextQId, enteredAt: now };
+    }
+  }, []);
 
   const draftStorageKey = !isPreviewMode && examId
     ? `nagah_exam_draft_${examId}_${String(studentCodeInput || matchedStudent?.code || 'anon').trim().toUpperCase()}`
@@ -164,6 +214,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     answeredCount: number;
     currentQuestion: number;
     timeLeftSeconds: number;
+    answersSnapshot: Record<string, string>;
     score: number;
     totalMarks: number;
     percentage: number;
@@ -173,7 +224,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     const rawName = String(matchedStudent?.fullName || studentNameInput.trim() || '').trim();
     const code = rawCode || (rawName ? rawName.slice(0, 24).toUpperCase() : '');
     if (!code) return;
-    const answered = override?.answeredCount ?? Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
+    const snap = override?.answersSnapshot ?? studentAnswers;
+    const answered = override?.answeredCount ?? Object.keys(snap).filter(k => String(snap[k] || '').trim().length > 0).length;
     const payload = {
       examId,
       studentId: matchedStudent?.id,
@@ -184,6 +236,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       totalQuestions: questions.length,
       currentQuestion: override?.currentQuestion ?? (currentIndex + 1),
       timeLeftSeconds: override?.timeLeftSeconds ?? timeLeftRef.current,
+      answersSnapshot: snap,
+      questionOrder: questions.map(q => q.id),
       score: override?.score,
       totalMarks: override?.totalMarks,
       percentage: override?.percentage
@@ -196,7 +250,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         body: JSON.stringify(payload)
       }).catch(() => {});
     }
-  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions.length, currentIndex]);
+  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions, currentIndex]);
 
   const scrollToPaperQuestion = (qId: string) => {
     setHighlightedPaperQId(qId);
@@ -379,6 +433,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           : 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
     });
     setQuestions(loadedQuestions);
+    setExamLang(exam.language === 'en' ? 'en' : 'ar');
     setExamViewMode((exam as any).strict15 ? 'paper' : 'paper');
     setTimeLeftSeconds(exam.durationMinutes * 60);
     setPhase('welcome');
@@ -456,6 +511,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           }
 
           setQuestions(loadedQuestions);
+          const hasArabicScript = /[\u0600-\u06FF]/.test(
+            String(res.exam.title || '') + ' ' + String(loadedQuestions?.[0]?.questionText || '')
+          );
+          const detectedLang: 'ar' | 'en' =
+            res.exam.language === 'en' ? 'en' : res.exam.language === 'ar' ? 'ar' : hasArabicScript ? 'ar' : 'en';
+          setExamLang(detectedLang);
           setPhase('welcome');
         } else {
           // If it matches one of the official curriculum lobby exams, load that curriculum exam; otherwise show an honest error
@@ -595,7 +656,30 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               }
             }
           } catch {}
+          saveLabExamResultToDevice({
+            examId,
+            examTitle: examData?.title || 'اختبار تفاعلي',
+            traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
+            traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
+            savedAt: new Date().toISOString(),
+            result: {
+              score: data.score,
+              totalMarks: data.totalMarks,
+              percentage: data.percentage,
+              rating: data.rating,
+              bonusMarks: data.bonusMarks || 0,
+              bonusNote: data.bonusNote || '',
+              trainerEvaluation: data.trainerEvaluation || '',
+              updatedByTrainer: true,
+              answerReview: Array.isArray(data.answerReview) ? data.answerReview : []
+            }
+          }).catch(() => {});
           try { audioService.playStarSuccess(); } catch {}
+        } else if ((event === 'lab:external_activity' || event === 'lab:init') && data) {
+          const ext = event === 'lab:init' ? data.externalActivity : data;
+          if (ext && String(ext.examId || '') === String(examId)) {
+            setPracticeModeOverride(Boolean(ext.practiceMode));
+          }
         }
       }
     });
@@ -606,13 +690,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     };
   }, [isPreviewMode, examId, studentCodeInput, matchedStudent?.code, matchedStudent?.fullName, studentNameInput]);
 
-  // Restore saved local draft on reload so student never loses answers or timer
+  // Restore saved local draft on reload/reopen so student lab PC never loses answers or timer
   const draftRestoredRef = useRef<boolean>(false);
   useEffect(() => {
     if (isPreviewMode || !draftStorageKey || draftRestoredRef.current || questions.length === 0) return;
     if (phase !== 'welcome') return;
     try {
-      const raw = sessionStorage.getItem(draftStorageKey);
+      const raw = sessionStorage.getItem(draftStorageKey) || localStorage.getItem(draftStorageKey);
       if (!raw) return;
       const draft = JSON.parse(raw);
       if (!draft || !draft.savedAt || Date.now() - Number(draft.savedAt) > 6 * 60 * 60 * 1000) return;
@@ -635,18 +719,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     } catch {}
   }, [isPreviewMode, draftStorageKey, questions.length, phase]);
 
-  // Auto-save local draft while solving (0 Firestore quota!)
+  // Auto-save local draft while solving to sessionStorage + localStorage (0 Firestore quota!)
   useEffect(() => {
     if (isPreviewMode || !draftStorageKey || phase !== 'testing') return;
     try {
-      sessionStorage.setItem(draftStorageKey, JSON.stringify({
+      const payloadStr = JSON.stringify({
         answers: studentAnswers,
         timeLeftSeconds,
         currentIndex,
         examViewMode,
         startTime,
         savedAt: Date.now()
-      }));
+      });
+      sessionStorage.setItem(draftStorageKey, payloadStr);
+      localStorage.setItem(draftStorageKey, payloadStr);
     } catch {}
   }, [isPreviewMode, draftStorageKey, phase, studentAnswers, timeLeftSeconds, currentIndex, examViewMode, startTime]);
 
@@ -739,11 +825,80 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
     setStartTime(Date.now());
     setCurrentIndex(0);
+    setPracticeCheckMap({});
+    questionTimingsRef.current = {};
+    const firstQId = questions[0]?.id;
+    if (firstQId) activeQuestionStartRef.current = { qId: firstQId, enteredAt: Date.now() };
+    if (isPracticeMode) setExamViewMode('step');
     setConfirmUnansweredOpen(false);
     setPhase('testing');
     setTimeout(() => {
       reportLiveProgress({ status: 'in_progress', currentQuestion: 1 });
     }, 80);
+  };
+
+  const handleCheckPracticeQuestion = async (q: any, answerOverride?: string) => {
+    if (!q) return;
+    const rawAns = String(answerOverride ?? studentAnswers[q.id] ?? '').trim();
+    if (!rawAns) {
+      showExamToast('اختر أو اكتب إجابتك أولاً لعرض التصحيح والشرح.', 'warning');
+      return;
+    }
+    const canonicalAns = mapAnswersToServerCanonical({ [q.id]: rawAns }, questions)[q.id] || rawAns;
+
+    // If local question already carries correctAnswer (e.g. built-in curriculum exam or preview), evaluate immediately
+    if (q.correctAnswer !== undefined && String(q.correctAnswer).trim() !== '') {
+      const ev = evaluateAnswerByKeywords({ ...q, marks: Number(q.marks) || 10 }, rawAns);
+      setPracticeCheckMap(prev => ({
+        ...prev,
+        [q.id]: {
+          checking: false,
+          isCorrect: ev.isCorrect,
+          correctAnswer: String(q.correctAnswer),
+          explanation: String(q.explanation || ev.feedback || ''),
+          feedback: ev.feedback
+        }
+      }));
+      try { audioService.playChime(); } catch {}
+      return;
+    }
+
+    setPracticeCheckMap(prev => ({
+      ...prev,
+      [q.id]: {
+        checking: true,
+        isCorrect: false,
+        correctAnswer: '',
+        explanation: ''
+      }
+    }));
+    try {
+      const res = await api.checkPublicExamQuestion(examId, {
+        questionId: q.id,
+        studentAnswer: canonicalAns,
+        isPreview: isPreviewMode,
+        questionFallback: q
+      });
+      if (res?.success) {
+        setPracticeCheckMap(prev => ({
+          ...prev,
+          [q.id]: {
+            checking: false,
+            isCorrect: Boolean(res.isCorrect),
+            correctAnswer: String(res.correctAnswer || ''),
+            explanation: String(res.explanation || res.feedback || ''),
+            feedback: res.feedback
+          }
+        }));
+        try { audioService.playChime(); } catch {}
+      }
+    } catch {
+      setPracticeCheckMap(prev => {
+        const copy = { ...prev };
+        delete copy[q.id];
+        return copy;
+      });
+    }
   };
 
   // Submit Exam
@@ -758,14 +913,54 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     setConfirmUnansweredOpen(false);
 
     setPhase('submitting');
+    flushCurrentQuestionTiming();
     const timeSpent = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+    const canonicalAnswers = mapAnswersToServerCanonical(studentAnswers, questions);
 
-    // In Preview Mode, calculate score locally using Answer-Key evaluator (matches live server grading!)
+    // In Preview Mode, always grade against server Answer Keys when public payload stripped correctAnswers!
     if (isPreviewMode) {
+      const missingServerKeys = questions.some(q => !String(q.correctAnswer || '').trim());
+      if (missingServerKeys) {
+        try {
+          const srvPreview = await api.previewPublicExam(examId, {
+            answers: canonicalAnswers,
+            timeSpentSeconds: timeSpent,
+            passingMarks: Number(examData?.passingMarks) || undefined,
+            questionsFallback: questions
+          });
+          if (srvPreview?.success) {
+            if (Array.isArray(srvPreview.answerReview) && srvPreview.answerReview.length > 0) {
+              const revById = new Map<string, any>();
+              const revByText = new Map<string, any>();
+              srvPreview.answerReview.forEach((rv: any) => {
+                if (rv?.questionId) revById.set(String(rv.questionId), rv);
+                if (rv?.questionText) revByText.set(String(rv.questionText), rv);
+              });
+              setQuestions(prev =>
+                prev.map(q => {
+                  const match = revById.get(String(q.id)) || revByText.get(String(q.questionText));
+                  return match
+                    ? { ...q, correctAnswer: match.correctAnswer || q.correctAnswer, explanation: match.explanation || q.explanation }
+                    : q;
+                })
+              );
+            }
+            setSubmissionResult(srvPreview);
+            setPhase('result');
+            if (srvPreview.passed) {
+              try {
+                confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+              } catch {}
+            }
+            return;
+          }
+        } catch {}
+      }
+
       let earnedMarks = 0;
       let totalMarks = 0;
       const review = questions.map((q, idx) => {
-        const studentAns = (studentAnswers[q.id] || '').trim();
+        const studentAns = (canonicalAnswers[q.id] || studentAnswers[q.id] || '').trim();
         const correctAns = (q.correctAnswer || '').trim();
         const qMarks = Number(q.marks) || 10;
         totalMarks += qMarks;
@@ -774,9 +969,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         earnedMarks += evalRes.marksEarned;
 
         return {
+          questionId: q.id,
           questionNumber: idx + 1,
           questionText: q.questionText,
-          studentAnswer: studentAns || 'لم تتم الإجابة',
+          studentAnswer: (studentAnswers[q.id] || '').trim() || 'لم تتم الإجابة',
           correctAnswer: correctAns,
           keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
           isCorrect: evalRes.isCorrect,
@@ -791,6 +987,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       const percentage = Math.round((earnedMarks / Math.max(totalMarks, 1)) * 100);
       const passMarks = Number(examData?.passingMarks) || Math.round(totalMarks * 0.6);
       const passed = earnedMarks >= passMarks;
+      const avgSec = Math.round((timeSpent / Math.max(questions.length, 1)) * 10) / 10;
+      const speedRating =
+        avgSec <= 22 && percentage >= 75
+          ? 'فائق السرعة والتركيز'
+          : avgSec <= 45
+          ? 'سريع ومتزن'
+          : avgSec <= 85
+          ? 'متأني ومنظم'
+          : 'يحتاج مزيداً من التدريب على إدارة الوقت';
 
       const mockRes = {
         success: true,
@@ -801,7 +1006,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         rating: percentage >= 90 ? 'ممتاز' : percentage >= 80 ? 'جيد جداً' : percentage >= 65 ? 'جيد' : passed ? 'مقبول' : 'يحتاج متابعة',
         traineeName: 'معاينة تجريبية (المعلم)',
         traineeCode: 'DEMO-PREVIEW',
-        answerReview: review
+        answerReview: review,
+        behavioralReport: {
+          totalTimeSeconds: timeSpent,
+          avgSecondsPerQuestion: avgSec,
+          speedRating,
+          intuitionScore: Math.min(100, Math.max(10, Math.round(percentage * 0.76 + (avgSec <= 25 ? 24 : avgSec <= 45 ? 18 : 12)))),
+          accuracyPct: percentage,
+          correctCount: review.filter((r) => r.isCorrect).length,
+          wrongCount: review.filter((r) => !r.isCorrect).length,
+          focusWarnings: 0,
+          focusDiscipline: 'التزام كامل وتركيز ممتاز داخل شاشة الاختبار ✅',
+          strengths: ['معاينة سريعة للنظام', 'استيعاب واضح للأسئلة'],
+          improvements: ['الاستمرار في التحدي والمراجعة المستمرة']
+        }
       };
 
       setTimeout(() => {
@@ -816,16 +1034,34 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       return;
     }
 
-    // Real student submission to API
+    // Real student submission to API (canonicalized answers match stored keys in AR or EN)
     try {
       const res = await api.submitPublicExam(examId, {
         traineeCode: studentCodeInput.trim() || matchedStudent?.code,
         traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
-        answers: studentAnswers,
-        timeSpentSeconds: timeSpent
+        answers: canonicalAnswers,
+        timeSpentSeconds: timeSpent,
+        cheatWarningsCount,
+        questionTimings: questionTimingsRef.current
       });
 
       if (res.success) {
+        if (Array.isArray(res.answerReview) && res.answerReview.length > 0) {
+          const revById = new Map<string, any>();
+          const revByText = new Map<string, any>();
+          res.answerReview.forEach((rv: any) => {
+            if (rv?.questionId) revById.set(String(rv.questionId), rv);
+            if (rv?.questionText) revByText.set(String(rv.questionText), rv);
+          });
+          setQuestions(prev =>
+            prev.map(q => {
+              const match = revById.get(String(q.id)) || revByText.get(String(q.questionText));
+              return match
+                ? { ...q, correctAnswer: match.correctAnswer || q.correctAnswer, explanation: match.explanation || q.explanation }
+                : q;
+            })
+          );
+        }
         try {
           const storageKey = 'nagah_saved_exam_results_v1';
           const raw = localStorage.getItem(storageKey);
@@ -848,10 +1084,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           );
           filtered.unshift(backupEntry);
           localStorage.setItem(storageKey, JSON.stringify(filtered.slice(0, 20)));
+          requestPersistentBrowserStorage().catch(() => {});
+          saveLabExamResultToDevice(backupEntry).catch(() => {});
         } catch {}
 
         if (draftStorageKey) {
           try { sessionStorage.removeItem(draftStorageKey); } catch {}
+          try { localStorage.removeItem(draftStorageKey); } catch {}
         }
         reportLiveProgress({
           status: 'submitted',
@@ -1202,10 +1441,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               <span>مركز النجاح للتدريب والاستشارات</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black leading-snug">
-              {examData?.title}
+              {localizedExam.title || examData?.title}
             </h1>
             <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-              {examData?.courseName} {examData?.groupName ? `• ${examData?.groupName}` : ''}
+              {localizedExam.subtitle || examData?.courseName} {examData?.groupName ? `• ${examData?.groupName}` : ''}
             </p>
           </div>
 
@@ -1240,7 +1479,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               <ShieldCheck className="w-4 h-4 text-blue-500" />
               <span>تعليمات الاختبار:</span>
             </p>
-            <p>{examData?.instructions || 'يرجى الإجابة عن جميع الأسئلة والالتزام بالوقت المحدد.'}</p>
+            <p>{localizedExam.instructions || examData?.instructions || 'يرجى الإجابة عن جميع الأسئلة والالتزام بالوقت المحدد.'}</p>
           </div>
 
           {/* Student Identification / Preview Guidance */}
@@ -1311,11 +1550,11 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // ----------------------------------------------------
   // PHASE 2: TESTING SCREEN
   // ----------------------------------------------------
-  const currentQ = questions[currentIndex];
-  const isLastQuestion = currentIndex === questions.length - 1;
+  const currentQ = displayQuestions[currentIndex];
+  const isLastQuestion = currentIndex === displayQuestions.length - 1;
   const answeredCount = Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
-  const progressPercent = Math.round((answeredCount / Math.max(questions.length, 1)) * 100);
-  const currentQIsEn = examData?.language === 'en' || isLikelyEnglish(currentQ?.questionText);
+  const progressPercent = Math.round((answeredCount / Math.max(displayQuestions.length, 1)) * 100);
+  const currentQIsEn = examLang === 'en' || isLikelyEnglish(currentQ?.questionText);
 
   // Auto-detect student & exam grade/group with ZERO hardcoded Grade 4 fallback
   const resolvedGroupName = matchedStudent?.groupName || examData?.groupName || '';
@@ -1337,17 +1576,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     .map(c => detectGradeDisplayInfo(String(c)))
     .find(info => info.explicit);
   const resolvedGradeLabel = explicitDetectedGrade
-    ? (examData?.language === 'ar' ? explicitDetectedGrade.arLabel : explicitDetectedGrade.enLabel)
+    ? (examLang === 'ar' ? explicitDetectedGrade.arLabel : explicitDetectedGrade.enLabel)
     : String(examData?.gradeLabel || examData?.grade || matchedStudent?.grade || '').trim();
   const resolvedGradeKey = explicitDetectedGrade
     ? explicitDetectedGrade.enLabel
     : resolvedGradeCandidates.join(' • ');
 
-  // Shared Word Bank extracted from exam metadata + all Complete questions' options
+  // Shared Word Bank extracted from localized exam metadata + all Complete questions' options
   const resolvedWordBank = (() => {
     const bag: string[] = [];
-    if (Array.isArray(examData?.wordBank)) bag.push(...examData.wordBank);
-    questions.forEach(q => {
+    if (Array.isArray(localizedExam.wordBank)) bag.push(...localizedExam.wordBank);
+    else if (Array.isArray(examData?.wordBank)) bag.push(...examData.wordBank);
+    displayQuestions.forEach(q => {
       if (isCompletePaperQuestion(q) && Array.isArray(q.options)) {
         bag.push(...q.options);
       }
@@ -1365,7 +1605,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   })();
 
   // Exact paper order (Choose → T/F → Complete → Answer) so side circles match the paper 1:1
-  const paperSectionsForNav = buildStandard15MarkPaper(questions, {
+  const paperSectionsForNav = buildStandard15MarkPaper(displayQuestions, {
     strict15: Boolean(examData?.strict15),
     extraWordBank: resolvedWordBank
   });
@@ -1375,7 +1615,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     ...paperSectionsForNav.complete,
     ...paperSectionsForNav.answer
   ];
-  const paperNavList = paperOrderedQuestions.length > 0 ? paperOrderedQuestions : questions;
+  const paperNavList = paperOrderedQuestions.length > 0 ? paperOrderedQuestions : displayQuestions;
   const paperAnsweredCount = paperNavList.filter(q => String(studentAnswers[q.id] || '').trim().length > 0).length;
   const paperProgressPercent = Math.round((paperAnsweredCount / Math.max(paperNavList.length, 1)) * 100);
 
@@ -1400,12 +1640,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   if (phase === 'testing' && currentQ) {
     return (
       <div className={`min-h-screen w-full ${containerClasses} flex flex-col transition-colors dir-rtl relative`}>
+        <ExamPrivacyOverlay enabled={privacyModeEnabled} studentLabel={matchedStudent?.fullName || studentNameInput || 'طالب'} />
         {/* Top Fixed Header with integrated X Close button */}
         <header className={`sticky top-0 z-40 ${headerClasses} backdrop-blur-md border-b px-3 sm:px-4 py-2.5 sm:py-3 shadow-xs`}>
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2">
-                <h2 className="font-bold text-xs sm:text-sm truncate max-w-[160px] sm:max-w-md">{examData?.title}</h2>
+                <h2 className="font-bold text-xs sm:text-sm truncate max-w-[160px] sm:max-w-md">{localizedExam.title || examData?.title}</h2>
                 {isPreviewMode && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 shrink-0">
                     معاينة
@@ -1423,6 +1664,48 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {/* Anti-Shoulder-Surfing Privacy Mode Toggle */}
+              <button
+                type="button"
+                onClick={() => setPrivacyModeEnabled(prev => !prev)}
+                className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer nagah-no-print ${
+                  privacyModeEnabled
+                    ? 'bg-purple-600 text-white border-purple-600 shadow-md animate-pulse'
+                    : isDarkMode
+                    ? 'bg-slate-800 border-slate-700 text-purple-300 hover:bg-slate-700'
+                    : 'bg-white border-purple-200 text-purple-700 hover:bg-purple-50'
+                }`}
+                title="تفعيل وضع الخصوصية لمنع رؤية شاشة الجار أثناء الامتحان"
+              >
+                <span>{privacyModeEnabled ? '🔒 وضع الخصوصية' : '🛡️ خصوصية'}</span>
+              </button>
+
+              {/* Full Bilingual Exam Language Switcher (EN | عربي) */}
+              <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800 p-0.5 nagah-no-print">
+                <button
+                  type="button"
+                  onClick={() => handleToggleExamLanguage('en')}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                    examLang === 'en'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleExamLanguage('ar')}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                    examLang === 'ar'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  عربي
+                </button>
+              </div>
+
               {/* View Mode Switcher: Full Printable Paper vs Step-by-step */}
               <button
                 type="button"
@@ -1616,16 +1899,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               {/* Exam Paper Main Area */}
               <div className="lg:col-span-9 min-w-0">
                 <PrintableInteractiveExamPaper
-                  title={examData?.title || 'Nagah Official Exam Paper'}
-                  subtitle={examData?.courseName || '2026 / 2027 Languages'}
+                  title={localizedExam.title || examData?.title || 'Nagah Official Exam Paper'}
+                  subtitle={localizedExam.subtitle || examData?.courseName || '2026 / 2027 Languages'}
                   gradeLabel={resolvedGradeLabel}
                   gradeKey={resolvedGradeKey}
                   groupName={resolvedGroupName}
                   extraWordBank={resolvedWordBank}
                   highlightedQuestionId={highlightedPaperQId}
-                  defaultLanguage={examData?.language === 'ar' ? 'ar' : 'en'}
+                  defaultLanguage={examLang}
+                  language={examLang}
+                  onLanguageChange={handleToggleExamLanguage}
                   durationMinutes={examData?.durationMinutes || 15}
-                  questions={questions}
+                  questions={displayQuestions}
                   studentName={matchedStudent?.fullName || studentNameInput}
                   onStudentNameChange={setStudentNameInput}
                   studentAnswers={studentAnswers}
@@ -1770,7 +2055,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
             {/* Horizontal scrollable question pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
-              {questions.map((q, idx) => {
+              {displayQuestions.map((q, idx) => {
                 const isAnswered = String(studentAnswers[q.id] || '').trim().length > 0;
                 const isCurrent = idx === currentIndex;
                 return (
@@ -1847,8 +2132,27 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   dir={currentQIsEn ? 'ltr' : 'rtl'}
                   className={`text-sm sm:text-lg font-bold leading-relaxed pt-1 sm:pt-2 ${currentQIsEn ? 'text-left' : 'text-right'}`}
                 >
-                  {currentQ.questionText}
+                  {renderHighlightedQuestionText(currentQ.questionText, currentQ.keywords)}
                 </h3>
+
+                {/* On-demand Arabic Explanation Toggle */}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setUserExplanationsOpen(prev => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }))}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    <span>{userExplanationsOpen[currentQ.id] ? 'إخفاء الشرح والتوضيح 💡' : 'إظهار الشرح والتوضيح (تلميح مفتاح الحل) 💡'}</span>
+                  </button>
+
+                  {userExplanationsOpen[currentQ.id] && (
+                    <div className="mt-2.5 p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-950 dark:text-indigo-200 leading-relaxed space-y-1 animate-in fade-in">
+                      <strong className="font-black">💡 الشرح والتوضيح ومفاتيح الحل:</strong>
+                      <p>{resolveArabicQuestionExplanation(currentQ)}</p>
+                    </div>
+                  )}
+                </div>
 
                 {/* TYPE 1: True & False */}
                 {currentQ.questionType === 'true_false' && (
@@ -2039,15 +2343,47 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     />
                   </div>
                 )}
+                {/* Practice Mode Instant Feedback & Explanation Card */}
+                {isPracticeMode && practiceCheckMap[currentQ.id] && !practiceCheckMap[currentQ.id].checking && (
+                  <div
+                    className={`mt-4 p-4 rounded-2xl border-2 space-y-2 animate-in fade-in ${
+                      practiceCheckMap[currentQ.id].isCorrect
+                        ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-500 text-emerald-950 dark:text-emerald-100'
+                        : 'bg-rose-50 dark:bg-rose-950/35 border-rose-500 text-rose-950 dark:text-rose-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-xs sm:text-sm flex items-center gap-1.5">
+                        {practiceCheckMap[currentQ.id].isCorrect ? '✅ أحسنت! إجابة صحيحة' : '❌ إجابة غير دقيقة'}
+                      </span>
+                      <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-slate-900">
+                        وضع التدريب الفوري
+                      </span>
+                    </div>
+                    {!practiceCheckMap[currentQ.id].isCorrect && practiceCheckMap[currentQ.id].correctAnswer && (
+                      <div className="text-xs font-bold bg-white/90 dark:bg-slate-900/90 p-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200">
+                        ✓ الإجابة الصحيحة: {practiceCheckMap[currentQ.id].correctAnswer}
+                      </div>
+                    )}
+                    {(practiceCheckMap[currentQ.id].explanation || practiceCheckMap[currentQ.id].feedback) && (
+                      <div className="text-xs leading-relaxed bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200">
+                        <strong className="text-indigo-700 dark:text-indigo-300 ml-1">💡 الشرح والتوضيح:</strong>
+                        {practiceCheckMap[currentQ.id].explanation || practiceCheckMap[currentQ.id].feedback}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Sticky Navigation Controls */}
-              <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-xl rounded-2xl flex items-center justify-between gap-3">
+              <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-xl rounded-2xl flex items-center justify-between gap-2 flex-wrap">
                 <button
                   type="button"
                   disabled={currentIndex === 0}
                   onClick={() => {
-                    setCurrentIndex(prev => Math.max(0, prev - 1));
+                    const nextIdx = Math.max(0, currentIndex - 1);
+                    flushCurrentQuestionTiming(questions[nextIdx]?.id);
+                    setCurrentIndex(nextIdx);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className={`px-4 sm:px-5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
@@ -2062,10 +2398,27 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   <span>السابق</span>
                 </button>
 
+                {isPracticeMode && String(studentAnswers[currentQ.id] || '').trim().length > 0 && !practiceCheckMap[currentQ.id] && (
+                  <button
+                    type="button"
+                    onClick={() => handleCheckPracticeQuestion(currentQ)}
+                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>تحقق من إجابتي واعرض الشرح 💡</span>
+                  </button>
+                )}
+
                 {isLastQuestion ? (
                   <button
                     type="button"
-                    onClick={() => handleSubmitExam(false)}
+                    onClick={async () => {
+                      if (isPracticeMode && String(studentAnswers[currentQ.id] || '').trim().length > 0 && !practiceCheckMap[currentQ.id]) {
+                        await handleCheckPracticeQuestion(currentQ);
+                        return;
+                      }
+                      handleSubmitExam(false);
+                    }}
                     className="px-5 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
                   >
                     <Send className="w-4 h-4" />
@@ -2074,8 +2427,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setCurrentIndex(prev => Math.min(questions.length - 1, prev + 1));
+                    onClick={async () => {
+                      if (isPracticeMode && String(studentAnswers[currentQ.id] || '').trim().length > 0 && !practiceCheckMap[currentQ.id]) {
+                        await handleCheckPracticeQuestion(currentQ);
+                        return;
+                      }
+                      const nextIdx = Math.min(questions.length - 1, currentIndex + 1);
+                      flushCurrentQuestionTiming(questions[nextIdx]?.id);
+                      setCurrentIndex(nextIdx);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className="px-5 sm:px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
@@ -2143,7 +2502,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
                 {/* Question Circles Grid */}
                 <div className="grid grid-cols-5 gap-2 pt-2 max-h-[360px] overflow-y-auto pr-0.5">
-                  {questions.map((q, idx) => {
+                  {displayQuestions.map((q, idx) => {
                     const isAnswered = String(studentAnswers[q.id] || '').trim().length > 0;
                     const isCurrent = idx === currentIndex;
                     return (
@@ -2305,6 +2664,44 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
           </div>
 
+          {/* Behavioral, Speed & Intuition Report Card */}
+          {(submissionResult.behavioralReport || submissionResult.result?.behavioralReport) && (() => {
+            const br = submissionResult.behavioralReport || submissionResult.result?.behavioralReport;
+            return (
+              <div className={`p-4 rounded-2xl border-2 space-y-2.5 text-xs ${
+                isDarkMode
+                  ? 'bg-indigo-950/35 border-indigo-700/60 text-indigo-100'
+                  : 'bg-indigo-50/80 border-indigo-200 text-indigo-950'
+              }`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-black text-sm flex items-center gap-1.5">
+                    <span>⚡ تقرير الأداء وسرعة البديهة والتركيز</span>
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white font-black text-[11px]">
+                    {br.speedRating}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80">
+                    <span className="text-[10px] text-slate-500 block">متوسط زمن السؤال</span>
+                    <strong className="font-mono text-indigo-600 dark:text-indigo-300">{br.avgSecondsPerQuestion} ث</strong>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80">
+                    <span className="text-[10px] text-slate-500 block">مؤشر البديهة</span>
+                    <strong className="font-mono text-emerald-600 dark:text-emerald-300">{br.intuitionScore}/100</strong>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80">
+                    <span className="text-[10px] text-slate-500 block">تنبيهات التركيز</span>
+                    <strong className="font-mono text-amber-600 dark:text-amber-300">{br.focusWarnings}</strong>
+                  </div>
+                </div>
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  {br.focusDiscipline}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Status Notice */}
           {submissionResult.passed ? (
             <div className={`p-3 rounded-2xl flex items-center gap-2.5 text-xs border ${
@@ -2391,11 +2788,19 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           </div>
 
           {/* Full Graded Printable Exam Paper with Stamp */}
-          {showGradedPaperModal && questions.length > 0 && (
+          {showGradedPaperModal && displayQuestions.length > 0 && (() => {
+            const reviewByQuestionId: Record<string, any> = {};
+            const reviewByQuestionText: Record<string, any> = {};
+            (submissionResult.answerReview || []).forEach((rv: any) => {
+              if (!rv) return;
+              if (rv.questionId) reviewByQuestionId[String(rv.questionId)] = rv;
+              if (rv.questionText) reviewByQuestionText[String(rv.questionText)] = rv;
+            });
+            return (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
               <PrintableInteractiveExamPaper
-                title={examData?.title || 'Exam Result Paper'}
-                subtitle={examData?.courseName || '2026 / 2027 Languages'}
+                title={localizedExam.title || examData?.title || 'Exam Result Paper'}
+                subtitle={localizedExam.subtitle || examData?.courseName || '2026 / 2027 Languages'}
                 gradeLabel={(() => {
                   const candidates = [
                     examData?.gradeLabel,
@@ -2411,7 +2816,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   ].filter(Boolean);
                   const found = candidates.map(c => detectGradeDisplayInfo(String(c))).find(i => i.explicit);
                   return found
-                    ? (examData?.language === 'ar' ? found.arLabel : found.enLabel)
+                    ? (examLang === 'ar' ? found.arLabel : found.enLabel)
                     : String(examData?.gradeLabel || examData?.grade || matchedStudent?.grade || '').trim();
                 })()}
                 gradeKey={[
@@ -2425,10 +2830,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   examData?.courseName
                 ].filter(Boolean).join(' • ')}
                 groupName={matchedStudent?.groupName || examData?.groupName || ''}
-                extraWordBank={Array.isArray(examData?.wordBank) ? examData.wordBank : undefined}
-                defaultLanguage={examData?.language === 'ar' ? 'ar' : 'en'}
+                extraWordBank={Array.isArray(localizedExam.wordBank) ? localizedExam.wordBank : Array.isArray(examData?.wordBank) ? examData.wordBank : undefined}
+                defaultLanguage={examLang}
+                language={examLang}
+                onLanguageChange={handleToggleExamLanguage}
                 durationMinutes={examData?.durationMinutes || 15}
-                questions={questions}
+                questions={displayQuestions}
                 studentName={submissionResult.traineeName || matchedStudent?.fullName || studentNameInput}
                 studentAnswers={studentAnswers}
                 onAnswerChange={() => {}}
@@ -2444,9 +2851,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   percentage: submissionResult.percentage,
                   rating: submissionResult.rating
                 }}
+                reviewByQuestionId={reviewByQuestionId}
+                reviewByQuestionText={reviewByQuestionText}
               />
             </div>
-          )}
+            );
+          })()}
 
           {/* Trainer Review / Bonus Marks Banner */}
           {(submissionResult.updatedByTrainer || Number(submissionResult.bonusMarks) > 0) && (

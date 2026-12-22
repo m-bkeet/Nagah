@@ -155,6 +155,7 @@ export const WallCertificateFrame: React.FC<{
     <div className="px-3.5 sm:px-4 pb-3 space-y-2.5">
       <div
         ref={containerRef}
+        dir="ltr"
         onClick={() => onExpand(srcDoc)}
         role="button"
         tabIndex={0}
@@ -562,46 +563,66 @@ export const WallLightboxModal: React.FC<{
   );
 };
 
-const FullscreenScaledCertIframe: React.FC<{ srcDoc: string; title: string }> = ({ srcDoc, title }) => {
+export const FullscreenScaledCertIframe: React.FC<{ srcDoc: string; title: string }> = ({ srcDoc, title }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.75);
+  const [scale, setScale] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0.5;
+    const availW = Math.max(240, window.innerWidth - 36);
+    const availH = Math.max(180, window.innerHeight - 130);
+    return Math.max(0.2, Math.min(availW / 1123, availH / 794, 1));
+  });
 
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const recalc = () => {
-      const s = Math.min(el.clientWidth / 1123, el.clientHeight / 794);
-      if (s > 0) setScale(s);
+      const w = el.clientWidth || (typeof window !== 'undefined' ? window.innerWidth - 32 : 360);
+      const h = el.clientHeight || (typeof window !== 'undefined' ? window.innerHeight - 120 : 520);
+      const s = Math.min(w / 1123, h / 794, 1);
+      if (Number.isFinite(s) && s > 0.08) setScale(s);
     };
     recalc();
+    const raf = typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame(recalc) : 0;
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(recalc);
       ro.observe(el);
-      return () => ro.disconnect();
+      return () => {
+        if (raf) cancelAnimationFrame(raf);
+        ro.disconnect();
+      };
     }
     window.addEventListener('resize', recalc);
-    return () => window.removeEventListener('resize', recalc);
-  }, []);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', recalc);
+    };
+  }, [srcDoc]);
 
   return (
-    <div ref={wrapRef} className="w-full h-full flex items-center justify-center overflow-hidden">
+    <div ref={wrapRef} dir="ltr" className="w-full h-full min-h-[260px] flex items-center justify-center overflow-hidden">
       <div
-        className="relative rounded-xl overflow-hidden shadow-2xl bg-white"
+        dir="ltr"
+        className="relative rounded-xl overflow-hidden shadow-2xl bg-white shrink-0"
         style={{
           width: `${Math.round(1123 * scale)}px`,
-          height: `${Math.round(794 * scale)}px`
+          height: `${Math.round(794 * scale)}px`,
+          colorScheme: 'light'
         }}
       >
         <iframe
           title={title}
           srcDoc={srcDoc}
           sandbox="allow-same-origin"
-          className="border-0 block"
+          scrolling="no"
+          className="border-0 block bg-white"
           style={{
             width: '1123px',
             height: '794px',
             transform: `scale(${scale})`,
-            transformOrigin: 'top left'
+            transformOrigin: 'top left',
+            position: 'absolute',
+            top: 0,
+            left: 0
           }}
         />
       </div>

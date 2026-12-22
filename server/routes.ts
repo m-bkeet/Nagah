@@ -34,8 +34,11 @@ import {
   getLabScreenState,
   getLabLatestScreenFrame,
   getLabConnectedStudents,
-  registerExamProgressHandler
+  registerExamProgressHandler,
+  registerNagahHootCatalogProvider,
+  getNagahHootStateForApi
 } from './labWs.ts';
+import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
 import {
   resolveSafeMediaFile,
   getMediaStorageStats,
@@ -74,7 +77,8 @@ import {
   syncProfileDeltaToFirestore,
   readNotificationsDeltaFromFirestore,
   syncNotificationDeltaToFirestore,
-  mergeWallPostSmart
+  mergeWallPostSmart,
+  checkAndConsumeStudentActionQuota
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -92,7 +96,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { migrationRouter } from './migrationRoutes';
 import { db, hashPassword, cascadeTraineeCodeInMemory } from './db';
-import { extractExamFromMediaOrText, evaluateOpenExamAnswersWithAI, gradeHomeworkOrExamFromImage, gradeHomeworkBatchWithAI, generateWithModelCascade, generateGeminiSpeechAudio, designCertificateWithAI, generateTestCasesWithAI, autoGradeCodeWithAI, AIGradeScanResult, generateTrainerPresentation, generateTrainerAdvancedExam, generateKahootQuiz, evaluateAudioOrVoiceSummaryWithAI, AIVoiceEvaluationResult, generateAllInOneLessonPlan, structurePostLectureVoiceMemo } from './gemini';
+import { extractExamFromMediaOrText, evaluateOpenExamAnswersWithAI, gradeHomeworkOrExamFromImage, gradeHomeworkBatchWithAI, generateWithModelCascade, generateGeminiSpeechAudio, designCertificateWithAI, generateTestCasesWithAI, autoGradeCodeWithAI, AIGradeScanResult, generateTrainerPresentation, generateTrainerAdvancedExam, generateKahootQuiz, generateNagahHootBilingualQuiz, evaluateAudioOrVoiceSummaryWithAI, AIVoiceEvaluationResult, generateAllInOneLessonPlan, structurePostLectureVoiceMemo } from './gemini';
 import { detectCurriculum, getOfficialLessonsForGrade, MOE_CURRICULA } from '../src/domain/curriculumRegistry';
 import { SEC2_BACCALAUREATE_BANK } from '../src/data/sec2BaccalaureateQuestionBank';
 import { evaluateAnswerByKeywords } from '../src/utils/examAnswerEvaluator';
@@ -646,9 +650,11 @@ async function syncAllStudentPhotosComprehensive(options: { mirrorDiskToCloud?: 
         if (extracted.url && !extracted.url.startsWith('data:')) {
           chosen = extracted.url;
           extractedBase64++;
-          if (extracted.filename && extracted.buffer && extracted.mimeType) {
+          if (options.mirrorDiskToCloud && extracted.filename && extracted.buffer && extracted.mimeType) {
             const ok = await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
             if (ok) mirroredToCloud++;
+            referencedMediaFiles.add(extracted.filename);
+          } else if (extracted.filename) {
             referencedMediaFiles.add(extracted.filename);
           }
           break;
@@ -701,16 +707,17 @@ async function syncAllStudentPhotosComprehensive(options: { mirrorDiskToCloud?: 
     }
   }
 
-  // Mirror disk media files to Firestore (both referenced & unreferenced if mirrorDiskToCloud is true)
+  // Mirror disk media files to Firestore ONLY when explicitly triggered (manual photo sync)
   const diskFiles = listMediaFilesOnDisk();
-  for (const fileInfo of diskFiles) {
-    if (!options.mirrorDiskToCloud && !referencedMediaFiles.has(fileInfo.filename)) continue;
-    if (fileInfo.size > 460 * 1024) continue;
-    try {
-      const buf = fs.readFileSync(fileInfo.filePath);
-      const ok = await saveMediaToFirestore(fileInfo.filename, buf, fileInfo.mimeType);
-      if (ok) mirroredToCloud++;
-    } catch {}
+  if (options.mirrorDiskToCloud) {
+    for (const fileInfo of diskFiles) {
+      if (fileInfo.size > 460 * 1024) continue;
+      try {
+        const buf = fs.readFileSync(fileInfo.filePath);
+        const ok = await saveMediaToFirestore(fileInfo.filename, buf, fileInfo.mimeType);
+        if (ok) mirroredToCloud++;
+      } catch {}
+    }
   }
 
   // Sync canonical photos onto bound/online devices and certificates
@@ -752,7 +759,9 @@ async function syncAllStudentPhotosComprehensive(options: { mirrorDiskToCloud?: 
   if (dbModified || recoveredCount > 0) {
     await db.saveImmediate();
     TraineeRepo.invalidateCache();
-    syncTraineesBaseSnapshotToFirestore(trainees).catch(() => {});
+    if (options.mirrorDiskToCloud) {
+      syncTraineesBaseSnapshotToFirestore(trainees).catch(() => {});
+    }
   }
 
   return {
@@ -839,10 +848,10 @@ apiRouter.post('/trainees/recover-browser-photos', requireRole(STAFF_ROLES), asy
   }
 });
 
-// Background auto-mirror of local disk media & student photos shortly after server startup
+// Background local photo/vault reconciliation after server startup (zero automatic Firestore write burn)
 setTimeout(() => {
-  syncAllStudentPhotosComprehensive({ mirrorDiskToCloud: true }).catch((err) => {
-    console.warn('[BootPhotoMirror] Deferred media mirror note:', err?.message || err);
+  syncAllStudentPhotosComprehensive({ mirrorDiskToCloud: false }).catch((err) => {
+    console.warn('[BootPhotoMirror] Deferred local media notice:', err?.message || err);
   });
 }, 2000);
 
@@ -1486,7 +1495,76 @@ apiRouter.post(['/restore', '/restore-backup', '/system/restore'], requireRole([
       });
     }
 
-    // Perform database restoration
+    // Support safe non-destructive MERGE mode when requested (e.g. ?mode=merge or body.merge === true)
+    const shouldMerge = req.query?.mode === 'merge' || payload?.merge === true;
+    if (shouldMerge) {
+      const current = db.getData() as any;
+      const arrayKeys = [
+        'branches', 'users', 'trainers', 'courses', 'programs', 'groups',
+        'trainees', 'attendance', 'payments', 'expenses', 'trainerSettlements',
+        'ownerWithdrawals', 'secretFinancialArchives', 'pointRules', 'pointTransactions',
+        'exams', 'questions', 'examResults', 'sessionGrades', 'interactiveSessions',
+        'certificates', 'certificateTemplates', 'trainerAttestations', 'assignments',
+        'homeworkSubmissions', 'badges', 'traineeBadges', 'traineeEvaluations',
+        'portalMessages', 'schedules', 'labSchedules', 'lectureRecaps', 'wallPosts'
+      ];
+      let addedOrUpdated = 0;
+      const changedKeys = new Set<string>();
+      for (const key of arrayKeys) {
+        const incoming = Array.isArray(snapshot[key]) ? snapshot[key] : null;
+        if (!incoming || incoming.length === 0) continue;
+        if (!Array.isArray(current[key])) current[key] = [];
+        const map = new Map<string, any>();
+        for (const item of current[key]) {
+          if (item && item.id) map.set(String(item.id), item);
+        }
+        const getTs = (it: any) => {
+          const v = it?.lastModifiedAt || it?.updatedAt || it?.submittedAt || it?.createdAt || 0;
+          const t = new Date(v).getTime();
+          return Number.isFinite(t) ? t : 0;
+        };
+        for (const item of incoming) {
+          if (!item || !item.id) continue;
+          const idKey = String(item.id);
+          const existing = map.get(idKey);
+          if (!existing || getTs(item) > getTs(existing)) {
+            map.set(idKey, existing ? { ...existing, ...item } : item);
+            addedOrUpdated++;
+            changedKeys.add(key);
+          }
+        }
+        current[key] = Array.from(map.values());
+      }
+      if (addedOrUpdated > 0) {
+        await db.saveLocalOnly();
+        const dirtyArr = Array.from(changedKeys);
+        if (dirtyArr.length > 0 && typeof (db as any).markCollectionsDirty === 'function') {
+          await (db as any).markCollectionsDirty(dirtyArr, true).catch(() => false);
+        }
+        try {
+          db.logAudit({
+            userId: (req as any).user?.id || 'admin',
+            userName: (req as any).user?.name || 'المدير العام',
+            action: 'MERGE_LOCAL_BACKUP',
+            entity: 'النظام وقواعد البيانات',
+            details: `تم دمج ومزامنة نسخة محلية تلقائياً (${addedOrUpdated} سجل محدث/مضاف، إجمالي الاختبارات: ${current.exams?.length || 0}، إجمالي الطلاب: ${current.trainees?.length || 0})`
+          });
+        } catch {}
+      }
+      return res.json({
+        success: true,
+        merged: true,
+        addedOrUpdated,
+        message: addedOrUpdated > 0
+          ? `تم دمج ومزامنة النسخة تلقائياً (${addedOrUpdated} سجل جديد/محدث • ${current.exams?.length || 0} اختبار • ${current.trainees?.length || 0} طالب) ✓`
+          : 'البيانات متطابقة ومحدثة بالكامل على الجهاز والسيرفر ✓',
+        traineesCount: current.trainees?.length || 0,
+        examsCount: current.exams?.length || 0,
+        coursesCount: current.courses?.length || 0
+      });
+    }
+
+    // Perform full database restoration
     db.restore(snapshot);
 
     // Write audit log
@@ -1504,6 +1582,7 @@ apiRouter.post(['/restore', '/restore-backup', '/system/restore'], requireRole([
       success: true,
       message: 'تمت استعادة قاعدة البيانات والطلاب بالكامل بنجاح! 🔄',
       traineesCount: snapshot.trainees?.length || 0,
+      examsCount: snapshot.exams?.length || 0,
       coursesCount: snapshot.courses?.length || 0
     });
   } catch (err: any) {
@@ -1584,14 +1663,19 @@ apiRouter.post('/system/restore-clean-database', requireRole(['super_admin', 'ad
   }
 });
 
-// Local System Recalculation & Sync (Header sync button - zero Firestore write waste)
+// Bidirectional Cloud-Safe Sync (Header sync button - flushes pending changes & pulls remote updates without full-DB storms)
 apiRouter.post('/system/sync', requireRole(STAFF_ROLES), async (_req: Request, res: Response) => {
   try {
+    db.markWallSyncPending();
+    const flushRes = await db.flushDirtyCollectionsToCloud().catch(() => ({ flushed: [], failed: [], totalWrites: 0 }));
+    await db.ensureHydrated(true).catch(() => {});
     db.recalculateAll();
     await db.saveLocalOnly();
     res.json({
       success: true,
-      message: 'تم تحديث وإعادة حساب كافة بيانات المركز محلياً بنجاح دون استهلاك كوتا السحابة'
+      flushed: flushRes.flushed,
+      failed: flushRes.failed,
+      message: 'تمت مزامنة وتحديث كافة بيانات المركز مع السحابة وإعادة الحساب بنجاح'
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -1601,6 +1685,7 @@ apiRouter.post('/system/sync', requireRole(STAFF_ROLES), async (_req: Request, r
 // Explicit Manual Cloud Sync (triggered only by user button in Settings -> Backup & Migration)
 apiRouter.post('/system/cloud-sync', requireRole(ADMIN_FINANCE_ROLES), async (_req: Request, res: Response) => {
   try {
+    db.markWallSyncPending();
     db.recalculateAll();
     const photoSummary = await syncAllStudentPhotosComprehensive({ mirrorDiskToCloud: true });
     await db.saveWithCloudSync();
@@ -8219,6 +8304,7 @@ apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Authent
     const effectiveBranchId = d.branchId || group?.branchId || course?.branchId || 'branch-1';
     const effectiveTrainerId = req.user?.role === 'trainer' && req.user.trainerId ? req.user.trainerId : (d.trainerId || group?.trainerId || undefined);
 
+    const rawQuestions = Array.isArray(d.questions) ? d.questions : [];
     const newExam: Exam = {
       id: 'exam-' + Date.now(),
       title: d.title.trim(),
@@ -8233,12 +8319,54 @@ apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Authent
       status: d.status || 'upcoming',
       examType: d.examType || 'theoretical',
       examMode: d.examMode || 'lab',
-      questionsCount: 0,
+      questionsCount: rawQuestions.length,
       instructions: d.instructions || '',
       policy: d.policy
     };
 
-    await ExamRepo.create(newExam.id, newExam);
+    if (!Array.isArray(db.getData().exams)) db.getData().exams = [];
+    db.getData().exams.unshift(newExam);
+
+    const createdQuestions: ExamQuestion[] = [];
+    if (rawQuestions.length > 0) {
+      if (!Array.isArray(db.getData().questions)) db.getData().questions = [];
+      for (let i = 0; i < rawQuestions.length; i++) {
+        const q = rawQuestions[i] || {};
+        const opts = Array.isArray(q.options) ? q.options : [];
+        let resolvedCorrect = q.correctAnswer ?? '';
+        if (typeof resolvedCorrect === 'number' && opts[resolvedCorrect] !== undefined) {
+          resolvedCorrect = String(opts[resolvedCorrect]);
+        } else {
+          resolvedCorrect = String(resolvedCorrect);
+        }
+        const qTypeRaw = String(q.questionType || q.type || (opts.length > 0 ? 'mcq' : 'short_answer')).toLowerCase();
+        const normalizedType: ExamQuestion['questionType'] =
+          qTypeRaw.includes('true') || qTypeRaw.includes('boolean') ? 'true_false'
+            : qTypeRaw.includes('fill') || qTypeRaw.includes('complete') ? 'fill_blanks'
+            : qTypeRaw.includes('match') ? 'matching'
+            : qTypeRaw.includes('order') ? 'ordering'
+            : qTypeRaw.includes('cod') ? 'coding'
+            : qTypeRaw.includes('mcq') || qTypeRaw.includes('choice') ? 'mcq'
+            : 'short_answer';
+        const newQ: ExamQuestion = {
+          id: q.id ? String(q.id) : ('q-' + Date.now() + '-' + i + '-' + Math.random().toString(36).substring(2, 5)),
+          examId: newExam.id,
+          questionType: normalizedType,
+          questionText: String(q.questionText || q.question || `السؤال ${i + 1}`),
+          options: opts,
+          correctAnswer: resolvedCorrect,
+          keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
+          explanation: q.explanation ? String(q.explanation) : '',
+          marks: Number(q.marks ?? q.points) || 5
+        };
+        db.getData().questions.push(newQ);
+        createdQuestions.push(newQ);
+      }
+    }
+
+    await db.saveLocalOnly();
+    const colsToSync = createdQuestions.length > 0 ? ['exams', 'questions'] : ['exams'];
+    await db.markCollectionsDirty(colsToSync, true).catch(() => false);
 
     db.logAudit({
       userId: 'trainer',
@@ -8251,12 +8379,14 @@ apiRouter.post('/exams', requireRole(LAB_OPERATIONAL_ROLES), async (req: Authent
 
     res.json({
       success: true,
+      id: newExam.id,
       exam: {
         ...newExam,
         courseName: course?.name || '',
-        grade: course?.grade || group?.grade || '',
+        grade: course?.grade || group?.grade || d.grade || '',
         groupName: group?.name || ''
-      }
+      },
+      questionsCount: createdQuestions.length
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -8797,6 +8927,7 @@ apiRouter.post(['/ai/grade-scan/confirm', '/ai/grade-homework-scan/confirm'], as
 
     await db.saveLocalOnly();
     await Promise.all([
+      db.markCollectionsDirty(examId ? ['homeworkSubmissions'] : ['exams', 'homeworkSubmissions'], true).catch(() => false),
       syncGradesDeltaToFirestore({ examResults: [newResult] }).catch(() => {}),
       pointTx ? syncPointsDeltaToFirestore([trainee], [pointTx]).catch(() => {}) : Promise.resolve()
     ]);
@@ -9648,12 +9779,6 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
     if (!db.getData().exams) db.getData().exams = [];
     db.getData().exams.unshift(newExam);
 
-    try {
-      await ExamRepo.create(newExam.id, newExam);
-    } catch (dbErr) {
-      console.warn('ExamRepo.create fallback to local db:', dbErr);
-    }
-
     const createdQuestions: ExamQuestion[] = [];
     if (Array.isArray(questions) && questions.length > 0) {
       if (!db.getData().questions) db.getData().questions = [];
@@ -9682,15 +9807,12 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
         };
         db.getData().questions.push(newQ);
         createdQuestions.push(newQ);
-        try {
-          await ExamQuestionRepo.create(newQ.id, newQ);
-        } catch (qErr) {
-          // Keep in local
-        }
       }
     }
 
-    db.save();
+    await db.saveLocalOnly();
+    const colsToSync = createdQuestions.length > 0 ? ['exams', 'questions'] : ['exams'];
+    const cloudSynced = await db.markCollectionsDirty(colsToSync, true).catch(() => false);
 
     db.logAudit({
       userId: 'trainer',
@@ -9698,11 +9820,12 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
       action: 'إنشاء اختبار تفاعلي',
       entity: 'الاختبارات',
       entityId: newExam.id,
-      details: `تم إنشاء الاختبار التفاعلي (${newExam.title}) مع ${createdQuestions.length} سؤال برابط مباشر`
+      details: `تم إنشاء الاختبار التفاعلي (${newExam.title}) مع ${createdQuestions.length} سؤال برابط مباشر (${cloudSynced ? 'متزامن سحابياً' : 'محفوظ محلياً'})`
     });
 
     res.json({
       success: true,
+      cloudSynced,
       exam: {
         ...newExam,
         courseName: course?.name || '',
@@ -9868,6 +9991,14 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
       };
     });
 
+    const isActiveBroadcastForThis = Boolean(
+      activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === String(exam.id)
+    );
+    const effectivePracticeMode = Boolean(
+      (exam as any).policy?.practiceMode ||
+      (isActiveBroadcastForThis && activeLabExternalActivity?.practiceMode)
+    );
+
     res.json({
       success: true,
       exam: {
@@ -9890,11 +10021,15 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         instructions: exam.instructions || 'يرجى الإجابة عن كافة الأسئلة بدقة.',
         status: exam.status,
         language: (exam as any).language,
-        policy: exam.policy || {
-          shuffleQuestions: true,
-          shuffleOptions: true,
-          instantResults: true,
-          issueCertificateOnPass: true
+        practiceMode: effectivePracticeMode,
+        policy: {
+          ...(exam.policy || {
+            shuffleQuestions: true,
+            shuffleOptions: true,
+            instantResults: true,
+            issueCertificateOnPass: true
+          }),
+          practiceMode: effectivePracticeMode
         }
       },
       questions: sanitizedQuestions
@@ -9904,11 +10039,234 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
   }
 });
 
+function evaluateSingleQuestionDeterministic(q: any, rawStudentAns: string, defaultMarks = 10) {
+  const studentAns = String(rawStudentAns ?? '').trim();
+  const correctAns = String(q?.correctAnswer ?? '').trim();
+  const qMarks = Number(q?.marks) || defaultMarks;
+  const qType = String(q?.questionType || '').toLowerCase();
+
+  const normalizeTF = (val: string) => {
+    const v = val.toLowerCase().replace(/[\s\-_✓✗().]/g, '');
+    if (['true', 't', 'yes', 'صح', 'صحيح', 'صواب', '1'].includes(v)) return 'true';
+    if (['false', 'f', 'no', 'خطأ', 'خطا', 'غلط', '0'].includes(v)) return 'false';
+    return v;
+  };
+
+  const normalizeMcq = (val: string) =>
+    val
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/[\s\-_.,:;()'"`]/g, '');
+
+  let isCorrect = false;
+  let marksEarned = 0;
+  let feedback = '';
+
+  if (qType === 'true_false') {
+    isCorrect = studentAns.length > 0 && normalizeTF(studentAns) === normalizeTF(correctAns);
+    marksEarned = isCorrect ? qMarks : 0;
+  } else if (qType === 'mcq') {
+    const normStudent = normalizeMcq(studentAns);
+    const normCorrect = normalizeMcq(correctAns);
+    isCorrect = normStudent.length > 0 && normStudent === normCorrect;
+    marksEarned = isCorrect ? qMarks : 0;
+  } else {
+    const kwEval = evaluateAnswerByKeywords(
+      {
+        id: q?.id,
+        questionType: q?.questionType || 'short_answer',
+        correctAnswer: correctAns,
+        keywords: Array.isArray(q?.keywords) ? q.keywords : undefined,
+        marks: qMarks
+      },
+      studentAns
+    );
+    isCorrect = kwEval.isCorrect;
+    marksEarned = Math.min(qMarks, kwEval.marksEarned);
+    feedback = kwEval.feedback || '';
+  }
+
+  return {
+    isCorrect,
+    marksEarned,
+    marksTotal: qMarks,
+    correctAnswer: correctAns,
+    explanation: String(q?.explanation || ''),
+    feedback
+  };
+}
+
+// Stateless Zero-Firestore Student Preview Grading Endpoint (grades against full server answer keys without saving)
+apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { answers, timeSpentSeconds, passingMarks: clientPassingMarks, questionsFallback } = req.body || {};
+
+    const exam = db.getData().exams?.find(e => e.id === id);
+    let serverQuestions = db.getData().questions?.filter(q => q.examId === id) || [];
+    if (serverQuestions.length === 0) {
+      try {
+        serverQuestions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]);
+      } catch {}
+    }
+
+    const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
+    const serverById = new Map<string, any>(serverQuestions.map((q: any) => [String(q.id), q]));
+
+    // Preserve client presentation order if questionsFallback is provided, while merging authoritative server keys
+    const questionsToGrade: any[] =
+      fallbackList.length > 0
+        ? fallbackList.map((fq: any, idx: number) => {
+            const sq = serverById.get(String(fq?.id || '')) || serverQuestions[idx];
+            if (!sq) return fq;
+            return {
+              ...fq,
+              id: sq.id || fq.id,
+              questionType: sq.questionType || fq.questionType,
+              questionText: sq.questionText || fq.questionText,
+              correctAnswer: (sq.correctAnswer !== undefined && String(sq.correctAnswer).trim() !== '')
+                ? sq.correctAnswer
+                : (fq.correctAnswer || ''),
+              keywords: Array.isArray(sq.keywords) && sq.keywords.length > 0 ? sq.keywords : fq.keywords,
+              explanation: sq.explanation || fq.explanation || '',
+              marks: Number(fq.marks) || Number(sq.marks) || 10
+            };
+          })
+        : serverQuestions;
+
+    const submittedAnswers = (answers && typeof answers === 'object') ? answers : {};
+    let earnedScore = 0;
+    let totalMarks = 0;
+    const answerReview: any[] = [];
+
+    questionsToGrade.forEach((q: any, idx: number) => {
+      const studentAns = String(submittedAnswers[q.id] ?? '').trim();
+      const qMarks = Number(q.marks) || 10;
+      totalMarks += qMarks;
+
+      const evalRes = evaluateSingleQuestionDeterministic(q, studentAns, qMarks);
+      earnedScore += evalRes.marksEarned;
+
+      answerReview.push({
+        questionId: q.id,
+        questionNumber: idx + 1,
+        questionText: q.questionText,
+        questionType: q.questionType,
+        studentAnswer: studentAns || 'لم تتم الإجابة',
+        correctAnswer: evalRes.correctAnswer,
+        keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
+        explanation: evalRes.feedback
+          ? `${evalRes.explanation ? evalRes.explanation + ' — ' : ''}${evalRes.feedback}`
+          : evalRes.explanation,
+        isCorrect: evalRes.isCorrect,
+        marksEarned: evalRes.marksEarned,
+        marksTotal: qMarks
+      });
+    });
+
+    const finalTotalMarks = Math.max(totalMarks, 1);
+    const percentage = Math.round((earnedScore / finalTotalMarks) * 100);
+    const passThreshold = Number(clientPassingMarks) || Number(exam?.passingMarks) || Math.round(finalTotalMarks * 0.6);
+    const passed = earnedScore >= passThreshold;
+    const timeSpent = Math.max(1, Number(timeSpentSeconds) || 30);
+    const avgSec = Math.round((timeSpent / Math.max(questionsToGrade.length, 1)) * 10) / 10;
+    const speedRating =
+      avgSec <= 22 && percentage >= 75
+        ? 'فائق السرعة والتركيز'
+        : avgSec <= 45
+        ? 'سريع ومتزن'
+        : avgSec <= 85
+        ? 'متأني ومنظم'
+        : 'يحتاج مزيداً من التدريب على إدارة الوقت';
+
+    res.json({
+      success: true,
+      score: Math.round(earnedScore * 10) / 10,
+      totalMarks,
+      percentage,
+      passed,
+      rating: percentage >= 90 ? 'ممتاز' : percentage >= 80 ? 'جيد جداً' : percentage >= 65 ? 'جيد' : passed ? 'مقبول' : 'يحتاج متابعة',
+      traineeName: 'معاينة تجريبية (المعلم)',
+      traineeCode: 'DEMO-PREVIEW',
+      answerReview,
+      behavioralReport: {
+        totalTimeSeconds: timeSpent,
+        avgSecondsPerQuestion: avgSec,
+        speedRating,
+        intuitionScore: Math.min(100, Math.max(10, Math.round(percentage * 0.76 + (avgSec <= 25 ? 24 : avgSec <= 45 ? 18 : 12)))),
+        accuracyPct: percentage,
+        correctCount: answerReview.filter((r) => r.isCorrect).length,
+        wrongCount: answerReview.filter((r) => !r.isCorrect).length,
+        focusWarnings: 0,
+        focusDiscipline: 'التزام كامل وتركيز ممتاز داخل شاشة الاختبار ✅',
+        strengths: ['معاينة سريعة للنظام', 'استيعاب واضح للأسئلة'],
+        improvements: ['الاستمرار في التحدي والمراجعة المستمرة']
+      }
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Zero-quota Single Question Check Endpoint for Exam Practice / Training Mode ("وضع التدريب")
+apiRouter.post(['/public/exams/:id/check-question', '/exams/:id/check-question'], async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { questionId, studentAnswer, isPreview, questionFallback } = req.body || {};
+
+    let exam = db.getData().exams?.find(e => e.id === id);
+    if (!exam) {
+      exam = await ExamRepo.getById(id).catch(() => undefined);
+    }
+
+    const isPracticeBroadcast = Boolean(
+      activeLabExternalActivity?.examId &&
+      String(activeLabExternalActivity.examId) === String(id) &&
+      activeLabExternalActivity.practiceMode
+    );
+    const isAllowed = Boolean(isPreview || exam?.policy?.practiceMode || isPracticeBroadcast);
+    if (exam && !isAllowed) {
+      return res.status(403).json({ success: false, error: 'وضع التصحيح الفوري غير مفعّل لهذا الاختبار.' });
+    }
+
+    let questions = db.getData().questions?.filter(q => q.examId === id) || [];
+    if (questions.length === 0) {
+      try {
+        questions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]);
+      } catch {}
+    }
+
+    const targetQ =
+      questions.find((q: any) => String(q.id) === String(questionId)) ||
+      (questionFallback && typeof questionFallback === 'object' ? questionFallback : null);
+
+    if (!targetQ) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على السؤال المطلوب' });
+    }
+
+    const evalRes = evaluateSingleQuestionDeterministic(targetQ, String(studentAnswer || ''), 10);
+    return res.json({
+      success: true,
+      questionId: targetQ.id || questionId,
+      isCorrect: evalRes.isCorrect,
+      correctAnswer: evalRes.correctAnswer,
+      explanation: evalRes.explanation || evalRes.feedback || '',
+      feedback: evalRes.feedback || '',
+      marksEarned: evalRes.marksEarned,
+      marksTotal: evalRes.marksTotal
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Public Exam Interactive Submission and Instant Auto-Grading
 apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { traineeCode, traineeName, answers, timeSpentSeconds } = req.body;
+    const { traineeCode, traineeName, answers, timeSpentSeconds, cheatWarningsCount, questionTimings } = req.body;
 
     let exam = db.getData().exams?.find(e => e.id === id);
     if (!exam) {
@@ -10043,6 +10401,81 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     else if (percentage >= 65) rating = 'جيد';
     else if (percentage >= 50) rating = 'مقبول';
 
+    const totalTimeSec = Math.max(1, Math.round(Number(timeSpentSeconds) || 0));
+    const qCount = Math.max(answerReview.length, 1);
+    const avgSecPerQ = Math.round((totalTimeSec / qCount) * 10) / 10;
+    const correctCount = answerReview.filter((r) => Boolean(r.isCorrect)).length;
+    const wrongCount = Math.max(0, answerReview.length - correctCount);
+    const focusWarnings = Math.max(0, Math.round(Number(cheatWarningsCount) || 0));
+
+    let speedRating: 'فائق السرعة والتركيز' | 'سريع ومتزن' | 'متأني ومنظم' | 'يحتاج مزيداً من التدريب على إدارة الوقت' = 'متأني ومنظم';
+    if (avgSecPerQ <= 22 && percentage >= 75) speedRating = 'فائق السرعة والتركيز';
+    else if (avgSecPerQ <= 45) speedRating = 'سريع ومتزن';
+    else if (avgSecPerQ > 85) speedRating = 'يحتاج مزيداً من التدريب على إدارة الوقت';
+
+    const speedBonus = avgSecPerQ <= 25 ? 24 : avgSecPerQ <= 45 ? 18 : avgSecPerQ <= 75 ? 12 : 6;
+    const focusPenalty = Math.min(25, focusWarnings * 8);
+    const intuitionScore = Math.min(100, Math.max(10, Math.round(percentage * 0.76 + speedBonus - focusPenalty)));
+
+    const strengths: string[] = [];
+    const improvements: string[] = [];
+    if (percentage >= 85) strengths.push('دقة معرفية عالية واستيعاب ممتاز للمفاهيم');
+    else if (percentage >= 65) strengths.push('إلمام جيد بالأساسيات مع قابلية سريعة للتطور');
+    if (avgSecPerQ <= 35) strengths.push('سرعة بديهة واستجابة ذهنية مميزة في الحل');
+    if (focusWarnings === 0) strengths.push('انضباط وتركيز كامل داخل شاشة الاختبار دون تشتت');
+
+    const weakTypes = new Set<string>();
+    answerReview.forEach((r) => {
+      if (!r.isCorrect) {
+        if (r.questionType === 'mcq') weakTypes.add('الاختيار من متعدد');
+        else if (r.questionType === 'true_false') weakTypes.add('أسئلة الصواب والخطأ');
+        else if (r.questionType === 'fill_blanks') weakTypes.add('إكمال المفاهيم والمصطلحات');
+        else weakTypes.add('الأسئلة المقالية والتفسيرية');
+      }
+    });
+    if (weakTypes.size > 0) {
+      improvements.push(`مراجعة وتدريب إضافي في: ${Array.from(weakTypes).join('، ')}`);
+    }
+    if (avgSecPerQ > 75) {
+      improvements.push('التدرب على حل الأسئلة بوقت أسرع لتنمية سرعة البديهة');
+    }
+    if (focusWarnings > 0) {
+      improvements.push(`تجنب مغادرة نافذة الاختبار (${focusWarnings} تنبيه تركيز)`);
+    }
+    if (strengths.length === 0) strengths.push('المحاولة والمثابرة وإتمام جميع خطوات الاختبار');
+    if (improvements.length === 0) improvements.push('الاستمرار على نفس المستوى والمنافسة على تحديات أعلى');
+
+    const focusDiscipline =
+      focusWarnings === 0
+        ? 'التزام كامل وتركيز ممتاز داخل شاشة الاختبار ✅'
+        : `رُصد ${focusWarnings} تنبيه مغادرة أو تشتت أثناء الاختبار ⚠️`;
+
+    const summaryAr = [
+      `اختبار: ${exam.title}`,
+      `الدرجة: ${earnedScore}/${totalMarks} (${percentage}% - ${rating}) | صائب: ${correctCount} • خطأ: ${wrongCount}`,
+      `الزمن الكلي: ${totalTimeSec} ثانية (متوسط ${avgSecPerQ} ث/سؤال) — التصنيف: ${speedRating}`,
+      `مؤشر سرعة البديهة والتركيز: ${intuitionScore}/100 | الانضباط: ${focusDiscipline}`,
+      `نقاط القوة: ${strengths.join('؛ ')}`,
+      `توصية المتابعة: ${improvements.join('؛ ')}`
+    ].join('\n');
+
+    const behavioralReport = {
+      totalTimeSeconds: totalTimeSec,
+      avgSecondsPerQuestion: avgSecPerQ,
+      speedRating,
+      intuitionScore,
+      accuracyPct: percentage,
+      correctCount,
+      wrongCount,
+      focusWarnings,
+      focusDiscipline,
+      strengths,
+      improvements,
+      summaryAr,
+      questionTimings: questionTimings && typeof questionTimings === 'object' ? questionTimings : undefined,
+      generatedAt: new Date().toISOString()
+    };
+
     const resultId = 'res-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4);
     const newResult: ExamResult = {
       id: resultId,
@@ -10052,8 +10485,9 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       totalMarks,
       percentage,
       rating,
-      notes: `تسليم إلكتروني تفاعلي عبر الرابط (الوقت: ${Math.round((timeSpentSeconds || 0) / 60)} دقيقة)`,
-      submittedAt: new Date().toISOString()
+      notes: `تسليم إلكتروني تفاعلي (الوقت: ${Math.max(1, Math.round(totalTimeSec / 60))} دقيقة • متوسط ${avgSecPerQ}ث/سؤال)`,
+      submittedAt: new Date().toISOString(),
+      behavioralReport
     };
     (newResult as any).traineeName = studentFullName;
     (newResult as any).traineeCode = studentCode;
@@ -10073,15 +10507,39 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       console.warn('ExamResultRepo.create fallback to local:', e);
     }
 
-    // Award bonus points and stars to registered student
+    // Award bonus points, stars, and auto-append behavioral analysis to Student Confidential Care Vault
     if (student?.id) {
       try {
         const bonusPoints = passed ? (percentage >= 90 ? 25 : 15) : 5;
         const currentPts = student.totalPoints ?? student.currentPoints ?? student.points ?? 0;
         const nextPts = currentPts + bonusPoints;
+        const existingCareNotes = Array.isArray((student as any).careNotes) ? (student as any).careNotes : [];
+        const vaultEntry = {
+          id: `care-exam-${id}-${student.id}`,
+          category: 'exam_analysis',
+          examId: id,
+          examTitle: exam.title,
+          text: summaryAr,
+          metrics: {
+            accuracyPct: percentage,
+            avgSecondsPerQuestion: avgSecPerQ,
+            totalTimeSeconds: totalTimeSec,
+            speedRating,
+            intuitionScore,
+            focusWarnings
+          },
+          createdAt: new Date().toISOString(),
+          author: 'التحليل السلوكي والمعرفي الآلي'
+        };
+        const updatedCareNotes = [
+          vaultEntry,
+          ...existingCareNotes.filter((n: any) => !(n?.examId === id && n?.category === 'exam_analysis'))
+        ].slice(0, 60);
+
         await TraineeRepo.update(student.id, {
           totalPoints: nextPts,
-          points: nextPts
+          points: nextPts,
+          careNotes: updatedCareNotes
         });
       } catch (ptsErr) {
         // ignore
@@ -10093,11 +10551,11 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     const stuGroup = student?.groupId ? (memNotifs.groups || []).find((g: any) => g.id === student.groupId) : undefined;
     const resolvedTrainerId = (student as any)?.trainerId || stuGroup?.trainerId || (exam as any)?.trainerId;
     if (!Array.isArray(memNotifs.notifications)) memNotifs.notifications = [];
-    memNotifs.notifications.unshift({
+    const examSubmissionNotif = {
       id: 'notif-exam-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
       type: 'system' as any,
       title: `🎯 تسليم اختبار تفاعلي: ${studentFullName} (${percentage}%)`,
-      message: `أنهى الطالب ${studentFullName} (${studentCode}) اختبار "${exam.title}" وحصل على ${earnedScore}/${totalMarks} (${percentage}% - ${rating}).`,
+      message: `أنهى الطالب ${studentFullName} (${studentCode}) اختبار "${exam.title}" وحصل على ${earnedScore}/${totalMarks} (${percentage}% - ${rating}) • ${speedRating}.`,
       linkView: 'exams',
       branchId: student?.branchId || exam.branchId || 'branch-1',
       createdAt: new Date().toISOString(),
@@ -10111,13 +10569,17 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         score: earnedScore,
         percentage
       }
-    });
+    };
+    memNotifs.notifications.unshift(examSubmissionNotif);
     if (memNotifs.notifications.length > 100) {
       memNotifs.notifications = memNotifs.notifications.slice(0, 100);
     }
 
     await db.saveLocalOnly();
-    await db.markCollectionsDirty(['examResults', 'notifications']);
+    const notifDeltaOk = await syncNotificationDeltaToFirestore({ notification: examSubmissionNotif }).catch(() => false);
+    if (!notifDeltaOk) {
+      await db.markCollectionsDirty(['notifications']).catch(() => false);
+    }
 
     try {
       recordLiveExamProgress({
@@ -10129,6 +10591,15 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         answeredCount: answerReview.length,
         totalQuestions: answerReview.length,
         currentQuestion: answerReview.length,
+        correctCount,
+        wrongCount,
+        liveAccuracyPct: percentage,
+        questionStatuses: answerReview.map((r, idx) => ({
+          qNum: r.questionNumber || idx + 1,
+          qId: r.questionId,
+          answered: String(r.studentAnswer || '').trim() !== '' && r.studentAnswer !== 'لم تتم الإجابة',
+          isCorrect: Boolean(r.isCorrect)
+        })),
         score: earnedScore,
         totalMarks,
         percentage
@@ -10138,6 +10609,7 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     res.json({
       success: true,
       result: newResult,
+      behavioralReport,
       score: earnedScore,
       totalMarks,
       percentage,
@@ -10193,7 +10665,8 @@ apiRouter.post('/exams/:id/questions', requireRole(LAB_OPERATIONAL_ROLES), async
       ExamRepo.update(id, { questionsCount: parentExam.questionsCount }).catch(() => {});
     }
     await ExamQuestionRepo.create(newQ.id, newQ).catch(() => {});
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['exams', 'questions'], true).catch(() => false);
 
     res.json({ success: true, question: newQ });
   } catch (err: any) {
@@ -10249,7 +10722,8 @@ apiRouter.put('/exams/:examId/questions/:questionId', requireRole(LAB_OPERATIONA
       await ExamQuestionRepo.create(questionId, q).catch(() => {});
     }
 
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['questions'], true).catch(() => false);
     res.json({ success: true, question: q });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل تحديث السؤال' });
@@ -10278,7 +10752,8 @@ apiRouter.delete(['/exams/:examId/questions/:questionId', '/questions/:questionI
       await ExamQuestionRepo.delete(questionId);
     } catch (e) {}
 
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['exams', 'questions'], true).catch(() => false);
     res.json({ success: true, message: 'تم حذف السؤال بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل حذف السؤال' });
@@ -10302,7 +10777,8 @@ apiRouter.put('/exams/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Requ
       await ExamRepo.update(id, updateData);
     } catch (e) {}
 
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['exams'], true).catch(() => false);
     res.json({ success: true, exam: exam || updateData });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل تحديث بيانات الاختبار' });
@@ -10322,7 +10798,8 @@ apiRouter.delete('/exams/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: R
       await ExamRepo.delete(id);
     } catch (e) {}
 
-    db.save();
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['exams', 'questions', 'examResults'], true).catch(() => false);
     res.json({ success: true, message: 'تم حذف الاختبار وكافة متعلقاته بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل حذف الاختبار' });
@@ -10581,11 +11058,13 @@ apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), a
     await db.saveLocalOnly();
 
     const affectedExamTrainees = Array.from(affectedTraineesMap.values());
-    await Promise.all([
-      upsertedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: upsertedResults }).catch(() => {}) : Promise.resolve(),
-      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => {}) : Promise.resolve(),
-      upsertedResults.length > 0 ? db.markCollectionsDirty(['examResults']).catch(() => {}) : Promise.resolve()
+    const [gradesDeltaOk] = await Promise.all([
+      upsertedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: upsertedResults }).catch(() => false) : Promise.resolve(true),
+      affectedExamTrainees.length > 0 ? syncPointsDeltaToFirestore(affectedExamTrainees, []).catch(() => false) : Promise.resolve(true)
     ]);
+    if (!gradesDeltaOk && upsertedResults.length > 0) {
+      await db.markCollectionsDirty(['examResults']).catch(() => {});
+    }
 
     // Instant live push to each affected student's portal / kiosk
     for (const ur of upsertedResults) {
@@ -10830,10 +11309,10 @@ apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], r
     });
 
     await db.saveLocalOnly();
-    await Promise.all([
-      syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => {}),
-      db.markCollectionsDirty(['examResults'], true).catch(() => {})
-    ]);
+    const gradeDeltaOk = await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => false);
+    if (!gradeDeltaOk) {
+      await db.markCollectionsDirty(['examResults'], true).catch(() => {});
+    }
 
     // Instant live push to student's portal / kiosk answer sheet (0 extra Firestore reads!)
     broadcastLabEvent('lab:exam_grade_updated', {
@@ -10947,10 +11426,11 @@ apiRouter.post('/exams/:id/evaluations/publish', requireRole(LAB_OPERATIONAL_ROL
     }
 
     await db.saveLocalOnly();
-    await Promise.all([
-      updatedResults.length > 0 ? syncGradesDeltaToFirestore({ examResults: updatedResults }).catch(() => {}) : Promise.resolve(),
-      db.markCollectionsDirty(['examResults', 'portalMessages']).catch(() => {})
-    ]);
+    const evalGradesOk = updatedResults.length > 0
+      ? await syncGradesDeltaToFirestore({ examResults: updatedResults }).catch(() => false)
+      : true;
+    const evalDirtyCols = evalGradesOk ? ['portalMessages'] : ['examResults', 'portalMessages'];
+    await db.markCollectionsDirty(evalDirtyCols).catch(() => {});
 
     res.json({
       success: true,
@@ -11309,15 +11789,22 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
       }
     }
 
-    try {
-      await CertificateRepo.create(newCert.id, newCert);
-    } catch (e) {}
-
     await db.saveLocalOnly();
-    await Promise.all([
-      syncCertificateDeltaToFirestore(newCert).catch(() => false),
-      db.markCollectionsDirty(['certificates', 'trainees', 'badges', 'pointTransactions'], true).catch(() => false)
-    ]);
+    const certDeltaOk = await syncCertificateDeltaToFirestore(newCert).catch(() => false);
+    const certDirtyCols: string[] = [];
+    if (!certDeltaOk) certDirtyCols.push('certificates');
+    if (certDirtyCols.length > 0) {
+      await db.markCollectionsDirty(certDirtyCols, true).catch(() => false);
+    }
+    if ((req.body?.awardedBadge || newCert.awardType === 'excellence') && Array.isArray(data.trainees)) {
+      const tr = data.trainees.find((t: any) => t.id === newCert.traineeId);
+      const latestPt = Array.isArray(data.pointTransactions) ? data.pointTransactions[0] : undefined;
+      if (tr) {
+        const ptsOk = await syncPointsDeltaToFirestore([tr], latestPt ? [latestPt] : []).catch(() => false);
+        if (!ptsOk) await db.markCollectionsDirty(['trainees', 'pointTransactions']).catch(() => false);
+      }
+      await db.markCollectionsDirty(['badges'], true).catch(() => false);
+    }
     broadcastLabEvent('wall:updated', { reason: 'certificate', certId: newCert.id });
     res.json({ success: true, certificate: newCert });
   } catch (err: any) {
@@ -11412,14 +11899,11 @@ apiRouter.put('/certificates/:id', requireRole(LAB_OPERATIONAL_ROLES), async (re
       updatedAt: new Date().toISOString()
     };
     data.certificates[idx] = updatedCert;
-    try {
-      await CertificateRepo.update(id, updatedCert);
-    } catch {}
     await db.saveLocalOnly();
-    await Promise.all([
-      syncCertificateDeltaToFirestore(updatedCert).catch(() => false),
-      db.markCollectionsDirty(['certificates'], true).catch(() => false)
-    ]);
+    const certUpdOk = await syncCertificateDeltaToFirestore(updatedCert).catch(() => false);
+    if (!certUpdOk) {
+      await db.markCollectionsDirty(['certificates'], true).catch(() => false);
+    }
     broadcastLabEvent('wall:updated', { reason: 'certificate_updated', certId: id });
     return res.json({ success: true, certificate: updatedCert });
   } catch (err: any) {
@@ -11455,7 +11939,7 @@ apiRouter.get('/interactive-sessions', (req: Request, res: Response) => {
   res.json(db.getData().interactiveSessions || []);
 });
 
-apiRouter.post('/interactive-sessions', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { title, platform, url, gamePin, courseId, groupId, trainerId, branchId, notes } = req.body;
   if (!title) return res.status(400).json({ error: 'عنوان الجلسة مطلوب' });
 
@@ -11480,26 +11964,29 @@ apiRouter.post('/interactive-sessions', requireRole(LAB_OPERATIONAL_ROLES), (req
     db.getData().interactiveSessions = [];
   }
   db.getData().interactiveSessions.unshift(session);
-  db.save();
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(['interactiveSessions'], true).catch(() => false);
   res.json({ success: true, session });
 });
 
-apiRouter.put('/interactive-sessions/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.put('/interactive-sessions/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { id } = req.params;
   const sessions = db.getData().interactiveSessions || [];
   const index = sessions.findIndex(s => s.id === id);
   if (index === -1) return res.status(404).json({ error: 'الجلسة غير موجودة' });
   
   db.getData().interactiveSessions[index] = { ...sessions[index], ...req.body };
-  db.save();
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(['interactiveSessions'], true).catch(() => false);
   res.json({ success: true, session: db.getData().interactiveSessions[index] });
 });
 
-apiRouter.delete('/interactive-sessions/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.delete('/interactive-sessions/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { id } = req.params;
   const sessions = db.getData().interactiveSessions || [];
   db.getData().interactiveSessions = sessions.filter(s => s.id !== id);
-  db.save();
+  await db.saveLocalOnly();
+  await db.markCollectionsDirty(['interactiveSessions'], true).catch(() => false);
   res.json({ success: true });
 });
 
@@ -12044,6 +12531,7 @@ apiRouter.post('/wall/settings', requireRole(STAFF_ROLES), async (req: Request, 
     dbData.settings.wallProfile = nextWallProfile;
     await db.saveLocalOnly().catch(() => {});
     const synced = await syncWallDeltaToFirestore({ wallSettings: nextWallProfile });
+    if (!synced) db.markWallSyncPending();
     broadcastLabEvent('wall:updated', { reason: 'settings', wallSettings: nextWallProfile });
     res.json({ success: true, wallSettings: nextWallProfile, synced });
   } catch (err: any) {
@@ -12128,6 +12616,7 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
       dbData.settings.wallProfile = nextWall;
       await db.saveLocalOnly().catch(() => {});
       const synced = await syncWallDeltaToFirestore({ wallSettings: nextWall });
+      if (!synced) db.markWallSyncPending();
       broadcastLabEvent('wall:updated', { reason: 'settings', wallSettings: nextWall });
       return res.json({ success: true, wallSettings: nextWall, profile: patch, synced });
     }
@@ -12339,7 +12828,10 @@ apiRouter.get('/wall/mention-candidates', (req: Request, res: Response) => {
 // POST /api/wall/posts - Create post (supports text, mentions, image, video, PDF, PowerPoint + Firestore delta sync + WS push)
 apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { authorName, authorCode, authorPhoto, content, imageUrl, attachment, mentions } = req.body || {};
+    const { authorName, authorCode, authorPhoto, content, imageUrl, attachment, mentions, clientLocalId } = req.body || {};
+    const cleanClientLocalId = typeof clientLocalId === 'string' && clientLocalId.trim()
+      ? clientLocalId.trim().slice(0, 100)
+      : undefined;
     const trimmedContent = typeof content === 'string' ? content.trim() : '';
     const hasAttachment = Boolean(attachment && typeof attachment === 'object' && (attachment.url || attachment.dataUrl));
     if (!trimmedContent && !imageUrl && !hasAttachment) {
@@ -12348,6 +12840,15 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
 
     const dbData = db.getData();
     if (!dbData.wallPosts) dbData.wallPosts = [];
+
+    if (cleanClientLocalId) {
+      const duplicate = dbData.wallPosts.find((p: any) => p && p.clientLocalId === cleanClientLocalId);
+      if (duplicate) {
+        const synced = await syncWallDeltaToFirestore({ post: duplicate }).catch(() => false);
+        if (!synced) db.markWallSyncPending();
+        return res.json({ success: true, post: duplicate, synced, deduplicated: true });
+      }
+    }
 
     // Derive verified role strictly from signed Bearer token — never trust client-supplied admin/trainer claims
     let effectiveRole: 'admin' | 'trainer' | 'student' | 'parent' | 'visitor' = 'visitor';
@@ -12412,14 +12913,46 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
           }))
       : undefined;
 
+    // Enforce per-student daily post/upload limits & hourly pacing (Protects Priority 1 lab/exam quota!)
+    const isStaffPoster = effectiveRole === 'admin' || effectiveRole === 'trainer';
+    const studentQuotaKey = authorId || verifiedCode || req.ip || 'guest';
+    if (!isStaffPoster) {
+      const wallQuota = checkAndConsumeStudentActionQuota(studentQuotaKey, 'wall_post', { isStaff: false, consume: true });
+      if (!wallQuota.allowed) {
+        return res.status(429).json({
+          error: wallQuota.message,
+          quotaExceeded: true,
+          resetAtCairo: wallQuota.resetAtCairo,
+          nextWindowCairo: wallQuota.nextWindowCairo,
+          remaining: wallQuota.remaining,
+          limit: wallQuota.limit
+        });
+      }
+      if (hasAttachment || imageUrl) {
+        const mediaQuota = checkAndConsumeStudentActionQuota(studentQuotaKey, 'media_upload', { isStaff: false, consume: true });
+        if (!mediaQuota.allowed) {
+          return res.status(429).json({
+            error: mediaQuota.message,
+            quotaExceeded: true,
+            resetAtCairo: mediaQuota.resetAtCairo,
+            nextWindowCairo: mediaQuota.nextWindowCairo,
+            remaining: mediaQuota.remaining,
+            limit: mediaQuota.limit
+          });
+        }
+      }
+    }
+
     // Sanitize & persist optional video / PDF / PowerPoint attachment + extracted slide cover previews
+    // Cap student slide previews to 4 (instead of 20) to prevent wiping out daily media quota in one post!
     let safeAttachment: any = undefined;
     if (hasAttachment) {
       const attUrl = isSafeWallImageUrl(attachment.url) || (String(attachment.url || '').startsWith('/api/media/') ? String(attachment.url) : undefined);
-      const rawSlides: string[] = Array.isArray(attachment.slideImages) ? attachment.slideImages.slice(0, 20) : [];
+      const maxSlides = isStaffPoster ? 20 : 4;
+      const rawSlides: string[] = Array.isArray(attachment.slideImages) ? attachment.slideImages.slice(0, maxSlides) : [];
       const persistedSlides: string[] = [];
-      for (let i = 0; i < rawSlides.length; i += 5) {
-        const batch = rawSlides.slice(i, i + 5);
+      for (let i = 0; i < rawSlides.length; i += 4) {
+        const batch = rawSlides.slice(i, i + 4);
         const batchRes = await Promise.all(batch.map((s) => persistWallImageToCloudMedia(s)));
         for (const r of batchRes) {
           if (r.url) persistedSlides.push(r.url);
@@ -12448,6 +12981,7 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
 
     const newPost = {
       id: `post-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      ...(cleanClientLocalId ? { clientLocalId: cleanClientLocalId } : {}),
       authorId,
       authorName: finalName,
       authorCode: verifiedCode || undefined,
@@ -12468,7 +13002,8 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
 
     dbData.wallPosts.unshift(newPost);
     await db.saveLocalOnly().catch(() => {});
-    const synced = await syncWallDeltaToFirestore({ post: newPost });
+    const synced = await syncWallDeltaToFirestore({ post: newPost }).catch(() => false);
+    if (!synced) db.markWallSyncPending();
     broadcastLabEvent('wall:updated', { reason: 'new_post', postId: newPost.id });
 
     res.json({ success: true, post: newPost, synced });
@@ -12535,6 +13070,7 @@ apiRouter.patch('/wall/posts/:postId', requireAuth, async (req: AuthenticatedReq
     dbData.wallPosts[idx] = updatedPost;
     await db.saveLocalOnly().catch(() => {});
     const synced = await syncWallDeltaToFirestore({ editPostId: postId, editPatch: updatedPost }).catch(() => false);
+    if (!synced) db.markWallSyncPending();
     broadcastLabEvent('wall:updated', { reason: 'edit_post', postId });
 
     res.json({ success: true, post: updatedPost, synced });
@@ -12574,6 +13110,7 @@ apiRouter.delete('/wall/posts/:postId', requireAuth, async (req: AuthenticatedRe
       db.markCollectionsDirty(['settings']).catch(() => {})
     ]);
     const synced = await syncWallDeltaToFirestore({ deletedPostId: postId }).catch(() => false);
+    if (!synced) db.markWallSyncPending();
     broadcastLabEvent('wall:updated', { reason: 'delete_post', postId });
 
     res.json({ success: true, deleted: true, postId, synced });
@@ -12609,7 +13146,8 @@ apiRouter.post('/wall/like', async (req: Request, res: Response) => {
         found.reactions[cleanReaction] = Math.max(1, Number(found.reactions[cleanReaction] || 0) + 1);
       }
       await db.saveLocalOnly().catch(() => {});
-      await syncWallDeltaToFirestore({ likePostId: postId, likeCount: found.likesCount, reactions: found.reactions }).catch(() => false);
+      const wallLikedSynced = await syncWallDeltaToFirestore({ likePostId: postId, likeCount: found.likesCount, reactions: found.reactions }).catch(() => false);
+      if (!wallLikedSynced) db.markWallSyncPending();
       broadcastLabEvent('wall:updated', { reason: 'like', postId, likesCount: found.likesCount, reactions: found.reactions });
       return res.json({ success: true, likesCount: found.likesCount, reactions: found.reactions });
     }
@@ -12668,7 +13206,8 @@ apiRouter.post('/wall/comment', async (req: Request, res: Response) => {
       found.comments.push(newComment);
       found.commentsCount = found.comments.length;
       await db.saveLocalOnly().catch(() => {});
-      await syncWallDeltaToFirestore({ commentPostId: postId, comment: newComment }).catch(() => false);
+      const commentSynced = await syncWallDeltaToFirestore({ commentPostId: postId, comment: newComment }).catch(() => false);
+      if (!commentSynced) db.markWallSyncPending();
       broadcastLabEvent('wall:updated', { reason: 'comment', postId });
     } else if (typeof postId === 'string' && postId.startsWith('cert-post-')) {
       const certId = postId.replace(/^cert-post-/, '');
@@ -12711,7 +13250,8 @@ apiRouter.delete('/wall/comment', requireAuth, async (req: AuthenticatedRequest,
       found.commentsCount = found.comments.length;
       found.deletedCommentIds = Array.from(new Set([...(found.deletedCommentIds || []), commentId])).slice(0, 60);
       await db.saveLocalOnly().catch(() => {});
-      await syncWallDeltaToFirestore({ deleteCommentPostId: postId, deleteCommentId: commentId }).catch(() => false);
+      const delCommentSynced = await syncWallDeltaToFirestore({ deleteCommentPostId: postId, deleteCommentId: commentId }).catch(() => false);
+      if (!delCommentSynced) db.markWallSyncPending();
       broadcastLabEvent('wall:updated', { reason: 'delete_comment', postId });
       return res.json({ success: true });
     }
@@ -14939,6 +15479,13 @@ interface LabQuickQuestion {
 
 const ACTIVE_BROADCAST_FILE = path.join(process.cwd(), 'data', 'active_lab_broadcast.json');
 
+interface LiveQuestionStatus {
+  qNum: number;
+  qId: string;
+  answered: boolean;
+  isCorrect: boolean | null;
+}
+
 interface LiveExamProgressEntry {
   examId: string;
   studentId?: string;
@@ -14949,6 +15496,10 @@ interface LiveExamProgressEntry {
   totalQuestions: number;
   currentQuestion: number;
   timeLeftSeconds?: number;
+  correctCount?: number;
+  wrongCount?: number;
+  liveAccuracyPct?: number;
+  questionStatuses?: LiveQuestionStatus[];
   score?: number;
   totalMarks?: number;
   percentage?: number;
@@ -15080,6 +15631,48 @@ function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; s
       ? 'in_progress'
       : 'opened';
 
+  // Compute per-question right/wrong status strictly on the server (0 quota, never sent to students)
+  let questionStatuses: LiveQuestionStatus[] | undefined = Array.isArray(raw?.questionStatuses)
+    ? raw.questionStatuses
+    : existing?.questionStatuses;
+  let correctCount = raw?.correctCount !== undefined ? Number(raw.correctCount) : existing?.correctCount;
+  let wrongCount = raw?.wrongCount !== undefined ? Number(raw.wrongCount) : existing?.wrongCount;
+  let liveAccuracyPct = raw?.liveAccuracyPct !== undefined ? Number(raw.liveAccuracyPct) : existing?.liveAccuracyPct;
+
+  const answersSnap = raw?.answersSnapshot && typeof raw.answersSnapshot === 'object' ? raw.answersSnapshot : null;
+  if (answersSnap) {
+    const examQuestions = (db.getData().questions || []).filter((q: any) => String(q.examId) === examId);
+    if (examQuestions.length > 0) {
+      const qById = new Map<string, any>();
+      examQuestions.forEach((q: any) => qById.set(String(q.id), q));
+      const orderIds: string[] = Array.isArray(raw?.questionOrder) && raw.questionOrder.length > 0
+        ? raw.questionOrder.map((x: any) => String(x))
+        : examQuestions.map((q: any) => String(q.id));
+
+      let cCount = 0;
+      let wCount = 0;
+      const computedStatuses: LiveQuestionStatus[] = orderIds.map((qId, idx) => {
+        const q = qById.get(qId);
+        const ans = String(answersSnap[qId] ?? '').trim();
+        if (!ans) {
+          return { qNum: idx + 1, qId, answered: false, isCorrect: null };
+        }
+        if (!q) {
+          return { qNum: idx + 1, qId, answered: true, isCorrect: null };
+        }
+        const ev = evaluateSingleQuestionDeterministic(q, ans, Number(q.marks) || 10);
+        if (ev.isCorrect) cCount++;
+        else wCount++;
+        return { qNum: idx + 1, qId, answered: true, isCorrect: ev.isCorrect };
+      });
+      questionStatuses = computedStatuses;
+      correctCount = cCount;
+      wrongCount = wCount;
+      const evaluatedTotal = cCount + wCount;
+      liveAccuracyPct = evaluatedTotal > 0 ? Math.round((cCount / evaluatedTotal) * 100) : 0;
+    }
+  }
+
   const entry: LiveExamProgressEntry = {
     examId,
     studentId: raw?.studentId ? String(raw.studentId) : existing?.studentId,
@@ -15102,6 +15695,10 @@ function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; s
       raw?.timeLeftSeconds !== undefined && Number.isFinite(Number(raw.timeLeftSeconds))
         ? Math.max(0, Math.floor(Number(raw.timeLeftSeconds)))
         : existing?.timeLeftSeconds,
+    correctCount,
+    wrongCount,
+    liveAccuracyPct,
+    questionStatuses,
     score: raw?.score !== undefined && Number.isFinite(Number(raw.score)) ? Number(raw.score) : existing?.score,
     totalMarks:
       raw?.totalMarks !== undefined && Number.isFinite(Number(raw.totalMarks))
@@ -15132,6 +15729,7 @@ let activeLabExternalActivity: {
   examId?: string;
   groupId?: string;
   mode?: 'live' | 'assignment' | 'makeup';
+  practiceMode?: boolean;
   targetStudentIds?: string[];
   timeAdjustmentMinutes?: number;
   timeSyncId?: number;
@@ -15274,6 +15872,11 @@ registerLabStateProvider(() => ({
 registerExamProgressHandler((payload, clientMeta) => {
   recordLiveExamProgress(payload, clientMeta);
 });
+
+registerNagahHootCatalogProvider(() => ({
+  groups: db.getData().groups || [],
+  courses: db.getData().courses || []
+}));
 
 // GET /lab/status
 apiRouter.get('/lab/status', (req: Request, res: Response) => {
@@ -15754,7 +16357,7 @@ apiRouter.get('/lab/active-activity', (_req: Request, res: Response) => {
 });
 
 apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, mode, targetStudentIds, clear } = req.body || {};
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear } = req.body || {};
 
   if (clear || (!url && !gamePin && !examId)) {
     activeLabExternalActivity = null;
@@ -15792,7 +16395,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     url:
       url ||
       (cleanExamId
-        ? `/?view=interactive-exam&examId=${cleanExamId}`
+        ? `/?view=interactive-exam&examId=${cleanExamId}${practiceMode ? '&practiceMode=1' : ''}`
         : effectivePlatform === 'Kahoot'
         ? effectivePin
           ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}`
@@ -15804,6 +16407,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     examId: cleanExamId,
     groupId: groupId ? String(groupId).trim() : undefined,
     mode: activityMode,
+    practiceMode: Boolean(practiceMode),
     targetStudentIds: sanitizedTargetIds.length > 0 ? sanitizedTargetIds : undefined,
     expiresAt: activityMode === 'assignment' ? Date.now() + 3 * 24 * 60 * 60 * 1000 : undefined,
     participants: sameExamActive && Array.isArray(activeLabExternalActivity?.participants) ? activeLabExternalActivity.participants : [],
@@ -15833,7 +16437,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
 
 // Zero-quota instant push / re-send exam to a SINGLE student (e.g. Rawan after refresh)
 apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { examId, title, groupId, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions } = req.body || {};
+  const { examId, title, groupId, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions, practiceMode } = req.body || {};
   const cleanExamId = String(examId || activeLabExternalActivity?.examId || '').trim();
   const cleanId = String(studentId || '').trim();
   const cleanCode = String(studentCode || '').trim().toUpperCase();
@@ -15844,17 +16448,19 @@ apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATION
 
   const now = Date.now();
   const identifiers = Array.from(new Set([cleanId, cleanCode].filter(Boolean)));
+  const effectivePractice = practiceMode !== undefined ? Boolean(practiceMode) : Boolean(activeLabExternalActivity?.practiceMode);
 
   if (!activeLabExternalActivity || String(activeLabExternalActivity.examId || '') !== cleanExamId) {
     activeLabExternalActivity = {
       id: `ext-${now}`,
       title: String(title || 'اختبار المعمل التفاعلي').trim(),
       platform: 'NagahExam',
-      url: `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}`,
+      url: `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}${effectivePractice ? '&practiceMode=1' : ''}`,
       gamePin: cleanExamId,
       examId: cleanExamId,
       groupId: groupId ? String(groupId).trim() : undefined,
       mode: 'makeup',
+      practiceMode: effectivePractice,
       targetStudentIds: identifiers,
       participants: [],
       timeAdjustmentMinutes: 0,
@@ -15868,6 +16474,9 @@ apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATION
     activeLabExternalActivity.pushedToStudents[cleanCode || cleanId] = now;
     if (cleanId) activeLabExternalActivity.pushedToStudents[cleanId] = now;
     if (cleanCode) activeLabExternalActivity.pushedToStudents[cleanCode] = now;
+    if (practiceMode !== undefined) {
+      activeLabExternalActivity.practiceMode = Boolean(practiceMode);
+    }
 
     if (activeLabExternalActivity.mode === 'makeup') {
       const currentTargets = Array.isArray(activeLabExternalActivity.targetStudentIds)
@@ -16990,6 +17599,21 @@ apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requir
         maxPagesExceeded: true,
         maxPages: MAX_AI_HW_PAGES_PER_SUBMISSION
       });
+    }
+
+    // 1️⃣.5 Per-student daily cloud homework upload scheduling guard
+    if (incomingPagesCount > 0 || mediaBase64) {
+      const hwQuota = checkAndConsumeStudentActionQuota(trainee.id || trainee.code, 'homework_upload', { isStaff: false, consume: true });
+      if (!hwQuota.allowed) {
+        return res.status(429).json({
+          error: hwQuota.message,
+          quotaExceeded: true,
+          resetAtCairo: hwQuota.resetAtCairo,
+          nextWindowCairo: hwQuota.nextWindowCairo,
+          remaining: hwQuota.remaining,
+          limit: hwQuota.limit
+        });
+      }
     }
 
     const existingSubmissions = Array.isArray(data.homeworkSubmissions) ? data.homeworkSubmissions : [];
@@ -18310,6 +18934,45 @@ apiRouter.post('/trainer/analyze-book', requireRole(LAB_OPERATIONAL_ROLES), asyn
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || 'فشل تحليل ملف الكتاب' });
   }
+});
+
+// Zero-Quota Bilingual Book-Range NagahHoot Quiz Generator (Pages X to Y -> Gemini Interactions API)
+apiRouter.post('/trainer/generate-nagahhoot-from-book', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const { topic, grade, subject, track, extractedText, pageImages, pageFrom, pageTo, questionCount, defaultTimeLimit } = req.body;
+    const result = await generateNagahHootBilingualQuiz({
+      topic,
+      grade,
+      subject,
+      track,
+      extractedText,
+      pageImages,
+      pageFrom: pageFrom ? Number(pageFrom) : undefined,
+      pageTo: pageTo ? Number(pageTo) : undefined,
+      questionCount: questionCount ? Number(questionCount) : 10,
+      defaultTimeLimit: defaultTimeLimit ? Number(defaultTimeLimit) : 20
+    });
+    res.json({ success: true, game: result.game, usedLiveAi: result.usedLiveAi });
+  } catch (error: any) {
+    console.error('Error generating NagahHoot book quiz:', error);
+    res.status(500).json({ success: false, error: error.message || 'فشل توليد أسئلة نجاح هوت من صفحات الكتاب' });
+  }
+});
+
+// Public/LAN Zero-Firestore Center Group Cup Standings & Live State
+apiRouter.get('/nagahhoot/cup-standings', (_req: Request, res: Response) => {
+  try {
+    const data = db.getData();
+    const standings = computeCenterGroupCupStandings(data.groups || [], data.courses || []);
+    const history = getNagahHootHistory().slice(0, 20);
+    res.json({ success: true, standings, history });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || 'فشل تحميل ترتيب مجموعات المركز' });
+  }
+});
+
+apiRouter.get('/nagahhoot/state', (_req: Request, res: Response) => {
+  res.json({ success: true, state: getNagahHootStateForApi() });
 });
 
 async function buildParentPortalPayload(

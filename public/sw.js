@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v13';
+const CACHE_NAME = 'nagah-pwa-v16-fresh';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
@@ -19,33 +19,49 @@ const PRECACHE_ASSETS = [
   '/favicon.ico'
 ];
 
-// Install Event - Precache core app shell
+// Listen for explicit skip waiting request from client
+self.addEventListener('message', (event) => {
+  if (event.data && (event.data.type === 'SKIP_WAITING' || event.data === 'skipWaiting')) {
+    self.skipWaiting();
+  }
+});
+
+// Install Event - Precache core app shell and immediately skip waiting
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(PRECACHE_ASSETS).catch((err) => {
         console.warn('Pre-cache warning:', err);
       });
-    }).then(() => self.skipWaiting())
+    })
   );
 });
 
-// Activate Event - Clean old caches (including any legacy API cache) and claim clients immediately
+// Activate Event - Clean old caches and claim all clients immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
+            console.log('[SW] Evicting legacy cache:', key);
             return caches.delete(key);
           }
         })
       );
-    }).then(() => self.clients.claim())
+    }).then(() => self.clients.claim()).then(() => {
+      // Notify all connected clients that a fresh version is ready
+      return self.clients.matchAll().then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({ type: 'SW_ACTIVATED', version: CACHE_NAME });
+        });
+      });
+    })
   );
 });
 
-// Fetch Event - Network-only for APIs; Network-First for HTML; Stale-While-Revalidate for static assets
+// Fetch Event - Strict Network-First for HTML/JS so updates are instantaneous; Cache fallback for offline
 self.addEventListener('fetch', (event) => {
   if (!event.request.url || !event.request.url.startsWith('http')) return;
 
@@ -77,7 +93,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Navigation / Document requests -> Network First with Offline Fallback
+  // 2. Navigation / Document requests -> Strict Network-First with Offline Fallback
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
       fetch(event.request)
@@ -102,9 +118,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Static Assets (Icons, Images, Fonts, Scripts) -> Cache First / Stale While Revalidate
+  // 3. Scripts, CSS, and hashed assets -> Network-First with Cache Fallback (guarantees fresh code)
+  if (requestUrl.pathname.match(/\.(js|css|mjs)$/)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // 4. Media & Static images/fonts -> Cache First with background refresh
   if (
-    requestUrl.pathname.match(/\.(png|jpg|jpeg|svg|gif|ico|webp|woff2|woff|ttf|css|js)$/)
+    requestUrl.pathname.match(/\.(png|jpg|jpeg|svg|gif|ico|webp|woff2|woff|ttf)$/)
   ) {
     event.respondWith(
       caches.match(event.request).then((cachedResponse) => {
@@ -125,6 +157,7 @@ self.addEventListener('fetch', (event) => {
         });
       })
     );
+    return;
   }
 });
 

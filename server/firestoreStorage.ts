@@ -56,6 +56,7 @@ function getDb(): Firestore | null {
 const collectionHashes = new Map<string, string>();
 let isQuotaExceeded = false;
 let quotaExceededNoticeTime = 0;
+let lastQuotaErrorMessage: string | null = null;
 let networkBackoffUntil = 0;
 const QUOTA_BACKOFF_MS = 60 * 60 * 1000; // 1 hour backoff on genuine quota exhaust
 const NETWORK_BACKOFF_MS = 10 * 1000; // 10 second cooldown on transient network/timeout blips
@@ -84,16 +85,73 @@ const DAILY_FREE_WRITES = 20000;
 const DAILY_FREE_DELETES = 20000;
 
 export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
-  grades:       { labelAr: 'الدرجات والاختبارات',     dailyWriteLimit: 5000, protected: true,  priority: 1 },
-  points:       { labelAr: 'النجوم والنقاط والشارات', dailyWriteLimit: 4500, protected: true,  priority: 1 },
-  attendance:   { labelAr: 'الحضور والانصراف',        dailyWriteLimit: 3000, protected: true,  priority: 1 },
-  certificates: { labelAr: 'شهادات التقدير والإتمام', dailyWriteLimit: 2500, protected: true,  priority: 1 },
-  trainees:     { labelAr: 'بيانات الطلاب والملفات',  dailyWriteLimit: 2000, protected: true,  priority: 1 },
-  payments:     { labelAr: 'المدفوعات والمالية',      dailyWriteLimit: 1500, protected: true,  priority: 1 },
+  grades:       { labelAr: 'الاختبارات والدرجات',     dailyWriteLimit: 5500, protected: true,  priority: 1 },
+  points:       { labelAr: 'النجوم والنقاط',          dailyWriteLimit: 4500, protected: true,  priority: 1 },
+  attendance:   { labelAr: 'المعمل والحضور',          dailyWriteLimit: 3000, protected: true,  priority: 1 },
+  payments:     { labelAr: 'الماليات والمدفوعات',     dailyWriteLimit: 1500, protected: true,  priority: 1 },
+  certificates: { labelAr: 'الشهادات',                dailyWriteLimit: 1500, protected: true,  priority: 1 },
+  trainees:     { labelAr: 'ملفات الطلاب',            dailyWriteLimit: 1500, protected: true,  priority: 1 },
   wall:         { labelAr: 'النجاح بوك والمنشورات',   dailyWriteLimit: 1000, protected: false, priority: 2 },
-  media:        { labelAr: 'الصور والفيديوهات والملفات', dailyWriteLimit: 500,  protected: false, priority: 3 },
+  media:        { labelAr: 'الصور والملفات',          dailyWriteLimit: 500,  protected: false, priority: 2 },
   system:       { labelAr: 'المزامنة والإعدادات',     dailyWriteLimit: 500,  protected: false, priority: 2 }
 };
+
+export const STUDENT_DAILY_LIMITS = {
+  wall_post: 3,        // 3 posts/day per student
+  media_upload: 3,     // 3 cloud image/file uploads/day per student
+  homework_upload: 2   // 2 cloud homework media uploads/day per student
+};
+
+export const DOMAIN_HOURLY_PACING_LIMIT: Partial<Record<QuotaDomain, number>> = {
+  wall: 120,
+  media: 60
+};
+
+function getPacificDateKey(now = new Date()): string {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    return fmt.format(now);
+  } catch {
+    return now.toISOString().split('T')[0];
+  }
+}
+
+function getPacificHourKey(now = new Date()): string {
+  return `${getPacificDateKey(now)}-${String(now.getUTCHours()).padStart(2, '0')}`;
+}
+
+export function getNextCairoResetTimeLabel(): string {
+  try {
+    const nextReset = getNextPacificMidnightUtc();
+    return nextReset.toLocaleTimeString('ar-EG', {
+      timeZone: 'Africa/Cairo',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+  } catch {
+    return '10:00 ص';
+  }
+}
+
+export function getNextPacificMidnightUtc(now = new Date()): Date {
+  // Find UTC timestamp corresponding to next 00:00 in America/Los_Angeles
+  const curPacificDay = getPacificDateKey(now);
+  const probe = new Date(now.getTime());
+  for (let i = 1; i <= 26; i++) {
+    probe.setTime(now.getTime() + i * 3600000);
+    if (getPacificDateKey(probe) !== curPacificDay) {
+      probe.setUTCMinutes(0, 0, 0);
+      return probe;
+    }
+  }
+  return new Date(now.getTime() + 12 * 3600000);
+}
 
 const MAX_CLOUD_MEDIA_BYTES = Math.floor(1.5 * 1024 * 1024); // 1.5 MB max for Firestore media sync; larger files stay local/LAN or Drive/YouTube
 
@@ -126,7 +184,10 @@ let readsCountToday = 0;
 let writesCountToday = 0;
 let deletesCountToday = 0;
 let domainWritesToday: Record<QuotaDomain, number> = createEmptyDomainCounters();
-let currentTrackingDate = new Date().toISOString().split('T')[0];
+let currentTrackingDate = getPacificDateKey();
+let currentHourKey = getPacificHourKey();
+let domainWritesThisHour: Partial<Record<QuotaDomain, number>> = {};
+let studentDailyActions: Record<string, { wall_post: number; media_upload: number; homework_upload: number; lastWallAt?: number }> = {};
 
 function loadQuotaStateFromDisk() {
   try {
@@ -137,6 +198,12 @@ function loadQuotaStateFromDisk() {
         writesCountToday = Number(parsed.writesCountToday) || 0;
         deletesCountToday = Number(parsed.deletesCountToday) || 0;
         domainWritesToday = { ...createEmptyDomainCounters(), ...(parsed.domainWritesToday || {}) };
+        if (parsed.studentDailyActions && typeof parsed.studentDailyActions === 'object') {
+          studentDailyActions = parsed.studentDailyActions;
+        }
+        if (parsed.hourKey === currentHourKey && parsed.domainWritesThisHour) {
+          domainWritesThisHour = parsed.domainWritesThisHour;
+        }
       }
     }
   } catch {}
@@ -154,10 +221,13 @@ function persistQuotaStateToDisk(force = false) {
       QUOTA_STATE_FILE,
       JSON.stringify({
         date: currentTrackingDate,
+        hourKey: currentHourKey,
         readsCountToday,
         writesCountToday,
         deletesCountToday,
-        domainWritesToday
+        domainWritesToday,
+        domainWritesThisHour,
+        studentDailyActions
       }),
       'utf-8'
     );
@@ -197,9 +267,18 @@ export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allow
   const cfg = DOMAIN_QUOTA_CONFIG[domain] || DOMAIN_QUOTA_CONFIG.system;
   const used = domainWritesToday[domain] || 0;
 
-  // Hard global safety margin: only stop if approaching full Google free cap (19,500 of 20,000)
+  // Hard global safety margin: stop non-essential before reaching full Google free cap (19,500 of 20,000)
   if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - 500) {
     return { allowed: false, reason: 'daily_hard_cap_reached' };
+  }
+
+  // Hourly pacing for Priority 2 non-critical domains so bursts at 10 AM never wipe out 2 PM classes
+  const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[domain];
+  if (!cfg.protected && hourlyCap) {
+    const usedThisHour = domainWritesThisHour[domain] || 0;
+    if (usedThisHour + estimatedUnits > hourlyCap) {
+      return { allowed: false, reason: `hourly_pacing_cap:${domain}` };
+    }
   }
 
   // 1. Within allocated domain quota
@@ -207,33 +286,138 @@ export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allow
     return { allowed: true };
   }
 
-  // 2. Intelligent Auto-Borrowing:
-  // For essential protected domains (grades, points, attendance, certificates, trainees, payments),
-  // automatically borrow unused headroom from the total 20,000 daily free allowance!
-  if (cfg.protected || cfg.priority <= 2) {
+  // 2. Intelligent Auto-Borrowing ONLY for Priority 1 Protected Core domains
+  // (grades, points, attendance, payments, certificates, trainees)
+  if (cfg.protected) {
     const totalRemainingGlobal = Math.max(0, DAILY_FREE_WRITES - writesCountToday);
     if (totalRemainingGlobal > 500) {
       return { allowed: true, borrowed: true };
     }
   }
 
-  // 3. For low-priority non-protected domains (media, wall) exceeding their cap:
-  // Keep saved locally on device disk without consuming core quota
+  // 3. Priority 2 domains (wall, media, system) strictly stop at their cap — never touch core lab quota
   return { allowed: false, reason: `domain_budget_cap:${domain}` };
 }
 
+export type StudentActionKind = 'wall_post' | 'media_upload' | 'homework_upload';
+
+export function checkAndConsumeStudentActionQuota(
+  studentKey: string,
+  kind: StudentActionKind,
+  options?: { isStaff?: boolean; consume?: boolean }
+): {
+  allowed: boolean;
+  used: number;
+  limit: number;
+  remaining: number;
+  resetAtCairo: string;
+  nextWindowCairo?: string;
+  message?: string;
+} {
+  checkDateRollover();
+  const limit = STUDENT_DAILY_LIMITS[kind];
+  const resetAtCairo = getNextCairoResetTimeLabel();
+
+  if (options?.isStaff) {
+    return { allowed: true, used: 0, limit: 999, remaining: 999, resetAtCairo };
+  }
+
+  const safeKey = String(studentKey || 'anonymous').trim().toLowerCase().slice(0, 64);
+  if (!studentDailyActions[safeKey]) {
+    studentDailyActions[safeKey] = { wall_post: 0, media_upload: 0, homework_upload: 0 };
+  }
+  const bucket = studentDailyActions[safeKey];
+  const used = bucket[kind] || 0;
+
+  // Check hourly domain window for non-critical student uploads so peak hours (2 PM - 11 PM) stay open
+  const targetDomain: QuotaDomain = kind === 'wall_post' ? 'wall' : 'media';
+  const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[targetDomain] || 60;
+  const usedThisHour = domainWritesThisHour[targetDomain] || 0;
+  if (usedThisHour >= hourlyCap) {
+    const nextHourDate = new Date();
+    nextHourDate.setUTCMinutes(0, 0, 0);
+    nextHourDate.setUTCHours(nextHourDate.getUTCHours() + 1);
+    const nextWindowCairo = nextHourDate.toLocaleTimeString('ar-EG', {
+      timeZone: 'Africa/Cairo',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+    return {
+      allowed: false,
+      used,
+      limit,
+      remaining: Math.max(0, limit - used),
+      resetAtCairo,
+      nextWindowCairo,
+      message: `الرفع السحابي مزدحم حالياً للحفاظ على كوتا الحصص والامتحانات. الموعد القادم للرفع: الساعة ${nextWindowCairo} بتوقيت القاهرة.`
+    };
+  }
+
+  // Cooldown between consecutive wall posts (3 minutes)
+  if (kind === 'wall_post' && bucket.lastWallAt && Date.now() - bucket.lastWallAt < 3 * 60 * 1000) {
+    const waitMin = Math.max(1, Math.ceil((3 * 60 * 1000 - (Date.now() - bucket.lastWallAt)) / 60000));
+    return {
+      allowed: false,
+      used,
+      limit,
+      remaining: Math.max(0, limit - used),
+      resetAtCairo,
+      message: `انتظر ${waitMin} دقيقة قبل نشر منشور جديد للحفاظ على سرعة السحابة.`
+    };
+  }
+
+  if (used >= limit) {
+    const kindLabel = kind === 'wall_post' ? 'المنشورات' : kind === 'homework_upload' ? 'رفع الواجبات' : 'رفع الصور والملفات';
+    return {
+      allowed: false,
+      used,
+      limit,
+      remaining: 0,
+      resetAtCairo,
+      message: `وصلت للحد اليومي المسموح في ${kindLabel} (${limit} يومياً لكل طالب). تتجدد مساحتك الساعة ${resetAtCairo} بتوقيت القاهرة.`
+    };
+  }
+
+  if (options?.consume !== false) {
+    bucket[kind] = used + 1;
+    if (kind === 'wall_post') bucket.lastWallAt = Date.now();
+    domainWritesThisHour[targetDomain] = usedThisHour + 1;
+    persistQuotaStateToDisk(true);
+  }
+
+  return {
+    allowed: true,
+    used: bucket[kind],
+    limit,
+    remaining: Math.max(0, limit - bucket[kind]),
+    resetAtCairo
+  };
+}
+
 function checkDateRollover() {
-  const today = new Date().toISOString().split('T')[0];
-  if (today !== currentTrackingDate) {
-    currentTrackingDate = today;
+  const now = new Date();
+  const todayPacific = getPacificDateKey(now);
+  const curHour = getPacificHourKey(now);
+
+  if (curHour !== currentHourKey) {
+    currentHourKey = curHour;
+    domainWritesThisHour = {};
+  }
+
+  if (todayPacific !== currentTrackingDate) {
+    currentTrackingDate = todayPacific;
     readsCountToday = 0;
     writesCountToday = 0;
     deletesCountToday = 0;
     domainWritesToday = createEmptyDomainCounters();
+    domainWritesThisHour = {};
+    studentDailyActions = {};
     persistQuotaStateToDisk(true);
     if (isQuotaExceeded) {
       isQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
+      lastQuotaErrorMessage = null;
       const db = getDb();
       if (db) {
         enableNetwork(db).catch(() => {});
@@ -245,18 +429,12 @@ function checkDateRollover() {
 export function isFirestoreBlocked(): boolean {
   checkDateRollover();
   const now = Date.now();
-  // If writes are safely below 95% of daily allowance, any previous lockout is immediately cancelled!
-  if (isQuotaExceeded && (writesCountToday < DAILY_FREE_WRITES * 0.95 && readsCountToday < DAILY_FREE_READS * 0.95)) {
-    isQuotaExceeded = false;
-    quotaExceededNoticeTime = 0;
-    const db = getDb();
-    if (db) enableNetwork(db).catch(() => {});
-    return false;
-  }
+  // Never cancel a genuine Google-reported daily quota lockout based on per-container counters
   if (isQuotaExceeded) {
     if (now - quotaExceededNoticeTime >= QUOTA_BACKOFF_MS) {
       isQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
+      lastQuotaErrorMessage = null;
       const db = getDb();
       if (db) {
         enableNetwork(db).catch(() => {});
@@ -276,26 +454,33 @@ export function handleQuotaExceeded(err: any): boolean {
   const errMsg = err?.message || String(err);
   const code = err?.code;
   
-  // Genuine daily exhaustion ONLY if writes or reads are actually near the 20K/50K limit!
+  // Recognize real Google Firestore daily free-tier exhaustion regardless of per-container local counter
+  const isGoogleDailyQuotaExhausted =
+    errMsg.includes('Free daily write units per project') ||
+    errMsg.includes('Free daily read units per project') ||
+    errMsg.includes('Free daily') ||
+    errMsg.includes('free tier database');
+
   const isNearDailyCap = writesCountToday >= DAILY_FREE_WRITES * 0.95 || readsCountToday >= DAILY_FREE_READS * 0.95;
 
-  const isExhausted = 
-    (errMsg.includes('RESOURCE_EXHAUSTED') || 
-    errMsg.includes('Quota limit exceeded') || 
-    code === 8 || 
-    code === 429 ||
-    code === 'resource-exhausted') && isNearDailyCap;
+  const isExhausted =
+    isGoogleDailyQuotaExhausted ||
+    ((errMsg.includes('RESOURCE_EXHAUSTED') ||
+      errMsg.includes('Quota limit exceeded') ||
+      code === 8 ||
+      code === 429 ||
+      code === 'resource-exhausted') && isNearDailyCap);
 
-  const isTransientBurst = 
-    errMsg.includes('RESOURCE_EXHAUSTED') || 
-    errMsg.includes('Quota limit exceeded') || 
-    code === 8 || 
+  const isTransientBurst =
+    errMsg.includes('RESOURCE_EXHAUSTED') ||
+    errMsg.includes('Quota limit exceeded') ||
+    code === 8 ||
     code === 429 ||
     code === 'resource-exhausted';
 
-  const isTransientNetwork = 
-    code === 5 || 
-    code === 'not-found' || 
+  const isTransientNetwork =
+    code === 5 ||
+    code === 'not-found' ||
     code === 'unavailable' ||
     errMsg.includes('NOT_FOUND') ||
     errMsg.includes('Could not reach Cloud Firestore backend') ||
@@ -309,7 +494,8 @@ export function handleQuotaExceeded(err: any): boolean {
     if (!isQuotaExceeded) {
       isQuotaExceeded = true;
       quotaExceededNoticeTime = Date.now();
-      console.warn('[FirestoreStorage] Genuine Cloud Firestore daily write quota reached (20,000 writes). Pausing remote sync until UTC midnight; local disk & vault remain active.');
+      lastQuotaErrorMessage = errMsg;
+      console.warn(`[FirestoreStorage] Genuine Cloud Firestore daily quota exhausted: ${errMsg}. Pausing remote sync; local disk & vault remain active.`);
       const db = getDb();
       if (db) {
         disableNetwork(db).catch(() => {});
@@ -667,6 +853,78 @@ export async function syncWallDeltaToFirestore(opts: {
   }
 }
 
+export async function syncWallPostsBatchToFirestore(opts: {
+  posts?: any[];
+  deletedPostIds?: string[];
+  wallSettings?: WallDeltaPayload['wallSettings'];
+}): Promise<boolean> {
+  if (isFirestoreBlocked()) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedWallDelta = {
+        wallSettings: remoteRes.data.wallSettings && typeof remoteRes.data.wallSettings === 'object' ? remoteRes.data.wallSettings : cachedWallDelta?.wallSettings,
+        posts: Array.isArray(remoteRes.data.posts) ? [...remoteRes.data.posts] : [],
+        deletedPostIds: Array.isArray(remoteRes.data.deletedPostIds) ? [...remoteRes.data.deletedPostIds] : []
+      };
+    } else if (remoteRes.status === 'not_found') {
+      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+    } else if (!cachedWallDelta) {
+      return false;
+    }
+
+    const delSet = new Set<string>([
+      ...(cachedWallDelta.deletedPostIds || []),
+      ...(Array.isArray(opts.deletedPostIds) ? opts.deletedPostIds : [])
+    ]);
+    cachedWallDelta.deletedPostIds = Array.from(delSet).slice(0, 150);
+
+    const postMap = new Map<string, any>();
+    for (const p of (cachedWallDelta.posts || [])) {
+      if (p && p.id && !delSet.has(p.id)) postMap.set(p.id, p);
+    }
+    for (const lp of (Array.isArray(opts.posts) ? opts.posts.slice(0, 30) : [])) {
+      const compact = compactWallPostForDelta(lp);
+      if (compact && compact.id && !delSet.has(compact.id)) {
+        const existing = postMap.get(compact.id);
+        postMap.set(compact.id, existing ? mergeWallPostSmart(existing, compact) : compact);
+      }
+    }
+
+    cachedWallDelta.posts = Array.from(postMap.values())
+      .sort((a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      })
+      .slice(0, 50);
+
+    if (opts.wallSettings) {
+      const remTs = new Date(cachedWallDelta.wallSettings?.updatedAt || 0).getTime();
+      const locTs = new Date(opts.wallSettings.updatedAt || 0).getTime();
+      if (locTs >= remTs) {
+        cachedWallDelta.wallSettings = {
+          ...(cachedWallDelta.wallSettings || {}),
+          ...opts.wallSettings,
+          ...(opts.wallSettings.coverImage !== undefined
+            ? { coverImage: opts.wallSettings.coverImage === '' ? '' : stripOversizedDataUri(opts.wallSettings.coverImage) }
+            : {})
+        };
+      }
+    }
+
+    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 830000) {
+      cachedWallDelta.posts.pop();
+    }
+    cachedWallDelta.updatedAt = new Date().toISOString();
+    lastWallDeltaReadAt = Date.now();
+    return await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
 export async function readCertificatesDeltaFromFirestore(force = false): Promise<CertificatesDeltaPayload | null> {
   if (isFirestoreBlocked()) return cachedCertsDelta;
   if (!force && cachedCertsDelta && Date.now() - lastCertsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
@@ -920,13 +1178,38 @@ async function readDeltaDoc(docId: string): Promise<any | null> {
 }
 
 let cachedSyncMetaColVersions: Record<string, number> = {};
+let lastSyncMetaReadAt = 0;
+const SYNC_META_READ_CACHE_MS = 60 * 1000;
 
 export async function updateSyncMetaHeartbeat(collections: string[], labelOverride?: string): Promise<void> {
   if (isFirestoreBlocked()) return;
   const now = Date.now();
   const validCols = (collections || []).filter(Boolean);
+  // Read & merge remote colVersions at most once every 60s so rapid writes don't double-spend sync_meta read units
+  if (now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
+    try {
+      const remoteMeta = await restReadDoc('sync_meta', 3000);
+      lastSyncMetaReadAt = now;
+      if (remoteMeta.status === 'ok') {
+        const rawPayload = remoteMeta.fields?.payload?.stringValue;
+        if (rawPayload) {
+          try {
+            const parsed = JSON.parse(rawPayload);
+            if (parsed && typeof parsed.colVersions === 'object') {
+              for (const [k, v] of Object.entries(parsed.colVersions)) {
+                const num = Number(v || 0);
+                if (num > (cachedSyncMetaColVersions[k] || 0)) {
+                  cachedSyncMetaColVersions[k] = num;
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+  }
   for (const c of validCols) {
-    cachedSyncMetaColVersions[c] = now;
+    cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
   }
   const primaryLabel = labelOverride || validCols[validCols.length - 1] || 'sync_deltas';
   try {
@@ -1298,17 +1581,50 @@ export async function syncGradesDeltaToFirestore(opts: {
       cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.filter(id => id !== cleanEr.id);
     }
 
-    if (cachedGradesDelta.sessionGrades.length > 400) {
-      cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 400);
+    if (cachedGradesDelta.sessionGrades.length > 140) {
+      try {
+        const baseSg = await loadCollectionFromFirestore('sessionGrades');
+        const sgArr = Array.isArray(baseSg) ? baseSg : [];
+        const sgMap = new Map<string, any>(sgArr.filter(Boolean).map((g: any) => [g.id, g]));
+        for (const item of cachedGradesDelta.sessionGrades.slice(100)) {
+          if (item && item.id) sgMap.set(item.id, item);
+        }
+        const savedBaseSg = await saveCollectionToFirestore('sessionGrades', Array.from(sgMap.values()), false, true);
+        if (savedBaseSg) {
+          cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 100);
+        }
+      } catch {}
     }
-    if (cachedGradesDelta.examResults.length > 300) {
-      cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 300);
+    if (cachedGradesDelta.examResults.length > 60) {
+      try {
+        const baseEr = await loadCollectionFromFirestore('examResults');
+        const erArr = Array.isArray(baseEr) ? baseEr : [];
+        const erMap = new Map<string, any>(erArr.filter(Boolean).map((r: any) => [r.id, r]));
+        let addedAny = false;
+        for (const item of cachedGradesDelta.examResults.slice(45)) {
+          if (item && item.id) {
+            const prev = erMap.get(item.id);
+            const itemTs = new Date(item.lastModifiedAt || item.updatedAt || item.submittedAt || 0).getTime();
+            const prevTs = new Date(prev?.lastModifiedAt || prev?.updatedAt || prev?.submittedAt || 0).getTime();
+            if (!prev || itemTs >= prevTs) {
+              erMap.set(item.id, item);
+              addedAny = true;
+            }
+          }
+        }
+        const savedBaseEr = addedAny
+          ? await saveCollectionToFirestore('examResults', Array.from(erMap.values()), false, true)
+          : true;
+        if (savedBaseEr) {
+          cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 45);
+        }
+      } catch {}
     }
-    if (cachedGradesDelta.deletedSessionGradeIds.length > 300) {
-      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 300);
+    if (cachedGradesDelta.deletedSessionGradeIds.length > 120) {
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 120);
     }
-    if (cachedGradesDelta.deletedExamResultIds.length > 300) {
-      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 300);
+    if (cachedGradesDelta.deletedExamResultIds.length > 120) {
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 120);
     }
 
     return await writeDeltaDoc(DELTA_DOC_GRADES, cachedGradesDelta, 'sync_deltas');
@@ -1567,7 +1883,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
         totalParts: { integerValue: '1' },
         updatedAt: { integerValue: String(now) }
       }, 8000);
-      recordFirestoreWrite(1, domain);
+      recordFirestoreWrite(estUnits, domain);
     } else {
       const totalParts = Math.ceil(serialized.length / CHUNK_SIZE);
       for (let i = 0; i < totalParts; i++) {
@@ -1584,7 +1900,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
         totalParts: { integerValue: String(totalParts) },
         updatedAt: { integerValue: String(now) }
       }, 8000);
-      recordFirestoreWrite(totalParts + 1, domain);
+      recordFirestoreWrite(estUnits + 1, domain);
     }
 
     // Update global sync heartbeat in Firestore so all instances (Cloud Run / Vercel) pick up changes
@@ -1680,23 +1996,28 @@ export async function saveFullDbToFirestore(dbData: any, immediate = false, forc
     const current = pendingDbData;
     if (!current) return;
 
+    const actuallyWrittenCols: string[] = [];
     const tasks = CORE_COLLECTIONS
       .filter(k => current[k] !== undefined)
-      .map(k => saveCollectionToFirestore(k, current[k], false, true));
+      .map(async (k) => {
+        const prevHash = collectionHashes.get(k);
+        const ok = await saveCollectionToFirestore(k, current[k], false, true);
+        if (ok && collectionHashes.get(k) !== prevHash) {
+          actuallyWrittenCols.push(k);
+        }
+        return ok;
+      });
 
     const results = await Promise.all(tasks);
     const anyWritten = results.some(r => r === true);
 
-    if (anyWritten && !isFirestoreBlocked()) {
-      try {
-        const now = Date.now();
-        await restWriteDoc('sync_meta', {
-          updatedAt: { integerValue: String(now) },
-          version: { integerValue: String(now) }
-        }, 5000);
-        recordFirestoreWrite(1);
-      } catch (metaErr) {
-        handleQuotaExceeded(metaErr);
+    if (actuallyWrittenCols.length > 0 && !isFirestoreBlocked()) {
+      await updateSyncMetaHeartbeat(actuallyWrittenCols, actuallyWrittenCols[actuallyWrittenCols.length - 1]);
+    } else if (anyWritten && !isFirestoreBlocked()) {
+      const existingMeta = await getSyncMeta().catch(() => null);
+      if (!existingMeta || !existingMeta.colVersions || Object.keys(existingMeta.colVersions).length === 0) {
+        const presentCols = CORE_COLLECTIONS.filter(k => current[k] !== undefined);
+        await updateSyncMetaHeartbeat(presentCols, 'full_sync');
       }
     }
   };
@@ -2081,6 +2402,8 @@ export function getFirestoreQuotaMetrics() {
     const used = domainWritesToday[domain] || 0;
     const remaining = Math.max(0, cfg.dailyWriteLimit - used);
     const pct = Number(((used / Math.max(1, cfg.dailyWriteLimit)) * 100).toFixed(2));
+    const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[domain];
+    const hourlyUsed = domainWritesThisHour[domain] || 0;
     return {
       domain,
       labelAr: cfg.labelAr,
@@ -2090,16 +2413,22 @@ export function getFirestoreQuotaMetrics() {
       percentageUsed: pct,
       protected: cfg.protected,
       priority: cfg.priority,
-      blocked: !cfg.protected && used >= cfg.dailyWriteLimit && writesCountToday >= DAILY_FREE_WRITES - 1000,
-      autoBorrowingActive: cfg.protected || cfg.priority <= 2
+      blocked: !cfg.protected && (used >= cfg.dailyWriteLimit || (Boolean(hourlyCap) && hourlyUsed >= (hourlyCap || 0))),
+      hourlyUsed: hourlyCap ? hourlyUsed : undefined,
+      hourlyLimit: hourlyCap,
+      autoBorrowingActive: cfg.protected
     };
   });
+
+  const resetAtCairo = getNextCairoResetTimeLabel();
 
   return {
     date: currentTrackingDate,
     readsToday: readsCountToday,
     writesToday: writesCountToday,
     deletesToday: deletesCountToday,
+    resetAtCairo,
+    studentLimits: STUDENT_DAILY_LIMITS,
     limits: {
       dailyReads: DAILY_FREE_READS,
       dailyWrites: DAILY_FREE_WRITES,
@@ -2118,7 +2447,8 @@ export function getFirestoreQuotaMetrics() {
     circuitBreaker: {
       active: isBackoff,
       remainingSeconds: backoffRemaining,
-      lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null
+      lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null,
+      lastError: lastQuotaErrorMessage
     },
     health: isBackoff ? 'quota_exhausted_backoff' : (readsCountToday > 45000 || writesCountToday > 18000 ? 'warning_near_limit' : 'optimal')
   };
@@ -2148,6 +2478,15 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
     console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > 1.5 MB cap). Keeping locally.`);
     return false;
   }
+  // Check 1 read unit first so cold containers never spend 100+ write units re-uploading already stored media
+  try {
+    const existing = await restReadDoc(docId, 3500);
+    if (existing.status === 'ok' && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
+      knownCloudMediaSet.add(docId);
+      missingMediaNegCache.delete(docId);
+      return true;
+    }
+  } catch {}
   const estUnits = Math.max(1, Math.ceil((buffer.length * 1.37) / 1024));
   const gate = canWriteDomain('media', estUnits);
   if (!gate.allowed) {
@@ -2171,7 +2510,7 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
           itemCount: { integerValue: '1' },
           updatedAt: { integerValue: String(Date.now()) }
         }, 8000);
-        recordFirestoreWrite(1, 'media');
+        recordFirestoreWrite(Math.max(1, Math.ceil(serialized.length / 1024)), 'media');
         knownCloudMediaSet.add(docId);
         return true;
       }

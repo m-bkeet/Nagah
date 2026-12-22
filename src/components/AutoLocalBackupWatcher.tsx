@@ -1,0 +1,291 @@
+import React, { useEffect, useRef } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
+import {
+  getStoredDirectoryHandle,
+  readSilentDeviceBackup,
+  requestPersistentBrowserStorage,
+  saveFullBackupToLaptop,
+  verifyDirectoryPermission
+} from '../services/laptopLocalStorage';
+
+const ALLOWED_BACKUP_ROLES = new Set(['super_admin', 'admin', 'branch_manager', 'accountant']);
+const AUTO_SAVE_INTERVAL_MS = 5 * 60 * 1000; // Silently refresh laptop backup every 5 minutes
+const MUTATION_DEBOUNCE_MS = 3000; // Coalesce rapid edits into one silent write 3s after change
+const MIN_GAP_MS = 2500;
+
+const MERGE_CHECK_KEYS = [
+  'branches',
+  'users',
+  'trainers',
+  'courses',
+  'programs',
+  'groups',
+  'trainees',
+  'attendance',
+  'payments',
+  'expenses',
+  'trainerSettlements',
+  'pointRules',
+  'pointTransactions',
+  'exams',
+  'questions',
+  'examResults',
+  'sessionGrades',
+  'interactiveSessions',
+  'certificates',
+  'certificateTemplates',
+  'trainerAttestations',
+  'assignments',
+  'homeworkSubmissions',
+  'wallPosts'
+];
+
+function getItemTimestamp(it: any): number {
+  const v = it?.lastModifiedAt || it?.updatedAt || it?.submittedAt || it?.createdAt || 0;
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function hasMissingOrNewerRecords(localData: any, serverData: any): boolean {
+  if (!localData || typeof localData !== 'object' || !serverData || typeof serverData !== 'object') {
+    return false;
+  }
+  for (const key of MERGE_CHECK_KEYS) {
+    const localArr = Array.isArray(localData[key]) ? localData[key] : null;
+    if (!localArr || localArr.length === 0) continue;
+    const serverArr = Array.isArray(serverData[key]) ? serverData[key] : [];
+    const serverMap = new Map<string, number>();
+    for (const item of serverArr) {
+      if (item && item.id) {
+        serverMap.set(String(item.id), getItemTimestamp(item));
+      }
+    }
+    for (const item of localArr) {
+      if (!item || !item.id) continue;
+      const id = String(item.id);
+      if (!serverMap.has(id)) {
+        return true;
+      }
+      const serverTs = serverMap.get(id) || 0;
+      if (getItemTimestamp(item) > serverTs) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Automatic Two-Way Local Device <-> Server/Cloud Sync Watcher (Zero Clicks)
+ * On boot:
+ *   1. Compares server/cloud data against the device backup (Windows Hard-Drive Bridge,
+ *      linked Windows folder, OPFS, and IndexedDB).
+ *   2. If the device holds missing or newer records (e.g. saved while offline/cloud quota full),
+ *      automatically merges them to the server (and Cloud Firestore when quota allows)
+ *      and immediately refreshes the UI.
+ * Continuously:
+ *   3. Saves the unified snapshot to the hard drive / linked folder / OPFS / IndexedDB
+ *      on boot, 3s after any edit, every 90s, and when hiding/minimizing the tab.
+ */
+export const AutoLocalBackupWatcher: React.FC = () => {
+  const { user, isAuthenticated } = useAuth();
+  const inFlightRef = useRef(false);
+  const lastRunRef = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queuedRef = useRef(false);
+  const reauthAttemptedRef = useRef(false);
+  const reauthListenerActiveRef = useRef(false);
+  const bootMergedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    const role = String(user.role || '');
+    if (role && !ALLOWED_BACKUP_ROLES.has(role)) return;
+
+    requestPersistentBrowserStorage().catch(() => {});
+
+    let cleanupReauthListener: (() => void) | null = null;
+    let isDisposed = false;
+
+    const detachReauthListener = () => {
+      if (cleanupReauthListener) {
+        cleanupReauthListener();
+        cleanupReauthListener = null;
+      }
+      reauthListenerActiveRef.current = false;
+    };
+
+    const armOneShotFolderReauth = () => {
+      if (reauthAttemptedRef.current || reauthListenerActiveRef.current) return;
+      reauthListenerActiveRef.current = true;
+
+      const handleFirstGesture = async () => {
+        detachReauthListener();
+        reauthAttemptedRef.current = true;
+        try {
+          const handle = await getStoredDirectoryHandle();
+          if (!handle) return;
+          const granted = await verifyDirectoryPermission(handle, true);
+          if (granted) {
+            await runSilentSyncAndSave(true, true);
+          } else {
+            window.dispatchEvent(new Event('nagah-local-vault-updated'));
+          }
+        } catch {}
+      };
+
+      window.addEventListener('pointerdown', handleFirstGesture, { capture: true, once: true });
+      cleanupReauthListener = () => {
+        window.removeEventListener('pointerdown', handleFirstGesture, { capture: true });
+      };
+    };
+
+    // Immediately check on mount if a linked folder dropped permission after refresh
+    getStoredDirectoryHandle()
+      .then(async (handle) => {
+        if (!handle || isDisposed) return;
+        const alreadyGranted = await verifyDirectoryPermission(handle, false);
+        if (!alreadyGranted && !isDisposed) {
+          armOneShotFolderReauth();
+        }
+      })
+      .catch(() => {});
+
+    const runSilentSyncAndSave = async (force = false, allowBootMerge = false) => {
+      const now = Date.now();
+      if (inFlightRef.current) {
+        queuedRef.current = true;
+        return;
+      }
+      if (!force && now - lastRunRef.current < MIN_GAP_MS) return;
+      inFlightRef.current = true;
+      lastRunRef.current = now;
+      try {
+        let backupData = await api.getBackupData();
+        if (!backupData || typeof backupData !== 'object') return;
+
+        // Automatic Two-Way Reconciliation on boot (Zero clicks, non-destructive)
+        if (allowBootMerge && !bootMergedRef.current) {
+          bootMergedRef.current = true;
+          try {
+            const localSnap = await readSilentDeviceBackup();
+            if (localSnap?.data && hasMissingOrNewerRecords(localSnap.data, backupData)) {
+              const mergeRes: any = await api.restoreBackupData({ ...localSnap.data, merge: true });
+              if (mergeRes?.success && Number(mergeRes?.addedOrUpdated || 0) > 0) {
+                window.dispatchEvent(new Event('refresh-center-data'));
+                const refreshed = await api.getBackupData();
+                if (refreshed && typeof refreshed === 'object') {
+                  backupData = refreshed;
+                }
+              }
+            }
+          } catch {
+            // Non-fatal: continue saving current server state to device
+          }
+        }
+
+        const hasData =
+          (Array.isArray(backupData.trainees) && backupData.trainees.length > 0) ||
+          (Array.isArray(backupData.exams) && backupData.exams.length > 0) ||
+          (Array.isArray(backupData.courses) && backupData.courses.length > 0);
+        if (!hasData) return;
+
+        const res = await saveFullBackupToLaptop(backupData, false);
+        const savedAt = new Date().toISOString();
+
+        if (!res.savedToDiskBridge && res.hasHandle && res.needsPermission) {
+          armOneShotFolderReauth();
+        } else if (res.savedToDiskBridge || res.savedToFolder) {
+          reauthAttemptedRef.current = false;
+          detachReauthListener();
+        }
+
+        try {
+          localStorage.setItem(
+            'nagah_auto_vault_meta',
+            JSON.stringify({
+              savedAt,
+              savedToDiskBridge: res.savedToDiskBridge,
+              diskBridgeDir: res.diskBridgeDir || null,
+              savedToFolder: res.savedToFolder,
+              savedToOpfs: res.savedToOpfs,
+              hasHandle: res.hasHandle,
+              needsPermission: res.needsPermission,
+              folderName: res.folderName || null,
+              lastFolderSavedAt: res.folderSavedAt || null,
+              exams: Array.isArray(backupData.exams) ? backupData.exams.length : 0,
+              trainees: Array.isArray(backupData.trainees) ? backupData.trainees.length : 0,
+              results: Array.isArray(backupData.examResults) ? backupData.examResults.length : 0
+            })
+          );
+          if (res.savedToDiskBridge || res.savedToFolder) {
+            localStorage.setItem(
+              'last_local_backup_time',
+              new Date(savedAt).toLocaleString('ar-EG', {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+              })
+            );
+          }
+          window.dispatchEvent(new Event('nagah-local-vault-updated'));
+        } catch {}
+      } catch {
+        // Silent background sync — never interrupts user workflow
+      } finally {
+        inFlightRef.current = false;
+        if (queuedRef.current) {
+          queuedRef.current = false;
+          if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+          debounceTimerRef.current = setTimeout(() => {
+            runSilentSyncAndSave(false, false);
+          }, MUTATION_DEBOUNCE_MS);
+        }
+      }
+    };
+
+    const scheduleBackup = () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = setTimeout(() => {
+        runSilentSyncAndSave(false, false);
+      }, MUTATION_DEBOUNCE_MS);
+    };
+
+    // 1. Reconcile device <-> server/cloud & save shortly after login/boot
+    const bootTimer = setTimeout(() => {
+      runSilentSyncAndSave(true, true);
+    }, 2500);
+
+    // 2. Save automatically after every create/update/delete across the entire app
+    const onDataMutated = () => scheduleBackup();
+    window.addEventListener('nagah-data-mutated', onDataMutated);
+
+    // 3. Save automatically when tab is hidden / minimized / laptop closing
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        runSilentSyncAndSave(false, false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // 4. Periodic background save (captures incoming student exam submissions, grades, etc.)
+    const intervalId = setInterval(() => {
+      runSilentSyncAndSave(false, false);
+    }, AUTO_SAVE_INTERVAL_MS);
+
+    return () => {
+      isDisposed = true;
+      clearTimeout(bootTimer);
+      clearInterval(intervalId);
+      detachReauthListener();
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      window.removeEventListener('nagah-data-mutated', onDataMutated);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isAuthenticated, user?.id, user?.role]);
+
+  return null;
+};

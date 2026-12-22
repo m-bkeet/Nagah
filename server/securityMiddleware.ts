@@ -524,7 +524,8 @@ export function sanitizeTraineeDTO(trainee: any, role: string) {
   if (role === 'student' || role === 'parent' || role === 'trainer' || role === 'collector') {
     delete sanitized.nationalId;
     delete sanitized.parentNationalId;
-    if (role === 'trainer') {
+    delete sanitized.careNotes;
+    if (role === 'trainer' || role === 'collector') {
       delete sanitized.feeAmount;
       delete sanitized.discountAmount;
       delete sanitized.netAmount;

@@ -21,6 +21,7 @@ import {
   getLaptopStorageStatus,
   LaptopStorageStatus
 } from '../services/laptopLocalStorage';
+import { downloadWindowsDiskBridgeInstaller } from '../utils/windowsDiskBridgeInstaller';
 import {
   Settings,
   Building,
@@ -197,6 +198,9 @@ export const SettingsView: React.FC = () => {
 
   useEffect(() => {
     refreshLaptopStatus();
+    const onVaultUpdate = () => { refreshLaptopStatus(); };
+    window.addEventListener('nagah-local-vault-updated', onVaultUpdate);
+    return () => window.removeEventListener('nagah-local-vault-updated', onVaultUpdate);
   }, []);
 
   const handleSelectLocalFolder = async () => {
@@ -208,10 +212,15 @@ export const SettingsView: React.FC = () => {
         showToast(res.error || 'تعذر اختيار مجلد اللاب', res.needsNewTab ? 'warning' : 'error');
         return;
       }
-      const backupData = await api.getBackupData();
-      await saveFullBackupToLaptop(backupData, true);
       await refreshLaptopStatus();
-      showToast(`تم ربط مجلد (${res.folderName}) وحفظ نسخة كاملة فيه بنجاح.`, 'success');
+      showToast(`تم ربط مجلد (${res.folderName}) بنجاح — سيتم الحفظ فيه تلقائياً.`, 'success');
+      try {
+        const backupData = await api.getBackupData();
+        await saveFullBackupToLaptop(backupData, true);
+        await refreshLaptopStatus();
+      } catch {
+        // Folder is already linked; background watcher will write on next cycle
+      }
     } catch (err: any) {
       showToast(err.message || 'فشل ربط المجلد المحلي', 'error');
     } finally {
@@ -937,13 +946,17 @@ export const SettingsView: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   <span>
-                    {laptopStatus?.folderName
+                    {laptopStatus?.diskBridgeConnected
+                      ? `خدمة الهارد المباشرة نشطة: ${laptopStatus.diskBridgeDir || 'C:\\Nagah_Local_Storage'}`
+                      : laptopStatus?.folderName
                       ? `المجلد المربوط: ${laptopStatus.folderName}`
-                      : 'تخزين المتصفح المحلي (IndexedDB)'}
+                      : 'تخزين المتصفح الدائم (OPFS + IndexedDB)'}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    {laptopStatus?.hasHandle
+                    {laptopStatus?.diskBridgeConnected
+                      ? 'يكتب على الهارد أوتوماتيك بدون المتصفح ✓'
+                      : laptopStatus?.hasHandle
                       ? laptopStatus.hasPermission
                         ? 'الإذن نشط'
                         : 'يحتاج إعادة تفعيل الإذن عند الحفظ'
@@ -971,6 +984,19 @@ export const SettingsView: React.FC = () => {
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={isLaptopBusy}
+                  onClick={() => {
+                    const file = downloadWindowsDiskBridgeInstaller();
+                    showToast(`تم تنزيل (${file}) — شغّله مرة واحدة على اللاب أو أجهزة المعمل للحفظ الدائم في C:\\Nagah_Local_Storage`, 'success');
+                  }}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold text-xs rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <HardDrive className="w-4 h-4" />
+                  <span>{laptopStatus?.diskBridgeConnected ? 'تحديث أداة الهارد (C:\\Nagah_Local_Storage)' : 'تثبيت الحفظ التلقائي على الهارد (.bat)'}</span>
+                </button>
+
                 <button
                   type="button"
                   disabled={isLaptopBusy}

@@ -3,6 +3,7 @@ import { db, hashPassword } from '../db';
 import {
   TraineeRepo,
   CourseRepo,
+  ProgramRepo,
   GroupRepo,
   TrainerRepo,
   AttendanceRepo,
@@ -11,6 +12,7 @@ import {
   SettingRepo,
   BranchRepo
 } from '../data/index.ts';
+import { computeNextGroupIdentity, resolveShortCourseKey, CurriculumTrack } from '../../src/utils/groupCodingHelper';
 import { syncAttendanceDeltaToFirestore, allocateNextTraineeCode, saveMediaToFirestore, syncProfileDeltaToFirestore } from '../firestoreStorage';
 import { extractBase64ToMediaDetailed } from '../mediaStorage';
 import { broadcastLabEvent } from '../labWs';
@@ -283,9 +285,10 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         return res.status(404).json({ success: false, error: 'المدرب غير موجود بالنظام' });
       }
 
-      const [allGroups, allCourses, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches] = await Promise.all([
+      const [allGroups, allCourses, allPrograms, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches] = await Promise.all([
         GroupRepo.getAll().catch(() => []),
         CourseRepo.getAll().catch(() => []),
+        ProgramRepo.getAll().catch(() => []),
         TraineeRepo.getAll().catch(() => []),
         AttendanceRepo.getAll().catch(() => []),
         ExamRepo.getAll().catch(() => []),
@@ -293,6 +296,17 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         SettingRepo.get().catch(() => ({})),
         BranchRepo.getAll().catch(() => db.getData().branches || [])
       ]);
+      const allCoursesCatalog = (allCourses || []).map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        grade: c.grade || '',
+        programId: c.programId || '',
+        category: c.category || '',
+        branchId: c.branchId || '',
+        feeAmount: Number(c.feeAmount || 0),
+        track: c.track || (/-A$/i.test(String(c.name || '')) || /-A$/i.test(String(c.code || '')) ? 'arabic' : 'languages')
+      }));
 
       const isCollector = (trainer as any).portalRole === 'collector';
       const branchScope = trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : 'all';
@@ -382,7 +396,9 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           collectedPayments: trainerCollectedPayments,
           allBranchPayments: scopedPayments,
           settlements: scopedSettlements,
-          settings: safeSettings
+          settings: safeSettings,
+          allCoursesCatalog,
+          allPrograms
         });
       }
 
@@ -455,7 +471,10 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         collectedPayments: trainerCollectedPayments,
         allBranchPayments: trainerGroupPayments,
         settlements: trainerSettlements,
-        settings: safeSettings
+        settings: safeSettings,
+        allCoursesCatalog,
+        allPrograms,
+        allCenterGroupsCount: allGroups.length
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -945,6 +964,169 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         trainee: sanitizeTraineeDTO(newTrainee, 'trainer'),
         code: generatedCode,
         message: `تم تسجيل الطالب "${cleanName}" وإصدار كوده (${generatedCode}) بنجاح!`
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Trainer Creates New Group Under an Existing Course (with Automatic Center Coding + Arabic Course Support)
+  router.post('/trainer-portal/create-group', requirePortalOrStaff('trainer', req => req.body?.trainerId), requireTrainerAcademic, async (req: Request, res: Response) => {
+    try {
+      const {
+        trainerId,
+        courseId,
+        branchId,
+        track,
+        days,
+        scheduleDays,
+        startTime,
+        endTime,
+        roomName,
+        whatsappGroupLink,
+        notes
+      } = req.body || {};
+
+      if (!trainerId || !courseId) {
+        return res.status(400).json({ success: false, error: 'يرجى تحديد المدرب والدورة التدريبية' });
+      }
+
+      const data = db.getData();
+      const trainer = (data.trainers || []).find((t: any) => t.id === trainerId);
+      if (!trainer) {
+        return res.status(404).json({ success: false, error: 'بيانات المدرب غير موجودة' });
+      }
+
+      const allCourses = data.courses || [];
+      let targetCourse = allCourses.find((c: any) => c.id === courseId || c.code === courseId);
+      if (!targetCourse) {
+        return res.status(404).json({ success: false, error: 'الدورة التدريبية غير موجودة' });
+      }
+
+      const requestedTrack: CurriculumTrack = track === 'arabic' ? 'arabic' : 'languages';
+      let createdArabicCourse: any = null;
+
+      // If Arabic curriculum track is requested and selected course is Languages, find or auto-create clean ICT*-A course
+      if (requestedTrack === 'arabic') {
+        const expectedArabicCode = resolveShortCourseKey(targetCourse, 'arabic');
+        const existingArabicCourse = allCourses.find(
+          (c: any) =>
+            String(c.name || '').trim().toUpperCase() === expectedArabicCode ||
+            String(c.code || '').trim().toUpperCase() === expectedArabicCode ||
+            (c.grade && targetCourse.grade && c.grade === targetCourse.grade && c.track === 'arabic')
+        );
+        if (existingArabicCourse) {
+          targetCourse = existingArabicCourse;
+        } else {
+          const newCourseId = 'crs-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5);
+          createdArabicCourse = {
+            id: newCourseId,
+            name: expectedArabicCode,
+            code: expectedArabicCode,
+            category: targetCourse.category || 'مادة الكمبيوتر',
+            grade: targetCourse.grade || '',
+            programId: (targetCourse as any).programId || '',
+            track: 'arabic',
+            description: `${targetCourse.grade || targetCourse.name} — المنهج العربي`,
+            hoursCount: targetCourse.hoursCount || 30,
+            lecturesCount: targetCourse.lecturesCount || 10,
+            feeAmount: targetCourse.feeAmount || 0,
+            billingType: targetCourse.billingType || 'monthly',
+            maxCapacity: targetCourse.maxCapacity || 12,
+            trainerSharePercentage: targetCourse.trainerSharePercentage ?? 40,
+            centerSharePercentage: targetCourse.centerSharePercentage ?? 60,
+            branchId: branchId || targetCourse.branchId || trainer.branchId || 'branch-1',
+            status: 'active'
+          };
+          await CourseRepo.create(newCourseId, createdArabicCourse);
+          targetCourse = createdArabicCourse;
+        }
+      }
+
+      const allBranches = data.branches || [];
+      const effectiveBranchId =
+        branchId ||
+        (trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : '') ||
+        targetCourse.branchId ||
+        allBranches[0]?.id ||
+        'branch-1';
+      const branchObj = allBranches.find((b: any) => b.id === effectiveBranchId) || null;
+
+      const coding = computeNextGroupIdentity({
+        course: targetCourse,
+        branch: branchObj,
+        existingGroups: data.groups || [],
+        track: requestedTrack
+      });
+
+      const cleanDays = Array.isArray(scheduleDays) && scheduleDays.length > 0
+        ? scheduleDays
+        : Array.isArray(days) && days.length > 0
+        ? days
+        : ['السبت', 'الثلاثاء'];
+      const cleanStart = String(startTime || '16:00').trim();
+      const cleanEnd = String(endTime || '18:00').trim();
+      const maxCap = branchObj?.name?.includes('النجاح') ? 11 : 12;
+
+      const newGroupId = 'grp-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5);
+      const nowIso = new Date().toISOString();
+      const newGroup: any = {
+        id: newGroupId,
+        code: coding.groupCode,
+        name: coding.groupName,
+        courseId: targetCourse.id,
+        courseName: targetCourse.name,
+        branchId: effectiveBranchId,
+        grade: targetCourse.grade || '',
+        track: requestedTrack,
+        trainerId: trainer.id,
+        trainerIds: [trainer.id],
+        trainerName: trainer.name,
+        trainerNames: [trainer.name],
+        days: cleanDays,
+        scheduleDays: cleanDays,
+        startTime: cleanStart,
+        endTime: cleanEnd,
+        roomName: String(roomName || (branchObj?.name?.includes('بدر') ? 'معمل بدر' : 'معمل النجاح')).trim(),
+        hallName: String(roomName || (branchObj?.name?.includes('بدر') ? 'معمل بدر' : 'معمل النجاح')).trim(),
+        maxCapacity: maxCap,
+        maxStudents: maxCap,
+        whatsappGroupLink: String(whatsappGroupLink || '').trim(),
+        notes: notes ? String(notes).trim() : `تم فتح المجموعة بواسطة المدرب ${trainer.name}`,
+        status: 'active',
+        traineeIds: [],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+
+      await GroupRepo.create(newGroupId, newGroup);
+
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
+        id: 'notif-tr-grp-' + Date.now(),
+        type: 'system',
+        title: `🧩 فتح المدرب ${trainer.name} مجموعة جديدة (${coding.groupName})`,
+        message: `تم تكويد وإضافة المجموعة "${coding.groupName}" بكود (${coding.groupCode}) على دورة ${targetCourse.name} (${requestedTrack === 'arabic' ? 'منهج عربي' : 'منهج لغات'}).`,
+        linkView: 'groups',
+        branchId: effectiveBranchId,
+        createdAt: nowIso,
+        read: false,
+        metadata: { groupId: newGroupId, groupCode: coding.groupCode, courseId: targetCourse.id, trainerId: trainer.id }
+      });
+
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(
+        createdArabicCourse ? ['courses', 'groups', 'notifications'] : ['groups', 'notifications'],
+        true
+      );
+
+      res.json({
+        success: true,
+        group: newGroup,
+        course: targetCourse,
+        createdArabicCourse,
+        coding,
+        message: `تم فتح وتكويد المجموعة (${coding.groupName} · ${coding.groupCode}) بنجاح!`
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });

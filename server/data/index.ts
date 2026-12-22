@@ -136,23 +136,28 @@ function createRepo<T extends { id: string }>(key: string) {
 
         // Sync compact deltas across all critical academic & financial collections
         try {
+          let deltaOk = true;
           if (key === 'trainees') {
             // Write ONLY the compact individual trainee delta (avoids rewriting the entire ~200KB snapshot on every click)
-            await syncTraineeDeltaToFirestore(fullItem);
+            deltaOk = await syncTraineeDeltaToFirestore(fullItem);
           } else if (key === 'payments') {
-            await syncPaymentDeltaToFirestore(fullItem);
+            deltaOk = await syncPaymentDeltaToFirestore(fullItem);
           } else if (key === 'pointTransactions') {
-            await syncPointsDeltaToFirestore([], [fullItem]);
+            deltaOk = await syncPointsDeltaToFirestore([], [fullItem]);
           } else if (key === 'attendance') {
-            await syncAttendanceDeltaToFirestore([fullItem]);
+            deltaOk = await syncAttendanceDeltaToFirestore([fullItem]);
           } else if (key === 'examResults') {
-            await syncGradesDeltaToFirestore({ examResults: [fullItem] });
+            deltaOk = await syncGradesDeltaToFirestore({ examResults: [fullItem] });
           } else {
             // Smart coalesced dirty-collection cloud sync for all other core collections (courses, groups, exams, homeworks, etc.)
             await db.markCollectionsDirty([key]);
           }
+          if (!deltaOk) {
+            await db.markCollectionsDirty([key]);
+          }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta create sync notice:`, fsErr);
+          await db.markCollectionsDirty([key]).catch(() => {});
         }
       }
 
@@ -175,25 +180,30 @@ function createRepo<T extends { id: string }>(key: string) {
         await db.saveLocalOnly();
 
         try {
+          let deltaOk = true;
           if (key === 'trainees') {
             // Push tiny points delta for point-only edits, or compact single-trainee delta for profile edits (no ~200KB full snapshot rewrite)
             const onlyPointsKeys = Object.keys(updates || {}).every(k => ['totalPoints', 'points', 'updatedAt'].includes(k));
             if (onlyPointsKeys) {
-              await syncPointsDeltaToFirestore([updatedItem], []);
+              deltaOk = await syncPointsDeltaToFirestore([updatedItem], []);
             } else {
-              await syncTraineeDeltaToFirestore(updatedItem);
+              deltaOk = await syncTraineeDeltaToFirestore(updatedItem);
             }
           } else if (key === 'payments') {
-            await syncPaymentDeltaToFirestore(updatedItem);
+            deltaOk = await syncPaymentDeltaToFirestore(updatedItem);
           } else if (key === 'attendance') {
-            await syncAttendanceDeltaToFirestore([updatedItem]);
+            deltaOk = await syncAttendanceDeltaToFirestore([updatedItem]);
           } else if (key === 'examResults') {
-            await syncGradesDeltaToFirestore({ examResults: [updatedItem] });
+            deltaOk = await syncGradesDeltaToFirestore({ examResults: [updatedItem] });
           } else {
+            await db.markCollectionsDirty([key]);
+          }
+          if (!deltaOk) {
             await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta update sync notice:`, fsErr);
+          await db.markCollectionsDirty([key]).catch(() => {});
         }
       }
 
@@ -210,17 +220,22 @@ function createRepo<T extends { id: string }>(key: string) {
         await db.saveLocalOnly();
 
         try {
+          let deltaOk = true;
           if (key === 'payments') {
-            await syncPaymentDeltaToFirestore(undefined, id);
+            deltaOk = await syncPaymentDeltaToFirestore(undefined, id);
           } else if (key === 'attendance') {
-            await syncAttendanceDeltaToFirestore([], [id]);
+            deltaOk = await syncAttendanceDeltaToFirestore([], [id]);
           } else if (key === 'examResults') {
-            await syncGradesDeltaToFirestore({ deletedExamResultIds: [id] });
+            deltaOk = await syncGradesDeltaToFirestore({ deletedExamResultIds: [id] });
           } else {
+            await db.markCollectionsDirty([key]);
+          }
+          if (!deltaOk) {
             await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta delete sync notice:`, fsErr);
+          await db.markCollectionsDirty([key]).catch(() => {});
         }
       }
 

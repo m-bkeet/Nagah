@@ -36,7 +36,8 @@ import {
   Star,
   Trophy,
   RotateCw,
-  Presentation
+  Presentation,
+  Layers
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { audioService } from '../../services/audioService';
@@ -46,10 +47,15 @@ import {
   getLocalCourseFile,
   deleteLocalCourseFile,
   formatBytesCompact,
+  detectCurriculumGradeKey,
+  getLastOpenedBookId,
+  setLastOpenedBookId,
   LocalCourseFileMeta
 } from '../../utils/labCourseLibrary';
 import { connectLabWebSocket, LabWsConnection } from '../../utils/labRealtimeClient';
 import { getStaffAuthHeaders } from '../../utils/authHeaders';
+import { HIGHLIGHTER_COLORS, renderSmoothStroke, DrawPoint } from '../../utils/smartDrawEngine';
+import { SmartWhiteboardModal } from '../SmartWhiteboardModal';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -86,6 +92,8 @@ interface LabPresentationStudioProps {
   courseId?: string;
   courseName?: string;
   groupName?: string;
+  gradeKey?: string;
+  gradeLabel?: string;
   trainerName?: string;
   branchId?: string;
   presentCount?: number;
@@ -144,6 +152,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   courseId = 'general',
   courseName = 'الدورة الحالية',
   groupName = '',
+  gradeKey,
+  gradeLabel,
   trainerName = 'المحاضر',
   branchId = 'global',
   students = [],
@@ -154,10 +164,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   onAwardPointsToStudent,
   onOpenFullWheel
 }) => {
+  const detectedGrade = detectCurriculumGradeKey(`${courseName} ${groupName}`);
+  const resolvedGradeKey = gradeKey || detectedGrade.gradeKey;
+  const resolvedGradeLabel =
+    gradeLabel || (detectedGrade.gradeKey !== 'general' ? detectedGrade.gradeLabel : (groupName || courseName || 'الصف الحالي'));
+
   const [studioMode, setStudioMode] = useState<'screen' | 'pdf' | 'push'>('screen');
   const [wsConnected, setWsConnected] = useState(false);
   const [onlineStudents, setOnlineStudents] = useState(0);
   const wsRef = useRef<LabWsConnection | null>(null);
+
+  // Embedded Fullscreen Smart Whiteboard inside Presentation Studio (auto-broadcasts to students!)
+  const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
+  const whiteboardStartedRef = useRef(false);
 
   // Live Screen / PowerPoint Share state
   const [isSharingScreen, setIsSharingScreen] = useState(false);
@@ -166,11 +185,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const screenHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const screenDrawCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const isScreenDrawingRef = useRef(false);
+  const screenStrokePointsRef = useRef<DrawPoint[]>([]);
+  const screenStrokeBaseRef = useRef<ImageData | null>(null);
   const relayTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // PDF Local Course Library & Slideshow Viewer
+  // PDF Local Grade/Course Library & Slideshow Viewer
   const [courseFiles, setCourseFiles] = useState<LocalCourseFileMeta[]>([]);
   const [activeFileMeta, setActiveFileMeta] = useState<LocalCourseFileMeta | null>(null);
   const [pdfDoc, setPdfDoc] = useState<any>(null);
@@ -183,16 +205,23 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [isNativePdfView, setIsNativePdfView] = useState<boolean>(false);
   const pdfContainerRef = useRef<HTMLDivElement | null>(null);
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pdfHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const pushPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const autoOpenedGradeRef = useRef<string | null>(null);
 
-  // Annotation Drawing Layer (Pointer / Pen / Highlighter / Eraser + Undo Stack)
+  // Annotation Drawing Layer (Pointer / Pen / True Multiply Highlighter / Eraser + Undo Stack)
   const [drawTool, setDrawTool] = useState<'none' | 'pen' | 'highlighter' | 'eraser'>('none');
   const [penColor, setPenColor] = useState('#ef4444');
+  const [highlighterColorId, setHighlighterColorId] = useState<string>('yellow');
+  const selectedStudioHighlighter =
+    HIGHLIGHTER_COLORS.find((h) => h.id === highlighterColorId) || HIGHLIGHTER_COLORS[0];
   const drawCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawHistoryRef = useRef<ImageData[]>([]);
+  const drawHistoryRef = useRef<Array<{ pen?: ImageData; hl?: ImageData }>>([]);
   const [canUndoDraw, setCanUndoDraw] = useState(false);
   const isDrawingRef = useRef(false);
+  const pdfStrokePointsRef = useRef<DrawPoint[]>([]);
+  const pdfStrokeBaseRef = useRef<ImageData | null>(null);
 
   // AI Snip-to-MCQ Crop Mode
   const [isSnipMode, setIsSnipMode] = useState(false);
@@ -286,15 +315,37 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     setDockRevealed(true);
   };
 
-  // Load course-level local PDF library whenever courseId changes
+  // Load Grade & Course local PDF library automatically whenever grade or course changes
   const refreshCourseFiles = useCallback(async () => {
-    const items = await listLocalCourseFiles(courseId || 'general');
+    const items = await listLocalCourseFiles({
+      courseId: courseId || 'general',
+      gradeKey: resolvedGradeKey,
+      matchText: `${courseName} ${groupName}`
+    });
     setCourseFiles(items);
-  }, [courseId]);
+    return items;
+  }, [courseId, resolvedGradeKey, courseName, groupName]);
 
   useEffect(() => {
     refreshCourseFiles();
   }, [refreshCourseFiles]);
+
+  // Embedded Whiteboard Auto-Broadcast callback (streams directly to student lab screens!)
+  const handleWhiteboardAutoBroadcast = useCallback(
+    (frame: string) => {
+      if (!wsRef.current?.isConnected()) return;
+      if (!whiteboardStartedRef.current) {
+        whiteboardStartedRef.current = true;
+        wsRef.current.send('trainer:screen_start', {
+          sourceType: 'whiteboard',
+          title: `السبورة البيضاء — ${resolvedGradeLabel}`,
+          trainerName
+        });
+      }
+      wsRef.current.send('trainer:screen_frame', { frame });
+    },
+    [resolvedGradeLabel, trainerName]
+  );
 
   // Connect zero-quota WebSocket as authenticated trainer
   useEffect(() => {
@@ -585,20 +636,29 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
         }).promise;
 
-        // Match annotation canvas resolution & reset history for fresh page
+        // Match BOTH pen and multiply highlighter canvas resolutions & reset history for fresh page
         if (drawCanvasRef.current) {
           drawCanvasRef.current.width = canvas.width;
           drawCanvasRef.current.height = canvas.height;
-          drawHistoryRef.current = [];
-          setCanUndoDraw(false);
         }
+        if (pdfHighlighterCanvasRef.current) {
+          pdfHighlighterCanvasRef.current.width = canvas.width;
+          pdfHighlighterCanvasRef.current.height = canvas.height;
+        }
+        drawHistoryRef.current = [];
+        setCanUndoDraw(false);
 
         if (broadcastToLab && wsRef.current?.isConnected()) {
-          const frame = composeAnnotatedCanvasDataUrl(canvas, drawCanvasRef.current, 0.78);
+          const frame = composeAnnotatedCanvasDataUrl(
+            canvas,
+            drawCanvasRef.current,
+            pdfHighlighterCanvasRef.current,
+            0.78
+          );
           if (frame) {
             wsRef.current.send('trainer:screen_start', {
               sourceType: 'pdf',
-              title: activeFileMeta?.fileName || courseName,
+              title: activeFileMeta?.fileName || resolvedGradeLabel,
               trainerName,
               slideIndex: pNum,
               totalSlides: doc.numPages
@@ -610,7 +670,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         console.warn('[PDF Render]', err);
       }
     },
-    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.fileName, courseName, trainerName]
+    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.fileName, resolvedGradeLabel, trainerName]
   );
 
   useEffect(() => {
@@ -621,7 +681,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
   const composeAnnotatedCanvasDataUrl = (
     baseCanvas: HTMLCanvasElement,
-    overlayCanvas: HTMLCanvasElement | null,
+    penCanvas: HTMLCanvasElement | null,
+    highlighterCanvas: HTMLCanvasElement | null,
     quality = 0.65
   ): string => {
     try {
@@ -632,9 +693,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       out.height = Math.max(1, Math.floor(baseCanvas.height * ratio));
       const ctx = out.getContext('2d');
       if (!ctx) return '';
+      ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(baseCanvas, 0, 0, out.width, out.height);
-      if (overlayCanvas && overlayCanvas.width > 0 && overlayCanvas.height > 0) {
-        ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
+      if (highlighterCanvas && highlighterCanvas.width > 0 && highlighterCanvas.height > 0) {
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.drawImage(highlighterCanvas, 0, 0, out.width, out.height);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      if (penCanvas && penCanvas.width > 0 && penCanvas.height > 0) {
+        ctx.drawImage(penCanvas, 0, 0, out.width, out.height);
       }
       return out.toDataURL('image/jpeg', quality);
     } catch {
@@ -689,13 +756,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         canvas.width = Math.max(1, Math.floor(video.videoWidth * ratio));
         canvas.height = Math.max(1, Math.floor(video.videoHeight * ratio));
         const overlay = screenDrawCanvasRef.current;
+        const hlOverlay = screenHighlighterCanvasRef.current;
         if (overlay && (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) && video.videoWidth > 0) {
           overlay.width = video.videoWidth;
           overlay.height = video.videoHeight;
         }
+        if (hlOverlay && (hlOverlay.width !== video.videoWidth || hlOverlay.height !== video.videoHeight) && video.videoWidth > 0) {
+          hlOverlay.width = video.videoWidth;
+          hlOverlay.height = video.videoHeight;
+        }
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
+        ctx.globalCompositeOperation = 'source-over';
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (hlOverlay && hlOverlay.width > 0 && hlOverlay.height > 0) {
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.drawImage(hlOverlay, 0, 0, canvas.width, canvas.height);
+          ctx.globalCompositeOperation = 'source-over';
+        }
         if (overlay && overlay.width > 0 && overlay.height > 0) {
           ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
         }
@@ -770,6 +848,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const savedMeta = await saveLocalCourseFile({
         courseId: courseId || 'general',
         courseName,
+        groupName,
+        gradeKey: resolvedGradeKey,
+        gradeLabel: resolvedGradeLabel,
         fileName: file.name,
         fileType: 'pdf',
         fileSize: file.size,
@@ -777,7 +858,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       });
       await refreshCourseFiles();
       await openLocalPdfBlob(file, savedMeta);
-      onShowToast(`تم حفظ "${file.name}" لدورة ${courseName} محلياً على جهازك`, 'success');
+      onShowToast(`تم حفظ "${file.name}" في كتب ${resolvedGradeLabel} محلياً على جهازك`, 'success');
     } catch (err: any) {
       onShowToast(err?.message || 'تعذر حفظ الملف محلياً', 'error');
     } finally {
@@ -806,6 +887,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const doc = await loadingTask.promise;
       setPdfDoc(doc);
       setActiveFileMeta(meta);
+      setLastOpenedBookId(resolvedGradeKey, meta.id);
       setTotalPages(doc.numPages);
       setPageNumber(1);
       setPdfZoom(1);
@@ -828,6 +910,20 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     await openLocalPdfBlob(record.blob, meta);
   };
 
+  // Auto-open the Grade's saved book automatically when entering PDF tab for that grade!
+  useEffect(() => {
+    if (studioMode !== 'pdf' || courseFiles.length === 0) return;
+    const gradeSessionKey = `${resolvedGradeKey}:${courseId}`;
+    const activeBelongsToGrade = activeFileMeta && courseFiles.some((f) => f.id === activeFileMeta.id);
+    if (activeBelongsToGrade || autoOpenedGradeRef.current === gradeSessionKey) return;
+    autoOpenedGradeRef.current = gradeSessionKey;
+    const lastId = getLastOpenedBookId(resolvedGradeKey);
+    const preferred = courseFiles.find((f) => f.id === lastId) || courseFiles[0];
+    if (preferred) {
+      handleOpenSavedCourseFile(preferred);
+    }
+  }, [studioMode, courseFiles, resolvedGradeKey, courseId, activeFileMeta]);
+
   const handleDeleteSavedCourseFile = async (id: string) => {
     await deleteLocalCourseFile(id);
     if (activeFileMeta?.id === id) {
@@ -839,7 +935,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     onShowToast('تم حذف الملف من ذاكرة الجهاز', 'info');
   };
 
-  // Drawing handlers on PDF canvas
+  // Drawing handlers on PDF canvas (Pen + True Multiply Translucent Highlighter!)
   const getCanvasPoint = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>, canvas: HTMLCanvasElement) => {
     const rect = canvas.getBoundingClientRect();
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
@@ -852,63 +948,132 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
   const startDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (drawTool === 'none' || !drawCanvasRef.current) return;
-    const canvas = drawCanvasRef.current;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const penCanvas = drawCanvasRef.current;
+    const hlCanvas = pdfHighlighterCanvasRef.current;
+    const penCtx = penCanvas.getContext('2d');
+    const hlCtx = hlCanvas?.getContext('2d') || null;
+    if (!penCtx) return;
+
     try {
-      drawHistoryRef.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      drawHistoryRef.current.push({
+        pen: penCtx.getImageData(0, 0, penCanvas.width, penCanvas.height),
+        hl: hlCtx && hlCanvas ? hlCtx.getImageData(0, 0, hlCanvas.width, hlCanvas.height) : undefined
+      });
       if (drawHistoryRef.current.length > 20) drawHistoryRef.current.shift();
       setCanUndoDraw(true);
     } catch {}
+
     isDrawingRef.current = true;
-    const pt = getCanvasPoint(e, canvas);
-    ctx.beginPath();
-    ctx.moveTo(pt.x, pt.y);
+    const pt = getCanvasPoint(e, penCanvas);
+    pdfStrokePointsRef.current = [pt];
+
+    if (drawTool === 'highlighter' && hlCanvas && hlCtx) {
+      try {
+        pdfStrokeBaseRef.current = hlCtx.getImageData(0, 0, hlCanvas.width, hlCanvas.height);
+      } catch {
+        pdfStrokeBaseRef.current = null;
+      }
+    } else if (drawTool === 'pen') {
+      try {
+        pdfStrokeBaseRef.current = penCtx.getImageData(0, 0, penCanvas.width, penCanvas.height);
+      } catch {
+        pdfStrokeBaseRef.current = null;
+      }
+    } else if (drawTool === 'eraser') {
+      pdfStrokeBaseRef.current = null;
+      penCtx.beginPath();
+      penCtx.moveTo(pt.x, pt.y);
+      if (hlCtx) {
+        hlCtx.beginPath();
+        hlCtx.moveTo(pt.x, pt.y);
+      }
+    }
   };
 
   const moveDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current || drawTool === 'none' || !drawCanvasRef.current) return;
-    const ctx = drawCanvasRef.current.getContext('2d');
-    if (!ctx) return;
-    const pt = getCanvasPoint(e, drawCanvasRef.current);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    const penCanvas = drawCanvasRef.current;
+    const hlCanvas = pdfHighlighterCanvasRef.current;
+    const penCtx = penCanvas.getContext('2d');
+    const hlCtx = hlCanvas?.getContext('2d') || null;
+    if (!penCtx) return;
+
+    const pt = getCanvasPoint(e, penCanvas);
+
     if (drawTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 34;
-      ctx.strokeStyle = 'rgba(0,0,0,1)';
-    } else if (drawTool === 'highlighter') {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = 26;
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = 4.5;
-      ctx.strokeStyle = penColor;
+      penCtx.save();
+      penCtx.globalCompositeOperation = 'destination-out';
+      penCtx.lineCap = 'round';
+      penCtx.lineJoin = 'round';
+      penCtx.lineWidth = 36;
+      penCtx.strokeStyle = 'rgba(0,0,0,1)';
+      penCtx.lineTo(pt.x, pt.y);
+      penCtx.stroke();
+      penCtx.restore();
+
+      if (hlCtx) {
+        hlCtx.save();
+        hlCtx.globalCompositeOperation = 'destination-out';
+        hlCtx.lineCap = 'round';
+        hlCtx.lineJoin = 'round';
+        hlCtx.lineWidth = 36;
+        hlCtx.strokeStyle = 'rgba(0,0,0,1)';
+        hlCtx.lineTo(pt.x, pt.y);
+        hlCtx.stroke();
+        hlCtx.restore();
+      }
+      return;
     }
-    ctx.lineTo(pt.x, pt.y);
-    ctx.stroke();
+
+    pdfStrokePointsRef.current.push(pt);
+
+    if (drawTool === 'highlighter' && hlCtx) {
+      // Single-pass replay on dedicated Multiply-blended highlighter layer -> zero alpha buildup, 100% legible text!
+      if (pdfStrokeBaseRef.current) {
+        hlCtx.putImageData(pdfStrokeBaseRef.current, 0, 0);
+      }
+      renderSmoothStroke(hlCtx, pdfStrokePointsRef.current, selectedStudioHighlighter.hex, 30, true, 'source-over');
+    } else if (drawTool === 'pen') {
+      if (pdfStrokeBaseRef.current) {
+        penCtx.putImageData(pdfStrokeBaseRef.current, 0, 0);
+      }
+      renderSmoothStroke(penCtx, pdfStrokePointsRef.current, penColor, 4.5, false, 'source-over');
+    }
   };
 
   const endDraw = () => {
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
+    pdfStrokePointsRef.current = [];
+    pdfStrokeBaseRef.current = null;
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
-      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, drawCanvasRef.current, 0.78);
+      const frame = composeAnnotatedCanvasDataUrl(
+        pdfCanvasRef.current,
+        drawCanvasRef.current,
+        pdfHighlighterCanvasRef.current,
+        0.78
+      );
       if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
     }
   };
 
   const undoDraw = () => {
-    const canvas = drawCanvasRef.current;
-    if (!canvas || drawHistoryRef.current.length === 0) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const penCanvas = drawCanvasRef.current;
+    const hlCanvas = pdfHighlighterCanvasRef.current;
+    if (!penCanvas || drawHistoryRef.current.length === 0) return;
+    const penCtx = penCanvas.getContext('2d');
+    const hlCtx = hlCanvas?.getContext('2d') || null;
     const prev = drawHistoryRef.current.pop();
-    if (prev) ctx.putImageData(prev, 0, 0);
+    if (prev?.pen && penCtx) penCtx.putImageData(prev.pen, 0, 0);
+    if (prev?.hl && hlCtx) hlCtx.putImageData(prev.hl, 0, 0);
     setCanUndoDraw(drawHistoryRef.current.length > 0);
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
-      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, drawCanvasRef.current, 0.78);
+      const frame = composeAnnotatedCanvasDataUrl(
+        pdfCanvasRef.current,
+        drawCanvasRef.current,
+        pdfHighlighterCanvasRef.current,
+        0.78
+      );
       if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
     }
   };
@@ -918,24 +1083,32 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const ctx = drawCanvasRef.current.getContext('2d');
       ctx?.clearRect(0, 0, drawCanvasRef.current.width, drawCanvasRef.current.height);
     }
+    if (pdfHighlighterCanvasRef.current) {
+      const hlCtx = pdfHighlighterCanvasRef.current.getContext('2d');
+      hlCtx?.clearRect(0, 0, pdfHighlighterCanvasRef.current.width, pdfHighlighterCanvasRef.current.height);
+    }
     drawHistoryRef.current = [];
     setCanUndoDraw(false);
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
-      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, null, 0.78);
+      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, null, null, 0.78);
       if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
     }
   };
 
-  // Live Annotation Drawing Handlers over Shared PowerPoint / Screen Video
+  // Live Annotation Drawing Handlers over Shared PowerPoint / Screen Video (Pen + Multiply Highlighter!)
   const syncScreenOverlaySize = () => {
     const video = videoRef.current;
     const overlay = screenDrawCanvasRef.current;
-    if (!overlay) return;
+    const hlOverlay = screenHighlighterCanvasRef.current;
     const targetW = video?.videoWidth || 1280;
     const targetH = video?.videoHeight || 720;
-    if (overlay.width !== targetW || overlay.height !== targetH) {
+    if (overlay && (overlay.width !== targetW || overlay.height !== targetH)) {
       overlay.width = targetW;
       overlay.height = targetH;
+    }
+    if (hlOverlay && (hlOverlay.width !== targetW || hlOverlay.height !== targetH)) {
+      hlOverlay.width = targetW;
+      hlOverlay.height = targetH;
     }
   };
 
@@ -943,40 +1116,91 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     if (drawTool === 'none' || !screenDrawCanvasRef.current) return;
     syncScreenOverlaySize();
     isScreenDrawingRef.current = true;
-    const ctx = screenDrawCanvasRef.current.getContext('2d');
-    if (!ctx) return;
-    const pt = getCanvasPoint(e, screenDrawCanvasRef.current);
-    ctx.beginPath();
-    ctx.moveTo(pt.x, pt.y);
+    const penCanvas = screenDrawCanvasRef.current;
+    const hlCanvas = screenHighlighterCanvasRef.current;
+    const penCtx = penCanvas.getContext('2d');
+    const hlCtx = hlCanvas?.getContext('2d') || null;
+    if (!penCtx) return;
+
+    const pt = getCanvasPoint(e, penCanvas);
+    screenStrokePointsRef.current = [pt];
+
+    if (drawTool === 'highlighter' && hlCanvas && hlCtx) {
+      try {
+        screenStrokeBaseRef.current = hlCtx.getImageData(0, 0, hlCanvas.width, hlCanvas.height);
+      } catch {
+        screenStrokeBaseRef.current = null;
+      }
+    } else if (drawTool === 'pen') {
+      try {
+        screenStrokeBaseRef.current = penCtx.getImageData(0, 0, penCanvas.width, penCanvas.height);
+      } catch {
+        screenStrokeBaseRef.current = null;
+      }
+    } else if (drawTool === 'eraser') {
+      screenStrokeBaseRef.current = null;
+      penCtx.beginPath();
+      penCtx.moveTo(pt.x, pt.y);
+      if (hlCtx) {
+        hlCtx.beginPath();
+        hlCtx.moveTo(pt.x, pt.y);
+      }
+    }
   };
 
   const moveScreenDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (!isScreenDrawingRef.current || drawTool === 'none' || !screenDrawCanvasRef.current) return;
-    const ctx = screenDrawCanvasRef.current.getContext('2d');
-    if (!ctx) return;
-    const pt = getCanvasPoint(e, screenDrawCanvasRef.current);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    const penCanvas = screenDrawCanvasRef.current;
+    const penCtx = penCanvas.getContext('2d');
+    const hlCtx = screenHighlighterCanvasRef.current?.getContext('2d') || null;
+    if (!penCtx) return;
+
+    const pt = getCanvasPoint(e, penCanvas);
+
     if (drawTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 34;
-      ctx.strokeStyle = 'rgba(0,0,0,1)';
-    } else if (drawTool === 'highlighter') {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = 24;
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.38)';
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = penColor;
+      penCtx.save();
+      penCtx.globalCompositeOperation = 'destination-out';
+      penCtx.lineCap = 'round';
+      penCtx.lineJoin = 'round';
+      penCtx.lineWidth = 36;
+      penCtx.strokeStyle = 'rgba(0,0,0,1)';
+      penCtx.lineTo(pt.x, pt.y);
+      penCtx.stroke();
+      penCtx.restore();
+
+      if (hlCtx) {
+        hlCtx.save();
+        hlCtx.globalCompositeOperation = 'destination-out';
+        hlCtx.lineCap = 'round';
+        hlCtx.lineJoin = 'round';
+        hlCtx.lineWidth = 36;
+        hlCtx.strokeStyle = 'rgba(0,0,0,1)';
+        hlCtx.lineTo(pt.x, pt.y);
+        hlCtx.stroke();
+        hlCtx.restore();
+      }
+      return;
     }
-    ctx.lineTo(pt.x, pt.y);
-    ctx.stroke();
+
+    screenStrokePointsRef.current.push(pt);
+    if (drawTool === 'highlighter' && hlCtx) {
+      if (screenStrokeBaseRef.current) {
+        hlCtx.putImageData(screenStrokeBaseRef.current, 0, 0);
+      }
+      renderSmoothStroke(hlCtx, screenStrokePointsRef.current, selectedStudioHighlighter.hex, 28, true, 'source-over');
+    } else if (drawTool === 'pen') {
+      if (screenStrokeBaseRef.current) {
+        penCtx.putImageData(screenStrokeBaseRef.current, 0, 0);
+      }
+      renderSmoothStroke(penCtx, screenStrokePointsRef.current, penColor, 5, false, 'source-over');
+    }
   };
 
   const endScreenDraw = () => {
     if (!isScreenDrawingRef.current) return;
     isScreenDrawingRef.current = false;
+    screenStrokePointsRef.current = [];
+    screenStrokeBaseRef.current = null;
   };
 
   const clearScreenDrawingLayer = () => {
@@ -984,13 +1208,22 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const ctx = screenDrawCanvasRef.current.getContext('2d');
       ctx?.clearRect(0, 0, screenDrawCanvasRef.current.width, screenDrawCanvasRef.current.height);
     }
+    if (screenHighlighterCanvasRef.current) {
+      const hlCtx = screenHighlighterCanvasRef.current.getContext('2d');
+      hlCtx?.clearRect(0, 0, screenHighlighterCanvasRef.current.width, screenHighlighterCanvasRef.current.height);
+    }
   };
 
   // Capture Snapshot for AI Snip-to-MCQ from EITHER live PowerPoint/Screen (+ marker strokes) OR PDF!
   const openSnipFromActiveSource = () => {
     let dataUrl = '';
     if (studioMode === 'pdf' && pdfCanvasRef.current) {
-      dataUrl = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, drawCanvasRef.current, 0.88);
+      dataUrl = composeAnnotatedCanvasDataUrl(
+        pdfCanvasRef.current,
+        drawCanvasRef.current,
+        pdfHighlighterCanvasRef.current,
+        0.88
+      );
     } else if (videoRef.current && videoRef.current.readyState >= 2) {
       const c = document.createElement('canvas');
       c.width = videoRef.current.videoWidth || 1280;
@@ -998,6 +1231,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const ctx = c.getContext('2d');
       if (ctx) {
         ctx.drawImage(videoRef.current, 0, 0, c.width, c.height);
+        if (screenHighlighterCanvasRef.current && screenHighlighterCanvasRef.current.width > 0) {
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.drawImage(screenHighlighterCanvasRef.current, 0, 0, c.width, c.height);
+          ctx.globalCompositeOperation = 'source-over';
+        }
         if (screenDrawCanvasRef.current && screenDrawCanvasRef.current.width > 0) {
           ctx.drawImage(screenDrawCanvasRef.current, 0, 0, c.width, c.height);
         }
@@ -1337,6 +1575,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           </span>
           <button
             type="button"
+            onClick={() => setIsWhiteboardOpen(true)}
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+            title="فتح السبورة البيضاء الذكية على كامل الشاشة مع البث المباشر للطلاب"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>السبورة البيضاء</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setDraftQuestion({
                 type: 'choices',
@@ -1436,21 +1683,28 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 onLoadedMetadata={syncScreenOverlaySize}
                 className={`w-full h-full object-contain ${isSharingScreen ? 'block' : 'hidden'}`}
               />
-              {/* Live Transparent Marker / Annotation Canvas directly over PowerPoint / Screen Share */}
+              {/* Live Multiply Highlighter + Pen Annotation Canvases directly over PowerPoint / Screen Share */}
               {isSharingScreen && (
-                <canvas
-                  ref={screenDrawCanvasRef}
-                  onMouseDown={startScreenDraw}
-                  onMouseMove={moveScreenDraw}
-                  onMouseUp={endScreenDraw}
-                  onMouseLeave={endScreenDraw}
-                  onTouchStart={startScreenDraw}
-                  onTouchMove={moveScreenDraw}
-                  onTouchEnd={endScreenDraw}
-                  className={`absolute inset-0 w-full h-full object-contain touch-none ${
-                    drawTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair'
-                  }`}
-                />
+                <>
+                  <canvas
+                    ref={screenHighlighterCanvasRef}
+                    style={{ mixBlendMode: 'multiply' }}
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+                  />
+                  <canvas
+                    ref={screenDrawCanvasRef}
+                    onMouseDown={startScreenDraw}
+                    onMouseMove={moveScreenDraw}
+                    onMouseUp={endScreenDraw}
+                    onMouseLeave={endScreenDraw}
+                    onTouchStart={startScreenDraw}
+                    onTouchMove={moveScreenDraw}
+                    onTouchEnd={endScreenDraw}
+                    className={`absolute inset-0 w-full h-full object-contain touch-none ${
+                      drawTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair'
+                    }`}
+                  />
+                </>
               )}
             </div>
 
@@ -1473,7 +1727,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <span>{shareSourceType === 'powerpoint' ? 'بث باوربوينت مباشر' : 'بث الشاشة مباشر'}</span>
                 </div>
 
-                {/* Floating Marker & Snip-to-Question Toolbar over shared PowerPoint/Screen */}
+                {/* Floating Marker, Highlighter, Whiteboard & Snip-to-Question Toolbar over shared PowerPoint/Screen */}
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 backdrop-blur-md border border-white/15 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 flex-wrap justify-center max-w-[96%]">
                   <button
                     type="button"
@@ -1507,11 +1761,27 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
                       drawTool === 'highlighter' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                     }`}
-                    title="تظليل هايلايتر"
+                    title="تظليل هايلايتر شفاف يترك النص واضحاً"
                   >
                     <Highlighter className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">تظليل</span>
                   </button>
+                  {drawTool === 'highlighter' && (
+                    <div className="flex items-center gap-1 px-1">
+                      {HIGHLIGHTER_COLORS.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => setHighlighterColorId(h.id)}
+                          className={`w-4 h-4 rounded-full border cursor-pointer ${
+                            highlighterColorId === h.id ? 'border-white scale-115 ring-1 ring-amber-300' : 'border-slate-500'
+                          }`}
+                          style={{ backgroundColor: h.hex }}
+                          title={`تظليل ${h.label}`}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDrawTool((t) => (t === 'eraser' ? 'none' : 'eraser'))}
@@ -1528,6 +1798,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
                   >
                     مسح
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsWhiteboardOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-black text-white flex items-center gap-1 cursor-pointer"
+                    title="السبورة البيضاء الذكية (تكبير كامل وبث تلقائي للطلاب)"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">السبورة البيضاء</span>
                   </button>
                   <button
                     type="button"
@@ -1564,20 +1843,20 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         </div>
       )}
 
-      {/* MODE 2: INTERACTIVE PDF SLIDESHOW + COURSE LOCAL LIBRARY */}
+      {/* MODE 2: INTERACTIVE PDF SLIDESHOW + GRADE LOCAL LIBRARY */}
       {studioMode === 'pdf' && (
         <div className="space-y-3">
-          {/* Course Local Library Bar */}
+          {/* Grade Books Local Library Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 shadow-xs space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <FolderOpen className="w-4 h-4 text-rose-600 shrink-0" />
                 <div className="min-w-0">
                   <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
-                    مكتبة دورة: {courseName}
+                    كتب {resolvedGradeLabel} (محفوظة محلياً)
                   </h3>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    محفوظة على اللابتوب محلياً (صفر كوتا) وتظهر تلقائياً لكل مجموعات نفس الدورة.
+                    أي كتاب PDF ترفعه هنا يُحفظ على جهازك ويظهر ويُفتح تلقائياً عند اختيار نفس الصف لأي مجموعة.
                   </p>
                 </div>
               </div>
@@ -1595,7 +1874,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>إضافة PDF</span>
+                  <span>إضافة كتاب PDF للصف</span>
                 </button>
               </div>
             </div>
@@ -1765,7 +2044,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setDrawTool((t) => (t === 'highlighter' ? 'none' : 'highlighter'))}
-                    title="تظليل أصفر"
+                    title="هايلايتر شفاف لا يخفي الكلام"
                     className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                       drawTool === 'highlighter' ? 'bg-amber-400 text-slate-950' : 'text-slate-200 hover:bg-slate-700'
                     }`}
@@ -1773,6 +2052,22 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     <Highlighter className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">تظليل</span>
                   </button>
+                  {drawTool === 'highlighter' && (
+                    <div className="flex items-center gap-1 px-1">
+                      {HIGHLIGHTER_COLORS.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => setHighlighterColorId(h.id)}
+                          className={`w-4 h-4 rounded-full border cursor-pointer transition-transform ${
+                            highlighterColorId === h.id ? 'border-white scale-115 ring-1 ring-amber-300' : 'border-slate-500'
+                          }`}
+                          style={{ backgroundColor: h.hex }}
+                          title={`لون تظليل ${h.label}`}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDrawTool((t) => (t === 'eraser' ? 'none' : 'eraser'))}
@@ -1804,8 +2099,17 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </div>
               )}
 
-              {/* Group 3: AI Snip, Native Fidelity Toggle, Broadcast, Fullscreen */}
+              {/* Group 3: Embedded Whiteboard, AI Snip, Native Fidelity Toggle, Broadcast, Fullscreen */}
               <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setIsWhiteboardOpen(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-black text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="فتح السبورة البيضاء الذكية على الشاشة كاملة مع البث للطلاب"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>السبورة البيضاء</span>
+                </button>
                 {!isNativePdfView && (
                   <button
                     type="button"
@@ -1876,6 +2180,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 <div className="min-w-fit w-full flex items-start justify-center">
                   <div dir="ltr" className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block border border-slate-200 dark:border-slate-700 mx-auto">
                     <canvas ref={pdfCanvasRef} className="block" />
+                    <canvas
+                      ref={pdfHighlighterCanvasRef}
+                      style={{ mixBlendMode: 'multiply' }}
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                    />
                     <canvas
                       ref={drawCanvasRef}
                       onMouseDown={startDraw}
@@ -1969,7 +2278,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             </button>
             {courseFiles.length > 0 && (
               <div className="pt-1 space-y-1">
-                <p className="text-[10px] font-bold text-slate-400">أو أرسل من مكتبة {courseName}:</p>
+                <p className="text-[10px] font-bold text-slate-400">أو أرسل من كتب {resolvedGradeLabel}:</p>
                 <div className="flex flex-wrap gap-1.5">
                   {courseFiles.slice(0, 4).map((m) => (
                     <button
@@ -2438,6 +2747,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             >
               <Crop className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">قص لسؤال</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                revealDockNow();
+                setIsWhiteboardOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              title="فتح السبورة البيضاء الذكية على كامل الشاشة مع البث المباشر للطلاب"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>السبورة البيضاء</span>
             </button>
 
             {studioMode === 'pdf' && pdfDoc && (
@@ -3013,6 +3335,36 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           })()}
         </>
       )}
+
+      {/* EMBEDDED FULLSCREEN SMART WHITEBOARD WITH AUTOMATIC LIVE STUDENT BROADCAST */}
+      <SmartWhiteboardModal
+        isOpen={isWhiteboardOpen}
+        onClose={() => {
+          setIsWhiteboardOpen(false);
+          whiteboardStartedRef.current = false;
+          if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
+            const frame = composeAnnotatedCanvasDataUrl(
+              pdfCanvasRef.current,
+              drawCanvasRef.current,
+              pdfHighlighterCanvasRef.current,
+              0.78
+            );
+            if (frame) {
+              wsRef.current?.send('trainer:screen_start', {
+                sourceType: 'pdf',
+                title: activeFileMeta?.fileName || resolvedGradeLabel,
+                trainerName,
+                slideIndex: pageNumber,
+                totalSlides: totalPages
+              });
+              wsRef.current?.send('trainer:screen_frame', { frame });
+            }
+          }
+        }}
+        defaultFullscreen={true}
+        autoBroadcast={true}
+        onBroadcastFrame={handleWhiteboardAutoBroadcast}
+      />
     </div>
   );
 };

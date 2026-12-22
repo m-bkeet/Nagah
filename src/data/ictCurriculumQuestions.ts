@@ -1,4 +1,5 @@
 import { ExamQuestion } from '../types';
+import { localizeSingleQuestion } from '../utils/bilingualExamTranslator';
 import {
   SEC2_BACCALAUREATE_BANK,
   SEC2_LESSONS_META,
@@ -597,7 +598,8 @@ export function getCurriculumExamQuestions(
     return getGrade4ExamQuestions(examId, opts?.unitNumber, opts?.questionCount || 16);
   }
   if (targetPkg.id === 'ict-primary-5-en') {
-    return getGrade5ExamQuestions(examId, opts?.questionCount || 17, opts?.lessonId);
+    const baseG5 = getGrade5ExamQuestions(examId, opts?.questionCount || 17, opts?.lessonId);
+    return language === 'ar' ? baseG5.map(q => localizeSingleQuestion(q, 'ar')) : baseG5;
   }
   if (targetPkg.id === 'ict-primary-6-en') {
     return getGrade6ExamQuestions(examId, opts?.questionCount || 16, opts?.lessonId);

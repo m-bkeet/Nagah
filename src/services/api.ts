@@ -166,7 +166,27 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
     }
 
     if (isJson) {
-      return response.json();
+      const data = await response.json();
+      if (typeof window !== 'undefined') {
+        const method = String(options.method || 'GET').toUpperCase();
+        if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+          const skip =
+            endpoint.includes('/backup') ||
+            endpoint.includes('/restore') ||
+            endpoint.includes('/system/quota') ||
+            endpoint.includes('/log-error') ||
+            endpoint.includes('/auth/') ||
+            endpoint.includes('/agent/') ||
+            endpoint.includes('/lab/status') ||
+            endpoint.includes('/classroom/') ||
+            endpoint.includes('/rtc/') ||
+            endpoint.includes('/ai/');
+          if (!skip) {
+            window.dispatchEvent(new CustomEvent('nagah-data-mutated', { detail: { endpoint, method } }));
+          }
+        }
+      }
+      return data;
     } else {
       const text = await response.text();
       const trimmed = text.trim();
@@ -970,10 +990,62 @@ export const api = {
     }),
   getPublicExam: (examId: string) => request<{ success: boolean; exam: any; questions: any[] }>(`/public/exams/${examId}`),
   lookupPublicTrainee: (code: string) => request<{ found: boolean; trainee?: any }>(`/public/trainees/lookup?code=${encodeURIComponent(code)}`),
-  submitPublicExam: (examId: string, data: { traineeCode?: string; traineeName?: string; answers: Record<string, string>; timeSpentSeconds?: number }) =>
+  checkPublicExamQuestion: (
+    examId: string,
+    data: { questionId: string; studentAnswer: string; isPreview?: boolean; questionFallback?: any }
+  ) =>
+    request<{
+      success: boolean;
+      questionId: string;
+      isCorrect: boolean;
+      correctAnswer: string;
+      explanation: string;
+      feedback?: string;
+      marksEarned: number;
+      marksTotal: number;
+    }>(`/public/exams/${examId}/check-question`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  previewPublicExam: (
+    examId: string,
+    data: {
+      answers: Record<string, string>;
+      timeSpentSeconds?: number;
+      passingMarks?: number;
+      questionsFallback?: any[];
+    }
+  ) =>
+    request<{
+      success: boolean;
+      behavioralReport?: any;
+      score: number;
+      totalMarks: number;
+      percentage: number;
+      rating: string;
+      passed: boolean;
+      answerReview: any[];
+      traineeName: string;
+      traineeCode: string;
+    }>(`/public/exams/${examId}/preview-grade`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  submitPublicExam: (
+    examId: string,
+    data: {
+      traineeCode?: string;
+      traineeName?: string;
+      answers: Record<string, string>;
+      timeSpentSeconds?: number;
+      cheatWarningsCount?: number;
+      questionTimings?: Record<string, number>;
+    }
+  ) =>
     request<{
       success: boolean;
       result: any;
+      behavioralReport?: any;
       score: number;
       totalMarks: number;
       percentage: number;

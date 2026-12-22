@@ -72,6 +72,7 @@ import { LectureRecapManager } from '../components/homeworks/LectureRecapManager
 import { QuickLectureRecapCard } from '../components/session/QuickLectureRecapCard';
 import { LabPresentationStudio } from '../components/session/LabPresentationStudio';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
+import { KahootStudio } from '../components/kahoot/KahootStudio';
 import { audioService } from '../services/audioService';
 import { AcademicCalendarAndExamsWidget } from '../components/dashboard/AcademicCalendarAndExamsWidget';
 import { CurriculumPlanModal } from '../components/curriculum/CurriculumPlanModal';
@@ -80,6 +81,7 @@ import { AIExamUploadModal } from '../components/AIExamUploadModal';
 import { ExamQuestionsEditorModal } from '../components/ExamQuestionsEditorModal';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import { PRACTICAL_LABS_BY_GRADE, getPracticalLabsForGrade, resolvePracticalLabGradeKey, PracticalLabStep } from '../data/practicalLabsRegistry';
+import { detectCurriculumGradeKey } from '../utils/labCourseLibrary';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
 import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
@@ -145,6 +147,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [isCeremonyModalOpen, setIsCeremonyModalOpen] = useState(false);
   const [isQuickRecapOpen, setIsQuickRecapOpen] = useState(false);
   const [showCurriculumPlanModal, setShowCurriculumPlanModal] = useState(false);
+  const [isNagahHootModalOpen, setIsNagahHootModalOpen] = useState(false);
 
   // Main Active Tab
   const [activeTab, setActiveTab] = useState<'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams'>(initialTab);
@@ -251,11 +254,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     totalQuestions: number;
     currentQuestion: number;
     timeLeftSeconds?: number;
+    correctCount?: number;
+    wrongCount?: number;
+    liveAccuracyPct?: number;
+    questionStatuses?: Array<{ qNum: number; qId: string; answered: boolean; isCorrect: boolean | null }>;
     score?: number;
     totalMarks?: number;
     percentage?: number;
     updatedAt: number;
   }>>({});
+  const [practiceModeBroadcast, setPracticeModeBroadcast] = useState<boolean>(false);
+  const [showLiveAnswersMatrix, setShowLiveAnswersMatrix] = useState<boolean>(true);
   const [liveMonitorLastSync, setLiveMonitorLastSync] = useState<string>('');
   const [isRefreshingLiveMonitor, setIsRefreshingLiveMonitor] = useState<boolean>(false);
   const [isAdjustingExamTime, setIsAdjustingExamTime] = useState<boolean>(false);
@@ -2293,16 +2302,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             .map(({ trainee }) => String(trainee.id))
         : [];
 
+      const usePractice = practiceModeBroadcast || Boolean(examToBroadcast.policy?.practiceMode);
       const res = await fetch('/api/lab/active-activity/broadcast', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           title: isMakeup ? `${examToBroadcast.title} (تعويضي للغائبين والمتبقين)` : examToBroadcast.title,
           platform: 'NagahExam',
-          url: `/?view=interactive-exam&examId=${encodeURIComponent(examToBroadcast.id)}`,
+          url: `/?view=interactive-exam&examId=${encodeURIComponent(examToBroadcast.id)}${usePractice ? '&practiceMode=1' : ''}`,
           examId: examToBroadcast.id,
           groupId: targetGroupId,
           mode: isMakeup ? 'makeup' : 'live',
+          practiceMode: usePractice,
           targetStudentIds: isMakeup ? pendingTraineeIds : undefined,
           shuffleQuestions: examToBroadcast.policy?.shuffleQuestions !== false,
           shuffleOptions: examToBroadcast.policy?.shuffleOptions !== false
@@ -2315,6 +2326,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         showToast(
           isMakeup
             ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للطلاب الغائبين والمتبقين (${pendingTraineeIds.length} طالب)!`
+            : usePractice
+            ? `🎓 تم بث اختبار "${examToBroadcast.title}" بوضع التدريب التفاعلي (تصحيح وشرح فوري لكل سؤال)!`
             : `🚀 تم بث اختبار "${examToBroadcast.title}" لجميع شاشات وبوابات المعمل بنجاح (نماذج عشوائية مؤمّنة)!`,
           'success'
         );
@@ -2387,6 +2400,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           studentId: trainee.id,
           studentCode: trainee.code || (trainee as any).studentCode || '',
           studentName: trainee.fullName || trainee.name || '',
+          practiceMode: practiceModeBroadcast || Boolean(selectedExamObj.policy?.practiceMode) || Boolean(activeBroadcast?.practiceMode),
           shuffleQuestions: selectedExamObj.policy?.shuffleQuestions !== false,
           shuffleOptions: selectedExamObj.policy?.shuffleOptions !== false
         })
@@ -2959,6 +2973,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
           <button
             type="button"
+            onClick={() => setIsNagahHootModalOpen(true)}
+            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border border-indigo-500 whitespace-nowrap"
+            title="فتح مسابقة نجاح هوت المباشرة على الشبكة المحلية للمجموعة الحالية"
+          >
+            <Zap className="w-3.5 h-3.5 text-amber-300" />
+            <span>نجاح هوت</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsFortuneWheelOpen(true)}
             className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border border-amber-200 dark:border-amber-500/30 whitespace-nowrap"
             title="فتح عجلة الحظ بأسماء الحاضرين بالمعمل"
@@ -3217,14 +3241,24 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsFortuneWheelOpen(true)}
-              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-              <span>تشغيل عجلة الحظ</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setIsNagahHootModalOpen(true)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-300" />
+                <span>مسابقة نجاح هوت المباشرة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFortuneWheelOpen(true)}
+                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>تشغيل عجلة الحظ</span>
+              </button>
+            </div>
           </div>
           
           {/* SECTION A: CLASSPOINT, KAHOOT & QUIZIZZ BROADCAST BAR */}
@@ -4910,13 +4944,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
-      {/* 4B. LIVE PRESENTATION STUDIO (PowerPoint / Screen Share / PDF Slideshow / Local Course Library / Instant Push) */}
-      {activeTab === 'studio' && (
+      {/* 4B. LIVE PRESENTATION STUDIO (PowerPoint / Screen Share / PDF Slideshow / Local Grade Books / Instant Push) */}
+      {activeTab === 'studio' && (() => {
+        const gradeMeta = detectCurriculumGradeKey(
+          `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${(activeCourseForLab as any)?.gradeLevel || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`
+        );
+        return (
         <div className="animate-fadeIn">
           <LabPresentationStudio
             courseId={activeCourseForLab?.id || effectiveGroup?.courseId || effectiveGroup?.id || 'general'}
             courseName={activeCourseForLab?.name || activeCourseForLab?.title || effectiveGroup?.name || 'الدورة الحالية'}
             groupName={effectiveGroup?.name || ''}
+            gradeKey={gradeMeta.gradeKey !== 'general' ? gradeMeta.gradeKey : undefined}
+            gradeLabel={gradeMeta.gradeKey !== 'general' ? gradeMeta.gradeLabel : undefined}
             trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
             branchId={activeBranchId || 'global'}
             presentCount={presentCount}
@@ -4936,7 +4976,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             onShowToast={showToast}
           />
         </div>
-      )}
+        );
+      })()}
 
       {/* 5. TAB 3: LECTURE RECAP & HOMEWORK HUB (ملخص المحاضرة والواجبات) */}
       {activeTab === 'recap' && (
@@ -5372,6 +5413,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                       <button
                         type="button"
+                        onClick={() => setPracticeModeBroadcast((v) => !v)}
+                        className={`px-3 py-2 rounded-xl text-xs font-black border transition-all flex items-center gap-1.5 cursor-pointer ${
+                          practiceModeBroadcast || activeBroadcast?.practiceMode
+                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                            : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                        }`}
+                        title="عند تفعيل وضع التدريب، يظهر للطالب فوراً هل إجابته صح أم غلط + الشرح بعد كل سؤال"
+                      >
+                        <span>{practiceModeBroadcast ? '🎓 وضع التدريب: مُفعّل' : '🎓 وضع التدريب (شرح فوري)'}</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => refreshLiveExamMonitor(selectedExamObj.id, true)}
                         disabled={isRefreshingLiveMonitor}
                         className="px-3.5 py-2 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
@@ -5506,6 +5560,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <div className="text-slate-600 dark:text-slate-300">⚪ غير متصل</div>
                           <div className="text-base font-black text-slate-800 dark:text-slate-100 tabular-nums">{liveSummaryCounts.offline}</div>
                         </div>
+                      </div>
+
+                      {/* Live Per-Question LAN Monitoring Toggle Strip */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 rounded-2xl px-3.5 py-2.5">
+                        <div className="flex items-center gap-2 text-xs font-black text-indigo-900 dark:text-indigo-200">
+                          <Radio className="w-4 h-4 text-emerald-500 animate-pulse" />
+                          <span>مراقبة الأسئلة الحية من المعمل للمنصة (شبكة محلية — 0 كوتة)</span>
+                          {liveMonitorLastSync && (
+                            <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">• آخر نبضة: {liveMonitorLastSync}</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowLiveAnswersMatrix((v) => !v)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 cursor-pointer border ${
+                            showLiveAnswersMatrix
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-xs'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{showLiveAnswersMatrix ? '👁️ إظهار الصح والغلط الحية: مُفعّل' : '👁️ إظهار الإجابات الصحيحة والخاطئة الحية'}</span>
+                        </button>
                       </div>
                     </div>
 
@@ -5894,13 +5971,52 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             )}
                                           </div>
                                           {!liveSt.isSubmitted && liveSt.progress && liveSt.progress.totalQuestions > 0 && (
-                                            <div className="w-36 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden mt-1">
-                                              <div
-                                                className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
-                                                style={{
-                                                  width: `${Math.min(100, Math.round((liveSt.progress.answeredCount / Math.max(1, liveSt.progress.totalQuestions)) * 100))}%`
-                                                }}
-                                              />
+                                            <div className="flex items-center gap-2 mt-1">
+                                              <div className="w-32 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                                <div
+                                                  className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
+                                                  style={{
+                                                    width: `${Math.min(100, Math.round((liveSt.progress.answeredCount / Math.max(1, liveSt.progress.totalQuestions)) * 100))}%`
+                                                  }}
+                                                />
+                                              </div>
+                                              <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                                                متبقي {Math.max(0, liveSt.progress.totalQuestions - liveSt.progress.answeredCount)}
+                                              </span>
+                                            </div>
+                                          )}
+                                          {showLiveAnswersMatrix && liveSt.progress?.questionStatuses && liveSt.progress.questionStatuses.length > 0 && (
+                                            <div className="mt-1.5 space-y-1">
+                                              <div className="flex flex-wrap items-center gap-1">
+                                                {liveSt.progress.questionStatuses.map((qs) => (
+                                                  <span
+                                                    key={`${trainee.id}-${qs.qNum}-${qs.qId}`}
+                                                    title={`سؤال ${qs.qNum}: ${!qs.answered ? 'لم يُجب بعد' : qs.isCorrect === true ? 'صحيحة ✓' : qs.isCorrect === false ? 'خاطئة ✗' : 'تم الحل'}`}
+                                                    className={`w-5 h-5 rounded-md text-[9px] font-mono font-black inline-flex items-center justify-center border ${
+                                                      !qs.answered
+                                                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+                                                        : qs.isCorrect === true
+                                                        ? 'bg-emerald-500 text-white border-emerald-600 shadow-2xs'
+                                                        : qs.isCorrect === false
+                                                        ? 'bg-rose-500 text-white border-rose-600 shadow-2xs'
+                                                        : 'bg-sky-500 text-white border-sky-600'
+                                                    }`}
+                                                  >
+                                                    {qs.qNum}
+                                                  </span>
+                                                ))}
+                                              </div>
+                                              {(liveSt.progress.correctCount !== undefined || liveSt.progress.wrongCount !== undefined) && (
+                                                <div className="flex items-center gap-2 text-[10px] font-black">
+                                                  <span className="text-emerald-600 dark:text-emerald-400">✓ {liveSt.progress.correctCount || 0} صح</span>
+                                                  <span className="text-rose-600 dark:text-rose-400">✗ {liveSt.progress.wrongCount || 0} غلط</span>
+                                                  {liveSt.progress.liveAccuracyPct !== undefined && (
+                                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 font-mono">
+                                                      دقة {liveSt.progress.liveAccuracyPct}%
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              )}
                                             </div>
                                           )}
                                         </div>
@@ -6750,6 +6866,47 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           setIsExamCertModalOpen(true);
         }}
       />
+
+      {isNagahHootModalOpen && (() => {
+        const ctxText = `${effectiveGroup?.name || ''} ${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${activeCourseForLab?.code || ''}`;
+        const detectedGrade = detectCurriculumGradeKey(ctxText);
+        const isArabicTrack = /-a\b|عربي|منهج\s*عربي|arabic/i.test(ctxText);
+        return (
+          <div className="fixed inset-0 z-[95] bg-slate-950/95 backdrop-blur-sm overflow-y-auto p-3 sm:p-6">
+            <div className="max-w-6xl mx-auto">
+              <KahootStudio
+                trainerName={scopedTrainer?.name || user?.name || 'المحاضر المشرف'}
+                groups={groups}
+                courses={courses}
+                trainees={currentGroupTrainees}
+                sessionContext={{
+                  gradeKey: detectedGrade.gradeKey,
+                  gradeLabel: detectedGrade.gradeLabel,
+                  track: isArabicTrack ? 'arabic' : 'languages',
+                  courseId: activeCourseForLab?.id || effectiveGroup?.courseId,
+                  courseName: activeCourseForLab?.name || effectiveGroup?.courseName,
+                  groupId: effectiveGroup?.id,
+                  groupName: effectiveGroup?.name,
+                  branchId: effectiveGroup?.branchId || activeBranchId || 'global'
+                }}
+                onShowToast={showToast}
+                onAwardPoints={async (traineeId, pts, reason) => {
+                  try {
+                    if (!isTrainerScoped && addPointsOptimistic) {
+                      await addPointsOptimistic([traineeId], pts, reason);
+                    } else {
+                      await api.addPoints({ traineeIds: [traineeId], points: pts, reason });
+                    }
+                  } catch (err) {
+                    console.warn('NagahHoot award points fallback:', err);
+                  }
+                }}
+                onClose={() => setIsNagahHootModalOpen(false)}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       <AIExamUploadModal
         isOpen={isAIExamUploadModalOpen}

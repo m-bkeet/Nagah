@@ -34,7 +34,10 @@ import {
   Bell,
   CheckCheck,
   Camera,
-  Globe
+  Globe,
+  Link2,
+  Plus,
+  ExternalLink
 } from 'lucide-react';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { Trainer, Group, Course, Trainee, AttendanceRecord, HomeworkSubmission, Payment, SystemNotification } from '../types';
@@ -44,6 +47,7 @@ import { LiveLectureStudio } from '../components/trainer/LiveLectureStudio';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { AdvancedExamMaker } from '../components/trainer/AdvancedExamMaker';
 import { TrainerGroupsManager } from '../components/trainer/TrainerGroupsManager';
+import { TrainerAddGroupModal } from '../components/trainer/TrainerAddGroupModal';
 import { TrainerStudentProfileModal, formatEgyptWhatsAppNumber } from '../components/trainer/TrainerStudentProfileModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
@@ -83,6 +87,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [allBranchPayments, setAllBranchPayments] = useState<Payment[]>([]);
   const [portalTrainers, setPortalTrainers] = useState<any[]>([]);
   const [portalBranches, setPortalBranches] = useState<any[]>([]);
+  const [allCoursesCatalog, setAllCoursesCatalog] = useState<any[]>([]);
+  const [allPrograms, setAllPrograms] = useState<any[]>([]);
   const [portalSettings, setPortalSettings] = useState<any>({});
   const [settlements, setSettlements] = useState<any[]>([]);
   const [portalMessages, setPortalMessages] = useState<any[]>([]);
@@ -123,6 +129,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   });
   const [isPasscodeModalOpen, setIsPasscodeModalOpen] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
+  const [isPortalLinksModalOpen, setIsPortalLinksModalOpen] = useState<boolean>(false);
+  const [isAddGroupModalOpen, setIsAddGroupModalOpen] = useState<boolean>(false);
   const [isAddStudentModalOpen, setIsAddStudentModalOpen] = useState<boolean>(false);
   const [addStudentDefaultGroupId, setAddStudentDefaultGroupId] = useState<string | undefined>(undefined);
   const [homeworkSubTab, setHomeworkSubTab] = useState<'recaps' | 'submissions' | 'nagah_cup'>('recaps');
@@ -494,6 +502,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         setAllBranchPayments(data.allBranchPayments || []);
         setPortalTrainers(data.trainers || []);
         setPortalBranches(data.branches || []);
+        setAllCoursesCatalog(data.allCoursesCatalog || data.courses || []);
+        setAllPrograms(data.allPrograms || []);
         if (data.settings) setPortalSettings(data.settings);
         setSettlements(data.settlements || []);
         setPortalMessages(data.portalMessages || []);
@@ -960,16 +970,12 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             </button>
             <button
               type="button"
-              onClick={() => {
-                const standaloneUrl = `${window.location.origin}/?view=trainer_portal`;
-                navigator.clipboard.writeText(standaloneUrl);
-                showToast('تم نسخ رابط بوابة المدرب', 'success');
-              }}
-              className="hidden sm:flex p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs items-center gap-1.5 transition-all cursor-pointer shrink-0"
-              title="نسخ رابط بوابة المدرب المباشر"
+              onClick={() => setIsPortalLinksModalOpen(true)}
+              className="flex p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs items-center gap-1.5 transition-all cursor-pointer shrink-0"
+              title="روابط البوابات السريعة (الطالب · ولي الأمر · التسجيل · المعمل · نجاح هوت)"
             >
-              <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">رابط البوابة</span>
+              <Link2 className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">روابط البوابات</span>
             </button>
             {trainer && (
               <div className="relative shrink-0" ref={notifDropdownRef}>
@@ -1467,6 +1473,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 onRefreshData={handleRefreshCurrentTrainer}
                 onOpenStudentProfile={(st) => setProfileModalTrainee(st)}
                 onOpenAddStudent={handleOpenAddStudentModal}
+                onOpenAddGroup={() => setIsAddGroupModalOpen(true)}
                 onCollectSubscription={(st) => {
                   setCollectModalTrainee(st);
                   setCollectModalOpen(true);
@@ -2779,6 +2786,120 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           }}
           onShowToast={showToast}
         />
+      )}
+
+      {trainer && (
+        <TrainerAddGroupModal
+          isOpen={isAddGroupModalOpen}
+          onClose={() => setIsAddGroupModalOpen(false)}
+          trainer={trainer}
+          allCoursesCatalog={allCoursesCatalog}
+          programs={allPrograms}
+          branches={portalBranches}
+          existingGroups={groups}
+          onGroupCreated={({ group, course }) => {
+            setGroups(prev => [group, ...prev.filter(g => g.id !== group.id)]);
+            if (course) {
+              setCourses(prev => [course, ...prev.filter(c => c.id !== course.id)]);
+              setAllCoursesCatalog(prev => [course, ...prev.filter(c => c.id !== course.id)]);
+            }
+            setSelectedGroupId(group.id);
+            loadTrainerData(trainer.id);
+          }}
+          onShowToast={showToast}
+        />
+      )}
+
+      {isPortalLinksModalOpen && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fade-in"
+          dir="rtl"
+          onClick={() => setIsPortalLinksModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                  <Link2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black">روابط البوابات السريعة والمشاركة</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    انسخ الرابط أو أرسله مباشرة عبر واتساب للطلاب وأولياء الأمور
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPortalLinksModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {[
+                { label: 'بوابة الطلاب (الواجبات والاختبارات والشهادات)', path: '/?view=student-portal' },
+                { label: 'بوابة ولي الأمر (متابعة الحضور والمستوى)', path: '/?view=parent-portal' },
+                { label: 'استمارة تسجيل طالب جديد بالمركز', path: '/?view=register' },
+                { label: 'شاشة معمل الطالب المباشرة (Kiosk)', path: '/?view=kiosk' },
+                { label: 'ساحة مسابقة نجاح هوت الحية (NagahHoot)', path: '/?view=nagahhoot' },
+                { label: 'بوابة المدرب والمحصل', path: '/?view=trainer_portal' }
+              ].map((item) => {
+                const fullUrl = `${window.location.origin}${item.path}`;
+                return (
+                  <div
+                    key={item.path}
+                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-white truncate">{item.label}</div>
+                      <div className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 truncate mt-0.5" dir="ltr">
+                        {fullUrl}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(fullUrl);
+                          showToast(`تم نسخ: ${item.label}`, 'success');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1 cursor-pointer"
+                        title="نسخ الرابط"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>نسخ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const msg = `${item.label}\n${fullUrl}`;
+                          const a = document.createElement('a');
+                          a.href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+                          a.target = '_blank';
+                          a.rel = 'noopener noreferrer';
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 cursor-pointer"
+                        title="مشاركة عبر واتساب"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>واتساب</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
 
       <TrainerPasscodeModal

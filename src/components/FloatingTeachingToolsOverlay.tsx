@@ -47,6 +47,13 @@ import { PopoutPortal } from './PopoutPortal';
 import { CelebrationBalloonsOverlay } from './CelebrationBalloonsOverlay';
 import { ExternalLink } from 'lucide-react';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import {
+  DrawPoint,
+  HIGHLIGHTER_COLORS,
+  detectAndSnapShape,
+  drawRecognizedShape,
+  renderSmoothStroke
+} from '../utils/smartDrawEngine';
 
 interface FloatingTeachingToolsOverlayProps {
   activeSessionId?: string;
@@ -130,12 +137,17 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     }
   });
 
-  // Drawing Canvas State (Pen / Highlighter)
+  // Drawing Canvas State (Pen / Highlighter with Auto-Shape & True Multiply Highlighter)
   const [drawColor, setDrawColor] = useState<string>('#ef4444'); // Red default
+  const [highlighterColorId, setHighlighterColorId] = useState<string>('yellow');
+  const [autoShapeEnabled, setAutoShapeEnabled] = useState<boolean>(true);
   const [drawSize, setDrawSize] = useState<number>(4);
   const [isDrawing, setIsDrawing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const activeStrokePointsRef = useRef<DrawPoint[]>([]);
+  const strokeSnapshotRef = useRef<ImageData | null>(null);
+  const selectedHighlighter = HIGHLIGHTER_COLORS.find(h => h.id === highlighterColorId) || HIGHLIGHTER_COLORS[0];
 
   // Laser Pointer State & Smooth Fading Particle Trail
   const [laserPos, setLaserPos] = useState<{ x: number; y: number }>({ x: -100, y: -100 });
@@ -154,8 +166,8 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
   // Interactive Blackboard / Whiteboard State
   const [wbMode, setWbMode] = useState<'pen' | 'eraser' | 'line' | 'rect' | 'circle' | 'text'>('pen');
-  const [wbColor, setWbColor] = useState<string>('#3b82f6');
-  const [wbBg, setWbBg] = useState<'black' | 'white' | 'grid'>('black');
+  const [wbColor, setWbColor] = useState<string>('#0f172a');
+  const [wbBg, setWbBg] = useState<'black' | 'white' | 'grid'>('white');
   const [wbBroadcastMsg, setWbBroadcastMsg] = useState('');
 
   // Smart Timer State
@@ -514,42 +526,63 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     }
   }, [activeTool]);
 
-  // Canvas Drawing Handlers
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // Canvas Drawing Handlers (Single-pass smooth stroke + Auto-shape + True Multiply Highlighter!)
+  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const clientX = 'touches' in e && e.touches.length > 0 ? e.touches[0].clientX : (e as React.MouseEvent).clientX;
+    const clientY = 'touches' in e && e.touches.length > 0 ? e.touches[0].clientY : (e as React.MouseEvent).clientY;
+
     ctxRef.current = ctx;
-    ctx.beginPath();
-    ctx.moveTo(e.clientX, e.clientY);
+    activeStrokePointsRef.current = [{ x: clientX, y: clientY }];
+    try {
+      strokeSnapshotRef.current = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    } catch {
+      strokeSnapshotRef.current = null;
+    }
     setIsDrawing(true);
   };
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (!isDrawing || !ctxRef.current) return;
     const ctx = ctxRef.current;
+    const clientX = 'touches' in e && e.touches.length > 0 ? e.touches[0].clientX : (e as React.MouseEvent).clientX;
+    const clientY = 'touches' in e && e.touches.length > 0 ? e.touches[0].clientY : (e as React.MouseEvent).clientY;
 
-    ctx.lineWidth = activeTool === 'highlighter' ? drawSize * 4 : drawSize;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (activeTool === 'highlighter') {
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.4)'; // Neon Yellow transparent
-    } else {
-      ctx.strokeStyle = drawColor;
+    activeStrokePointsRef.current.push({ x: clientX, y: clientY });
+    if (strokeSnapshotRef.current) {
+      ctx.putImageData(strokeSnapshotRef.current, 0, 0);
     }
 
-    ctx.lineTo(e.clientX, e.clientY);
-    ctx.stroke();
+    const isHL = activeTool === 'highlighter';
+    renderSmoothStroke(
+      ctx,
+      activeStrokePointsRef.current,
+      isHL ? selectedHighlighter.rgba : drawColor,
+      isHL ? Math.max(20, drawSize * 5) : drawSize,
+      isHL
+    );
   };
 
   const stopDrawing = () => {
-    if (ctxRef.current) {
-      ctxRef.current.closePath();
-    }
+    if (!isDrawing) return;
     setIsDrawing(false);
+    const ctx = ctxRef.current;
+    const pts = activeStrokePointsRef.current;
+
+    if (ctx && autoShapeEnabled && activeTool === 'pen' && pts.length >= 6 && strokeSnapshotRef.current) {
+      const shape = detectAndSnapShape(pts);
+      if (shape) {
+        ctx.putImageData(strokeSnapshotRef.current, 0, 0);
+        drawRecognizedShape(ctx, shape, drawColor, drawSize);
+      }
+    }
+
+    activeStrokePointsRef.current = [];
+    strokeSnapshotRef.current = null;
   };
 
   const clearCanvasOverlay = () => {
@@ -883,12 +916,12 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     { id: 'points', label: 'نقاط ⭐️', category: 'تفاعل', shortcut: 'Alt+A', icon: Star, textColor: 'text-amber-400 group-hover:text-amber-300' },
     { id: 'smart_speaker', label: 'صوت 📢', category: 'أدوات', shortcut: 'Alt+S', icon: Volume2, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
     { id: 'pen', label: 'قلم 🖊️', category: 'رسم', shortcut: 'Alt+P', icon: PenTool, textColor: 'text-red-400 group-hover:text-red-300' },
-    { id: 'highlighter', label: 'تمييز 🖍️', category: 'رسم', shortcut: 'Alt+H', icon: Highlighter, textColor: 'text-amber-400 group-hover:text-amber-300' },
+    { id: 'highlighter', label: 'هايلايتر 🖍️', category: 'رسم', shortcut: 'Alt+H', icon: Highlighter, textColor: 'text-amber-400 group-hover:text-amber-300' },
     { id: 'laser', label: 'ليزر 🔴', category: 'تركيز', shortcut: 'Alt+L', icon: Radio, textColor: 'text-red-500 group-hover:text-red-400' },
     { id: 'screen_zoom', label: 'زوم شاشة 🔍', category: 'سطح المكتب', shortcut: 'Alt+Z', icon: Maximize2, textColor: 'text-emerald-500 group-hover:text-emerald-400' },
     { id: 'lens', label: 'عدسة 🔎', category: 'تركيز', shortcut: 'Alt+M', icon: Search, textColor: 'text-blue-400 group-hover:text-blue-300' },
     { id: 'focus', label: 'تركيز 🎯', category: 'تركيز', shortcut: 'Alt+F', icon: Target, textColor: 'text-purple-400 group-hover:text-purple-300' },
-    { id: 'whiteboard', label: 'سبورة ⬛', category: 'سبورة', shortcut: 'Alt+W', icon: Square, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
+    { id: 'whiteboard', label: 'سبورة بيضاء ⬜', category: 'سبورة', shortcut: 'Alt+W', icon: Square, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
     { id: 'timer', label: 'مؤقت ⏱️', category: 'تفاعل', shortcut: 'Alt+T', icon: Clock, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
     { id: 'wheel', label: 'عجلة 🎡', category: 'تفاعل', shortcut: 'Alt+R', icon: RotateCw, textColor: 'text-yellow-400 group-hover:text-yellow-300' },
     { id: 'picker', label: 'طالب 👥', category: 'تفاعل', shortcut: '', icon: UserCheck, textColor: 'text-sky-400 group-hover:text-sky-300' },
@@ -902,15 +935,107 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* OVERLAY 1: Canvas Drawing Pen / Highlighter Overlay */}
       {/* ---------------------------------------------------- */}
       {(activeTool === 'pen' || activeTool === 'highlighter') && (
-        <canvas
-          ref={canvasRef}
-          onMouseDown={startDrawing}
-          onMouseMove={draw}
-          onMouseUp={stopDrawing}
-          onMouseLeave={stopDrawing}
-          className="fixed inset-0 z-[9990] cursor-crosshair touch-none"
-          style={{ pointerEvents: 'auto' }}
-        />
+        <>
+          <canvas
+            ref={canvasRef}
+            onMouseDown={startDrawing}
+            onMouseMove={draw}
+            onMouseUp={stopDrawing}
+            onMouseLeave={stopDrawing}
+            onTouchStart={startDrawing}
+            onTouchMove={draw}
+            onTouchEnd={stopDrawing}
+            className="fixed inset-0 z-[9990] cursor-crosshair touch-none"
+            style={{
+              pointerEvents: 'auto',
+              mixBlendMode: activeTool === 'highlighter' ? 'multiply' : 'normal'
+            }}
+          />
+
+          {/* Compact Bottom Annotation Dock (Pen, Translucent Highlighter Colors, Auto-Shape, White Smartboard) */}
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9996] dir-rtl bg-slate-900/95 backdrop-blur-md text-white px-3 py-2 rounded-2xl border border-slate-700 shadow-2xl flex items-center gap-2 max-w-[96vw] flex-wrap justify-center">
+            <button
+              type="button"
+              onClick={() => setActiveTool('pen')}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer ${activeTool === 'pen' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              قلم
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool('highlighter')}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer ${activeTool === 'highlighter' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+            >
+              <Highlighter className="w-3.5 h-3.5" />
+              هايلايتر
+            </button>
+
+            <div className="flex items-center gap-1 px-1 border-r border-l border-slate-700">
+              {activeTool === 'highlighter'
+                ? HIGHLIGHTER_COLORS.map(h => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => setHighlighterColorId(h.id)}
+                      className={`w-6 h-6 rounded-full border-2 cursor-pointer transition-transform hover:scale-110 ${
+                        highlighterColorId === h.id ? 'border-white scale-110 ring-2 ring-amber-300' : 'border-slate-600'
+                      }`}
+                      style={{ backgroundColor: h.hex }}
+                      title={`هايلايتر ${h.label} شفاف`}
+                    />
+                  ))
+                : ['#ef4444', '#2563eb', '#059669', '#0f172a', '#d97706', '#7c3aed'].map(c => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setDrawColor(c)}
+                      className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform hover:scale-110 ${
+                        drawColor === c ? 'border-white scale-110 ring-2 ring-blue-400' : 'border-slate-600'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+            </div>
+
+            {activeTool === 'pen' && (
+              <button
+                type="button"
+                onClick={() => setAutoShapeEnabled(prev => !prev)}
+                className={`px-2 py-1.5 rounded-xl text-[10px] font-bold cursor-pointer ${autoShapeEnabled ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-400'}`}
+                title="تحويل الخط والدائرة والمثلث والمربع تلقائياً"
+              >
+                {autoShapeEnabled ? '✨ أشكال ذكية' : 'رسم حر'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTool('whiteboard')}
+              className="px-2.5 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-[11px] font-black flex items-center gap-1 cursor-pointer shadow"
+              title="فتح السبورة البيضاء الذكية"
+            >
+              ⬜ سبورة بيضاء
+            </button>
+
+            <button
+              type="button"
+              onClick={clearCanvasOverlay}
+              className="p-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+              title="مسح الشرح"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool('none')}
+              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              title="إغلاق الأداة"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </>
       )}
 
       {/* ---------------------------------------------------- */}

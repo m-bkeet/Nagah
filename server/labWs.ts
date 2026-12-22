@@ -1,6 +1,11 @@
 import type { Server as HttpServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifySessionToken, STAFF_ROLES } from './securityMiddleware.ts';
+import {
+  recordNagahHootMatch,
+  computeCenterGroupCupStandings,
+  GroupCupStanding
+} from './nagahHootCupStore.ts';
 
 interface LabClientMeta {
   ws: WebSocket;
@@ -19,6 +24,78 @@ export interface LabScreenState {
   trainerName: string;
   slideIndex?: number;
   totalSlides?: number;
+  updatedAt: number;
+}
+
+export type NagahHootAssistLevel = 'training' | 'exam_open' | 'exam_strict';
+export type NagahHootStage = 'lobby' | 'get_ready' | 'question' | 'reveal_answer' | 'leaderboard' | 'podium';
+
+export interface NagahHootQuestion {
+  id: string;
+  type: 'mcq' | 'true_false' | 'short_answer' | 'puzzle' | 'poll';
+  question: string;
+  questionAr?: string;
+  questionEn?: string;
+  options: string[];
+  optionsAr?: string[];
+  optionsEn?: string[];
+  correctIndex: number;
+  timeLimit: number;
+  pointsType: 'normal' | 'double' | 'no_points';
+  explanation: string;
+  explanationAr?: string;
+  explanationEn?: string;
+  emojiOrTheme?: string;
+}
+
+export interface NagahHootPlayer {
+  id: string;
+  nickname: string;
+  avatar: string;
+  hat?: string;
+  useRealPhoto?: boolean;
+  realName?: string;
+  realPhotoUrl?: string;
+  traineeId?: string;
+  traineeCode?: string;
+  groupId?: string;
+  groupName?: string;
+  score: number;
+  streak: number;
+  correctCount: number;
+  answeredCount: number;
+  lastAnswerIndex?: number;
+  lastEarnedPoints?: number;
+  lastAnswerCorrect?: boolean;
+  isBot?: boolean;
+}
+
+interface NagahHootRoom {
+  isActive: boolean;
+  roomId: string;
+  pin: string;
+  title: string;
+  subject: string;
+  grade: string;
+  courseId?: string;
+  courseName?: string;
+  groupId?: string;
+  groupName?: string;
+  track: 'languages' | 'arabic';
+  stage: NagahHootStage;
+  assistLevel: NagahHootAssistLevel;
+  autoAdvance: boolean;
+  defaultTimeLimit: number;
+  currentQuestionIndex: number;
+  timerSeconds: number;
+  questionStartedAt: number;
+  questions: NagahHootQuestion[];
+  players: Record<string, NagahHootPlayer>;
+  answeredThisQuestion: Record<string, number>;
+  answerBreakdown: number[];
+  cupStandings: GroupCupStanding[];
+  activeGroupCupRank?: GroupCupStanding | null;
+  matchRecorded: boolean;
   updatedAt: number;
 }
 
@@ -56,14 +133,339 @@ let stateProvider: (() => {
   labStatus: any;
 }) | null = null;
 
+let cupCatalogProvider: (() => { groups: any[]; courses: any[] }) | null = null;
+
 let examProgressHandler: ((payload: any, clientMeta: { studentCode?: string; studentName?: string }) => void) | null = null;
 
 export function registerLabStateProvider(provider: typeof stateProvider) {
   stateProvider = provider;
 }
 
+export function registerNagahHootCatalogProvider(provider: typeof cupCatalogProvider) {
+  cupCatalogProvider = provider;
+}
+
 export function registerExamProgressHandler(handler: typeof examProgressHandler) {
   examProgressHandler = handler;
+}
+
+// ====================================================
+// Server-Authoritative NagahHoot Zero-Quota RAM Engine
+// ====================================================
+let nagahHootRoom: NagahHootRoom = {
+  isActive: false,
+  roomId: '',
+  pin: '849 201',
+  title: '',
+  subject: '',
+  grade: '',
+  track: 'languages',
+  stage: 'lobby',
+  assistLevel: 'exam_open',
+  autoAdvance: false,
+  defaultTimeLimit: 20,
+  currentQuestionIndex: 0,
+  timerSeconds: 20,
+  questionStartedAt: 0,
+  questions: [],
+  players: {},
+  answeredThisQuestion: {},
+  answerBreakdown: [0, 0, 0, 0],
+  cupStandings: [],
+  activeGroupCupRank: null,
+  matchRecorded: false,
+  updatedAt: 0
+};
+
+let nhTimerInterval: ReturnType<typeof setInterval> | null = null;
+let nhPhaseTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function clearNagahHootTimers() {
+  if (nhTimerInterval) {
+    clearInterval(nhTimerInterval);
+    nhTimerInterval = null;
+  }
+  if (nhPhaseTimeout) {
+    clearTimeout(nhPhaseTimeout);
+    nhPhaseTimeout = null;
+  }
+}
+
+function getCatalogForCup() {
+  try {
+    return cupCatalogProvider?.() || { groups: [], courses: [] };
+  } catch {
+    return { groups: [], courses: [] };
+  }
+}
+
+function sanitizeNagahHootState(role: 'trainer' | 'student') {
+  const r = nagahHootRoom;
+  if (!r.isActive) return { isActive: false };
+
+  const currentQ = r.questions[r.currentQuestionIndex] || null;
+  const isRevealedOrBeyond = r.stage === 'reveal_answer' || r.stage === 'leaderboard' || r.stage === 'podium';
+
+  let safeQuestion: any = null;
+  if (currentQ) {
+    const hideExplanation = role === 'student' && r.assistLevel === 'exam_strict' && !isRevealedOrBeyond;
+    const hideTranslation = role === 'student' && r.assistLevel === 'exam_strict' && !isRevealedOrBeyond;
+    safeQuestion = {
+      id: currentQ.id,
+      type: currentQ.type,
+      question: currentQ.question,
+      questionAr: hideTranslation ? undefined : currentQ.questionAr,
+      questionEn: hideTranslation ? undefined : currentQ.questionEn,
+      options: currentQ.options,
+      optionsAr: hideTranslation ? undefined : currentQ.optionsAr,
+      optionsEn: hideTranslation ? undefined : currentQ.optionsEn,
+      timeLimit: currentQ.timeLimit,
+      pointsType: currentQ.pointsType,
+      emojiOrTheme: currentQ.emojiOrTheme,
+      correctIndex: role === 'trainer' || isRevealedOrBeyond ? currentQ.correctIndex : undefined,
+      explanation: role === 'trainer' || isRevealedOrBeyond || !hideExplanation ? currentQ.explanation : undefined,
+      explanationAr: role === 'trainer' || isRevealedOrBeyond || !hideExplanation ? currentQ.explanationAr : undefined,
+      explanationEn: role === 'trainer' || isRevealedOrBeyond || !hideExplanation ? currentQ.explanationEn : undefined
+    };
+  }
+
+  const playersArray = Object.values(r.players).sort((a, b) => b.score - a.score);
+
+  return {
+    isActive: r.isActive,
+    roomId: r.roomId,
+    pin: r.pin,
+    title: r.title,
+    subject: r.subject,
+    grade: r.grade,
+    courseId: r.courseId,
+    courseName: r.courseName,
+    groupId: r.groupId,
+    groupName: r.groupName,
+    track: r.track,
+    stage: r.stage,
+    assistLevel: r.assistLevel,
+    autoAdvance: r.autoAdvance,
+    defaultTimeLimit: r.defaultTimeLimit,
+    currentQuestionIndex: r.currentQuestionIndex,
+    totalQuestions: r.questions.length,
+    timerSeconds: r.timerSeconds,
+    currentQuestion: safeQuestion,
+    players: playersArray,
+    responsesCount: Object.keys(r.answeredThisQuestion).length,
+    answeredPlayerIds: Object.keys(r.answeredThisQuestion),
+    answerBreakdown: role === 'trainer' || isRevealedOrBeyond ? r.answerBreakdown : [0, 0, 0, 0],
+    cupStandings: r.stage === 'podium' ? r.cupStandings : undefined,
+    activeGroupCupRank: r.stage === 'podium' ? r.activeGroupCupRank : undefined,
+    updatedAt: r.updatedAt
+  };
+}
+
+function broadcastNagahHootState() {
+  const trainerPayload = JSON.stringify({ event: 'nagahhoot:state', data: sanitizeNagahHootState('trainer'), ts: Date.now() });
+  const studentPayload = JSON.stringify({ event: 'nagahhoot:state', data: sanitizeNagahHootState('student'), ts: Date.now() });
+  clients.forEach((c) => {
+    if (c.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      c.ws.send(c.role === 'trainer' ? trainerPayload : studentPayload);
+    } catch {}
+  });
+}
+
+function finalizeMatchCupStandingsIfNeeded() {
+  const r = nagahHootRoom;
+  if (!r.matchRecorded) {
+    r.matchRecorded = true;
+    const playersList = Object.values(r.players);
+    const totalTeamPoints = playersList.reduce((acc, p) => acc + (Number(p.score) || 0), 0);
+    const totalQ = Math.max(1, r.questions.length);
+    const avgScorePct =
+      playersList.length > 0
+        ? Math.min(
+            100,
+            Math.round(
+              (playersList.reduce((acc, p) => acc + ((p.correctCount || 0) / totalQ) * 100, 0) / playersList.length)
+            )
+          )
+        : 0;
+    const topPlayer = [...playersList].sort((a, b) => b.score - a.score)[0];
+
+    recordNagahHootMatch({
+      title: r.title || 'تحدي نجاح هوت المباشر',
+      groupId: r.groupId || 'general',
+      groupName: r.groupName || 'المجموعة النشطة',
+      courseId: r.courseId,
+      courseName: r.courseName || r.subject,
+      grade: r.grade,
+      track: r.track,
+      questionsCount: r.questions.length,
+      playersCount: playersList.length,
+      totalTeamPoints,
+      avgScorePct,
+      topPlayerName: topPlayer?.realName || topPlayer?.nickname,
+      topPlayerScore: topPlayer?.score || 0
+    });
+  }
+  const { groups, courses } = getCatalogForCup();
+  const standings = computeCenterGroupCupStandings(groups, courses);
+  r.cupStandings = standings;
+  r.activeGroupCupRank =
+    standings.find((s) => s.groupId === r.groupId || (r.groupName && s.groupName === r.groupName)) ||
+    standings[0] ||
+    null;
+}
+
+function triggerRevealAnswerServer() {
+  clearNagahHootTimers();
+  if (!nagahHootRoom.isActive || nagahHootRoom.stage !== 'question') return;
+  nagahHootRoom.stage = 'reveal_answer';
+  nagahHootRoom.timerSeconds = 0;
+  nagahHootRoom.updatedAt = Date.now();
+  broadcastNagahHootState();
+
+  if (nagahHootRoom.autoAdvance) {
+    nhPhaseTimeout = setTimeout(() => {
+      advanceFromRevealOrLeaderboard();
+    }, 3800);
+  }
+}
+
+function startQuestionServer(qIndex: number) {
+  clearNagahHootTimers();
+  const q = nagahHootRoom.questions[qIndex];
+  if (!q) {
+    nagahHootRoom.stage = 'podium';
+    finalizeMatchCupStandingsIfNeeded();
+    nagahHootRoom.updatedAt = Date.now();
+    broadcastNagahHootState();
+    return;
+  }
+
+  const limit = Number(q.timeLimit) || nagahHootRoom.defaultTimeLimit || 20;
+  nagahHootRoom.currentQuestionIndex = qIndex;
+  nagahHootRoom.stage = 'question';
+  nagahHootRoom.timerSeconds = limit;
+  nagahHootRoom.questionStartedAt = Date.now();
+  nagahHootRoom.answeredThisQuestion = {};
+  nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
+  nagahHootRoom.updatedAt = Date.now();
+
+  Object.values(nagahHootRoom.players).forEach((p) => {
+    p.lastAnswerIndex = undefined;
+    p.lastEarnedPoints = undefined;
+    p.lastAnswerCorrect = undefined;
+  });
+
+  broadcastNagahHootState();
+
+  // Simulate answers ONLY for explicitly added opt-in demo bots
+  const bots = Object.values(nagahHootRoom.players).filter((p) => p.isBot);
+  bots.forEach((bot) => {
+    const delayMs = Math.floor(900 + Math.random() * Math.max(1200, (limit - 2) * 1000));
+    setTimeout(() => {
+      if (!nagahHootRoom.isActive || nagahHootRoom.stage !== 'question' || nagahHootRoom.currentQuestionIndex !== qIndex) return;
+      const optCount = Math.max(2, q.options.length);
+      const chosen = Math.random() < 0.72 ? q.correctIndex : Math.floor(Math.random() * optCount);
+      applyPlayerAnswerServer(bot.id, chosen);
+    }, delayMs);
+  });
+
+  nhTimerInterval = setInterval(() => {
+    if (!nagahHootRoom.isActive || nagahHootRoom.stage !== 'question') {
+      clearNagahHootTimers();
+      return;
+    }
+    nagahHootRoom.timerSeconds = Math.max(0, nagahHootRoom.timerSeconds - 1);
+    nagahHootRoom.updatedAt = Date.now();
+    if (nagahHootRoom.timerSeconds <= 0) {
+      triggerRevealAnswerServer();
+    } else {
+      broadcastLabEvent('nagahhoot:tick', { timerSeconds: nagahHootRoom.timerSeconds });
+    }
+  }, 1000);
+}
+
+function advanceFromRevealOrLeaderboard() {
+  clearNagahHootTimers();
+  const r = nagahHootRoom;
+  if (!r.isActive) return;
+
+  if (r.stage === 'reveal_answer') {
+    if (r.currentQuestionIndex >= r.questions.length - 1) {
+      r.stage = 'podium';
+      finalizeMatchCupStandingsIfNeeded();
+      r.updatedAt = Date.now();
+      broadcastNagahHootState();
+    } else {
+      r.stage = 'leaderboard';
+      r.updatedAt = Date.now();
+      broadcastNagahHootState();
+      if (r.autoAdvance) {
+        nhPhaseTimeout = setTimeout(() => {
+          advanceFromRevealOrLeaderboard();
+        }, 3200);
+      }
+    }
+  } else if (r.stage === 'leaderboard') {
+    if (r.currentQuestionIndex < r.questions.length - 1) {
+      startQuestionServer(r.currentQuestionIndex + 1);
+    } else {
+      r.stage = 'podium';
+      finalizeMatchCupStandingsIfNeeded();
+      r.updatedAt = Date.now();
+      broadcastNagahHootState();
+    }
+  }
+}
+
+function applyPlayerAnswerServer(playerKey: string, optionIndex: number) {
+  const r = nagahHootRoom;
+  if (!r.isActive || r.stage !== 'question') return false;
+  const player = r.players[playerKey];
+  if (!player) return false;
+  if (r.answeredThisQuestion[playerKey] !== undefined) return false;
+
+  const q = r.questions[r.currentQuestionIndex];
+  if (!q) return false;
+
+  const cleanIdx = Math.max(0, Math.min(optionIndex, Math.max(1, q.options.length) - 1));
+  r.answeredThisQuestion[playerKey] = cleanIdx;
+  r.answerBreakdown[cleanIdx % 4] = (r.answerBreakdown[cleanIdx % 4] || 0) + 1;
+
+  const isCorrect = cleanIdx === Number(q.correctIndex);
+  const limit = Math.max(5, Number(q.timeLimit) || r.defaultTimeLimit || 20);
+  const elapsedSec = Math.min(limit, Math.max(0, (Date.now() - r.questionStartedAt) / 1000));
+  const speedRatio = Math.max(0, 1 - elapsedSec / limit);
+  const mult = q.pointsType === 'double' ? 2 : q.pointsType === 'no_points' ? 0 : 1;
+
+  let earned = 0;
+  if (isCorrect) {
+    player.streak += 1;
+    player.correctCount += 1;
+    const streakBonus = Math.min(400, (player.streak - 1) * 100);
+    earned = Math.round((600 + 400 * speedRatio + streakBonus) * mult);
+    player.score += earned;
+  } else {
+    player.streak = 0;
+  }
+  player.answeredCount += 1;
+  player.lastAnswerIndex = cleanIdx;
+  player.lastEarnedPoints = earned;
+  player.lastAnswerCorrect = isCorrect;
+  r.updatedAt = Date.now();
+
+  const totalPlayers = Object.keys(r.players).length;
+  const answeredCount = Object.keys(r.answeredThisQuestion).length;
+  if (totalPlayers > 0 && answeredCount >= totalPlayers) {
+    triggerRevealAnswerServer();
+  } else {
+    broadcastNagahHootState();
+  }
+  return true;
+}
+
+export function getNagahHootStateForApi() {
+  return sanitizeNagahHootState('trainer');
 }
 
 function safeSend(ws: WebSocket, payload: Record<string, any>) {
@@ -193,7 +595,6 @@ export function relayLabScreenFrame(frameDataUrl: string) {
   clients.forEach(c => {
     if (c.role === 'student' && c.ws.readyState === WebSocket.OPEN) {
       try {
-        // Avoid overwhelming slow student connections
         if (c.ws.bufferedAmount < 512 * 1024) {
           c.ws.send(msg);
         }
@@ -208,7 +609,7 @@ export function initLabWebSocket(server: HttpServer) {
   wss = new WebSocketServer({
     server,
     path: '/ws/lab',
-    maxPayload: 20 * 1024 * 1024 // 20MB max for LAN PDF/frame relay
+    maxPayload: 20 * 1024 * 1024
   });
 
   wss.on('connection', (ws: WebSocket, req) => {
@@ -240,7 +641,6 @@ export function initLabWebSocket(server: HttpServer) {
 
     clients.add(meta);
 
-    // Send instant initial zero-quota RAM snapshot
     const snapshot = stateProvider?.() || {
       quickQuestion: null,
       externalActivity: null,
@@ -274,12 +674,12 @@ export function initLabWebSocket(server: HttpServer) {
         externalActivity: snapshot.externalActivity,
         activeCeremony: snapshot.activeCeremony,
         labStatus: snapshot.labStatus,
+        nagahhootState: sanitizeNagahHootState(meta.role),
         stats: getLabWsStats()
       },
       ts: Date.now()
     });
 
-    // Notify trainers of live online count
     broadcastLabEvent('lab:stats', getLabWsStats(), 'trainer');
 
     ws.on('message', (raw) => {
@@ -316,8 +716,224 @@ export function initLabWebSocket(server: HttpServer) {
         return;
       }
 
-      // Only verified trainer/staff sockets may broadcast screen frames or annotations
+      // ====================================================
+      // NagahHoot Student Real-Time Actions (Zero-Quota LAN)
+      // ====================================================
+      if (msg.event === 'nagahhoot:join' && msg.data) {
+        if (!nagahHootRoom.isActive) return;
+        const d = msg.data;
+        const rawCode = String(d.traineeCode || meta.studentCode || '').trim().toUpperCase();
+        const rawId = String(d.traineeId || d.playerId || rawCode || `player-${meta.connectedAt}`).trim();
+        const playerKey = rawCode || rawId;
+        if (rawCode && !meta.studentCode) meta.studentCode = rawCode;
+        if (d.realName && !meta.studentName) meta.studentName = String(d.realName).slice(0, 60);
+
+        const existing = nagahHootRoom.players[playerKey];
+        nagahHootRoom.players[playerKey] = {
+          id: playerKey,
+          nickname: String(d.nickname || d.realName || meta.studentName || 'بطل النجاح').trim().slice(0, 36),
+          avatar: String(d.avatar || '🚀').slice(0, 10),
+          hat: String(d.hat || '').slice(0, 10),
+          useRealPhoto: Boolean(d.useRealPhoto),
+          realName: d.realName ? String(d.realName).slice(0, 60) : existing?.realName,
+          realPhotoUrl: d.realPhotoUrl ? String(d.realPhotoUrl) : existing?.realPhotoUrl,
+          traineeId: d.traineeId ? String(d.traineeId) : existing?.traineeId,
+          traineeCode: rawCode || existing?.traineeCode,
+          groupId: d.groupId ? String(d.groupId) : existing?.groupId,
+          groupName: d.groupName ? String(d.groupName) : existing?.groupName,
+          score: existing ? existing.score : 0,
+          streak: existing ? existing.streak : 0,
+          correctCount: existing ? existing.correctCount : 0,
+          answeredCount: existing ? existing.answeredCount : 0,
+          lastAnswerIndex: existing?.lastAnswerIndex,
+          lastEarnedPoints: existing?.lastEarnedPoints,
+          lastAnswerCorrect: existing?.lastAnswerCorrect,
+          isBot: false
+        };
+        nagahHootRoom.updatedAt = Date.now();
+        broadcastNagahHootState();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:answer' && msg.data) {
+        const playerKey = String(
+          msg.data.playerId || msg.data.traineeCode || meta.studentCode || ''
+        )
+          .trim()
+          .toUpperCase() || String(msg.data.playerId || '');
+        const optionIndex = Number(msg.data.optionIndex);
+        if (!Number.isNaN(optionIndex)) {
+          applyPlayerAnswerServer(playerKey, optionIndex);
+        }
+        return;
+      }
+
+      // Only verified trainer/staff sockets may control screen, files, or host NagahHoot
       if (!meta.authenticated || meta.role !== 'trainer') {
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:host_open' && msg.data) {
+        clearNagahHootTimers();
+        const d = msg.data;
+        const incomingQuestions: NagahHootQuestion[] = Array.isArray(d.questions)
+          ? d.questions.map((q: any, idx: number) => ({
+              id: String(q.id || `nh-q-${idx + 1}`),
+              type: q.type || 'mcq',
+              question: String(q.question || ''),
+              questionAr: q.questionAr,
+              questionEn: q.questionEn,
+              options: Array.isArray(q.options) ? q.options.map(String) : ['A', 'B', 'C', 'D'],
+              optionsAr: Array.isArray(q.optionsAr) ? q.optionsAr.map(String) : undefined,
+              optionsEn: Array.isArray(q.optionsEn) ? q.optionsEn.map(String) : undefined,
+              correctIndex: Number(q.correctIndex) || 0,
+              timeLimit: Number(q.timeLimit) || Number(d.defaultTimeLimit) || 20,
+              pointsType: q.pointsType || 'normal',
+              explanation: String(q.explanation || ''),
+              explanationAr: q.explanationAr,
+              explanationEn: q.explanationEn,
+              emojiOrTheme: q.emojiOrTheme
+            }))
+          : [];
+
+        const resetScores = Boolean(d.resetPlayers);
+        const preservedPlayers = resetScores
+          ? {}
+          : Object.fromEntries(
+              Object.entries(nagahHootRoom.players)
+                .filter(([, p]) => !p.isBot)
+                .map(([k, p]) => [
+                  k,
+                  {
+                    ...p,
+                    score: 0,
+                    streak: 0,
+                    correctCount: 0,
+                    answeredCount: 0,
+                    lastAnswerIndex: undefined,
+                    lastEarnedPoints: undefined,
+                    lastAnswerCorrect: undefined
+                  }
+                ])
+            );
+
+        nagahHootRoom = {
+          isActive: true,
+          roomId: d.roomId || `nh-${Date.now()}`,
+          pin: String(d.pin || nagahHootRoom.pin || '849 201'),
+          title: String(d.title || 'تحدي نجاح هوت المباشر'),
+          subject: String(d.subject || 'تكنولوجيا المعلومات ICT'),
+          grade: String(d.grade || 'عام'),
+          courseId: d.courseId,
+          courseName: d.courseName,
+          groupId: d.groupId,
+          groupName: d.groupName,
+          track: d.track === 'arabic' ? 'arabic' : 'languages',
+          stage: 'lobby',
+          assistLevel: ['training', 'exam_open', 'exam_strict'].includes(d.assistLevel)
+            ? d.assistLevel
+            : 'exam_open',
+          autoAdvance: Boolean(d.autoAdvance),
+          defaultTimeLimit: Number(d.defaultTimeLimit) || 20,
+          currentQuestionIndex: 0,
+          timerSeconds: Number(d.defaultTimeLimit) || 20,
+          questionStartedAt: 0,
+          questions: incomingQuestions,
+          players: preservedPlayers,
+          answeredThisQuestion: {},
+          answerBreakdown: [0, 0, 0, 0],
+          cupStandings: [],
+          activeGroupCupRank: null,
+          matchRecorded: false,
+          updatedAt: Date.now()
+        };
+        broadcastNagahHootState();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:start') {
+        if (!nagahHootRoom.isActive || nagahHootRoom.questions.length === 0) return;
+        clearNagahHootTimers();
+        // Reset scores for clean match start
+        Object.values(nagahHootRoom.players).forEach((p) => {
+          p.score = 0;
+          p.streak = 0;
+          p.correctCount = 0;
+          p.answeredCount = 0;
+          p.lastAnswerIndex = undefined;
+          p.lastEarnedPoints = undefined;
+          p.lastAnswerCorrect = undefined;
+        });
+        nagahHootRoom.matchRecorded = false;
+        nagahHootRoom.currentQuestionIndex = 0;
+        nagahHootRoom.stage = 'get_ready';
+        nagahHootRoom.updatedAt = Date.now();
+        broadcastNagahHootState();
+
+        nhPhaseTimeout = setTimeout(() => {
+          startQuestionServer(0);
+        }, 2000);
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:reveal') {
+        triggerRevealAnswerServer();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:next') {
+        advanceFromRevealOrLeaderboard();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:set_assist_level' && msg.data?.assistLevel) {
+        if (['training', 'exam_open', 'exam_strict'].includes(msg.data.assistLevel)) {
+          nagahHootRoom.assistLevel = msg.data.assistLevel;
+          nagahHootRoom.updatedAt = Date.now();
+          broadcastNagahHootState();
+        }
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:set_auto_advance') {
+        nagahHootRoom.autoAdvance = Boolean(msg.data?.autoAdvance);
+        nagahHootRoom.updatedAt = Date.now();
+        broadcastNagahHootState();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:add_demo_bots') {
+        if (!nagahHootRoom.isActive) return;
+        const botPresets = [
+          { nickname: 'أحمد العبقري', avatar: '🦊', hat: '👑' },
+          { nickname: 'مريم المبرمجة', avatar: '🦉', hat: '🎓' },
+          { nickname: 'عمر الصاروخ', avatar: '🚀', hat: '🕶️' },
+          { nickname: 'سارة السريعة', avatar: '🐱', hat: '🎧' }
+        ];
+        botPresets.forEach((b, idx) => {
+          const id = `BOT-${Date.now()}-${idx}`;
+          nagahHootRoom.players[id] = {
+            id,
+            nickname: b.nickname,
+            avatar: b.avatar,
+            hat: b.hat,
+            score: 0,
+            streak: 0,
+            correctCount: 0,
+            answeredCount: 0,
+            isBot: true
+          };
+        });
+        nagahHootRoom.updatedAt = Date.now();
+        broadcastNagahHootState();
+        return;
+      }
+
+      if (msg.event === 'nagahhoot:close') {
+        clearNagahHootTimers();
+        nagahHootRoom.isActive = false;
+        nagahHootRoom.updatedAt = Date.now();
+        broadcastNagahHootState();
         return;
       }
 
@@ -359,7 +975,6 @@ export function initLabWebSocket(server: HttpServer) {
     });
   });
 
-  // Periodic keep-alive ping every 30s to clean stale sockets
   const heartbeat = setInterval(() => {
     clients.forEach(c => {
       if (c.ws.readyState === WebSocket.OPEN) {
@@ -374,6 +989,6 @@ export function initLabWebSocket(server: HttpServer) {
 
   wss.on('close', () => clearInterval(heartbeat));
 
-  console.log('[LabWS] Zero-quota real-time classroom hub listening on /ws/lab');
+  console.log('[LabWS] Zero-quota real-time classroom + NagahHoot hub listening on /ws/lab');
   return wss;
 }

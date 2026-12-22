@@ -1,4 +1,4 @@
-import { getFirestoreQuotaMetrics } from './firestoreStorage.ts';
+import { getFirestoreQuotaMetrics, getNextPacificMidnightUtc } from './firestoreStorage.ts';
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
 
@@ -281,10 +281,10 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
   const mem = process.memoryUsage();
   const firestoreRaw = getFirestoreQuotaMetrics();
 
-  // Calculate midnight UTC countdown for Firestore daily quota reset
+  // Calculate exact midnight Pacific Time countdown for Firestore daily quota reset (~10:00 AM Cairo)
   const now = new Date();
-  const midnightUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
-  const diffMs = midnightUtc.getTime() - now.getTime();
+  const nextReset = getNextPacificMidnightUtc(now);
+  const diffMs = Math.max(0, nextReset.getTime() - now.getTime());
   const resetCountdownHours = Math.floor(diffMs / (1000 * 60 * 60));
   const resetCountdownMinutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
 

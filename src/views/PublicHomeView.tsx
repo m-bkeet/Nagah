@@ -124,14 +124,13 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
     const next = logoTaps + 1;
     if (next >= 5) {
       setLogoTaps(0);
-      const isAlreadyUnlocked = typeof window !== 'undefined' && 
-        (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' || localStorage.getItem('nagah_admin_passcode_unlocked') === 'true');
-      
-      const hasAdminToken = typeof window !== 'undefined' &&
-        (sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'));
+      const isTrustedDevice = typeof window !== 'undefined' && 
+        (localStorage.getItem('nagah_trusted_device_registered') === 'true' ||
+         sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' || 
+         localStorage.getItem('nagah_admin_passcode_unlocked') === 'true');
 
-      if (isAlreadyUnlocked && hasAdminToken) {
-        showToast('🔓 جاري فتح لوحة الإدارة...', 'success');
+      if (isTrustedDevice) {
+        showToast('🔓 جهاز موثوق — جاري فتح الإدارة...', 'success');
         onNavigate('dashboard');
       } else {
         setShowAdminPasscodeModal(true);
