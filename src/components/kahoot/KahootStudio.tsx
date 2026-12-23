@@ -330,7 +330,9 @@ function getAuthToken(): string | null {
     sessionStorage.getItem('nagah_trainer_portal_token') ||
     localStorage.getItem('nagah_trainer_portal_token') ||
     sessionStorage.getItem('success_v7_token') ||
-    localStorage.getItem('success_v7_token')
+    localStorage.getItem('success_v7_token') ||
+    sessionStorage.getItem('token') ||
+    localStorage.getItem('token')
   );
 }
 
@@ -511,55 +513,78 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     };
   }, [selectedGradeKey, sessionContext?.courseId, sessionContext?.courseName, sessionContext?.groupName]);
 
-  // Connect WebSocket to Server NagahHoot Room
+  const applyServerState = (s: any) => {
+    if (!s) return;
+    setRoomActiveOnServer(Boolean(s.isActive));
+    if (!s.isActive) {
+      prevStageRef.current = 'lobby';
+      setHostStage('lobby');
+      setJoinedPlayers([]);
+      setResponsesCount(0);
+      setAnswerBreakdown([0, 0, 0, 0]);
+      setTeamStandings([]);
+      setHighlightedWordIndices([]);
+      setHostLaserPos(null);
+      return;
+    }
+    if (s.pin) setGamePin(s.pin);
+    if (s.stage) {
+      if (s.stage !== prevStageRef.current) {
+        if (s.stage === 'reveal_answer') kahootAudio.playCorrect();
+        if (s.stage === 'podium') kahootAudio.playFanfare();
+        prevStageRef.current = s.stage;
+      }
+      setHostStage(s.stage);
+    }
+    if (s.assistLevel) setAssistLevel(s.assistLevel);
+    if (s.gameMode) setGameMode(s.gameMode);
+    if (typeof s.phasedModeEnabled === 'boolean') setPhasedModeEnabled(s.phasedModeEnabled);
+    if (s.phaseDurations) setPhaseDurations(s.phaseDurations);
+    if (typeof s.maxStarsPerMatch === 'number') setMaxStarsPerMatch(s.maxStarsPerMatch);
+    if (Array.isArray(s.teamStandings)) setTeamStandings(s.teamStandings);
+    if (Array.isArray(s.highlightedWordIndices)) setHighlightedWordIndices(s.highlightedWordIndices);
+    if (typeof s.answerKeyColor === 'string') setAnswerKeyColor(s.answerKeyColor);
+    if (typeof s.autoAdvance === 'boolean') setAutoAdvance(s.autoAdvance);
+    if (typeof s.currentQuestionIndex === 'number') setCurrentQuestionIndex(s.currentQuestionIndex);
+    if (typeof s.timerSeconds === 'number') setTimerSeconds(s.timerSeconds);
+    if (Array.isArray(s.players)) setJoinedPlayers(s.players);
+    if (typeof s.responsesCount === 'number') setResponsesCount(s.responsesCount);
+    if (Array.isArray(s.answerBreakdown)) setAnswerBreakdown(s.answerBreakdown);
+    if (Array.isArray(s.cupStandings)) setCupStandings(s.cupStandings);
+    if (s.activeGroupCupRank !== undefined) setActiveGroupCupRank(s.activeGroupCupRank);
+  };
+
+  // Connect WebSocket to Server NagahHoot Room + Initial LAN HTTP Hydration
   useEffect(() => {
     const token = getAuthToken() || undefined;
+    let cancelled = false;
+
+    fetch('/api/nagahhoot/state?role=trainer', {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined
+    })
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled && json?.success && json?.state) {
+          applyServerState(json.state);
+        }
+      })
+      .catch(() => {});
+
     const conn = connectLabWebSocket({
       role: 'trainer',
       token,
       branchId: sessionContext?.branchId || 'global',
       onStatusChange: (connected) => setWsConnected(connected),
       onEvent: (event, data) => {
-        const applyState = (s: any) => {
-          if (!s) return;
-          setRoomActiveOnServer(Boolean(s.isActive));
-          if (!s.isActive) return;
-          if (s.pin) setGamePin(s.pin);
-          if (s.stage) {
-            if (s.stage !== prevStageRef.current) {
-              if (s.stage === 'reveal_answer') kahootAudio.playCorrect();
-              if (s.stage === 'podium') kahootAudio.playFanfare();
-              prevStageRef.current = s.stage;
-            }
-            setHostStage(s.stage);
-          }
-          if (s.assistLevel) setAssistLevel(s.assistLevel);
-          if (s.gameMode) setGameMode(s.gameMode);
-          if (typeof s.phasedModeEnabled === 'boolean') setPhasedModeEnabled(s.phasedModeEnabled);
-          if (s.phaseDurations) setPhaseDurations(s.phaseDurations);
-          if (typeof s.maxStarsPerMatch === 'number') setMaxStarsPerMatch(s.maxStarsPerMatch);
-          if (Array.isArray(s.teamStandings)) setTeamStandings(s.teamStandings);
-          if (Array.isArray(s.highlightedWordIndices)) setHighlightedWordIndices(s.highlightedWordIndices);
-          if (typeof s.answerKeyColor === 'string') setAnswerKeyColor(s.answerKeyColor);
-          if (typeof s.autoAdvance === 'boolean') setAutoAdvance(s.autoAdvance);
-          if (typeof s.currentQuestionIndex === 'number') setCurrentQuestionIndex(s.currentQuestionIndex);
-          if (typeof s.timerSeconds === 'number') setTimerSeconds(s.timerSeconds);
-          if (Array.isArray(s.players)) setJoinedPlayers(s.players);
-          if (typeof s.responsesCount === 'number') setResponsesCount(s.responsesCount);
-          if (Array.isArray(s.answerBreakdown)) setAnswerBreakdown(s.answerBreakdown);
-          if (Array.isArray(s.cupStandings)) setCupStandings(s.cupStandings);
-          if (s.activeGroupCupRank !== undefined) setActiveGroupCupRank(s.activeGroupCupRank);
-        };
-
         if (event === 'lab:init') {
-          if (data?.nagahhootState) applyState(data.nagahhootState);
+          if (data?.nagahhootState) applyServerState(data.nagahhootState);
           if (Array.isArray(data?.stats?.connectedStudents)) {
             setWsConnectedStudents(data.stats.connectedStudents);
           }
         } else if (event === 'lab:stats' && Array.isArray(data?.connectedStudents)) {
           setWsConnectedStudents(data.connectedStudents);
         } else if (event === 'nagahhoot:state') {
-          applyState(data);
+          applyServerState(data);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
           setTimerSeconds(data.timerSeconds);
           if (data.timerSeconds <= 5 && data.timerSeconds > 0) {
@@ -571,10 +596,28 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
     wsConnRef.current = conn;
     return () => {
+      cancelled = true;
       conn.close();
       wsConnRef.current = null;
     };
   }, [sessionContext?.branchId]);
+
+  // Zero-Quota LAN HTTP fallback poll when room is active & WS temporarily disconnected
+  useEffect(() => {
+    if (!roomActiveOnServer || wsConnected) return;
+    const token = getAuthToken();
+    const timer = setInterval(() => {
+      fetch('/api/nagahhoot/state?role=trainer', {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined
+      })
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.success && json?.state) applyServerState(json.state);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [roomActiveOnServer, wsConnected]);
 
   useEffect(() => {
     kahootAudio.setMuted(isAudioMuted);
@@ -589,14 +632,47 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     return () => kahootAudio.stopLobbyMusic();
   }, [hostStage, roomActiveOnServer, isAudioMuted]);
 
-  // Open/Broadcast active deck onto LAN server
-  const openRoomOnServer = (pkg: KahootGamePackage, resetPlayers = false) => {
-    const conn = wsConnRef.current;
-    if (!conn || !conn.isConnected()) {
-      onShowToast('الاتصال المحلي بالمعمل غير جاهز بعد، لحظة وسيتصل تلقائياً', 'info');
-      return;
+  const sendHostCommand = async (event: string, data?: any): Promise<boolean> => {
+    const token = getAuthToken();
+    try {
+      const res = await fetch('/api/lab/nagahhoot/host', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          event,
+          data: data || {},
+          branchId: sessionContext?.branchId || 'global'
+        })
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        if (json.state) applyServerState(json.state);
+        return true;
+      }
+      if (wsConnRef.current?.isConnected() && wsConnRef.current.send(event, data)) {
+        return true;
+      }
+      if (json?.error) {
+        onShowToast(json.error, 'error');
+      } else {
+        onShowToast('تعذر إرسال الأمر لسيرفر المعمل المحلي — تأكد من تسجيل الدخول', 'error');
+      }
+      return false;
+    } catch {
+      if (wsConnRef.current?.isConnected() && wsConnRef.current.send(event, data)) {
+        return true;
+      }
+      onShowToast('تعذر الاتصال بسيرفر المعمل المحلي', 'error');
+      return false;
     }
-    conn.send('nagahhoot:host_open', {
+  };
+
+  // Open/Broadcast active deck onto LAN server (Zero-Quota HTTP + WS broadcast)
+  const openRoomOnServer = async (pkg: KahootGamePackage, resetPlayers = false): Promise<boolean> => {
+    const ok = await sendHostCommand('nagahhoot:host_open', {
       roomId: pkg.id,
       pin: gamePin,
       title: pkg.title,
@@ -622,26 +698,39 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
         timeLimit: useAutoTime ? (q.type === 'true_false' ? 15 : 20) : customTimeSeconds
       }))
     });
-    setRoomActiveOnServer(true);
-    setHostStage('lobby');
+    if (ok) {
+      setRoomActiveOnServer(true);
+      setHostStage('lobby');
+    }
+    return ok;
   };
 
-  const handlePullConnectedStudents = () => {
-    const conn = wsConnRef.current;
-    if (!conn || !conn.isConnected()) {
-      onShowToast('الاتصال المحلي بالمعمل غير جاهز بعد', 'info');
-      return;
+  const handleCancelAndCloseRoom = async () => {
+    const ok = await sendHostCommand('nagahhoot:close');
+    if (ok) {
+      kahootAudio.stopLobbyMusic();
+      setRoomActiveOnServer(false);
+      setHostStage('lobby');
+      setJoinedPlayers([]);
+      setResponsesCount(0);
+      prevStageRef.current = 'lobby';
+      onShowToast('تم إلغاء وإغلاق المسابقة على جميع أجهزة الطلاب بنجاح', 'info');
     }
+  };
+
+  const handlePullConnectedStudents = async () => {
     if (!roomActiveOnServer) {
-      openRoomOnServer(activeGame);
-      onShowToast('تم فتح الغرفة وبثّها تلقائياً لجميع الطلاب المتصلين!', 'success');
+      const ok = await openRoomOnServer(activeGame);
+      if (ok) onShowToast('تم فتح الغرفة وبثّها تلقائياً لجميع الطلاب المتصلين!', 'success');
       return;
     }
-    conn.send('nagahhoot:pull_connected_students', {
+    const ok = await sendHostCommand('nagahhoot:pull_connected_students', {
       branchId: sessionContext?.branchId || 'global',
       extraStudents: mergedConnectedLabStudents
     });
-    onShowToast(`تم سحب جميع الطلاب المتصلين في المعمل (${mergedConnectedLabStudents.length}) للمسابقة!`, 'success');
+    if (ok) {
+      onShowToast(`تم سحب جميع الطلاب المتصلين في المعمل (${mergedConnectedLabStudents.length}) للمسابقة!`, 'success');
+    }
   };
 
   // Available lessons for selected grade
@@ -707,8 +796,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     setActiveGame(pkg);
     setActiveTab('live_host');
     setSourcePanelOpen(false);
-    openRoomOnServer(pkg);
-    onShowToast(`تم فتح غرفة نجاح هوت (${sampled.length} أسئلة) للطلاب الآن!`, 'success');
+    openRoomOnServer(pkg).then((ok) => {
+      if (ok) onShowToast(`تم فتح غرفة نجاح هوت (${sampled.length} أسئلة) للطلاب الآن!`, 'success');
+    });
   };
 
   // Extract PDF Page Range (from page X to Y) and Generate Bilingual Quiz
@@ -795,11 +885,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       setActiveGame(pkg);
       setActiveTab('live_host');
       setSourcePanelOpen(false);
-      openRoomOnServer(pkg);
-      onShowToast(
-        `تم تجهيز ${pkg.questions.length} سؤال من الصفحات (${pageFrom} - ${pageTo}) وفتح الغرفة للطلاب!`,
-        'success'
-      );
+      const ok = await openRoomOnServer(pkg);
+      if (ok) {
+        onShowToast(
+          `تم تجهيز ${pkg.questions.length} سؤال من الصفحات (${pageFrom} - ${pageTo}) وفتح الغرفة للطلاب!`,
+          'success'
+        );
+      }
     } catch (err: any) {
       onShowToast(err?.message || 'حدث خطأ أثناء قراءة صفحات الكتاب', 'error');
     } finally {
@@ -807,23 +899,22 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     }
   };
 
-  // Host Controls over WebSocket
-  const handleStartLiveGame = () => {
+  // Host Controls over Zero-Quota LAN HTTP + WebSocket Broadcast
+  const handleStartLiveGame = async () => {
     if (!activeGame.questions || activeGame.questions.length === 0) {
       onShowToast('لا توجد أسئلة جاهزة! اختر من المنهج أو صفحات الكتاب أولاً.', 'error');
       return;
     }
     if (!roomActiveOnServer) {
-      openRoomOnServer(activeGame);
-      setTimeout(() => wsConnRef.current?.send('nagahhoot:start'), 250);
-    } else {
-      wsConnRef.current?.send('nagahhoot:start');
+      const opened = await openRoomOnServer(activeGame);
+      if (!opened) return;
     }
+    await sendHostCommand('nagahhoot:start');
   };
 
   const handleChangeAssistLevel = (level: NagahHootAssistLevel) => {
     setAssistLevel(level);
-    wsConnRef.current?.send('nagahhoot:set_assist_level', { assistLevel: level });
+    sendHostCommand('nagahhoot:set_assist_level', { assistLevel: level });
     const labels: Record<NagahHootAssistLevel, string> = {
       training: 'وضع التدريب: الترجمة والشرح مفتوحان',
       exam_open: 'وضع الاختبار المفتوح: زر ترجمة وتوضيح متاح للطالب عند الطلب',
@@ -835,39 +926,39 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const handleToggleAutoAdvance = () => {
     const next = !autoAdvance;
     setAutoAdvance(next);
-    wsConnRef.current?.send('nagahhoot:set_auto_advance', { autoAdvance: next });
+    sendHostCommand('nagahhoot:set_auto_advance', { autoAdvance: next });
   };
 
   const handleChangeGameMode = (mode: NagahHootGameMode) => {
     setGameMode(mode);
-    wsConnRef.current?.send('nagahhoot:set_game_mode', { gameMode: mode, phasedModeEnabled });
+    sendHostCommand('nagahhoot:set_game_mode', { gameMode: mode, phasedModeEnabled });
   };
 
   const handleTogglePhasedMode = () => {
     const next = !phasedModeEnabled;
     setPhasedModeEnabled(next);
-    wsConnRef.current?.send('nagahhoot:set_game_mode', { gameMode, phasedModeEnabled: next });
+    sendHostCommand('nagahhoot:set_game_mode', { gameMode, phasedModeEnabled: next });
   };
 
   const handleUpdatePhaseDuration = (key: keyof NagahHootPhaseDurations, rawVal: number) => {
     const val = key === 'answer' ? Math.max(5, Math.min(120, rawVal || 15)) : Math.max(3, Math.min(60, rawVal || 15));
     const next = { ...phaseDurations, [key]: val };
     setPhaseDurations(next);
-    wsConnRef.current?.send('nagahhoot:set_phase_durations', { phaseDurations: next });
+    sendHostCommand('nagahhoot:set_phase_durations', { phaseDurations: next });
   };
 
   const handleToggleWordHighlight = (wordIndex: number) => {
-    wsConnRef.current?.send('nagahhoot:toggle_highlight', { wordIndex, color: answerKeyColor });
+    sendHostCommand('nagahhoot:toggle_highlight', { wordIndex, color: answerKeyColor });
   };
 
   const handlePickHighlightColor = (color: string) => {
     setAnswerKeyColor(color);
-    wsConnRef.current?.send('nagahhoot:toggle_highlight', { color });
+    sendHostCommand('nagahhoot:toggle_highlight', { color });
   };
 
   const handleClearHighlights = () => {
     setHighlightedWordIndices([]);
-    wsConnRef.current?.send('nagahhoot:toggle_highlight', { clear: true });
+    sendHostCommand('nagahhoot:toggle_highlight', { clear: true });
   };
 
   const handleLaserMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1055,12 +1146,24 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               <span className="tabular-nums font-mono text-amber-300">PIN: {gamePin}</span>
             </button>
 
+            {roomActiveOnServer && (
+              <button
+                type="button"
+                onClick={handleCancelAndCloseRoom}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg cursor-pointer"
+                title="إلغاء وإغلاق المسابقة عند جميع الطلاب"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>إلغاء وإغلاق المسابقة</span>
+              </button>
+            )}
+
             {onClose && (
               <button
                 type="button"
                 onClick={onClose}
                 className="p-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white border border-slate-700 cursor-pointer"
-                title="إغلاق نجاح هوت"
+                title="إغلاق نافذة نجاح هوت"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1534,13 +1637,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     {!roomActiveOnServer ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          openRoomOnServer(activeGame);
-                          onShowToast('تم بث المسابقة لجميع أجهزة المعمل المتصلة الآن!', 'success');
+                        onClick={async () => {
+                          const ok = await openRoomOnServer(activeGame);
+                          if (ok) onShowToast('تم بث المسابقة لجميع أجهزة المعمل المتصلة الآن!', 'success');
                         }}
                         className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-black cursor-pointer shadow-lg"
                       >
-                        فتح الغرفة
+                        إرسال وفتح غرفة اللعب الآن
                       </button>
                     ) : (
                       <button
@@ -1616,9 +1719,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!roomActiveOnServer) openRoomOnServer(activeGame);
-                        setTimeout(() => wsConnRef.current?.send('nagahhoot:add_demo_bots'), 150);
+                      onClick={async () => {
+                        if (!roomActiveOnServer) {
+                          const ok = await openRoomOnServer(activeGame);
+                          if (!ok) return;
+                        }
+                        await sendHostCommand('nagahhoot:add_demo_bots');
                       }}
                       className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
                     >
@@ -1669,13 +1775,30 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   {roomActiveOnServer && (
                     <button
                       type="button"
-                      onClick={() => wsConnRef.current?.send('nagahhoot:close')}
-                      className="px-4 py-3.5 bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white font-bold text-xs rounded-2xl cursor-pointer"
+                      onClick={handleCancelAndCloseRoom}
+                      className="px-5 py-3.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-2xl shadow-lg cursor-pointer"
                     >
-                      إغلاق الغرفة
+                      إلغاء وإغلاق المسابقة
                     </button>
                   )}
                 </div>
+              </div>
+            )}
+
+            {roomActiveOnServer && hostStage !== 'lobby' && (
+              <div className="mb-4 flex items-center justify-between gap-2 flex-wrap bg-slate-950/80 border border-rose-500/30 px-4 py-2 rounded-2xl">
+                <span className="text-xs font-black text-emerald-300 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>بث مباشر جارٍ الآن على أجهزة الطلاب ({joinedPlayers.length} لاعب)</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelAndCloseRoom}
+                  className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>إلغاء وإغلاق المسابقة</span>
+                </button>
               </div>
             )}
 
@@ -1939,7 +2062,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     {isReadQ || isReadOpts ? (
                       <button
                         type="button"
-                        onClick={() => wsConnRef.current?.send('nagahhoot:next')}
+                        onClick={() => sendHostCommand('nagahhoot:next')}
                         className={`px-6 py-2.5 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer ${
                           isReadQ
                             ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
@@ -1952,7 +2075,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => wsConnRef.current?.send('nagahhoot:reveal')}
+                        onClick={() => sendHostCommand('nagahhoot:reveal')}
                         className="px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 className="w-4 h-4" />
@@ -2061,7 +2184,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 <div className="flex justify-center">
                   <button
                     type="button"
-                    onClick={() => wsConnRef.current?.send('nagahhoot:next')}
+                    onClick={() => sendHostCommand('nagahhoot:next')}
                     className="px-7 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm rounded-2xl cursor-pointer"
                   >
                     {currentQuestionIndex >= activeGame.questions.length - 1
@@ -2122,7 +2245,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 <div className="flex justify-center">
                   <button
                     type="button"
-                    onClick={() => wsConnRef.current?.send('nagahhoot:next')}
+                    onClick={() => sendHostCommand('nagahhoot:next')}
                     className="px-8 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm rounded-2xl cursor-pointer"
                   >
                     {currentQuestionIndex < activeGame.questions.length - 1
@@ -2285,6 +2408,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   >
                     <RotateCcw className="w-4 h-4" />
                     <span>جولة جديدة</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCancelAndCloseRoom}
+                    className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>إغلاق المسابقة</span>
                   </button>
                 </div>
               </div>
@@ -3014,8 +3146,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       questions: draftQuestions
                     };
                     setActiveGame(updatedPkg);
-                    if (roomActiveOnServer && wsConnRef.current?.isConnected()) {
-                      wsConnRef.current.send('nagahhoot:update_questions', {
+                    if (roomActiveOnServer) {
+                      sendHostCommand('nagahhoot:update_questions', {
                         questions: draftQuestions
                       });
                     }

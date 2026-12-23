@@ -1040,6 +1040,8 @@ export const api = {
       timeSpentSeconds?: number;
       cheatWarningsCount?: number;
       questionTimings?: Record<string, number>;
+      questionsFallback?: any[];
+      examMetaFallback?: any;
     }
   ) =>
     request<{

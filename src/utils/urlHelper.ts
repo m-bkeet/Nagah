@@ -10,14 +10,18 @@ export function getPublicBaseUrl(): string {
   return origin;
 }
 
+export const DEFAULT_VERCEL_URL = 'https://ngah.vercel.app';
+
 export function getVercelBaseUrl(): string {
-  if (typeof window === 'undefined') return 'https://nagah-ms.vercel.app';
-  const custom = localStorage.getItem('nagah_custom_vercel_url');
-  if (custom) return custom.replace(/\/+$/, '');
+  if (typeof window === 'undefined') return DEFAULT_VERCEL_URL;
+  const custom = localStorage.getItem('nagah_custom_vercel_url')?.trim();
+  if (custom && !custom.includes('nagah-ms.vercel.app')) {
+    return custom.replace(/\/+$/, '');
+  }
   if (window.location.origin.includes('vercel.app')) {
     return window.location.origin;
   }
-  return 'https://nagah-ms.vercel.app';
+  return DEFAULT_VERCEL_URL;
 }
 
 export function getPublicRegistrationUrl(): string {

@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import { db, hashPassword } from '../db';
 import { recordPortalActivity } from '../portalActivityStore.ts';
 import { broadcastLabEvent } from '../labWs.ts';
+import { syncNotificationDeltaToFirestore } from '../firestoreStorage.ts';
 import {
   TraineeRepo,
   CourseRepo,
@@ -1688,6 +1689,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         data.notifications.unshift(notif);
         if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
         await db.saveLocalOnly().catch(() => {});
+        await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
+        syncNotificationDeltaToFirestore({ notification: notif }).catch(() => false);
         broadcastLabEvent('notif:updated', { notification: notif });
         recordPortalActivity({
           type: 'message',

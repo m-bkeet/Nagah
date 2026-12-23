@@ -70,6 +70,7 @@ import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOve
 import { AllInOneLessonPlanModal } from '../components/trainer/AllInOneLessonPlanModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { QuickLectureRecapCard } from '../components/session/QuickLectureRecapCard';
+import { SessionRevisionPlanBar } from '../components/session/SessionRevisionPlanBar';
 import { LabPresentationStudio } from '../components/session/LabPresentationStudio';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { KahootStudio } from '../components/kahoot/KahootStudio';
@@ -512,12 +513,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           const codeKey = String(data.entry.studentCode).trim().toUpperCase();
           setLiveExamProgressMap((prev) => ({ ...prev, [codeKey]: data.entry }));
           setLiveMonitorLastSync(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-        } else if (event === 'lab:hourly_reset') {
-          setGuestLabTrainees([]);
-          try { localStorage.removeItem('nagah_guest_lab_trainees_v1'); } catch {}
-          setLabResetSignal((v) => v + 1);
+        } else if (event === 'lab:session_notice') {
           loadDevices();
-          showToast('⏰ تم تحديث المعمل تلقائياً لبداية الساعة الجديدة!', 'info');
+        } else if (event === 'lab:hourly_reset') {
+          const isManual = Boolean(data?.manualReset);
+          const clearedCount = Array.isArray(data?.clearedCodes) ? data.clearedCodes.length : Number(data?.clearedCount || 0);
+          loadDevices();
+          if (isManual) {
+            setGuestLabTrainees([]);
+            try { localStorage.removeItem('nagah_guest_lab_trainees_v1'); } catch {}
+            setLabResetSignal((v) => v + 1);
+            showToast('⏰ تم تفريغ أجهزة المعمل لاستقبال المجموعة الجديدة!', 'info');
+          } else if (clearedCount > 0) {
+            showToast(`⏰ انتهت مهلة ${clearedCount} جهاز غير منشغل باختبار، مع بقاء طلاب الاختبار متصلين بأمان.`, 'info');
+          }
         }
       }
     });
@@ -596,7 +605,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const labPollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       loadDevices();
-    }, 20000);
+    }, 4000);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -3273,6 +3282,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       </div>
 
+      {/* COMPACT COLLAPSIBLE TIME-ORDERED SESSION REVISION PLAN BAR (ZERO QUOTA) */}
+      <SessionRevisionPlanBar
+        groupId={effectiveGroup?.id || selectedGroupId || 'default'}
+        groupName={effectiveGroup?.name || (selectedGroupId === 'all_branch' ? 'كل طلاب الفرع' : 'الجلسة الحالية')}
+        startTime={(effectiveGroup as any)?.startTime}
+        endTime={(effectiveGroup as any)?.endTime}
+        matchedTimeRange={selectedGroupId === 'auto' ? scheduleMatch.matchedTimeRange : undefined}
+        activeTab={activeTab}
+        onJumpTab={setActiveTab}
+      />
+
       {/* QUICK END-OF-LECTURE RECAP & NEXT-SESSION COMPOSER */}
       <QuickLectureRecapCard
         isOpen={isQuickRecapOpen}
@@ -4036,7 +4056,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               </div>
 
               {/* Live Online Lab Devices Strip (Zero Firestore Quota) */}
-              {onlineLabDevices.length > 0 && (
+              {true && (
                 <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 text-xs font-black text-emerald-800 dark:text-emerald-300">
@@ -4052,8 +4072,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       <span>تحديث الأجهزة</span>
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {onlineLabDevices.map((dev: any) => {
+                  {onlineLabDevices.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {onlineLabDevices.map((dev: any) => {
                       const liveTrainee = trainees.find(
                         t => t.id === dev.currentTraineeId || (dev.currentTraineeCode && t.code === dev.currentTraineeCode)
                       );
@@ -4082,12 +4103,26 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               {devDisplayCode}
                             </span>
                           )}
+                          {dev.overtimeExamActive ? (
+                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/25 text-amber-800 dark:text-amber-300">
+                              ⏳ وقت إضافي (اختبار)
+                            </span>
+                          ) : dev.overtimeSince ? (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/25 text-sky-800 dark:text-sky-300">
+                              ⏰ مهلة خروج
+                            </span>
+                          ) : null}
                           <span className="text-[10px] text-slate-400">({dev.name || dev.deviceId})</span>
                         </span>
                       );
                     })}
                   </div>
-                </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 font-medium px-1">
+                    لا توجد أجهزة متصلة بالمعمل حالياً — اضغط زر "تحديث الأجهزة" أعلاه لفحص الاتصال وتحديث قائمة الطلاب.
+                  </div>
+                )}
+              </div>
               )}
 
               {/* Metrics & Filter Bar */}

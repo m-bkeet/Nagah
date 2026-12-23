@@ -357,10 +357,32 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [nagahHootTimer, setNagahHootTimer] = useState<number | null>(null);
   const [isNagahHootOpen, setIsNagahHootOpen] = useState(false);
   const [nagahHootDismissedRoomId, setNagahHootDismissedRoomId] = useState('');
+  const nagahHootDismissedRoomRef = useRef('');
   const [copiedBroadcastPin, setCopiedBroadcastPin] = useState(false);
   const [activeExamOverlayId, setActiveExamOverlayId] = useState<string | null>(null);
   const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
   const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
+
+  const applyNagahHootState = useCallback((nhData: any) => {
+    if (!nhData || !nhData.isActive) {
+      setNagahHootState(nhData || null);
+      setIsNagahHootOpen(false);
+      nagahHootDismissedRoomRef.current = '';
+      setNagahHootDismissedRoomId('');
+      return;
+    }
+    setNagahHootState(nhData);
+    if (typeof nhData.timerSeconds === 'number') {
+      setNagahHootTimer(nhData.timerSeconds);
+    }
+    const autoOpenStages = ['lobby', 'get_ready', 'read_question', 'read_options', 'question', 'reveal_answer', 'leaderboard'];
+    if (autoOpenStages.includes(nhData.stage) && nagahHootDismissedRoomRef.current !== nhData.roomId) {
+      if (nhData.stage === 'lobby') {
+        try { audioService.playStarSuccess(); } catch {}
+      }
+      setIsNagahHootOpen(true);
+    }
+  }, []);
 
   // Sync Active Live Lab Challenge / Interactive Exam via zero-quota RAM endpoint
   useEffect(() => {
@@ -377,6 +399,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             setActiveExternalBroadcast(null);
           }
 
+          if (json && 'nagahhootState' in json) {
+            applyNagahHootState(json.nagahhootState);
+          }
+
           // Check live session ceremony broadcast
           if (json?.activeCeremony && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
             if (!dismissedCeremonyTimestamp || json.activeCeremony.timestamp !== dismissedCeremonyTimestamp) {
@@ -390,11 +416,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     };
 
     fetchBroadcast();
+    const pollMs = !wsConnected ? (nagahHootState?.isActive ? 2500 : 4500) : 15000;
     const pollId = isLoggedIn
       ? setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchBroadcast();
-        }, 15000)
+        }, pollMs)
       : null;
 
     const handleFocus = () => {
@@ -409,7 +436,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       if (pollId) clearInterval(pollId);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [isLoggedIn]);
+  }, [isLoggedIn, wsConnected, nagahHootState?.isActive, applyNagahHootState]);
 
   useEffect(() => {
     const groupId = student?.groupDetails?.id || (student as any)?.groupId;
@@ -1019,24 +1046,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       onStatusChange: setWsConnected,
       onEvent: (event, data) => {
         if (event === 'lab:init' && data?.nagahhootState) {
-          setNagahHootState(data.nagahhootState);
-          if (typeof data.nagahhootState.timerSeconds === 'number') setNagahHootTimer(data.nagahhootState.timerSeconds);
-          if (data.nagahhootState.isActive && (data.nagahhootState.stage === 'get_ready' || data.nagahhootState.stage === 'question')) {
-            setIsNagahHootOpen(true);
-          }
+          applyNagahHootState(data.nagahhootState);
           return;
         }
         if (event === 'nagahhoot:state') {
-          setNagahHootState(data);
-          if (typeof data?.timerSeconds === 'number') setNagahHootTimer(data.timerSeconds);
-          if (!data?.isActive) {
-            setIsNagahHootOpen(false);
-            setNagahHootDismissedRoomId('');
-          } else if (data.stage === 'lobby') {
-            try { audioService.playStarSuccess(); } catch {}
-          } else if (data.stage === 'get_ready' || data.stage === 'question') {
-            setIsNagahHootOpen((prev) => (nagahHootDismissedRoomId === data.roomId ? prev : true));
-          }
+          applyNagahHootState(data);
           return;
         }
         if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
@@ -1141,7 +1155,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       conn.close();
       wsConnRef.current = null;
     };
-  }, [isLoggedIn, student?.id, student?.code, student?.fullName, student?.name, student?.branchId, student?.courseName, nagahHootDismissedRoomId]);
+  }, [isLoggedIn, student?.id, student?.code, student?.fullName, student?.name, student?.branchId, student?.courseName, applyNagahHootState]);
 
   // Silent Auto-Healing: if student's server photoUrl is missing or returns 404, recover from browser cache automatically
   useEffect(() => {
@@ -5525,10 +5539,30 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           }}
           externalState={nagahHootState}
           externalTimer={nagahHootTimer}
-          externalConnected={wsConnected}
-          onSendEvent={(ev, data) => (wsConnRef.current ? wsConnRef.current.send(ev, data) : false)}
+          externalConnected={wsConnected || Boolean(nagahHootState?.isActive)}
+          onSendEvent={(ev, data) => {
+            const sentWs = wsConnRef.current ? wsConnRef.current.send(ev, data) : false;
+            if (ev === 'nagahhoot:join' || ev === 'nagahhoot:answer') {
+              const endpoint = ev === 'nagahhoot:join' ? '/api/lab/nagahhoot/join' : '/api/lab/nagahhoot/answer';
+              fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data || {})
+              })
+                .then((r) => r.json())
+                .then((json) => {
+                  if (json?.success && json?.state) setNagahHootState(json.state);
+                })
+                .catch(() => {});
+              return true;
+            }
+            return sentWs;
+          }}
           onClose={() => {
-            if (nagahHootState?.roomId) setNagahHootDismissedRoomId(nagahHootState.roomId);
+            if (nagahHootState?.roomId) {
+              nagahHootDismissedRoomRef.current = nagahHootState.roomId;
+              setNagahHootDismissedRoomId(nagahHootState.roomId);
+            }
             setIsNagahHootOpen(false);
           }}
         />

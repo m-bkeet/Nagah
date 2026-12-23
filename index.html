@@ -161,15 +161,30 @@
         }
       }, 6000);
 
-      // Register PWA Service Worker
+      // Register PWA Service Worker only on standalone production hosts (never trap AI Studio ais-dev / ais-pre previews in stale SW cache)
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/sw.js').then(function(registration) {
-            console.log('Nagah PWA ServiceWorker registered with scope:', registration.scope);
-          }).catch(function(err) {
-            console.warn('Nagah PWA ServiceWorker registration failed:', err);
+        var host = window.location.hostname || '';
+        var isPreviewHost = host.indexOf('ais-dev') !== -1 || host.indexOf('ais-pre') !== -1 || host === 'localhost' || host === '127.0.0.1';
+        if (isPreviewHost) {
+          navigator.serviceWorker.getRegistrations().then(function(regs) {
+            regs.forEach(function(r) { r.unregister().catch(function() {}); });
+          }).catch(function() {});
+          if ('caches' in window) {
+            caches.keys().then(function(keys) {
+              keys.forEach(function(k) {
+                if (k.indexOf('nagah-pwa') !== -1) caches.delete(k).catch(function() {});
+              });
+            }).catch(function() {});
+          }
+        } else {
+          window.addEventListener('load', function() {
+            navigator.serviceWorker.register('/sw.js').then(function(registration) {
+              console.log('Nagah PWA ServiceWorker registered with scope:', registration.scope);
+            }).catch(function(err) {
+              console.warn('Nagah PWA ServiceWorker registration failed:', err);
+            });
           });
-        });
+        }
       }
 
       // Automatic recovery from chunk/module cache mismatch

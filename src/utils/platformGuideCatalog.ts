@@ -101,7 +101,7 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
     { label: 'بوابة المتدرب الذكية', url: `${base}/?view=student_portal`, note: 'دخول الطالب بالكود وكلمة المرور أو الهاتف' },
     { label: 'بوابة ولي الأمر', url: `${base}/?view=parent_portal`, note: 'متابعة الأبناء والمدفوعات والحضور' },
     { label: 'بوابة المدرب والمحصل المالي', url: `${base}/?view=trainer_portal`, note: 'دخول المدربين (TR/DR/ENG/MR) والمحصلين (ACC)' },
-    { label: 'شاشات أجهزة المعمل', url: `${base}/?role=trainee_device`, note: 'ربط أجهزة الحاسب داخل المعمل بالجلسة النشطة' },
+    { label: 'شاشات أجهزة المعمل', url: `${base}/?view=kiosk`, note: 'ربط أجهزة الحاسب داخل المعمل بالجلسة النشطة' },
     { label: 'استمارة تسجيل متدرب جديد', url: `${base}/?view=register`, note: 'تسجيل ذاتي مباشر للطلاب الجدد' },
     { label: 'لوحة تحكم الإدارة', url: `${base}/?view=login`, note: 'إدارة المركز والطلاب والمالية والمدربين' }
   ];

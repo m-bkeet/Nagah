@@ -275,11 +275,42 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
   const sendEvent = (event: string, data?: any) => {
     if (onSendEvent) return onSendEvent(event, data);
-    return wsRef.current ? wsRef.current.send(event, data) : false;
+    const sentWs = wsRef.current ? wsRef.current.send(event, data) : false;
+    if (event === 'nagahhoot:join' || event === 'nagahhoot:answer') {
+      const endpoint = event === 'nagahhoot:join' ? '/api/lab/nagahhoot/join' : '/api/lab/nagahhoot/answer';
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data || {})
+      })
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.success && json?.state) {
+            setInternalState(json.state);
+            if (typeof json.state?.timerSeconds === 'number') setInternalTimer(json.state.timerSeconds);
+          }
+        })
+        .catch(() => {});
+      return true;
+    }
+    return sentWs;
   };
 
   useEffect(() => {
     if (isExternalManaged) return;
+    let cancelled = false;
+    fetch('/api/nagahhoot/state?role=student')
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled && json?.success && json?.state) {
+          setInternalState(json.state);
+          if (typeof json.state?.timerSeconds === 'number') {
+            setInternalTimer(json.state.timerSeconds);
+          }
+        }
+      })
+      .catch(() => {});
+
     const conn = connectLabWebSocket({
       role: 'student',
       branchId: presetStudent?.branchId || 'global',
@@ -306,10 +337,29 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     });
     wsRef.current = conn;
     return () => {
+      cancelled = true;
       conn.close();
       wsRef.current = null;
     };
   }, [isExternalManaged, presetStudent?.branchId]);
+
+  useEffect(() => {
+    if (isExternalManaged || internalConnected) return;
+    const timer = setInterval(() => {
+      fetch('/api/nagahhoot/state?role=student')
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.success && json?.state) {
+            setInternalState(json.state);
+            if (typeof json.state?.timerSeconds === 'number') {
+              setInternalTimer(json.state.timerSeconds);
+            }
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [isExternalManaged, internalConnected]);
 
   const currentQIndex = Number(roomState?.currentQuestionIndex ?? 0);
   const currentQ = roomState?.currentQuestion || null;
@@ -338,12 +388,13 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     return idx >= 0 ? idx + 1 : null;
   }, [roomState?.players, myPlayerRecord?.id]);
 
-  const autoSyncedOnceRef = useRef(false);
+  const autoSyncedRoomIdRef = useRef<string>('');
   useEffect(() => {
-    if (!roomState?.isActive || !connected || !hasConfirmedJoin) return;
+    if (!roomState?.isActive || !hasConfirmedJoin) return;
+    const roomKey = String(roomState.roomId || 'active');
     if (presetStudent?.traineeCode || presetStudent?.realName) {
-      if (!myPlayerRecord && !autoSyncedOnceRef.current) {
-        autoSyncedOnceRef.current = true;
+      if (autoSyncedRoomIdRef.current !== roomKey) {
+        autoSyncedRoomIdRef.current = roomKey;
         sendEvent('nagahhoot:join', {
           playerId: myPlayerId,
           traineeId: presetStudent?.traineeId,
@@ -359,7 +410,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         });
       }
     }
-  }, [roomState?.isActive, roomState?.roomId, connected, hasConfirmedJoin, myPlayerRecord?.id]);
+  }, [roomState?.isActive, roomState?.roomId, hasConfirmedJoin, myPlayerRecord?.id]);
 
   useEffect(() => {
     if (stage === 'read_question' || stage === 'read_options') {
@@ -912,19 +963,58 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-24 h-24 text-5xl', true)}
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-black text-emerald-300">تم انضمامك بنجاح</p>
+                <p className="text-xs font-black text-emerald-300">تم انضمامك بنجاح للمسابقة</p>
                 <h2 className="text-2xl sm:text-3xl font-black text-white">{roomState.title}</h2>
                 <p className="text-sm text-indigo-100">
-                  بانتظار بدء المدرب — بدّل شخصيتك أو إكسسوارك كما تحب!
+                  اختر شخصيتك وإكسسوارك الآن بينما يجهز المدرب الانطلاق!
                 </p>
               </div>
+
+              {/* Inline Immediate Character & Hat Picker in Lobby */}
+              <div className="bg-slate-900/75 border border-amber-400/30 rounded-2xl p-3.5 space-y-3">
+                <div className="text-[11px] font-black text-amber-300">اختر شخصيتك مباشرة:</div>
+                <div className="grid grid-cols-8 gap-2">
+                  {NAGAHHOOT_AVATARS.map((a) => (
+                    <button
+                      key={a.emoji}
+                      type="button"
+                      onClick={() => handlePickAvatar(a.emoji)}
+                      className={`aspect-square rounded-full bg-gradient-to-br ${a.bg} text-lg sm:text-xl flex items-center justify-center transition-transform cursor-pointer ${
+                        avatar === a.emoji && !useRealPhoto
+                          ? 'ring-3 ring-amber-300 scale-110 shadow-lg'
+                          : 'opacity-80 hover:opacity-100 hover:scale-105'
+                      }`}
+                      title={a.label}
+                    >
+                      {a.emoji}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-center gap-1.5 flex-wrap pt-1">
+                  {NAGAHHOOT_HATS.map((h) => (
+                    <button
+                      key={h || 'none'}
+                      type="button"
+                      onClick={() => handlePickHat(h)}
+                      className={`px-2 py-1 rounded-xl text-sm cursor-pointer border transition-transform ${
+                        hat === h
+                          ? 'bg-amber-400 text-slate-950 border-amber-200 scale-105 font-black'
+                          : 'bg-slate-800 border-slate-700 hover:bg-slate-700'
+                      }`}
+                    >
+                      {h || 'بدون'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowAvatarPicker(true)}
+                onClick={() => setShowAvatarPicker((v) => !v)}
                 className="px-6 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 border-b-4 border-amber-700 active:border-b-0 active:translate-y-0.5 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer transition-all"
               >
                 <Palette className="w-4 h-4" />
-                <span>تغيير الشخصية والإكسسوار</span>
+                <span>تخصيص الإطار والصورة الكامل</span>
               </button>
             </div>
 

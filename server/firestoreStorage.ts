@@ -635,6 +635,7 @@ export interface NotificationsDeltaPayload {
   items: any[];
   readIds: string[];
   readAllBefore?: string;
+  clearAllBefore?: string;
   deletedIds: string[];
 }
 
@@ -1082,6 +1083,7 @@ export async function readNotificationsDeltaFromFirestore(force = false): Promis
       items: Array.isArray(res.data.items) ? res.data.items : [],
       readIds: Array.isArray(res.data.readIds) ? res.data.readIds : [],
       readAllBefore: typeof res.data.readAllBefore === 'string' ? res.data.readAllBefore : undefined,
+      clearAllBefore: typeof res.data.clearAllBefore === 'string' ? res.data.clearAllBefore : undefined,
       deletedIds: Array.isArray(res.data.deletedIds) ? res.data.deletedIds : []
     };
   } else if (res.status === 'not_found') {
@@ -1094,6 +1096,7 @@ export async function syncNotificationDeltaToFirestore(opts: {
   notification?: any;
   readId?: string;
   readAllBefore?: string;
+  clearAllBefore?: string;
   deletedId?: string;
 }): Promise<boolean> {
   if (isFirestoreBlocked()) return false;
@@ -1104,10 +1107,19 @@ export async function syncNotificationDeltaToFirestore(opts: {
         items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
         readIds: Array.isArray(remoteRes.data.readIds) ? [...remoteRes.data.readIds] : [],
         readAllBefore: typeof remoteRes.data.readAllBefore === 'string' ? remoteRes.data.readAllBefore : undefined,
+        clearAllBefore: typeof remoteRes.data.clearAllBefore === 'string' ? remoteRes.data.clearAllBefore : undefined,
         deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
       };
     } else {
       cachedNotifsDelta = cachedNotifsDelta || { items: [], readIds: [], deletedIds: [] };
+    }
+
+    if (opts.clearAllBefore) {
+      cachedNotifsDelta.clearAllBefore = opts.clearAllBefore;
+      const cutoff = new Date(opts.clearAllBefore).getTime();
+      cachedNotifsDelta.items = cachedNotifsDelta.items.filter(
+        (n: any) => n && new Date(n.createdAt || 0).getTime() > cutoff
+      );
     }
 
     if (opts.notification && opts.notification.id) {
@@ -1123,14 +1135,20 @@ export async function syncNotificationDeltaToFirestore(opts: {
         if (cachedNotifsDelta.readIds.length > 200) cachedNotifsDelta.readIds = cachedNotifsDelta.readIds.slice(0, 200);
       }
       const found = cachedNotifsDelta.items.find((n: any) => n && n.id === opts.readId);
-      if (found) found.read = true;
+      if (found) {
+        found.read = true;
+        found.isRead = true;
+      }
     }
 
     if (opts.readAllBefore) {
       cachedNotifsDelta.readAllBefore = opts.readAllBefore;
       const cutoff = new Date(opts.readAllBefore).getTime();
       cachedNotifsDelta.items.forEach((n: any) => {
-        if (n && new Date(n.createdAt || 0).getTime() <= cutoff) n.read = true;
+        if (n && new Date(n.createdAt || 0).getTime() <= cutoff) {
+          n.read = true;
+          n.isRead = true;
+        }
       });
     }
 
@@ -1143,7 +1161,7 @@ export async function syncNotificationDeltaToFirestore(opts: {
     }
 
     lastNotifsDeltaReadAt = Date.now();
-    return await writeDeltaDoc(DELTA_DOC_NOTIFICATIONS, cachedNotifsDelta, 'sync_deltas');
+    return await writeDeltaDoc(DELTA_DOC_NOTIFICATIONS, cachedNotifsDelta, DELTA_DOC_NOTIFICATIONS);
   } catch (err) {
     handleQuotaExceeded(err);
     return false;

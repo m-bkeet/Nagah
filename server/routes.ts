@@ -37,7 +37,11 @@ import {
   clearLabConnectedStudents,
   registerExamProgressHandler,
   registerNagahHootCatalogProvider,
-  getNagahHootStateForApi
+  getNagahHootStateForApi,
+  getNagahHootStateForRole,
+  handleNagahHootHostCommand,
+  handleNagahHootPlayerJoin,
+  handleNagahHootPlayerAnswer
 } from './labWs.ts';
 import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
 import {
@@ -4209,7 +4213,7 @@ apiRouter.post('/trainers/attestations', requireRole(STAFF_ROLES), async (req: R
     const rawHost = String(req.get('host') || '').trim();
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : '';
     const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    const baseVerifyUrl = safeHost ? `${proto}://${safeHost}` : 'https://nagah-ms.vercel.app';
+    const baseVerifyUrl = safeHost ? `${proto}://${safeHost}` : 'https://ngah.vercel.app';
 
     const newAttestation: any = {
       id: 'trcert-' + Date.now(),
@@ -10443,34 +10447,60 @@ apiRouter.post(['/public/exams/:id/check-question', '/exams/:id/check-question']
 apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { traineeCode, traineeName, answers, timeSpentSeconds, cheatWarningsCount, questionTimings } = req.body;
+    const {
+      traineeCode,
+      traineeName,
+      answers,
+      timeSpentSeconds,
+      cheatWarningsCount,
+      questionTimings,
+      questionsFallback,
+      examMetaFallback
+    } = req.body || {};
 
-    let exam = db.getData().exams?.find(e => e.id === id);
+    let exam: any = db.getData().exams?.find(e => e.id === id);
     if (!exam) {
-      exam = await ExamRepo.getById(id);
+      exam = await ExamRepo.getById(id).catch(() => null);
+    }
+    if (!exam && (examMetaFallback || (Array.isArray(questionsFallback) && questionsFallback.length > 0))) {
+      exam = {
+        id,
+        title: examMetaFallback?.title || 'اختبار تفاعلي',
+        courseId: examMetaFallback?.courseId || '',
+        groupId: examMetaFallback?.groupId || '',
+        branchId: examMetaFallback?.branchId || 'branch-1',
+        totalMarks: Number(examMetaFallback?.totalMarks) || 0,
+        passingMarks: Number(examMetaFallback?.passingMarks) || 0
+      };
     }
     if (!exam) {
       return res.status(404).json({ error: 'لم يتم العثور على الاختبار' });
     }
 
     // Identify Student
-    const allTrainees = await TraineeRepo.getAll();
+    const allTrainees = await TraineeRepo.getAll().catch(() => db.getData().trainees || []);
     let student = findTraineeMatch(allTrainees, traineeCode || traineeName || '');
     const studentFullName = student?.fullName || traineeName || 'متدرب';
     const studentCode = student?.code || traineeCode || 'طالب';
 
-    // Retrieve full questions with correct answers
-    let questions = db.getData().questions?.filter(q => q.examId === id) || [];
+    // Retrieve full questions with correct answers (or fallback for built-in curriculum exams)
+    let questions: any[] = db.getData().questions?.filter(q => q.examId === id) || [];
     if (questions.length === 0) {
       try {
-        questions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]);
-      } catch (e) {}
+        questions = await Promise.race([
+          ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]),
+          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2000))
+        ]);
+      } catch {}
+    }
+    if ((!questions || questions.length === 0) && Array.isArray(questionsFallback) && questionsFallback.length > 0) {
+      questions = questionsFallback;
     }
 
     let earnedScore = 0;
-    let totalMarks = exam.totalMarks || 0;
+    let totalMarks = Number(exam.totalMarks) || 0;
     if (totalMarks === 0 && questions.length > 0) {
-      totalMarks = questions.reduce((sum, q) => sum + (q.marks || 10), 0);
+      totalMarks = questions.reduce((sum, q) => sum + (Number(q.marks) || 10), 0);
     }
     if (totalMarks === 0) totalMarks = 100;
 
@@ -10484,21 +10514,37 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       return v;
     };
 
-    // Pre-collect open questions (fill_blanks / short_answer) for smart batch AI + Answer-Key evaluation
+    const normalizeMcqAnswer = (val: string) =>
+      String(val || '')
+        .toLowerCase()
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/[\s\-_.,:;()'"`]/g, '');
+
+    // Only invoke AI batch evaluation on NON-EMPTY short_answer items (and bound to 3.5s so classroom submissions never hang!)
     const openEvalItems = questions
       .map((q, idx) => ({
         questionId: q.id || `q-${idx}`,
-        questionType: q.questionType || 'short_answer',
+        questionType: String(q.questionType || 'short_answer').toLowerCase(),
         questionText: q.questionText,
         modelAnswer: String(q.correctAnswer ?? '').trim(),
         keywords: Array.isArray((q as any).keywords) ? (q as any).keywords : undefined,
         studentAnswer: String(submittedAnswers[q.id] ?? '').trim(),
         maxMarks: Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1))
       }))
-      .filter(it => it.questionType !== 'mcq' && it.questionType !== 'true_false');
+      .filter(it =>
+        it.studentAnswer.length > 0 &&
+        it.questionType !== 'mcq' &&
+        it.questionType !== 'true_false' &&
+        !['fill_blanks', 'fill_in_blanks', 'fill_in_blank', 'fill_in_the_blanks', 'fill', 'complete', 'word_bank', 'blank'].includes(it.questionType)
+      );
 
     const openEvalMap = openEvalItems.length > 0
-      ? await evaluateOpenExamAnswersWithAI(openEvalItems).catch(() => ({} as Record<string, any>))
+      ? await Promise.race([
+          evaluateOpenExamAnswersWithAI(openEvalItems).catch(() => ({} as Record<string, any>)),
+          new Promise<Record<string, any>>((resolve) => setTimeout(() => resolve({}), 3500))
+        ])
       : {};
 
     questions.forEach((q, idx) => {
@@ -10514,8 +10560,8 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         isCorrect = studentAns.length > 0 && normalizeTF(studentAns) === normalizeTF(correctAns);
         marksEarned = isCorrect ? qMarks : 0;
       } else if (q.questionType === 'mcq') {
-        const normStudent = studentAns.toLowerCase().replace(/[\s\-_.,]/g, '');
-        const normCorrect = correctAns.toLowerCase().replace(/[\s\-_.,]/g, '');
+        const normStudent = normalizeMcqAnswer(studentAns);
+        const normCorrect = normalizeMcqAnswer(correctAns);
         isCorrect = normStudent.length > 0 && normStudent === normCorrect;
         marksEarned = isCorrect ? qMarks : 0;
       } else {
@@ -10677,12 +10723,10 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     );
     db.getData().examResults.unshift(newResult);
 
-    // Save to Firestore
-    try {
-      await ExamResultRepo.create(newResult.id, newResult);
-    } catch (e) {
+    // Save locally immediately; run Firestore persistence safely without stalling the student response
+    ExamResultRepo.create(newResult.id, newResult).catch((e) => {
       console.warn('ExamResultRepo.create fallback to local:', e);
-    }
+    });
 
     // Award bonus points, stars, and auto-append behavioral analysis to Student Confidential Care Vault
     if (student?.id) {
@@ -10713,14 +10757,16 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
           ...existingCareNotes.filter((n: any) => !(n?.examId === id && n?.category === 'exam_analysis'))
         ].slice(0, 60);
 
-        await TraineeRepo.update(student.id, {
+        student.totalPoints = nextPts;
+        student.points = nextPts;
+        (student as any).careNotes = updatedCareNotes;
+
+        TraineeRepo.update(student.id, {
           totalPoints: nextPts,
           points: nextPts,
           careNotes: updatedCareNotes
-        });
-      } catch (ptsErr) {
-        // ignore
-      }
+        }).catch(() => {});
+      } catch {}
     }
 
     // Push instant Admin & Trainer notification on Interactive Exam submission
@@ -10752,11 +10798,14 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       memNotifs.notifications = memNotifs.notifications.slice(0, 100);
     }
 
-    await db.saveLocalOnly();
-    const notifDeltaOk = await syncNotificationDeltaToFirestore({ notification: examSubmissionNotif }).catch(() => false);
-    if (!notifDeltaOk) {
-      await db.markCollectionsDirty(['notifications']).catch(() => false);
-    }
+    await db.saveLocalOnly().catch(() => {});
+    syncNotificationDeltaToFirestore({ notification: examSubmissionNotif })
+      .then((ok) => {
+        if (!ok) db.markCollectionsDirty(['notifications']).catch(() => {});
+      })
+      .catch(() => {
+        db.markCollectionsDirty(['notifications']).catch(() => {});
+      });
 
     try {
       recordLiveExamProgress({
@@ -13766,21 +13815,156 @@ function getCairoHourSlotKey(date: Date = new Date()): string {
   }
 }
 
-function shouldClearDeviceForHourlyRollover(device: any, nowMs: number = Date.now()): boolean {
-  if (!device || !device.currentTraineeId) return false;
-  const last = device.lastHeartbeat ? new Date(device.lastHeartbeat).getTime() : 0;
-  const sessionTimeoutMs = 60 * 60 * 1000;
-  if (nowMs - last >= sessionTimeoutMs) return true;
-  const currentSlot = getCairoHourSlotKey(new Date(nowMs));
-  const deviceSlot = device.sessionHourSlot || (device.loggedInAt ? getCairoHourSlotKey(new Date(device.loggedInAt)) : '');
-  if (deviceSlot && deviceSlot !== currentSlot) {
-    // 15-minute early arrival grace window before clearing seat on top-of-hour class rollover
-    const loggedInMs = device.loggedInAt ? new Date(device.loggedInAt).getTime() : last;
-    if (nowMs - loggedInMs >= 15 * 60 * 1000) {
+interface RolloverEvaluationResult {
+  action: 'ok' | 'overtime_exam' | 'warn_grace' | 'expire';
+  remainingGraceSeconds?: number;
+  overtimeSince?: number;
+  preEndingSeconds?: number;
+  message?: string;
+}
+
+function isStudentCurrentlyInAssessment(traineeId?: string, studentCode?: string): boolean {
+  const nowMs = Date.now();
+  const codeUpper = String(studentCode || '').trim().toUpperCase();
+  const idStr = String(traineeId || '').trim();
+
+  // 1. Active NagahExam live progress in RAM (opened or in_progress within last 3 hours)
+  try {
+    const examBuckets = Object.values(labExamLiveProgress || {});
+    for (const bucket of examBuckets) {
+      if (!bucket) continue;
+      if (codeUpper && bucket[codeUpper]) {
+        const entry = bucket[codeUpper];
+        if (entry.status !== 'submitted' && nowMs - (entry.updatedAt || 0) < 3 * 60 * 60 * 1000) {
+          return true;
+        }
+      }
+      if (idStr) {
+        for (const entry of Object.values(bucket)) {
+          if (
+            entry &&
+            String(entry.studentId || '') === idStr &&
+            entry.status !== 'submitted' &&
+            nowMs - (entry.updatedAt || 0) < 3 * 60 * 60 * 1000
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  } catch {}
+
+  // 2. Active NagahHoot live game in progress
+  try {
+    const nh = getNagahHootStateForApi();
+    if (nh && nh.isActive) {
       return true;
     }
+  } catch {}
+
+  // 3. Active unrevealed Quick Question in progress
+  if (activeLabQuickQuestion && !activeLabQuickQuestion.revealed) {
+    return true;
   }
+
   return false;
+}
+
+const LAB_GRACE_WARNING_MS = 10 * 60 * 1000; // 10-minute grace warning before closing idle overtime seats
+
+function evaluateDeviceRolloverState(
+  device: any,
+  nowMs: number = Date.now(),
+  clientInExam: boolean = false
+): RolloverEvaluationResult {
+  if (!device || !device.currentTraineeId) {
+    return { action: 'ok' };
+  }
+
+  const last = device.lastHeartbeat ? new Date(device.lastHeartbeat).getTime() : 0;
+  const inAssessment = Boolean(
+    clientInExam ||
+      device.examInProgress ||
+      isStudentCurrentlyInAssessment(device.currentTraineeId, device.currentTraineeCode)
+  );
+
+  // Inactivity timeout: 90 min if idle, 4 hours max safety cap if solving an exam
+  const inactivityLimitMs = inAssessment ? 4 * 60 * 60 * 1000 : 90 * 60 * 1000;
+  if (last > 0 && nowMs - last >= inactivityLimitMs) {
+    return {
+      action: 'expire',
+      message: 'تم إنهاء الجلسة تلقائياً لعدم وجود نشاط لفترة طويلة'
+    };
+  }
+
+  const currentSlot = getCairoHourSlotKey(new Date(nowMs));
+  const deviceSlot =
+    device.sessionHourSlot ||
+    (device.loggedInAt ? getCairoHourSlotKey(new Date(device.loggedInAt)) : '');
+  const loggedInMs = device.loggedInAt ? new Date(device.loggedInAt).getTime() : last;
+
+  // 15-minute early arrival grace window: students arriving near the end of an hour belong to the upcoming hour
+  const slotPassed = Boolean(
+    deviceSlot && deviceSlot !== currentSlot && nowMs - loggedInMs >= 15 * 60 * 1000
+  );
+
+  if (slotPassed || device.overtimeSince) {
+    if (!device.overtimeSince) {
+      device.overtimeSince = nowMs;
+    }
+
+    if (inAssessment) {
+      device.overtimeExamActive = true;
+      // Pause grace countdown while the student is actively solving an assessment
+      device.overtimeGraceStartedAt = undefined;
+      return {
+        action: 'overtime_exam',
+        overtimeSince: device.overtimeSince,
+        message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
+      };
+    }
+
+    device.overtimeExamActive = false;
+    if (!device.overtimeGraceStartedAt) {
+      device.overtimeGraceStartedAt = nowMs;
+    }
+
+    const graceElapsed = nowMs - device.overtimeGraceStartedAt;
+    if (graceElapsed < LAB_GRACE_WARNING_MS) {
+      const remainingGraceSeconds = Math.max(
+        1,
+        Math.ceil((LAB_GRACE_WARNING_MS - graceElapsed) / 1000)
+      );
+      return {
+        action: 'warn_grace',
+        remainingGraceSeconds,
+        overtimeSince: device.overtimeSince,
+        message: 'انتهى وقت حصتك الأصلي وبدأ موعد المجموعة التالية — سيتم إغلاق الجلسة بعد انتهاء مهلة التنبيه.'
+      };
+    }
+
+    return {
+      action: 'expire',
+      overtimeSince: device.overtimeSince,
+      message: 'انتهت المهلة الإضافية لحصتك وبدأ موعد المجموعة التالية'
+    };
+  }
+
+  // Pre-ending gentle warning during the last 5 minutes of the current hour
+  const dNow = new Date(nowMs);
+  const secsIntoHour = dNow.getMinutes() * 60 + dNow.getSeconds();
+  const secsLeftInHour = 3600 - secsIntoHour;
+  if (secsLeftInHour > 0 && secsLeftInHour <= 5 * 60 && nowMs - loggedInMs >= 5 * 60 * 1000) {
+    return {
+      action: 'ok',
+      preEndingSeconds: secsLeftInHour,
+      message: inAssessment
+        ? 'اقترب انتهاء وقت الحصة — لا تقلق، سيظل اختبارك مفتوحاً لك حتى التسليم'
+        : 'تنبيه: اقترب انتهاء وقت حصتك خلال دقائق — يرجى حفظ أعمالك'
+    };
+  }
+
+  return { action: 'ok' };
 }
 
 function clearLabDeviceAssignment(d: any) {
@@ -13791,10 +13975,15 @@ function clearLabDeviceAssignment(d: any) {
   d.currentTraineePhoto = undefined;
   d.sessionHourSlot = undefined;
   d.loggedInAt = undefined;
+  d.overtimeSince = undefined;
+  d.overtimeExamActive = false;
+  d.overtimeGraceStartedAt = undefined;
+  d.examInProgress = false;
+  d.activeExamId = undefined;
   d.assignedUser = 'جهاز معمل (متاح)';
 }
 
-// Background automatic hourly lab rollover job (keeps the lab OPEN while clearing previous hour's seats & notifying kiosks)
+// Background automatic hourly lab rollover job (0 Firestore quota; never closes active exams & warns idle overtime seats first)
 let lastAutoRolloverHourSlot = getCairoHourSlotKey();
 const HOURLY_ROLLOVER_INTERVAL_MS = 30 * 1000;
 setInterval(() => {
@@ -13804,26 +13993,63 @@ setInterval(() => {
     const slotChanged = currentSlot !== lastAutoRolloverHourSlot;
     const devices = db.getData().devices || [];
     let clearedCount = 0;
+    const clearedCodes: string[] = [];
+    const clearedTraineeIds: string[] = [];
+    const sessionNotices: Array<{
+      studentCode?: string;
+      traineeId?: string;
+      action: string;
+      remainingGraceSeconds?: number;
+      overtimeSince?: number;
+      preEndingSeconds?: number;
+      message?: string;
+    }> = [];
 
     devices.forEach((d: any) => {
-      if (shouldClearDeviceForHourlyRollover(d, now)) {
+      if (!d || !d.currentTraineeId) return;
+      const evalRes = evaluateDeviceRolloverState(d, now);
+      if (evalRes.action === 'expire') {
+        if (d.currentTraineeCode) {
+          clearedCodes.push(String(d.currentTraineeCode).trim().toUpperCase());
+        }
+        if (d.currentTraineeId) {
+          clearedTraineeIds.push(String(d.currentTraineeId));
+        }
         clearLabDeviceAssignment(d);
         clearedCount++;
+      } else if (
+        evalRes.action === 'overtime_exam' ||
+        evalRes.action === 'warn_grace' ||
+        (evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300)
+      ) {
+        sessionNotices.push({
+          studentCode: d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : undefined,
+          traineeId: d.currentTraineeId ? String(d.currentTraineeId) : undefined,
+          action: evalRes.action,
+          remainingGraceSeconds: evalRes.remainingGraceSeconds,
+          overtimeSince: evalRes.overtimeSince,
+          preEndingSeconds: evalRes.preEndingSeconds,
+          message: evalRes.message
+        });
       }
     });
 
-    if (slotChanged || clearedCount > 0) {
+    if (slotChanged) {
       lastAutoRolloverHourSlot = currentSlot;
-      // Clear stale pulse entries older than 15 minutes grace window (keeps early arrivals for new hour!)
+      // Clear stale pulse entries older than 15 min EXCEPT students currently in an assessment
       try {
         const cutoff = now - 15 * 60 * 1000;
         if (typeof recentPulseStudents !== 'undefined') {
           recentPulseStudents.forEach((val, key) => {
-            if (val.lastSeenAt < cutoff) recentPulseStudents.delete(key);
+            if (val.lastSeenAt < cutoff && !isStudentCurrentlyInAssessment(undefined, val.studentCode)) {
+              recentPulseStudents.delete(key);
+            }
           });
         }
       } catch {}
+    }
 
+    if (clearedCount > 0 || slotChanged) {
       try {
         if (typeof (db as any).saveLocalOnly === 'function') {
           (db as any).saveLocalOnly();
@@ -13831,12 +14057,23 @@ setInterval(() => {
           db.save();
         }
       } catch {}
+    }
 
+    if (sessionNotices.length > 0) {
+      broadcastLabEvent('lab:session_notice', { notices: sessionNotices, ts: now });
+    }
+
+    // ONLY emit automatic lab:hourly_reset for the specific idle expired codes — never kick active exam students
+    if (clearedCount > 0) {
       broadcastLabEvent('lab:hourly_reset', {
         slot: currentSlot,
         clearedCount,
+        clearedCodes,
+        clearedTraineeIds,
+        manualReset: false,
         ts: now
       });
+      broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched() });
     }
   } catch (err) {
     console.warn('[hourly-lab-rollover] error:', err);
@@ -13881,7 +14118,8 @@ apiRouter.get('/devices', (req: Request, res: Response) => {
   const traineeByIdMap = new Map(traineesList.map((t: any) => [t.id, t]));
 
   devices.forEach((d: any) => {
-    const expired = shouldClearDeviceForHourlyRollover(d, now);
+    const evalRes = evaluateDeviceRolloverState(d, now);
+    const expired = evalRes.action === 'expire';
     const isRecent = !expired && Boolean(d.currentTraineeId);
     d.isOnline = isRecent;
     if (!isRecent) {
@@ -13953,11 +14191,7 @@ apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), (req: R
   const devices = db.getData().devices || [];
   devices.forEach(d => {
     if (requestedBranchId && requestedBranchId !== 'all' && d.branchId && d.branchId !== requestedBranchId) return;
-    d.currentTraineeName = undefined;
-    (d as any).currentTraineeId = undefined;
-    (d as any).currentTraineeCode = undefined;
-    d.assignedUser = 'جهاز معمل (متاح)';
-    d.isOnline = false;
+    clearLabDeviceAssignment(d);
     d.status = 'idle';
     d.lastHeartbeat = new Date(0).toISOString();
   });
@@ -15285,21 +15519,36 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
   }
   // Keep student's active lab device heartbeat fresh in memory (0 Firestore quota)
   const qDeviceId = String(req.query.deviceId || '').trim();
+  const clientInExam = req.query.inExam === '1' || req.query.inExam === 'true';
+  const clientExamId = String(req.query.examId || '').trim();
   const devices = db.getData().devices || [];
-  const activeDev = devices.find(
+  const activeDev: any = devices.find(
     (d: any) =>
       (qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId)) ||
       d.currentTraineeId === trainee.id
   );
+  let sessionNotice: RolloverEvaluationResult | null = null;
   if (activeDev) {
-    if (shouldClearDeviceForHourlyRollover(activeDev, Date.now())) {
+    if (req.query.inExam !== undefined) {
+      activeDev.examInProgress = clientInExam || isStudentCurrentlyInAssessment(trainee.id, trainee.code);
+      if (clientInExam && clientExamId) {
+        activeDev.activeExamId = clientExamId;
+      } else if (!clientInExam && !activeDev.examInProgress) {
+        activeDev.activeExamId = undefined;
+      }
+    }
+    const evalRes = evaluateDeviceRolloverState(activeDev, Date.now(), clientInExam);
+    if (evalRes.action === 'expire') {
       clearLabDeviceAssignment(activeDev);
       db.saveLocalOnly().catch(() => {});
       return res.json({
         success: false,
         sessionExpired: true,
-        message: 'انتهت ساعة الجلسة الحالية وبدأ موعد المجموعة التالية'
+        message: evalRes.message || 'انتهت ساعة الجلسة الحالية وبدأ موعد المجموعة التالية'
       });
+    }
+    if (evalRes.action !== 'ok' || (evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300)) {
+      sessionNotice = evalRes;
     }
     activeDev.isOnline = true;
     activeDev.lastHeartbeat = new Date().toISOString();
@@ -15314,6 +15563,7 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
   res.json({
     success: true,
     lectureWindow,
+    sessionNotice,
     trainee: {
       ...trainee,
       code: trainee.code,
@@ -15503,6 +15753,11 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
       registeredDevice.lastHeartbeat = nowIso;
       registeredDevice.loggedInAt = nowIso;
       registeredDevice.sessionHourSlot = currentSlotKey;
+      registeredDevice.overtimeSince = undefined;
+      registeredDevice.overtimeExamActive = false;
+      registeredDevice.overtimeGraceStartedAt = undefined;
+      registeredDevice.examInProgress = false;
+      registeredDevice.activeExamId = undefined;
     } else {
       registeredDevice = {
         id: resolvedDeviceId,
@@ -15520,12 +15775,18 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
         assignedUser: trainee.fullName,
         lastHeartbeat: nowIso,
         loggedInAt: nowIso,
-        sessionHourSlot: currentSlotKey
+        sessionHourSlot: currentSlotKey,
+        overtimeExamActive: false,
+        examInProgress: false
       };
       db.getData().devices.push(registeredDevice);
     }
 
     await db.saveLocalOnly();
+    if (trainee.code) {
+      markStudentRecentlySeen(String(trainee.code).trim().toUpperCase(), trainee.fullName);
+    }
+    broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched() });
 
     const stats = getTraineeRankAndStats(trainee.id);
     const labToken = signSessionToken({
@@ -16048,6 +16309,24 @@ function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; s
   };
 
   labExamLiveProgress[examId][codeUpper] = entry;
+  // Reflect active vs submitted exam state directly on the student's in-memory lab device
+  try {
+    const devices = db.getData().devices || [];
+    devices.forEach((d: any) => {
+      const matchCode = d?.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === codeUpper;
+      const matchId = entry.studentId && d?.currentTraineeId && String(d.currentTraineeId) === String(entry.studentId);
+      if (matchCode || matchId) {
+        if (nextStatus === 'submitted') {
+          d.examInProgress = false;
+          d.activeExamId = undefined;
+          d.overtimeExamActive = false;
+        } else {
+          d.examInProgress = true;
+          d.activeExamId = examId;
+        }
+      }
+    });
+  } catch {}
   markStudentRecentlySeen(codeUpper, entry.studentName);
   broadcastLabEvent('lab:exam_progress', { examId, entry }, 'trainer');
   return entry;
@@ -16100,9 +16379,12 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
   const branchId = (req.query.branchId as string) || 'global';
   const qDeviceId = String(req.query.deviceId || '').trim();
   const qStudentCode = String(req.query.studentCode || '').trim().toUpperCase();
+  const clientInExam = req.query.inExam === '1' || req.query.inExam === 'true';
+  const clientExamId = String(req.query.examId || '').trim();
   let sessionExpired = false;
+  let sessionNotice: RolloverEvaluationResult | null = null;
 
-  // Lightweight zero-quota in-memory heartbeat renewal + automatic hourly rollover check
+  // Lightweight zero-quota in-memory heartbeat renewal + smart overtime/exam-safe rollover check
   if (qStudentCode) {
     markStudentRecentlySeen(qStudentCode);
   }
@@ -16114,13 +16396,26 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
         (qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode)
     );
     if (matchedDev) {
-      if (shouldClearDeviceForHourlyRollover(matchedDev, Date.now())) {
+      if (req.query.inExam !== undefined) {
+        matchedDev.examInProgress =
+          clientInExam || isStudentCurrentlyInAssessment(matchedDev.currentTraineeId, qStudentCode);
+        if (clientInExam && clientExamId) {
+          matchedDev.activeExamId = clientExamId;
+        } else if (!clientInExam && !matchedDev.examInProgress) {
+          matchedDev.activeExamId = undefined;
+        }
+      }
+      const evalRes = evaluateDeviceRolloverState(matchedDev, Date.now(), clientInExam);
+      if (evalRes.action === 'expire') {
         clearLabDeviceAssignment(matchedDev);
         db.saveLocalOnly().catch(() => {});
         sessionExpired = true;
       } else {
         matchedDev.isOnline = true;
         matchedDev.lastHeartbeat = new Date().toISOString();
+        if (evalRes.action !== 'ok' || (evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300)) {
+          sessionNotice = evalRes;
+        }
       }
     }
   }
@@ -16179,6 +16474,7 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
   res.json({
     success: true,
     sessionExpired,
+    sessionNotice,
     labStatus,
     quickQuestion,
     externalActivity,
@@ -16189,6 +16485,7 @@ apiRouter.get('/kiosk/pulse', (req: AuthenticatedRequest, res: Response) => {
     activeUrl: getLabCurrentActiveUrl(),
     screenState: getLabScreenState(),
     latestFrame: getLabLatestScreenFrame() || masterBroadcast.streamFrame || '',
+    nagahhootState: getNagahHootStateForRole(isTeacher ? 'trainer' : 'student'),
     timestamp: Date.now()
   });
 });
@@ -17373,12 +17670,17 @@ apiRouter.get(['/notifications', '/notifications/'], requireAuth, async (req: Au
       const readIds = new Set(notifsDelta.readIds || []);
       const delIds = new Set(notifsDelta.deletedIds || []);
       const cutoff = notifsDelta.readAllBefore ? new Date(notifsDelta.readAllBefore).getTime() : 0;
+      const clearCutoff = notifsDelta.clearAllBefore ? new Date(notifsDelta.clearAllBefore).getTime() : 0;
       const nMap = new Map<string, any>();
       for (const n of data.notifications) {
-        if (n && n.id && !delIds.has(n.id)) nMap.set(n.id, n);
+        if (n && n.id && !delIds.has(n.id) && (!clearCutoff || new Date(n.createdAt || 0).getTime() > clearCutoff)) {
+          nMap.set(n.id, n);
+        }
       }
       for (const dn of (notifsDelta.items || [])) {
-        if (dn && dn.id && !delIds.has(dn.id)) nMap.set(dn.id, dn);
+        if (dn && dn.id && !delIds.has(dn.id) && (!clearCutoff || new Date(dn.createdAt || 0).getTime() > clearCutoff)) {
+          nMap.set(dn.id, dn);
+        }
       }
       data.notifications = Array.from(nMap.values())
         .map((n: any) => {
@@ -17474,7 +17776,6 @@ apiRouter.post(['/notifications/read-all', '/notifications/read-all/'], requireA
       await db.saveLocalOnly().catch(() => {});
     }
     broadcastLabEvent('notif:updated', { readAllBefore });
-    // Best-effort compact delta sync only if cloud doc already exists / quota permits
     syncNotificationDeltaToFirestore({ readAllBefore }).catch(() => false);
     res.json({ success: true, markedCount, unreadCount: 0, message: 'تم تحديد جميع الإشعارات كمقروءة' });
   } catch (err: any) {
@@ -17485,10 +17786,12 @@ apiRouter.post(['/notifications/read-all', '/notifications/read-all/'], requireA
 apiRouter.post(['/notifications/clear-all', '/notifications/clear-all/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const data = db.getData();
+    const clearAllBefore = new Date().toISOString();
     const prevCount = Array.isArray(data.notifications) ? data.notifications.length : 0;
     data.notifications = [];
     await db.saveLocalOnly().catch(() => {});
-    broadcastLabEvent('notif:updated', { clearedAll: true });
+    syncNotificationDeltaToFirestore({ clearAllBefore }).catch(() => false);
+    broadcastLabEvent('notif:updated', { clearedAll: true, clearAllBefore });
     res.json({ success: true, clearedCount: prevCount, unreadCount: 0, message: 'تم مسح وتصفير جميع الإشعارات بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل مسح الإشعارات: ' + err.message });
@@ -17519,6 +17822,7 @@ apiRouter.post(['/notifications', '/notifications/'], requireRole(LAB_OPERATIONA
       data.notifications = data.notifications.slice(0, 100);
     }
     await db.saveLocalOnly().catch(() => {});
+    syncNotificationDeltaToFirestore({ notification: newNotif }).catch(() => false);
     broadcastLabEvent('notif:updated', { notification: newNotif });
     res.json({ success: true, notification: newNotif });
   } catch (err: any) {
@@ -17535,9 +17839,11 @@ apiRouter.put('/notifications/:id/read', requireAuth, async (req: Request, res: 
       notif.read = true;
       notif.isRead = true;
       await db.saveLocalOnly().catch(() => {});
+      syncNotificationDeltaToFirestore({ readId: id }).catch(() => false);
       broadcastLabEvent('notif:updated', { readId: id });
       return res.json({ success: true, notification: notif });
     }
+    syncNotificationDeltaToFirestore({ readId: id }).catch(() => false);
     res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل تحديث الإشعار: ' + err.message });
@@ -17552,6 +17858,7 @@ apiRouter.delete('/notifications/:id', requireRole(LAB_OPERATIONAL_ROLES), async
       data.notifications = data.notifications.filter((n: any) => n.id !== id);
       await db.saveLocalOnly().catch(() => {});
     }
+    syncNotificationDeltaToFirestore({ deletedId: id }).catch(() => false);
     broadcastLabEvent('notif:updated', { deletedId: id });
     res.json({ success: true, message: 'تم حذف الإشعار بنجاح' });
   } catch (err: any) {
@@ -17603,6 +17910,7 @@ apiRouter.get(['/messages/activity-dashboard', '/messages/activity-dashboard/'],
 
 apiRouter.get(['/messages/all-portal', '/messages/all-portal/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
+    await db.ensureHydrated(req.query.fresh === '1').catch(() => {});
     const data = db.getData();
     ensureDefaultPortalMessages(data);
 
@@ -17745,6 +18053,11 @@ apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/
     }
 
     await db.saveLocalOnly().catch(() => {});
+    await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
+    if (effectiveRole !== 'admin') {
+      const latestNotif = data.notifications?.[0];
+      if (latestNotif) syncNotificationDeltaToFirestore({ notification: latestNotif }).catch(() => false);
+    }
     recordPortalActivity({
       type: 'message',
       actorRole: (effectiveRole === 'trainer' || effectiveRole === 'parent' || effectiveRole === 'student') ? effectiveRole : 'admin',
@@ -17765,6 +18078,7 @@ apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], requireRol
   try {
     const { traineeId, traineeCode, trainerId, threadId, markAll } = req.body || {};
     const data = db.getData();
+    const nowIso = new Date().toISOString();
     let updatedCount = 0;
     if (Array.isArray(data.portalMessages)) {
       data.portalMessages.forEach((m: any) => {
@@ -17774,6 +18088,7 @@ apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], requireRol
           if (!alreadyRead || m.senderRole !== 'admin') {
             m.read = true;
             m.isRead = true;
+            m.updatedAt = nowIso;
             updatedCount++;
           }
           return;
@@ -17789,9 +18104,11 @@ apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], requireRol
           if (!alreadyRead) updatedCount++;
           m.read = true;
           m.isRead = true;
+          m.updatedAt = nowIso;
         }
       });
       await db.saveLocalOnly().catch(() => {});
+      await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
     }
     res.json({ success: true, updatedCount });
   } catch (err: any) {
@@ -17805,9 +18122,12 @@ apiRouter.post(['/messages/clear-all', '/messages/clear-all/'], requireRole(STAF
     const clearedCount = Array.isArray(data.portalMessages) ? data.portalMessages.length : 0;
     data.portalMessages = [];
     if (req.body?.clearNotifications && Array.isArray(data.notifications)) {
+      const msgNotifIds = data.notifications.filter((n: any) => n && n.type === 'message' && n.id).map((n: any) => n.id);
       data.notifications = data.notifications.filter((n: any) => n && n.type !== 'message');
+      msgNotifIds.slice(0, 20).forEach((nid: string) => syncNotificationDeltaToFirestore({ deletedId: nid }).catch(() => false));
     }
     await db.saveLocalOnly().catch(() => {});
+    await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
     broadcastLabEvent('notif:updated', { messagesCleared: true });
     res.json({ success: true, clearedCount, message: 'تم مسح وتصفير كافة الرسائل بنجاح' });
   } catch (err: any) {
@@ -17832,6 +18152,7 @@ apiRouter.delete('/messages/thread/:traineeId', requireRole(STAFF_ROLES), async 
       });
       removed = prevLen - data.portalMessages.length;
       await db.saveLocalOnly().catch(() => {});
+      await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
     }
     res.json({ success: true, removed, message: 'تم حذف المحادثة بنجاح' });
   } catch (err: any) {
@@ -19214,6 +19535,8 @@ apiRouter.post(['/student/send-message', '/student/send-message/'], requirePorta
     data.notifications.unshift(stuNotif);
     if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
     await db.saveLocalOnly().catch(() => {});
+    await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
+    syncNotificationDeltaToFirestore({ notification: stuNotif }).catch(() => false);
     broadcastLabEvent('notif:updated', { notification: stuNotif });
     recordPortalActivity({
       type: 'message',
@@ -19278,6 +19601,8 @@ apiRouter.post(['/parent/send-message', '/parent/send-message/'], requirePortalO
     data.notifications.unshift(parNotif);
     if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
     await db.saveLocalOnly().catch(() => {});
+    await db.markCollectionsDirty(['portalMessages'], true).catch(() => {});
+    syncNotificationDeltaToFirestore({ notification: parNotif }).catch(() => false);
     broadcastLabEvent('notif:updated', { notification: parNotif });
     recordPortalActivity({
       type: 'message',
@@ -19481,8 +19806,62 @@ apiRouter.get('/nagahhoot/cup-standings', (_req: Request, res: Response) => {
   }
 });
 
-apiRouter.get('/nagahhoot/state', (_req: Request, res: Response) => {
-  res.json({ success: true, state: getNagahHootStateForApi() });
+apiRouter.get('/nagahhoot/state', (req: AuthenticatedRequest, res: Response) => {
+  const isTrainer =
+    req.query.role === 'trainer' && (isStaffUser(req) || req.user?.role === 'trainer');
+  const role: 'trainer' | 'student' =
+    req.query.role === 'student' ? 'student' : isTrainer || isStaffUser(req) || req.user?.role === 'trainer' ? 'trainer' : 'student';
+  res.json({ success: true, state: getNagahHootStateForRole(role) });
+});
+
+// Zero-Quota LAN HTTP Host Command Endpoint (guarantees delivery even if WS is reconnecting or blocked)
+apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawEvent = String(req.body?.event || '').trim();
+    const event = rawEvent.startsWith('nagahhoot:') ? rawEvent : `nagahhoot:${rawEvent}`;
+    const branchId = String(req.body?.branchId || req.body?.data?.branchId || req.user?.branchId || 'global');
+    const handled = handleNagahHootHostCommand(event, req.body?.data || {}, branchId);
+    if (!handled && event !== 'nagahhoot:close') {
+      return res.status(400).json({
+        success: false,
+        error: 'تعذر تنفيذ الأمر على غرفة نجاح هوت الحالية',
+        state: getNagahHootStateForRole('trainer')
+      });
+    }
+    res.json({ success: true, state: getNagahHootStateForRole('trainer') });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'خطأ في تشغيل غرفة نجاح هوت' });
+  }
+});
+
+// Zero-Quota LAN HTTP Student Join / Avatar Update Endpoint
+apiRouter.post('/lab/nagahhoot/join', (req: Request, res: Response) => {
+  try {
+    const result = handleNagahHootPlayerJoin(req.body || {});
+    if (!result) {
+      return res.status(400).json({ success: false, error: 'الغرفة غير نشطة حالياً' });
+    }
+    res.json({ success: true, playerKey: result.playerKey, state: result.state });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر الانضمام لغرفة نجاح هوت' });
+  }
+});
+
+// Zero-Quota LAN HTTP Student Answer Endpoint
+apiRouter.post('/lab/nagahhoot/answer', (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const playerKey = String(body.playerId || body.traineeCode || '').trim();
+    const ok = handleNagahHootPlayerAnswer(playerKey, {
+      optionIndex: body.optionIndex !== undefined ? Number(body.optionIndex) : undefined,
+      textAnswer: typeof body.textAnswer === 'string' ? body.textAnswer : undefined,
+      pairs: body.pairs && typeof body.pairs === 'object' ? body.pairs : undefined,
+      order: Array.isArray(body.order) ? body.order.map(String) : undefined
+    });
+    res.json({ success: ok, state: getNagahHootStateForRole('student') });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر تسجيل الإجابة' });
+  }
 });
 
 async function buildParentPortalPayload(

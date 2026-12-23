@@ -49,22 +49,22 @@ export function detectCurriculumGradeKey(rawText: string): { gradeKey: string; g
   }
 
   // Primary grades 4, 5, 6 (very common in ICT curriculum)
-  if (/(رابع|رابعه|g4|grade\s*4|year\s*4|\b4\b)/.test(s)) {
+  if (/(رابع|رابعه|g\s*4|grade\s*4|year\s*4|ict\s*4|ict4|\b4\b)/.test(s)) {
     return { gradeKey: 'grade4', gradeLabel: 'الصف الرابع الابتدائي' };
   }
-  if (/(خامس|خامسه|g5|grade\s*5|year\s*5|\b5\b)/.test(s)) {
+  if (/(خامس|خامسه|g\s*5|grade\s*5|year\s*5|ict\s*5|ict5|\b5\b)/.test(s)) {
     return { gradeKey: 'grade5', gradeLabel: 'الصف الخامس الابتدائي' };
   }
-  if (/(سادس|سادسه|g6|grade\s*6|year\s*6|\b6\b)/.test(s)) {
+  if (/(سادس|سادسه|g\s*6|grade\s*6|year\s*6|ict\s*6|ict6|\b6\b)/.test(s)) {
     return { gradeKey: 'grade6', gradeLabel: 'الصف السادس الابتدائي' };
   }
-  if (/(ثالث|تالت|تالته|g3|grade\s*3|\b3\b)/.test(s)) {
+  if (/(ثالث|تالت|تالته|g\s*3|grade\s*3|ict\s*3|ict3|\b3\b)/.test(s)) {
     return { gradeKey: 'grade3', gradeLabel: 'الصف الثالث الابتدائي' };
   }
-  if (/(ثان|تان|تانيه|g2|grade\s*2|\b2\b)/.test(s)) {
+  if (/(ثان|تان|تانيه|g\s*2|grade\s*2|ict\s*2|ict2|\b2\b)/.test(s)) {
     return { gradeKey: 'grade2', gradeLabel: 'الصف الثاني الابتدائي' };
   }
-  if (/(اول|اولي|g1|grade\s*1|\b1\b)/.test(s)) {
+  if (/(اول|اولي|g\s*1|grade\s*1|ict\s*1|ict1|\b1\b)/.test(s)) {
     return { gradeKey: 'grade1', gradeLabel: 'الصف الأول الابتدائي' };
   }
 

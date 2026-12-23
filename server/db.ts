@@ -4835,18 +4835,27 @@ class DatabaseManager {
             const readIds = new Set(deltas.notificationsDelta.readIds || []);
             const delNotifs = new Set(deltas.notificationsDelta.deletedIds || []);
             const cutoff = deltas.notificationsDelta.readAllBefore ? new Date(deltas.notificationsDelta.readAllBefore).getTime() : 0;
+            const clearCutoff = deltas.notificationsDelta.clearAllBefore ? new Date(deltas.notificationsDelta.clearAllBefore).getTime() : 0;
             const nMap = new Map<string, any>();
             for (const n of (Array.isArray(this.data.notifications) ? this.data.notifications : [])) {
-              if (n && n.id && !delNotifs.has(n.id)) nMap.set(n.id, n);
+              if (n && n.id && !delNotifs.has(n.id) && (!clearCutoff || new Date(n.createdAt || 0).getTime() > clearCutoff)) {
+                nMap.set(n.id, n);
+              }
             }
             for (const dn of (deltas.notificationsDelta.items || [])) {
-              if (dn && dn.id && !delNotifs.has(dn.id)) nMap.set(dn.id, dn);
+              if (dn && dn.id && !delNotifs.has(dn.id) && (!clearCutoff || new Date(dn.createdAt || 0).getTime() > clearCutoff)) {
+                nMap.set(dn.id, dn);
+              }
             }
             this.data.notifications = Array.from(nMap.values())
-              .map(n => ({
-                ...n,
-                read: Boolean(n.read || readIds.has(n.id) || (cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff))
-              }))
+              .map(n => {
+                const isAlreadyRead = Boolean(n.read === true || n.isRead === true || readIds.has(n.id) || (cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff));
+                return {
+                  ...n,
+                  read: isAlreadyRead,
+                  isRead: isAlreadyRead
+                };
+              })
               .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
               .slice(0, 80);
             deltaApplied = true;
@@ -4981,7 +4990,7 @@ class DatabaseManager {
                 const mergeProtectCols = new Set([
                   'payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals',
                   'secretFinancialArchives', 'certificates', 'homeworkSubmissions',
-                  'traineeBadges', 'badges', 'portalMessages', 'exams', 'questions'
+                  'traineeBadges', 'badges', 'exams', 'questions'
                 ]);
                 if (mergeProtectCols.has(col) && Array.isArray((this.data as any)[col]) && (this.data as any)[col].length > 0) {
                   const localList = (this.data as any)[col] as any[];

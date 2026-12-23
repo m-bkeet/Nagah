@@ -34,7 +34,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  AlertTriangle,
+  ShieldCheck
 } from 'lucide-react';
 
 // Zero-cloud local IndexedDB book cache on student device so received PDFs/notes stay available offline
@@ -272,6 +274,28 @@ export const StudentKioskView: React.FC = () => {
   const [nagahHootTimer, setNagahHootTimer] = useState<number | null>(null);
   const [isNagahHootOpen, setIsNagahHootOpen] = useState<boolean>(false);
   const [nagahHootDismissedRoomId, setNagahHootDismissedRoomId] = useState<string>('');
+  const nagahHootDismissedRoomRef = useRef<string>('');
+
+  const applyNagahHootState = useCallback((nhData: any) => {
+    if (!nhData || !nhData.isActive) {
+      setNagahHootState(nhData || null);
+      setIsNagahHootOpen(false);
+      nagahHootDismissedRoomRef.current = '';
+      setNagahHootDismissedRoomId('');
+      return;
+    }
+    setNagahHootState(nhData);
+    if (typeof nhData.timerSeconds === 'number') {
+      setNagahHootTimer(nhData.timerSeconds);
+    }
+    const autoOpenStages = ['lobby', 'get_ready', 'read_question', 'read_options', 'question', 'reveal_answer', 'leaderboard'];
+    if (autoOpenStages.includes(nhData.stage) && nagahHootDismissedRoomRef.current !== nhData.roomId) {
+      if (nhData.stage === 'lobby') {
+        try { audioService.playStarSuccess(); } catch {}
+      }
+      setIsNagahHootOpen(true);
+    }
+  }, []);
   const [liveScreenState, setLiveScreenState] = useState<{
     isSharing: boolean;
     sourceType?: string | null;
@@ -314,6 +338,71 @@ export const StudentKioskView: React.FC = () => {
   const viewerScrollAreaRef = useRef<HTMLDivElement | null>(null);
   const shareContainerRef = useRef<HTMLDivElement | null>(null);
   const lastAwardTimestampRef = useRef<number>(0);
+
+  // Overtime protection & pre-ending warning state (zero-quota)
+  const [sessionNotice, setSessionNotice] = useState<{
+    action: 'ok' | 'overtime_exam' | 'warn_grace' | 'expire';
+    remainingGraceSeconds?: number;
+    overtimeSince?: number;
+    preEndingSeconds?: number;
+    message?: string;
+    receivedAt: number;
+  } | null>(null);
+  const [examOverlayNoticeDismissed, setExamOverlayNoticeDismissed] = useState<boolean>(false);
+  const activeStudentCodeRef = useRef<string>('');
+  const activeTraineeIdRef = useRef<string>('');
+  const activeLabExamIdRef = useRef<string | null>(null);
+  const isNagahHootOpenRef = useRef<boolean>(false);
+  const nagahHootActiveRef = useRef<boolean>(false);
+  const activeQuestionRef = useRef<QuickQuestionState | null>(null);
+  const lastSessionAudioKeyRef = useRef<string>('');
+
+  activeTraineeIdRef.current = String(currentTrainee?.id || '');
+  activeLabExamIdRef.current = activeLabExamId;
+  isNagahHootOpenRef.current = isNagahHootOpen;
+  nagahHootActiveRef.current = Boolean(nagahHootState?.isActive);
+  activeQuestionRef.current = activeQuestion;
+
+  const isClientInActiveAssessment = useCallback(() => {
+    return Boolean(
+      activeLabExamIdRef.current ||
+        (isNagahHootOpenRef.current && nagahHootActiveRef.current) ||
+        (activeQuestionRef.current && !activeQuestionRef.current.revealed)
+    );
+  }, []);
+
+  const applyServerSessionNotice = useCallback((rawNotice: any) => {
+    if (!rawNotice || typeof rawNotice !== 'object') {
+      setSessionNotice(null);
+      return;
+    }
+    const normalized = {
+      action: rawNotice.action || 'ok',
+      remainingGraceSeconds:
+        typeof rawNotice.remainingGraceSeconds === 'number' ? rawNotice.remainingGraceSeconds : undefined,
+      overtimeSince: typeof rawNotice.overtimeSince === 'number' ? rawNotice.overtimeSince : undefined,
+      preEndingSeconds:
+        typeof rawNotice.preEndingSeconds === 'number' ? rawNotice.preEndingSeconds : undefined,
+      message: rawNotice.message ? String(rawNotice.message) : undefined,
+      receivedAt: Date.now()
+    };
+    setSessionNotice(normalized);
+    setExamOverlayNoticeDismissed(false);
+
+    const audioKey = `${normalized.action}:${normalized.overtimeSince || (normalized.preEndingSeconds ? 'pre' : '')}`;
+    if (audioKey && audioKey !== lastSessionAudioKeyRef.current) {
+      if (
+        normalized.action === 'warn_grace' ||
+        normalized.action === 'overtime_exam' ||
+        (normalized.preEndingSeconds && normalized.preEndingSeconds <= 300)
+      ) {
+        lastSessionAudioKeyRef.current = audioKey;
+        try {
+          audioService.playChime();
+        } catch {}
+      }
+    }
+  }, []);
 
   // Restore locally cached course books on student device so they remain readable even offline
   useEffect(() => {
@@ -362,6 +451,7 @@ export const StudentKioskView: React.FC = () => {
   }, [viewerFile, browseControl.mode]);
 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
+  activeStudentCodeRef.current = String(activeStudentCode || '');
   const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'متدرب';
 
   // Restore active exam if the student refreshed mid-exam
@@ -374,6 +464,17 @@ export const StudentKioskView: React.FC = () => {
       }
     } catch {}
   }, [activeStudentCode]);
+
+  // Smooth local 1-second tick ONLY when displaying an active grace or pre-ending countdown (0 network calls)
+  useEffect(() => {
+    const needsTick =
+      Boolean(sessionNotice?.action === 'warn_grace' && (sessionNotice?.remainingGraceSeconds || 0) > 0) ||
+      Boolean(sessionNotice?.preEndingSeconds && sessionNotice.preEndingSeconds > 0);
+    if (!needsTick) return;
+    setNowTickMs(Date.now());
+    const id = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [sessionNotice?.action, sessionNotice?.receivedAt, sessionNotice?.remainingGraceSeconds, sessionNotice?.preEndingSeconds]);
 
   const openLabExam = useCallback((examId: string) => {
     if (!examId) return;
@@ -429,6 +530,8 @@ export const StudentKioskView: React.FC = () => {
       const qs = new URLSearchParams();
       if (devId) qs.set('deviceId', devId);
       if (codeKey) qs.set('studentCode', String(codeKey));
+      qs.set('inExam', activeLabExamIdRef.current ? '1' : '0');
+      if (activeLabExamIdRef.current) qs.set('examId', activeLabExamIdRef.current);
       const queryStr = qs.toString() ? `?${qs.toString()}` : '';
 
       const res = await fetch(`/api/kiosk/pulse${queryStr}`);
@@ -458,13 +561,26 @@ export const StudentKioskView: React.FC = () => {
         setActiveCeremony(null);
       }
 
+      if ('sessionNotice' in json) {
+        applyServerSessionNotice(json.sessionNotice);
+      }
+
       if (json.sessionExpired) {
-        setCurrentTrainee(null);
-        setActiveQuestion(null);
-        setSubmittedAnswer(null);
-        setAttendanceFeedback(null);
-        setCheckInTime('');
-        return;
+        // NEVER shut down or wipe the exam while a student is actively solving an assessment
+        if (isClientInActiveAssessment()) {
+          applyServerSessionNotice({
+            action: 'overtime_exam',
+            message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
+          });
+        } else {
+          setCurrentTrainee(null);
+          setActiveQuestion(null);
+          setSubmittedAnswer(null);
+          setAttendanceFeedback(null);
+          setCheckInTime('');
+          setSessionNotice(null);
+          return;
+        }
       }
 
       if (json.externalActivity && (json.externalActivity.gamePin || json.externalActivity.examId || json.externalActivity.title)) {
@@ -487,6 +603,9 @@ export const StudentKioskView: React.FC = () => {
         } else if (json.latestFrame) {
           setLiveScreenFrame(json.latestFrame);
         }
+      }
+      if ('nagahhootState' in json) {
+        applyNagahHootState(json.nagahhootState);
       }
 
       if (json.studentPoints && typeof json.studentPoints === 'object') {
@@ -634,11 +753,7 @@ export const StudentKioskView: React.FC = () => {
           if (data?.externalActivity) setActiveExternalActivity(data.externalActivity);
           if (data?.activeCeremony?.top3?.length) setActiveCeremony(data.activeCeremony);
           if (data?.nagahhootState) {
-            setNagahHootState(data.nagahhootState);
-            if (typeof data.nagahhootState.timerSeconds === 'number') setNagahHootTimer(data.nagahhootState.timerSeconds);
-            if (data.nagahhootState.isActive && (data.nagahhootState.stage === 'get_ready' || data.nagahhootState.stage === 'question')) {
-              setIsNagahHootOpen(true);
-            }
+            applyNagahHootState(data.nagahhootState);
           }
           if (data?.browseControl) {
             setBrowseControl(data.browseControl);
@@ -647,18 +762,7 @@ export const StudentKioskView: React.FC = () => {
         } else if (event === 'lab:browse_control' && data) {
           setBrowseControl(data);
         } else if (event === 'nagahhoot:state') {
-          setNagahHootState(data);
-          if (typeof data?.timerSeconds === 'number') setNagahHootTimer(data.timerSeconds);
-          if (!data?.isActive) {
-            setIsNagahHootOpen(false);
-            setNagahHootDismissedRoomId('');
-          } else if (data.stage === 'lobby') {
-            try { audioService.playStarSuccess(); } catch {}
-          } else if (data.stage === 'get_ready' || data.stage === 'question') {
-            if (nagahHootDismissedRoomId !== data.roomId) {
-              setIsNagahHootOpen(true);
-            }
-          }
+          applyNagahHootState(data);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
           setNagahHootTimer(data.timerSeconds);
         } else if (event === 'lab:screen_state') {
@@ -684,11 +788,49 @@ export const StudentKioskView: React.FC = () => {
           } else {
             setActiveCeremony(null);
           }
+        } else if (event === 'lab:session_notice' && Array.isArray(data?.notices)) {
+          const myUpper = String(activeStudentCodeRef.current || '').trim().toUpperCase();
+          const myId = String(activeTraineeIdRef.current || '').trim();
+          const mine = data.notices.find(
+            (n: any) =>
+              (myUpper && n?.studentCode && String(n.studentCode).trim().toUpperCase() === myUpper) ||
+              (myId && n?.traineeId && String(n.traineeId) === myId)
+          );
+          if (mine) {
+            applyServerSessionNotice(mine);
+          }
         } else if (event === 'lab:hourly_reset') {
-          // Gentle automatic hourly rollover — clears previous hour's student session so next group gets a fresh login screen!
+          const isManual = Boolean(data?.manualReset);
+          if (!isManual) {
+            const myUpper = String(activeStudentCodeRef.current || '').trim().toUpperCase();
+            const myId = String(activeTraineeIdRef.current || '').trim();
+            const clearedCodes: string[] | null = Array.isArray(data?.clearedCodes)
+              ? data.clearedCodes.map((c: any) => String(c).trim().toUpperCase())
+              : null;
+            const clearedIds: string[] | null = Array.isArray(data?.clearedTraineeIds)
+              ? data.clearedTraineeIds.map((c: any) => String(c).trim())
+              : null;
+            if (clearedCodes || clearedIds) {
+              const isTargeted =
+                (myUpper && clearedCodes?.includes(myUpper)) ||
+                (myId && clearedIds?.includes(myId));
+              if (!isTargeted) {
+                return;
+              }
+            }
+            if (isClientInActiveAssessment()) {
+              applyServerSessionNotice({
+                action: 'overtime_exam',
+                message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
+              });
+              return;
+            }
+          }
           try {
-            if (activeStudentCode) {
-              sessionStorage.removeItem(`nagah_kiosk_active_exam_${String(activeStudentCode).toUpperCase()}`);
+            if (activeStudentCodeRef.current) {
+              sessionStorage.removeItem(
+                `nagah_kiosk_active_exam_${String(activeStudentCodeRef.current).toUpperCase()}`
+              );
             }
           } catch {}
           setActiveLabExamId(null);
@@ -699,6 +841,7 @@ export const StudentKioskView: React.FC = () => {
           setAttendanceFeedback(null);
           setCheckInTime('');
           setDirectPushNotice('');
+          setSessionNotice(null);
         } else if (event === 'lab:exam_grade_updated' && data) {
           const updCode = String(data.traineeCode || '').trim().toUpperCase();
           const updId = String(data.traineeId || '').trim().toUpperCase();
@@ -788,7 +931,7 @@ export const StudentKioskView: React.FC = () => {
       conn.close();
       wsConnRef.current = null;
     };
-  }, [activeStudentCode, currentTrainee?.id, currentTrainee?.fullName, currentTrainee?.name, recordSharedFile, recordSharedLink, fetchLabAssignments, nagahHootDismissedRoomId]);
+  }, [activeStudentCode, currentTrainee?.id, currentTrainee?.fullName, currentTrainee?.name, recordSharedFile, recordSharedLink, fetchLabAssignments, applyNagahHootState]);
 
   useEffect(() => {
     fetchKioskPulse();
@@ -800,8 +943,10 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Faster backup sync ONLY when screen sharing is active without WebSocket; otherwise gentle 25s check
-    const intervalMs = !wsConnected && liveScreenState?.isSharing ? 3000 : 25000;
+    // Fast Zero-Quota LAN HTTP fallback sync whenever WebSocket is disconnected
+    const intervalMs = !wsConnected
+      ? (liveScreenState?.isSharing || nagahHootState?.isActive ? 2500 : 4500)
+      : 25000;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (wsConnected) return;
@@ -824,20 +969,39 @@ export const StudentKioskView: React.FC = () => {
       }
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse, isLabLocked, wsConnected, liveScreenState?.isSharing]);
+  }, [fetchKioskPulse, isLabLocked, wsConnected, liveScreenState?.isSharing, nagahHootState?.isActive]);
+
+  // Immediately inform the server when student opens or closes an interactive exam
+  useEffect(() => {
+    if (!activeStudentCode) return;
+    fetchKioskPulse(activeStudentCode);
+  }, [activeLabExamId, activeStudentCode, fetchKioskPulse]);
 
   const handleRefreshStats = useCallback(async () => {
     if (!activeStudentCode) return;
     try {
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
+      const inExamFlag = activeLabExamIdRef.current ? '1' : '0';
+      const examQuery = activeLabExamIdRef.current ? `&examId=${encodeURIComponent(activeLabExamIdRef.current)}` : '';
       const refRes = await fetch(
-        `/api/agent/student-refresh?code=${encodeURIComponent(activeStudentCode)}${devId ? `&deviceId=${encodeURIComponent(devId)}` : ''}`
+        `/api/agent/student-refresh?code=${encodeURIComponent(activeStudentCode)}${devId ? `&deviceId=${encodeURIComponent(devId)}` : ''}&inExam=${inExamFlag}${examQuery}`
       );
       const refJson = await refRes.json();
+      if ('sessionNotice' in refJson) {
+        applyServerSessionNotice(refJson.sessionNotice);
+      }
       if (refJson.sessionExpired) {
+        if (isClientInActiveAssessment()) {
+          applyServerSessionNotice({
+            action: 'overtime_exam',
+            message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
+          });
+          return;
+        }
         setCurrentTrainee(null);
         setAttendanceFeedback(null);
         setCheckInTime('');
+        setSessionNotice(null);
         return;
       }
       if (refJson.success && refJson.trainee) {
@@ -851,7 +1015,7 @@ export const StudentKioskView: React.FC = () => {
       }
       await fetchKioskPulse(activeStudentCode);
     } catch {}
-  }, [activeStudentCode, fetchKioskPulse]);
+  }, [activeStudentCode, fetchKioskPulse, applyServerSessionNotice, isClientInActiveAssessment]);
 
   // Real-time Instant Points & Photo Synchronization
   useEffect(() => {
@@ -1106,6 +1270,7 @@ export const StudentKioskView: React.FC = () => {
     setAttendanceFeedback(null);
     setCheckInTime('');
     setLectureWindow(null);
+    setSessionNotice(null);
     setIsShareFullscreen(false);
   };
 
@@ -1707,6 +1872,65 @@ export const StudentKioskView: React.FC = () => {
       </header>
 
       <main className="flex-1 w-full px-4 sm:px-6 py-5 space-y-6">
+        {/* Session Time Warning / Overtime Exam Protection Banner */}
+        {sessionNotice && (sessionNotice.action === 'overtime_exam' || sessionNotice.action === 'warn_grace' || (sessionNotice.preEndingSeconds && sessionNotice.preEndingSeconds <= 300)) && (() => {
+          const elapsedSec = Math.max(0, Math.floor((nowTickMs - sessionNotice.receivedAt) / 1000));
+          const graceRem = typeof sessionNotice.remainingGraceSeconds === 'number'
+            ? Math.max(0, sessionNotice.remainingGraceSeconds - elapsedSec)
+            : 0;
+          const preRem = typeof sessionNotice.preEndingSeconds === 'number'
+            ? Math.max(0, sessionNotice.preEndingSeconds - elapsedSec)
+            : 0;
+          const formatCountdown = (sec: number) => `${pad2(Math.floor(sec / 60))}:${pad2(sec % 60)}`;
+
+          if (sessionNotice.action === 'overtime_exam') {
+            return (
+              <div className="bg-emerald-50 dark:bg-emerald-950/50 border-2 border-emerald-400/70 dark:border-emerald-500/40 text-emerald-950 dark:text-emerald-100 px-5 py-3.5 rounded-2xl shadow-sm flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <ShieldCheck className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-black">⏳ وقت إضافي محمي للاختبار</div>
+                    <div className="text-xs font-semibold opacity-90">
+                      {sessionNotice.message || 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك حتى تُنهي وتُسلّم اختبارك بأمان.'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (sessionNotice.action === 'warn_grace') {
+            return (
+              <div className="bg-amber-500/15 dark:bg-amber-500/20 border-2 border-amber-500 text-amber-950 dark:text-amber-100 px-5 py-3.5 rounded-2xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <AlertTriangle className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0 animate-pulse" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-black">⚠️ انتهى وقت حصتك الأصلي — مهلة إنهاء الأعمال</div>
+                    <div className="text-xs font-semibold opacity-90">
+                      {sessionNotice.message || 'بدأ موعد المجموعة التالية — سيتم إغلاق جلستك تلقائياً بعد انتهاء المهلة (إذا بدأت الاختبار سيظل مفتوحاً حتى التسليم).'}
+                    </div>
+                  </div>
+                </div>
+                <div className="px-4 py-1.5 rounded-xl bg-amber-600 text-white font-mono font-black text-sm shrink-0 text-center">
+                  متبقي {formatCountdown(graceRem)}
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div className="bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-600/50 text-sky-950 dark:text-sky-100 px-5 py-3 rounded-2xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold">
+                <Clock className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span>{sessionNotice.message || 'تنبيه: اقترب انتهاء وقت حصتك خلال دقائق'}</span>
+              </div>
+              <span className="px-3 py-1 rounded-lg bg-sky-600 text-white font-mono font-black text-xs shrink-0">
+                {formatCountdown(preRem)}
+              </span>
+            </div>
+          );
+        })()}
+
         {/* Points celebration toast */}
         {pointsAwardBanner && (
           <div className="bg-amber-500 text-slate-950 px-5 py-3 rounded-xl shadow-sm flex items-center gap-2 font-bold text-sm">
@@ -2346,6 +2570,35 @@ export const StudentKioskView: React.FC = () => {
       {/* Fullscreen Interactive Lab Exam Overlay */}
       {activeLabExamId && (
         <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto">
+          {!examOverlayNoticeDismissed &&
+            sessionNotice &&
+            (sessionNotice.action === 'overtime_exam' ||
+              sessionNotice.action === 'warn_grace' ||
+              (sessionNotice.preEndingSeconds && sessionNotice.preEndingSeconds <= 300)) && (
+              <div
+                className="sticky top-2 z-[95] mx-auto max-w-2xl px-4 pointer-events-none"
+                dir="rtl"
+              >
+                <div className="pointer-events-auto bg-emerald-950/95 text-emerald-100 border border-emerald-400/50 rounded-xl px-4 py-2 shadow-xl flex items-center justify-between gap-3 text-xs font-bold backdrop-blur-md">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {sessionNotice.action === 'overtime_exam'
+                        ? '⏳ انتهى وقت الحصة الأصلي — لا تقلق، اختبارك محمي وسيظل مفتوحاً لك حتى تضغط تسليم'
+                        : '⏰ اقترب موعد المجموعة التالية — لا تقلق، اختبارك محمي ولن يُغلق قبل التسليم'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setExamOverlayNoticeDismissed(true)}
+                    className="p-1 rounded-lg hover:bg-white/10 cursor-pointer shrink-0"
+                    title="إخفاء التنبيه"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           <PublicInteractiveExamView
             directExamId={activeLabExamId}
             initialStudentCode={activeStudentCode}
@@ -2643,10 +2896,30 @@ export const StudentKioskView: React.FC = () => {
           }}
           externalState={nagahHootState}
           externalTimer={nagahHootTimer}
-          externalConnected={wsConnected}
-          onSendEvent={(ev, data) => (wsConnRef.current ? wsConnRef.current.send(ev, data) : false)}
+          externalConnected={wsConnected || Boolean(nagahHootState?.isActive)}
+          onSendEvent={(ev, data) => {
+            const sentWs = wsConnRef.current ? wsConnRef.current.send(ev, data) : false;
+            if (ev === 'nagahhoot:join' || ev === 'nagahhoot:answer') {
+              const endpoint = ev === 'nagahhoot:join' ? '/api/lab/nagahhoot/join' : '/api/lab/nagahhoot/answer';
+              fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data || {})
+              })
+                .then((r) => r.json())
+                .then((json) => {
+                  if (json?.success && json?.state) setNagahHootState(json.state);
+                })
+                .catch(() => {});
+              return true;
+            }
+            return sentWs;
+          }}
           onClose={() => {
-            if (nagahHootState?.roomId) setNagahHootDismissedRoomId(nagahHootState.roomId);
+            if (nagahHootState?.roomId) {
+              nagahHootDismissedRoomRef.current = nagahHootState.roomId;
+              setNagahHootDismissedRoomId(nagahHootState.roomId);
+            }
             setIsNagahHootOpen(false);
           }}
         />

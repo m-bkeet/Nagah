@@ -358,6 +358,10 @@ const AppContent: React.FC = () => {
       case 'nagah_hoot':
       case 'hoot':
         return <NagahHootPlayerArena standalone={true} />;
+      case 'interactive-exam':
+      case 'interactive_exam':
+      case 'exam':
+        return <PublicInteractiveExamView onBack={() => setActiveTab('public_home')} />;
       case 'projector':
         return <PublicHomeView onNavigate={(view) => setActiveTab(view)} />;
       case 'public':

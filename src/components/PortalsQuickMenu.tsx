@@ -2,15 +2,16 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Monitor,
   GraduationCap,
+  Users,
   UserCheck,
   FileSpreadsheet,
   BookmarkCheck,
   Sparkles,
   Laptop,
+  Home,
   Copy,
   Check,
   ExternalLink,
-  Share2,
   Globe,
   Zap,
   Layers,
@@ -18,7 +19,12 @@ import {
   Send
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
-import { getPublicBaseUrl } from '../utils/urlHelper';
+import {
+  DEFAULT_VERCEL_URL,
+  LIVE_LAB_SERVER_URL,
+  getLiveLabServerUrl,
+  getVercelBaseUrl
+} from '../utils/urlHelper';
 
 interface PortalsQuickMenuProps {
   isOpen: boolean;
@@ -33,7 +39,6 @@ interface PortalItem {
   icon: React.ElementType;
   lightBadgeColor: string;
   darkBadgeColor: string;
-  accentColor: string;
 }
 
 export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onClose }) => {
@@ -42,27 +47,44 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   const [domainMode, setDomainMode] = useState<'platform' | 'vercel'>('platform');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Origins
-  const [platformOrigin, setPlatformOrigin] = useState<string>('');
+  const [platformOrigin, setPlatformOrigin] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL;
+    }
+    return LIVE_LAB_SERVER_URL;
+  });
+
   const [vercelDomain, setVercelDomain] = useState<string>(() => {
-    return (
-      localStorage.getItem('nagah_custom_vercel_url') ||
-      settings?.customDomain ||
-      'https://nagah-ms.vercel.app'
-    );
+    const settingsDomain =
+      settings?.customDomain && !settings.customDomain.includes('nagah-ms.vercel.app')
+        ? settings.customDomain.replace(/\/+$/, '')
+        : '';
+    if (typeof window !== 'undefined') {
+      const resolved = getVercelBaseUrl();
+      if (resolved && !resolved.includes('nagah-ms.vercel.app')) {
+        return resolved;
+      }
+    }
+    return settingsDomain || DEFAULT_VERCEL_URL;
   });
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const origin = getPublicBaseUrl() || window.location.origin;
-      setPlatformOrigin(origin);
-      if (origin.includes('vercel.app')) {
-        setVercelDomain(origin);
+      setPlatformOrigin(getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL);
+      const saved = localStorage.getItem('nagah_custom_vercel_url')?.trim();
+      if (saved && saved.includes('nagah-ms.vercel.app')) {
+        localStorage.removeItem('nagah_custom_vercel_url');
+      }
+      if (window.location.origin.includes('vercel.app') && !window.location.origin.includes('nagah-ms.vercel.app')) {
+        setVercelDomain(window.location.origin.replace(/\/+$/, ''));
+      } else if (settings?.customDomain && !settings.customDomain.includes('nagah-ms.vercel.app')) {
+        setVercelDomain(settings.customDomain.replace(/\/+$/, ''));
+      } else {
+        setVercelDomain(getVercelBaseUrl());
       }
     }
-  }, []);
+  }, [settings?.customDomain]);
 
-  // Close on outside click or Escape key
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -90,13 +112,21 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   const portals: PortalItem[] = [
     {
       id: 'lab_device',
-      title: 'بوابة أجهزة المعمل (المتدربين)',
-      subtitle: 'تسجيل حضور شاشات المعمل والتمارين',
-      queryPath: '/?role=trainee_device',
+      title: 'بوابة أجهزة المعمل (الكشك التفاعلي)',
+      subtitle: 'دخول الطلاب أثناء الحصة والاختبار المباشر',
+      queryPath: '/?view=kiosk',
       icon: Monitor,
       lightBadgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-      darkBadgeColor: 'dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800',
-      accentColor: 'text-indigo-600 dark:text-indigo-400'
+      darkBadgeColor: 'dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800'
+    },
+    {
+      id: 'interactive_exam',
+      title: 'بوابة الاختبارات الأونلاين التفاعلية',
+      subtitle: 'منصة أداء الامتحانات والتصحيح الفوري',
+      queryPath: '/?view=interactive-exam',
+      icon: Sparkles,
+      lightBadgeColor: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+      darkBadgeColor: 'dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800'
     },
     {
       id: 'student_portal',
@@ -105,48 +135,52 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       queryPath: '/?view=student_portal',
       icon: GraduationCap,
       lightBadgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      darkBadgeColor: 'dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-      accentColor: 'text-emerald-600 dark:text-emerald-400'
+      darkBadgeColor: 'dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+    },
+    {
+      id: 'parent_portal',
+      title: 'بوابة أولياء الأمور',
+      subtitle: 'متابعة حضور الأبناء والنتائج والتقارير',
+      queryPath: '/?view=parent_portal',
+      icon: Users,
+      lightBadgeColor: 'bg-teal-50 text-teal-700 border-teal-200',
+      darkBadgeColor: 'dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800'
     },
     {
       id: 'trainer_portal',
       title: 'بوابة المدربين والمحصلين (TR / ACC)',
-      subtitle: 'بوابة موحدة للمدربين وحسابات التحصيل المالي (ACC01)',
+      subtitle: 'إدارة الجلسات والحضور والتحصيل المالي',
       queryPath: '/?view=trainer_portal',
       icon: UserCheck,
       lightBadgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
-      darkBadgeColor: 'dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-      accentColor: 'text-amber-600 dark:text-amber-400'
+      darkBadgeColor: 'dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
     },
     {
       id: 'student_registration',
       title: 'استمارة تسجيل متدرب جديد',
-      subtitle: 'الرابط المباشر لتقديم وتسجيل المتدربين',
+      subtitle: 'الرابط المباشر لتقديم وتسجيل الطلاب',
       queryPath: '/?view=register',
       icon: FileSpreadsheet,
       lightBadgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
-      darkBadgeColor: 'dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800',
-      accentColor: 'text-purple-600 dark:text-purple-400'
+      darkBadgeColor: 'dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800'
     },
     {
       id: 'trainer_registration',
       title: 'استمارة انضمام وتوظيف المدربين',
-      subtitle: 'رابط تقديم السيرة الذاتية للمدربين الجدد',
-      queryPath: '/?trainer_register=true',
+      subtitle: 'رابط تقديم المدربين الجدد للمركز',
+      queryPath: '/?view=register-trainer',
       icon: BookmarkCheck,
       lightBadgeColor: 'bg-pink-50 text-pink-700 border-pink-200',
-      darkBadgeColor: 'dark:bg-pink-950/50 dark:text-pink-300 dark:border-pink-800',
-      accentColor: 'text-pink-600 dark:text-pink-400'
+      darkBadgeColor: 'dark:bg-pink-950/50 dark:text-pink-300 dark:border-pink-800'
     },
     {
-      id: 'interactive_exam',
-      title: 'بوابة الاختبارات الأونلاين',
-      subtitle: 'منصة أداء الامتحانات والمسابقات الحية',
-      queryPath: '/?view=interactive-exam',
-      icon: Sparkles,
-      lightBadgeColor: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-      darkBadgeColor: 'dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800',
-      accentColor: 'text-cyan-600 dark:text-cyan-400'
+      id: 'public_home',
+      title: 'الصفحة الرئيسية (النجاح بوك)',
+      subtitle: 'الواجهة العامة ولوحة الشرف وإعلانات المركز',
+      queryPath: '/?view=public_home',
+      icon: Home,
+      lightBadgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
+      darkBadgeColor: 'dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800'
     },
     {
       id: 'admin_login',
@@ -155,27 +189,23 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       queryPath: '/?view=login',
       icon: Laptop,
       lightBadgeColor: 'bg-rose-50 text-rose-700 border-rose-200',
-      darkBadgeColor: 'dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
-      accentColor: 'text-rose-600 dark:text-rose-400'
+      darkBadgeColor: 'dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
     }
   ];
 
-  const getFullUrl = (portal: PortalItem, mode: 'platform' | 'vercel') => {
-    const base = mode === 'vercel' ? vercelDomain.replace(/\/+$/, '') : platformOrigin;
-    return `${base}${portal.queryPath}`;
-  };
+  const getBaseForMode = (mode: 'platform' | 'vercel') =>
+    (mode === 'vercel' ? vercelDomain : platformOrigin).replace(/\/+$/, '');
 
-  const handleCopyUrl = async (portal: PortalItem, specificMode?: 'platform' | 'vercel') => {
-    const targetMode = specificMode || domainMode;
-    const url = getFullUrl(portal, targetMode);
-    const modeLabel = targetMode === 'vercel' ? 'Vercel' : 'المنصة';
+  const getFullUrl = (portal: PortalItem, mode: 'platform' | 'vercel') =>
+    `${getBaseForMode(mode)}${portal.queryPath}`;
 
+  const copyText = async (text: string, key: string, toastMsg: string) => {
     try {
       if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(url);
+        await navigator.clipboard.writeText(text);
       } else {
         const ta = document.createElement('textarea');
-        ta.value = url;
+        ta.value = text;
         ta.style.position = 'fixed';
         ta.style.left = '-9999px';
         document.body.appendChild(ta);
@@ -184,17 +214,23 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         document.execCommand('copy');
         document.body.removeChild(ta);
       }
-
-      setCopiedId(`${portal.id}-${targetMode}`);
-      showToast(`تم نسخ رابط "${portal.title}" (${modeLabel}) بنجاح! ⚡`, 'success');
+      setCopiedId(key);
+      showToast(toastMsg, 'success');
       setTimeout(() => setCopiedId(null), 2000);
-    } catch (err) {
+    } catch {
       showToast('تعذر النسخ التلقائي', 'error');
     }
   };
 
-  const handleOpenUrl = (portal: PortalItem) => {
-    const url = getFullUrl(portal, domainMode);
+  const handleCopyUrl = async (portal: PortalItem, specificMode?: 'platform' | 'vercel') => {
+    const targetMode = specificMode || domainMode;
+    const url = getFullUrl(portal, targetMode);
+    const modeLabel = targetMode === 'vercel' ? 'Vercel' : 'السيرفر المباشر';
+    await copyText(url, `${portal.id}-${targetMode}`, `تم نسخ رابط "${portal.title}" (${modeLabel}) بنجاح!`);
+  };
+
+  const handleOpenUrl = (portal: PortalItem, specificMode?: 'platform' | 'vercel') => {
+    const url = getFullUrl(portal, specificMode || domainMode);
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -212,43 +248,24 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
 
   const handleCopyAllLinks = async () => {
     const centerName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
-    let text = `🌟 *دليل روابط وبوابات ${centerName}* 🌟\n\n`;
+    const modeTitle = domainMode === 'vercel' ? 'Vercel' : 'المنصة المباشرة';
+    let text = `🌟 *دليل روابط وبوابات ${centerName} (${modeTitle})* 🌟\n\n`;
     portals.forEach((p, index) => {
       text += `${index + 1}️⃣ *${p.title}*\n`;
       text += `🔗 ${getFullUrl(p, domainMode)}\n\n`;
     });
     text += `✨ تم إعداد هذه الروابط لتسهيل الوصول المباشر لكافة بوابات المركز.`;
-
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      setCopiedId('all-links');
-      showToast('تم نسخ دليل جميع الروابط بالكامل بنجاح! 📋✨', 'success');
-      setTimeout(() => setCopiedId(null), 2500);
-    } catch (err) {
-      showToast('تعذر النسخ التلقائي', 'error');
-    }
+    await copyText(text, 'all-links', 'تم نسخ دليل جميع الروابط بالكامل بنجاح!');
   };
 
   return (
     <div
       ref={menuRef}
-      className="absolute top-full right-0 mt-2 w-[340px] sm:w-[420px] max-h-[85vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl shadow-slate-500/10 dark:shadow-black/60 z-[100] overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans text-right"
+      className="absolute top-full right-0 mt-2 w-[345px] sm:w-[440px] max-h-[84vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl shadow-slate-500/15 dark:shadow-black/60 z-[100] overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans text-right"
       dir="rtl"
     >
       {/* Header Bar */}
-      <div className="p-3 sm:p-3.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+      <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-indigo-600/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
             <Layers className="w-4 h-4" />
@@ -257,13 +274,14 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             <h3 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-none">
               روابط وبوابات المركز
             </h3>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-              انسخ وشارك أي رابط بنقرة واحدة
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[260px]" dir="ltr">
+              {getBaseForMode(domainMode).replace(/^https?:\/\//, '')}
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={onClose}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-colors cursor-pointer"
           title="إغلاق"
@@ -272,14 +290,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         </button>
       </div>
 
-      {/* Domain Switcher Pill Selector */}
+      {/* Domain Switcher */}
       <div className="px-3 pt-2.5 pb-2 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
-        <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5 px-0.5">
-          <span>مصدر الروابط المستهدفة:</span>
-          <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
-            {domainMode === 'platform' ? 'رابط المنصة الفوري' : 'رابط Vercel السحابي'}
-          </span>
-        </div>
         <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
           <button
             type="button"
@@ -291,7 +303,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>رابط المنصة (هنا)</span>
+            <span>الرابط المباشر</span>
           </button>
 
           <button
@@ -304,47 +316,43 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>رابط Vercel</span>
+            <span>رابط فيرسل (Vercel)</span>
           </button>
         </div>
       </div>
 
       {/* Portals List */}
-      <div className="p-2 space-y-1.5 overflow-y-auto flex-1 custom-scrollbar">
+      <div className="px-2.5 py-2 space-y-1.5 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
         {portals.map((portal) => {
           const Icon = portal.icon;
           const isCopied = copiedId === `${portal.id}-${domainMode}`;
-          const currentUrl = getFullUrl(portal, domainMode);
 
           return (
             <div
               key={portal.id}
-              className="p-2 sm:p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 hover:bg-slate-100/70 dark:bg-slate-800/40 dark:hover:bg-slate-800/80 transition-all flex items-center justify-between gap-2 group"
+              className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 hover:bg-slate-100/80 dark:bg-slate-800/40 dark:hover:bg-slate-800/80 transition-all flex items-center justify-between gap-2"
             >
-              {/* Info */}
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <div
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${portal.lightBadgeColor} ${portal.darkBadgeColor}`}
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${portal.lightBadgeColor} ${portal.darkBadgeColor}`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
                     {portal.title}
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {portal.subtitle}
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono text-right" dir="ltr">
+                    {portal.queryPath}
                   </div>
                 </div>
               </div>
 
-              {/* Actions */}
               <div className="flex items-center gap-1 shrink-0">
-                {/* 1-Click Copy Button */}
                 <button
                   type="button"
                   onClick={() => handleCopyUrl(portal)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border transition-all cursor-pointer ${
+                  className={`px-2 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 border transition-all cursor-pointer ${
                     isCopied
                       ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm'
                       : 'bg-white hover:bg-indigo-50 text-indigo-600 border-slate-200 hover:border-indigo-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-indigo-300 dark:border-slate-700'
@@ -354,7 +362,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
                   {isCopied ? (
                     <>
                       <Check className="w-3 h-3 text-white" />
-                      <span>تم النسخ!</span>
+                      <span>تم</span>
                     </>
                   ) : (
                     <>
@@ -364,7 +372,6 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
                   )}
                 </button>
 
-                {/* Open in new tab */}
                 <button
                   type="button"
                   onClick={() => handleOpenUrl(portal)}
@@ -374,7 +381,6 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
                   <ExternalLink className="w-3.5 h-3.5" />
                 </button>
 
-                {/* WhatsApp Share */}
                 <button
                   type="button"
                   onClick={() => handleShareWhatsApp(portal)}
@@ -389,20 +395,20 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         })}
       </div>
 
-      {/* DNS Troubleshooting Tip for Mobile Networks */}
-      <div className="px-3 py-2 bg-amber-500/10 border-t border-amber-500/20 text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-1.5 shrink-0">
-        <span className="shrink-0 text-xs">💡</span>
-        <div className="leading-relaxed">
-          <strong className="font-bold">حل خطأ DNS على باقات الموبايل (اتصالات / فودافون / وي):</strong> إذا ظهر خطأ <span className="font-mono text-[10px] bg-amber-500/20 px-1 py-0.5 rounded">DNS_PROBE</span>، فالحل هو الاتصال عبر <strong>Wi-Fi</strong> أو تفعيل <strong>Secure DNS</strong> من إعدادات Chrome بالموبايل.
-        </div>
+      {/* Compact DNS Tip */}
+      <div className="px-3 py-1.5 bg-amber-500/10 border-t border-amber-500/20 text-[10px] text-amber-800 dark:text-amber-300 flex items-center gap-1.5 shrink-0">
+        <span className="shrink-0">💡</span>
+        <span className="leading-snug">
+          لو ظهر خطأ <span className="font-mono font-bold">DNS_PROBE</span> على باقات الموبايل، استخدم Wi-Fi أو فعّل Secure DNS في Chrome.
+        </span>
       </div>
 
       {/* Footer Actions */}
-      <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 shrink-0 flex items-center justify-between gap-2">
+      <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 shrink-0">
         <button
           type="button"
           onClick={handleCopyAllLinks}
-          className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+          className={`w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
             copiedId === 'all-links'
               ? 'bg-emerald-500 text-white border-emerald-600'
               : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-700 shadow-sm'

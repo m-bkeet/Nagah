@@ -265,6 +265,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     }, 1800);
   };
 
+  const [submitErrorBanner, setSubmitErrorBanner] = useState<string>('');
+  const handleSubmitExamRef = useRef<(forceSubmit?: boolean) => void>(() => {});
+
   // Anti-cheat lockdown listener — notifies trainer LIVE via zero-quota WebSocket
   useEffect(() => {
     if (phase !== 'testing' || isPreviewMode) return;
@@ -273,14 +276,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         setCheatWarningsCount(prev => {
           const next = prev + 1;
           setShowCheatWarningModal(true);
-          emitLiveProgress({ cheatWarningsCount: next });
+          reportLiveProgress({ cheatWarningsCount: next });
           return next;
         });
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [phase, isPreviewMode, emitLiveProgress]);
+  }, [phase, isPreviewMode, reportLiveProgress]);
 
   // Result state
   const [submissionResult, setSubmissionResult] = useState<any>(null);
@@ -769,7 +772,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       setTimeLeftSeconds(prev => {
         if (prev <= 1) {
           clearInterval(interval);
-          handleSubmitExam();
+          handleSubmitExamRef.current(true);
           return 0;
         }
         return prev - 1;
@@ -908,12 +911,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const handleSubmitExam = async (forceSubmit = false) => {
     if (phase === 'submitting') return;
 
-    const unansweredCount = questions.length - Object.keys(studentAnswers).filter(k => String(studentAnswers[k] || '').trim().length > 0).length;
+    const visiblePool = examViewMode === 'paper' && paperNavList.length > 0 ? paperNavList : questions;
+    const visibleAnswered = visiblePool.filter(q => String(studentAnswers[q.id] || '').trim().length > 0).length;
+    const unansweredCount = Math.max(0, visiblePool.length - visibleAnswered);
     if (!forceSubmit && unansweredCount > 0 && timeLeftSeconds > 10) {
       setConfirmUnansweredOpen(true);
       return;
     }
     setConfirmUnansweredOpen(false);
+    setSubmitErrorBanner('');
 
     setPhase('submitting');
     flushCurrentQuestionTiming();
@@ -1042,18 +1048,28 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       return;
     }
 
-    // Real student submission to API (canonicalized answers match stored keys in AR or EN)
-    try {
-      const res = await api.submitPublicExam(examId, {
-        traineeCode: studentCodeInput.trim() || matchedStudent?.code,
-        traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
-        answers: canonicalAnswers,
-        timeSpentSeconds: timeSpent,
-        cheatWarningsCount,
-        questionTimings: questionTimingsRef.current
-      });
+    // Real student submission to API (with automatic 1x retry + fallback curriculum grading metadata)
+    const submitPayload = {
+      traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
+      traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
+      answers: canonicalAnswers,
+      timeSpentSeconds: timeSpent,
+      cheatWarningsCount,
+      questionTimings: questionTimingsRef.current,
+      questionsFallback: questions,
+      examMetaFallback: examData
+    };
 
-      if (res.success) {
+    try {
+      let res: any;
+      try {
+        res = await api.submitPublicExam(examId, submitPayload);
+      } catch (firstErr) {
+        await new Promise((r) => setTimeout(r, 650));
+        res = await api.submitPublicExam(examId, submitPayload);
+      }
+
+      if (res && res.success) {
         if (Array.isArray(res.answerReview) && res.answerReview.length > 0) {
           const revById = new Map<string, any>();
           const revByText = new Map<string, any>();
@@ -1102,8 +1118,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         }
         reportLiveProgress({
           status: 'submitted',
-          answeredCount: questions.length,
-          currentQuestion: questions.length,
+          answeredCount: visiblePool.length,
+          currentQuestion: visiblePool.length,
           score: res.score,
           totalMarks: res.totalMarks,
           percentage: res.percentage
@@ -1118,15 +1134,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           } catch (e) {}
         }
       } else {
-        showExamToast('حدث خطأ أثناء إرسال الإجابات، يرجى المحاولة مرة أخرى.', 'error');
+        const errMsg = res?.error || 'تعذر حفظ نتيجة الاختبار من الخادم، اضغط إعادة المحاولة.';
+        setSubmitErrorBanner(errMsg);
+        showExamToast(errMsg, 'error');
         setPhase('testing');
       }
     } catch (err: any) {
       console.error('Error submitting exam:', err);
-      showExamToast(err.message || 'فشل إرسال إجابات الاختبار', 'error');
+      const errMsg = err?.message || 'فشل إرسال إجابات الاختبار بسبب اتصال الشبكة — إجاباتك محفوظة، اضغط إعادة الإرسال.';
+      setSubmitErrorBanner(errMsg);
+      showExamToast(errMsg, 'error');
       setPhase('testing');
     }
   };
+  handleSubmitExamRef.current = handleSubmitExam;
 
   // Re-take exam (available in Preview Mode only)
   const handleRetakeExam = () => {
@@ -1879,27 +1900,52 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
 
             {confirmUnansweredOpen && (
-              <div className="p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
+              <div className="fixed inset-0 z-[160] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+                <div className="bg-white dark:bg-slate-900 border-2 border-amber-400 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      <AlertCircle className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-slate-900 dark:text-white">تنبيه قبل تسليم الورقة</h4>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                        لديك <strong className="text-amber-600 dark:text-amber-400">{Math.max(1, paperNavList.length - paperAnsweredCount)}</strong> سؤال لم تُجب عليه بعد. هل تريد التسليم الآن أم الرجوع لمراجعتها؟
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmUnansweredOpen(false)}
+                      className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      مراجعة الأسئلة المتبقية
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitExam(true)}
+                      className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-md"
+                    >
+                      تأكيد التسليم والتصحيح الآن
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {submitErrorBanner && (
+              <div className="p-4 rounded-2xl border-2 border-rose-500 bg-rose-50 dark:bg-rose-950/60 text-rose-950 dark:text-rose-100 flex flex-wrap items-center justify-between gap-3 shadow-md">
                 <div className="text-xs font-bold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>لديك أسئلة لم تجب عليها بعد ({paperNavList.length - paperAnsweredCount} سؤال). هل تريد تسليم الورقة الآن؟</span>
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{submitErrorBanner}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmUnansweredOpen(false)}
-                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    مراجعة الورقة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSubmitExam(true)}
-                    className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
-                  >
-                    تأكيد التسليم والتصحيح
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSubmitExam(true)}
+                  className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                >
+                  إعادة محاولة التسليم الآن
+                </button>
               </div>
             )}
 
@@ -2094,29 +2140,53 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Active Question Column */}
             <div className="lg:col-span-8 space-y-4 sm:space-y-6">
-              {/* Inline Incomplete Submission Confirmation */}
               {confirmUnansweredOpen && (
-                <div className="p-4 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-md">
+                <div className="fixed inset-0 z-[160] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+                  <div className="bg-white dark:bg-slate-900 border-2 border-amber-400 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                        <AlertCircle className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-slate-900 dark:text-white">تنبيه قبل تسليم الاختبار</h4>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                          لديك <strong className="text-amber-600 dark:text-amber-400">{Math.max(1, questions.length - answeredCount)}</strong> سؤال لم تُجب عليه بعد. هل تريد التسليم الآن؟
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmUnansweredOpen(false)}
+                        className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                      >
+                        مراجعة الأسئلة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitExam(true)}
+                        className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-md"
+                      >
+                        تأكيد التسليم الآن
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {submitErrorBanner && (
+                <div className="p-4 rounded-2xl border-2 border-rose-500 bg-rose-50 dark:bg-rose-950/60 text-rose-950 dark:text-rose-100 flex flex-wrap items-center justify-between gap-3 shadow-md">
                   <div className="text-xs font-bold flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>لديك أسئلة لم تجب عليها بعد ({questions.length - answeredCount} سؤال). هل تريد تسليم الاختبار الآن؟</span>
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{submitErrorBanner}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmUnansweredOpen(false)}
-                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
-                    >
-                      مراجعة الأسئلة
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSubmitExam(true)}
-                      className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
-                    >
-                      تأكيد التسليم الآن
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitExam(true)}
+                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    إعادة محاولة التسليم الآن
+                  </button>
                 </div>
               )}
 

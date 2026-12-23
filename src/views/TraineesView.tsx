@@ -8,6 +8,7 @@ import { DuplicatesAuditModal } from '../components/DuplicatesAuditModal';
 import { LectureExcellenceCertificateModal } from '../components/LectureExcellenceCertificateModal';
 import { PaymentVoucherModal } from '../components/trainees/PaymentVoucherModal';
 import { TraineeCodeAuditModal } from '../components/trainees/TraineeCodeAuditModal';
+import { StudentFlashDriveModal } from '../components/trainees/StudentFlashDriveModal';
 import {
   getVodafoneCashUssdCode,
   executeVodafoneCashPayment,
@@ -97,7 +98,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Lock,
-  KeyRound
+  KeyRound,
+  HardDrive
  } from 'lucide-react';
 import { Trainee, Course, Group, Trainer, Branch, PaymentMethod } from '../types';
 import { StudentPhotoCropperModal } from '../components/StudentPhotoCropperModal';
@@ -387,6 +389,7 @@ export const TraineesView: React.FC = () => {
   const [scannerTraineeId, setScannerTraineeId] = useState<string | undefined>(undefined);
   const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [selectedDigitalCardTrainee, setSelectedDigitalCardTrainee] = useState<Trainee | null>(null);
+  const [isFlashDriveModalOpen, setIsFlashDriveModalOpen] = useState(false);
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [codeRegenNotice, setCodeRegenNotice] = useState<string | null>(null);
   const [isGeneratingPortalOtp, setIsGeneratingPortalOtp] = useState<'student' | 'parent' | null>(null);
@@ -4795,6 +4798,14 @@ export const TraineesView: React.FC = () => {
                     <span>طباعة</span>
                   </button>
                   <button
+                    onClick={() => setIsFlashDriveModalOpen(true)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs shadow-2xs active:scale-95 transition-all cursor-pointer"
+                    title="حفظ ملفات الطالب مبوّبة على الفلاشة"
+                  >
+                    <HardDrive className="w-4 h-4" />
+                    <span>فلاشة</span>
+                  </button>
+                  <button
                     onClick={() => handleOpenWhatsApp(activeTrainee)}
                     className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-2xs active:scale-95 transition-all cursor-pointer"
                   >
@@ -6539,7 +6550,17 @@ export const TraineesView: React.FC = () => {
         />
       )}
 
-
+      {/* Student USB Flash Drive Export Modal (Zero Quota) */}
+      <StudentFlashDriveModal
+        isOpen={isFlashDriveModalOpen}
+        onClose={() => setIsFlashDriveModalOpen(false)}
+        trainee={activeTrainee}
+        profileData={traineeProfileData}
+        careNotes={careNotes}
+        courseName={courses.find((c: any) => c.id === activeTrainee?.courseId)?.title || courses.find((c: any) => c.id === activeTrainee?.courseId)?.name || ''}
+        groupName={groups.find((g: any) => g.id === activeTrainee?.groupId)?.name || ''}
+        onShowToast={showToast}
+      />
 
     </div>
   );

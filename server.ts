@@ -126,6 +126,7 @@ app.get("/manifest-kiosk.json", (req, res) => {
 
 app.get("/sw.js", (req, res) => {
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Service-Worker-Allowed", "/");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.sendFile(getStaticFilePath("sw.js"));
@@ -161,10 +162,7 @@ app.get("/apple-touch-icon.png", (req, res) => {
   res.sendFile(getStaticFilePath("apple-touch-icon.png"));
 });
 
-app.use(express.static(path.join(process.cwd(), "public")));
-if (fs.existsSync(path.join(process.cwd(), "dist"))) {
-  app.use(express.static(path.join(process.cwd(), "dist")));
-}
+app.use(express.static(path.join(process.cwd(), "public"), { index: false }));
 
 app.use(express.json({ limit: "100mb" }));
 app.use(express.urlencoded({ extended: true, limit: "100mb" }));
@@ -440,7 +438,15 @@ async function startServer() {
     const distPath = fs.existsSync(path.join(process.cwd(), "dist", "index.html"))
       ? path.join(process.cwd(), "dist")
       : process.cwd();
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith("index.html") || filePath.endsWith("sw.js")) {
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+          res.setHeader("Pragma", "no-cache");
+          res.setHeader("Expires", "0");
+        }
+      }
+    }));
     app.get("*", (req, res) => {
       if (req.path.startsWith("/api") || req.originalUrl.startsWith("/api")) {
         return res.status(404).json({
@@ -449,6 +455,9 @@ async function startServer() {
           code: 404,
         });
       }
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
