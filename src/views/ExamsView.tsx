@@ -3536,6 +3536,7 @@ export const ExamsView: React.FC = () => {
             logoUrl={settings?.logoUrl}
             signatureImageUrl={settings?.signatureImageUrl}
             trainerSignatureUrl={settings?.trainerSignatureUrl}
+            whatsappGroupLink={resolvedGroup?.whatsappGroupLink}
             candidates={candidates}
             initialPreset={topPrintModalPreset}
             defaultTheme={batchCertTheme}

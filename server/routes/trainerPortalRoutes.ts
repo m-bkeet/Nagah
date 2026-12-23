@@ -1,5 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
 import { db, hashPassword } from '../db';
+import { recordPortalActivity } from '../portalActivityStore.ts';
+import { broadcastLabEvent } from '../labWs.ts';
 import {
   TraineeRepo,
   CourseRepo,
@@ -200,6 +202,18 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         trainerId: trainer.id,
         fullName: trainer.name || 'مدرب معتمد'
       });
+
+      try {
+        recordPortalActivity({
+          type: 'login',
+          actorRole: 'trainer',
+          actorId: trainer.id,
+          actorName: trainer.name || 'مدرب',
+          actorCode: trainer.code,
+          detail: `دخول بوابة المدرب (${trainer.code || ''})`,
+          linkView: 'messages'
+        });
+      } catch {}
 
       res.json({
         success: true,
@@ -444,7 +458,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       const trainerMessages = allMsgs.filter((m: any) =>
         (m.traineeId && trainerTraineeIds.has(m.traineeId)) ||
         (m.traineeCode && trainerTraineeCodes.has(String(m.traineeCode).trim().toLowerCase())) ||
-        m.recipientId === trainer.id
+        m.recipientId === trainer.id ||
+        m.trainerId === trainer.id
       );
 
       const trainerGroupPayments = validPayments
@@ -1620,6 +1635,71 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           },
           payments: filtered
         });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  // Direct Trainer -> Admin messaging (0 Firestore quota, instant bell notification)
+  router.post(
+    '/trainer-portal/send-admin-message',
+    requirePortalOrStaff('trainer', (req) => req.body?.trainerId),
+    async (req: Request, res: Response) => {
+      try {
+        const { trainerId, message } = req.body || {};
+        if (!trainerId || !String(message || '').trim()) {
+          return res.status(400).json({ success: false, error: 'نص الرسالة ومعرف المدرب مطلوبان' });
+        }
+        const data = db.getData();
+        if (!Array.isArray(data.portalMessages)) data.portalMessages = [];
+        const trainer = (data.trainers || []).find((t: any) => t.id === trainerId || t.code === trainerId);
+        const nowIso = new Date().toISOString();
+        const newMsg = {
+          id: 'msg-tr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          traineeId: '',
+          trainerId: trainer?.id || trainerId,
+          trainerName: trainer?.name || 'مدرب',
+          recipientId: 'admin',
+          recipientType: 'admin',
+          portalSource: 'trainer',
+          senderRole: 'trainer',
+          senderName: trainer?.name || 'مدرب',
+          message: String(message).trim(),
+          messageType: 'message',
+          read: false,
+          isRead: false,
+          createdAt: nowIso
+        };
+        data.portalMessages.push(newMsg);
+
+        if (!Array.isArray(data.notifications)) data.notifications = [];
+        const notif = {
+          id: 'notif-trmsg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          type: 'message',
+          title: `👨‍🏫 رسالة من المدرب: ${newMsg.trainerName}`,
+          message: newMsg.message.slice(0, 120),
+          linkView: 'messages',
+          createdAt: nowIso,
+          read: false,
+          isRead: false,
+          metadata: { trainerId: newMsg.trainerId }
+        };
+        data.notifications.unshift(notif);
+        if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
+        await db.saveLocalOnly().catch(() => {});
+        broadcastLabEvent('notif:updated', { notification: notif });
+        recordPortalActivity({
+          type: 'message',
+          actorRole: 'trainer',
+          actorId: newMsg.trainerId,
+          actorName: newMsg.trainerName,
+          actorCode: trainer?.code,
+          detail: `رسالة إلى الإدارة: ${newMsg.message.slice(0, 80)}`,
+          linkView: 'messages'
+        });
+
+        res.json({ success: true, message: newMsg });
       } catch (err: any) {
         res.status(500).json({ success: false, error: err.message });
       }

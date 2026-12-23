@@ -34,11 +34,17 @@ import {
   getLabScreenState,
   getLabLatestScreenFrame,
   getLabConnectedStudents,
+  clearLabConnectedStudents,
   registerExamProgressHandler,
   registerNagahHootCatalogProvider,
   getNagahHootStateForApi
 } from './labWs.ts';
 import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
+import {
+  recordPortalActivity,
+  buildActivityDashboard,
+  getStudentEntryExitLogs
+} from './portalActivityStore.ts';
 import {
   resolveSafeMediaFile,
   getMediaStorageStats,
@@ -129,6 +135,13 @@ import {
 } from '../src/types';
 
 import { getSystemQuotaStatus, recordSystemInvocation } from './systemQuotaService';
+import {
+  getPortalControlState,
+  updatePortalControlState,
+  recordBlockedPortalAttempt,
+  clearBlockedPortalAttempts,
+  checkPortalPermission
+} from './portalControlStore';
 
 export const apiRouter = express.Router();
 
@@ -434,6 +447,54 @@ apiRouter.post('/system/quota-config', requireRole(['super_admin', 'admin']), as
   } catch (err: any) {
     res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Vercel: ' + err.message });
   }
+});
+
+// Master Portal & Permissions Control API (zero Firestore reads — instant in-memory + disk state)
+apiRouter.get('/system/portal-control', (req: AuthenticatedRequest, res: Response) => {
+  const isStaff = isStaffUser(req);
+  res.json({ success: true, ...getPortalControlState(isStaff) });
+});
+
+apiRouter.post('/system/portal-control', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const isStaff = isStaffUser(req);
+  const { portals, permissions, maintenanceMessage } = req.body || {};
+  const updated = updatePortalControlState(
+    {
+      portals,
+      permissions,
+      maintenanceMessage,
+      updatedBy: req.user?.fullName || req.user?.name || req.user?.username || 'الإدارة'
+    },
+    !isStaff
+  );
+  if (portals && typeof portals.lab === 'boolean') {
+    const statusObj: LabStatusState = {
+      isOpen: portals.lab,
+      branchId: 'global',
+      trainerName: updated.updatedBy,
+      roomName: 'المعمل الرئيسي',
+      updatedAt: updated.updatedAt
+    };
+    activeLabStatus['global'] = statusObj;
+    broadcastLabEvent('lab:status', statusObj);
+  }
+  broadcastLabEvent('portal:control', getPortalControlState(false));
+  res.json({ success: true, ...updated });
+});
+
+apiRouter.post('/system/portal-control/attempt', (req: Request, res: Response) => {
+  const { portal, action, userHint } = req.body || {};
+  const recorded = recordBlockedPortalAttempt(
+    String(portal || 'بوابة خارجية'),
+    String(action || 'محاولة دخول'),
+    userHint ? String(userHint) : undefined
+  );
+  res.json({ success: true, recorded });
+});
+
+apiRouter.post('/system/portal-control/clear-attempts', requireRole(STAFF_ROLES), (_req: Request, res: Response) => {
+  const updated = clearBlockedPortalAttempts();
+  res.json({ success: true, ...updated });
 });
 
 // Real System Health, Storage & Data Integrity Diagnostics API
@@ -1922,15 +1983,51 @@ apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res:
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
+  const safeEq = (a: string, b: string) => {
+    if (!a || !b) return false;
+    const ab = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+  };
   const normalizedInput = normalizeDigits(passcode);
-  const expectedPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
-  const inputBuf = Buffer.from(normalizedInput);
-  const expectedBuf = Buffer.from(expectedPin);
-  const isMatch = inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
+  const candidates = [
+    normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026')),
+    normalizeDigits(String(process.env.SECRET_TREASURY_PASSCODE || ''))
+  ].filter(Boolean);
+  const isMatch = candidates.some((expected) => safeEq(normalizedInput, expected));
   if (!isMatch) {
     return res.status(401).json({ success: false, error: 'الرقم السري غير صحيح! يرجى المحاولة مرة أخرى.' });
   }
   return res.json({ success: true, verified: true });
+});
+
+// Unified hidden dual-PIN resolver: admin PIN -> Admin login, lab/trainer PIN -> Lab screen
+apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, (req: Request, res: Response) => {
+  const { passcode } = req.body || {};
+  if (!passcode || typeof passcode !== 'string') {
+    return res.status(400).json({ success: false, verified: false, error: 'أدخل رمز التشفير' });
+  }
+  const normalizeDigits = (v: string) =>
+    v
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim();
+  const safeEq = (a: string, b: string) => {
+    if (!a || !b) return false;
+    const ab = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+  };
+  const input = normalizeDigits(passcode);
+  const adminPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
+  const labPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
+  if (safeEq(input, adminPin)) {
+    return res.json({ success: true, verified: true, target: 'admin' });
+  }
+  if (safeEq(input, labPin)) {
+    return res.json({ success: true, verified: true, target: 'lab' });
+  }
+  return res.status(401).json({ success: false, verified: false, error: 'رمز التشفير غير صحيح' });
 });
 
 // Server-side rate-limited trainer portal passcode verification (distinct from admin passcode)
@@ -7263,8 +7360,22 @@ apiRouter.post('/public/toggle-registration-status', requireRole(['super_admin',
   }
 });
 
-apiRouter.post(['/public/register', '/public/register/'], handlePublicRegister);
-apiRouter.post(['/public/register-trainer', '/public/register-trainer/'], handlePublicTrainerRegister);
+apiRouter.post(['/public/register', '/public/register/'], (req: Request, res: Response, next) => {
+  const check = checkPortalPermission('register', 'allowRegistration');
+  if (!check.allowed) {
+    recordBlockedPortalAttempt('التسجيل', 'محاولة تسجيل طالب جديد', String(req.body?.name || '').slice(0, 30));
+    return res.status(403).json({ success: false, error: check.reason || 'التسجيل مغلق مؤقتاً.' });
+  }
+  return next();
+}, handlePublicRegister);
+apiRouter.post(['/public/register-trainer', '/public/register-trainer/'], (req: Request, res: Response, next) => {
+  const check = checkPortalPermission('register', 'allowRegistration');
+  if (!check.allowed) {
+    recordBlockedPortalAttempt('تسجيل مدرب', 'محاولة تسجيل مدرب', String(req.body?.name || '').slice(0, 30));
+    return res.status(403).json({ success: false, error: check.reason || 'التسجيل مغلق مؤقتاً.' });
+  }
+  return next();
+}, handlePublicTrainerRegister);
 
 
 apiRouter.get('/finance/summary', requireRole(FINANCE_OPS_ROLES), async (req: Request, res: Response) => {
@@ -7599,7 +7710,7 @@ apiRouter.post('/finance/reset-and-archive', requireRole(ADMIN_FINANCE_ROLES), p
       return res.status(403).json({ error: '403 FORBIDDEN: تصفير الحسابات والأرشفة متاح لمدير النظام فقط.' });
     }
     if (!configuredPin) {
-      return res.status(403).json({ error: 'يرجى تعيين رمز الأمان السري للمدير (SECRET_TREASURY_PASSCODE أو رمز الإدارة في الإعدادات) قبل تنفيذ التصفير.' });
+      return res.status(403).json({ error: 'يرجى تعيين رمز الإدارة السري من الإعدادات قبل تنفيذ التصفير.' });
     }
     const providedPin = Buffer.from(String(pin || '').trim());
     const expectedPin = Buffer.from(configuredPin);
@@ -7713,16 +7824,21 @@ apiRouter.post('/finance/reset-and-archive', requireRole(ADMIN_FINANCE_ROLES), p
 apiRouter.post('/finance/secret-archives', requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { pin } = req.body || {};
-    const configuredPin = String(
+    const normalizeDigits = (v: string) =>
+      String(v || '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .trim();
+    const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE ||
       process.env.ADMIN_PASSCODE ||
       db.getData().settings?.adminPasscode ||
-      ''
-    ).trim();
+      '2026'
+    ));
     const isAdminUser = req.user?.role === 'super_admin' || req.user?.role === 'admin';
     let isMasterPin = false;
     if (configuredPin && pin) {
-      const providedBuf = Buffer.from(String(pin).trim());
+      const providedBuf = Buffer.from(normalizeDigits(String(pin)));
       const expectedBuf = Buffer.from(configuredPin);
       isMasterPin = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
     }
@@ -7771,7 +7887,7 @@ apiRouter.post('/finance/reset-secret-treasury', requireRole(['super_admin', 'ad
       return res.status(403).json({ error: '403 FORBIDDEN: تصفير الخزنة السرية متاح حصرياً لمدير النظام.' });
     }
     if (!configuredPin) {
-      return res.status(403).json({ error: 'يرجى تعيين رمز الخزنة السرية (SECRET_TREASURY_PASSCODE أو رمز الإدارة في الإعدادات) أولاً.' });
+      return res.status(403).json({ error: 'يرجى تعيين رمز الإدارة السري من الإعدادات أولاً.' });
     }
     const providedBuf = Buffer.from(String(pin || '').trim());
     const expectedBuf = Buffer.from(configuredPin);
@@ -9136,7 +9252,14 @@ apiRouter.post('/assignments', requireRole(LAB_OPERATIONAL_ROLES), (req: Request
 });
 
 // Submit Interactive Kahoot Quiz Result
-apiRouter.post('/homeworks/submit-quiz', async (req: Request, res: Response) => {
+apiRouter.post('/homeworks/submit-quiz', async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('student', 'allowHomeworkSubmit');
+    if (!check.allowed) {
+      recordBlockedPortalAttempt('بوابة الطالب', 'تسليم اختبار/واجب', String(req.body?.traineeCode || req.body?.traineeName || '').slice(0, 30));
+      return res.status(403).json({ success: false, error: check.reason || 'تسليم الواجبات متوقف مؤقتاً.' });
+    }
+  }
   try {
     const { 
       assignmentId, 
@@ -11854,10 +11977,9 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
       const tr = data.trainees.find((t: any) => t.id === newCert.traineeId);
       const latestPt = Array.isArray(data.pointTransactions) ? data.pointTransactions[0] : undefined;
       if (tr) {
-        const ptsOk = await syncPointsDeltaToFirestore([tr], latestPt ? [latestPt] : []).catch(() => false);
-        if (!ptsOk) await db.markCollectionsDirty(['trainees', 'pointTransactions']).catch(() => false);
+        await syncPointsDeltaToFirestore([tr], latestPt ? [latestPt] : []).catch(() => false);
       }
-      await db.markCollectionsDirty(['badges'], true).catch(() => false);
+      await db.markCollectionsDirty(['badges'], false).catch(() => false);
     }
     broadcastLabEvent('wall:updated', { reason: 'certificate', certId: newCert.id });
     res.json({ success: true, certificate: newCert });
@@ -12152,9 +12274,31 @@ apiRouter.post('/interactive-sessions/clear-question', requireRole(LAB_OPERATION
 });
 
 // Broadcast ceremony podium to all students (or clear when finished/closed)
-apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { step, top3, sessionName, isStarting, isFinished, isCleared } = req.body;
-  const shouldClear = Boolean(isCleared) || !Array.isArray(top3) || top3.length === 0 || Number(step) === 0;
+apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const {
+    step,
+    top3,
+    sessionName,
+    isStarting,
+    isFinished,
+    isCleared,
+    podiumImageUrl,
+    ceremonyPostId: incomingPostId,
+    platformUrl,
+    updateWallOnly
+  } = req.body || {};
+
+  const safePlatformUrl = (() => {
+    if (typeof platformUrl === 'string' && platformUrl.trim()) {
+      try {
+        const u = new URL(platformUrl.trim());
+        if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin;
+      } catch {}
+    }
+    return '';
+  })();
+
+  const shouldClear = !updateWallOnly && (Boolean(isCleared) || !Array.isArray(top3) || top3.length === 0 || Number(step) === 0);
 
   if (shouldClear) {
     masterBroadcast.activeCeremony = null;
@@ -12163,74 +12307,121 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
     return res.json({ success: true, cleared: true, count: 0 });
   }
 
-  // Update master broadcast for instant delivery to all students via WebSocket + heartbeat fallback
-  masterBroadcast.activeCeremony = {
-    step,
-    top3,
-    sessionName,
-    isStarting,
-    isFinished,
-    timestamp: Date.now()
-  };
-  masterBroadcast.updatedAt = new Date().toISOString();
-  broadcastLabEvent('lab:ceremony', masterBroadcast.activeCeremony, 'student');
-
-  const devices = db.getData().devices || [];
   let count = 0;
-
-  devices.forEach(d => {
-    const targetDeviceId = d.deviceId || d.id;
-    const cmd: DeviceCommand = {
-      id: 'ceremony-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-      deviceId: targetDeviceId,
-      commandType: 'message',
-      payload: JSON.stringify({
-        action: 'ceremony',
-        step,
-        top3,
-        sessionName,
-        isStarting,
-        isFinished,
-        timestamp: Date.now()
-      }),
-      issuedByUserId: 'trainer-live',
-      createdAt: new Date().toISOString(),
-      issuedAt: new Date().toISOString(),
-      status: 'pending'
+  if (!updateWallOnly) {
+    // Update master broadcast for instant delivery to all students via WebSocket + heartbeat fallback
+    masterBroadcast.activeCeremony = {
+      step,
+      top3,
+      sessionName,
+      isStarting,
+      isFinished,
+      timestamp: Date.now()
     };
-    if (!db.getData().deviceCommands) db.getData().deviceCommands = [];
-    db.getData().deviceCommands.push(cmd);
-    
-    if (d.id && d.id !== targetDeviceId) {
-      db.getData().deviceCommands.push({ ...cmd, id: cmd.id + '-alt', deviceId: d.id });
-    }
-    count++;
-  });
+    masterBroadcast.updatedAt = new Date().toISOString();
+    broadcastLabEvent('lab:ceremony', masterBroadcast.activeCeremony, 'student');
 
-  // Auto-post ceremony podium to Nagah Book wall
+    const devices = db.getData().devices || [];
+    devices.forEach(d => {
+      const targetDeviceId = d.deviceId || d.id;
+      const cmd: DeviceCommand = {
+        id: 'ceremony-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+        deviceId: targetDeviceId,
+        commandType: 'message',
+        payload: JSON.stringify({
+          action: 'ceremony',
+          step,
+          top3,
+          sessionName,
+          isStarting,
+          isFinished,
+          timestamp: Date.now()
+        }),
+        issuedByUserId: 'trainer-live',
+        createdAt: new Date().toISOString(),
+        issuedAt: new Date().toISOString(),
+        status: 'pending'
+      };
+      if (!db.getData().deviceCommands) db.getData().deviceCommands = [];
+      db.getData().deviceCommands.push(cmd);
+
+      if (d.id && d.id !== targetDeviceId) {
+        db.getData().deviceCommands.push({ ...cmd, id: cmd.id + '-alt', deviceId: d.id });
+      }
+      count++;
+    });
+  }
+
+  // Auto-post or update ceremony podium on Nagah Book wall (with actual podium image, thank-you text & platform link)
   let ceremonyPostObj: any = null;
+  let imageAttached = false;
   try {
     const dbData = db.getData();
     if (!dbData.wallPosts) dbData.wallPosts = [];
-    if (step >= 3 && Array.isArray(top3) && top3[0]) {
+    const shouldPostWall = Boolean(updateWallOnly) || (Number(step) >= 3 && Array.isArray(top3) && top3[0]);
+    if (shouldPostWall && Array.isArray(top3) && top3[0]) {
+      const persistedMedia = podiumImageUrl ? await persistWallImageToCloudMedia(podiumImageUrl) : { url: undefined, cloudSaved: true };
+      const resolvedImageUrl = persistedMedia.url;
+      if (resolvedImageUrl) imageAttached = true;
+
       const champ = top3[0];
-      const ceremonyPostId = `ceremony-${Date.now()}`;
-      ceremonyPostObj = {
-        id: ceremonyPostId,
-        authorName: 'إدارة مركز النجاح للتدريب',
-        authorRole: 'admin',
-        type: 'ceremony',
-        tag: 'تتويج الأبطال 🏆',
-        content: `🏆 حفل تتويج نجوم المحاضرة في (${sessionName || 'معمل النجاح'})\nنبارك للبطل (${champ.fullName}) لحصده المركز الأول وكأس التميز برصيد ${champ.periodPoints || champ.totalPoints || 0} نجمة! 🌟🥇\nكما نبارك لجميع الفرسان المتألقين في الجلسة.`,
-        likesCount: 18,
-        commentsCount: 1,
-        comments: [
-          { id: 'c1', authorName: 'إدارة المركز', text: 'ألف مبروك لجميع أبنائنا وبناتنا المتميزين، واصلوا الإبداع 👏🌟', createdAt: new Date().toISOString() }
-        ],
-        createdAt: new Date().toISOString()
-      };
-      dbData.wallPosts.unshift(ceremonyPostObj);
-      if (dbData.wallPosts.length > 80) dbData.wallPosts.length = 80;
+      const second = top3[1];
+      const third = top3[2];
+      const winnersLines = [
+        `🥇 المركز الأول: ${champ.fullName} (+${champ.periodPoints || champ.totalPoints || 0} نجمة)`,
+        second ? `🥈 المركز الثاني: ${second.fullName} (+${second.periodPoints || second.totalPoints || 0} نجمة)` : '',
+        third ? `🥉 المركز الثالث: ${third.fullName} (+${third.periodPoints || third.totalPoints || 0} نجمة)` : ''
+      ].filter(Boolean).join('\n');
+
+      const thankYouLine = `💙 خالص الشكر والتقدير لجميع أبطالنا على تفاعلهم واجتهادهم الرائع، ولأولياء الأمور الكرام على دعمهم المستمر لأبنائهم! 🌟👏`;
+      const linkLine = safePlatformUrl
+        ? `\n\n🔗 رابط المنصة لمتابعة الإنجازات والشهادات:\n${safePlatformUrl}`
+        : '';
+
+      const formattedContent =
+        `🏆 حفل تتويج نجوم المحاضرة في (${sessionName || 'معمل النجاح'})\n\n` +
+        `${winnersLines}\n\n` +
+        `${thankYouLine}${linkLine}`;
+
+      // Reuse existing ceremony post from this same session (within 10 minutes) or explicit ceremonyPostId
+      const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
+      const existing = dbData.wallPosts.find((p: any) => {
+        if (!p || p.type !== 'ceremony') return false;
+        if (incomingPostId && p.id === incomingPostId) return true;
+        if (typeof p.sessionName === 'string' && sessionName && p.sessionName === sessionName) {
+          const ts = new Date(p.createdAt || 0).getTime();
+          if (ts >= tenMinutesAgo) return true;
+        }
+        return false;
+      });
+
+      if (existing) {
+        existing.content = formattedContent;
+        existing.sessionName = sessionName || existing.sessionName;
+        if (resolvedImageUrl) {
+          existing.imageUrl = resolvedImageUrl;
+        }
+        ceremonyPostObj = existing;
+      } else {
+        const ceremonyPostId = `ceremony-${Date.now()}`;
+        ceremonyPostObj = {
+          id: ceremonyPostId,
+          sessionName: sessionName || 'معمل النجاح',
+          authorName: dbData.settings?.centerName || 'إدارة مركز النجاح للتدريب',
+          authorRole: 'admin',
+          type: 'ceremony',
+          tag: 'تتويج الأبطال 🏆',
+          content: formattedContent,
+          ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
+          likesCount: 0,
+          commentsCount: 0,
+          comments: [],
+          createdAt: new Date().toISOString()
+        };
+        dbData.wallPosts.unshift(ceremonyPostObj);
+        if (dbData.wallPosts.length > 80) dbData.wallPosts.length = 80;
+      }
+      if (ceremonyPostObj?.imageUrl) imageAttached = true;
     }
   } catch (err) {
     console.warn('Failed to auto-post ceremony to wall:', err);
@@ -12241,7 +12432,12 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
     syncWallDeltaToFirestore({ post: ceremonyPostObj }).catch(() => false);
     broadcastLabEvent('wall:updated', { reason: 'ceremony', postId: ceremonyPostObj.id });
   }
-  res.json({ success: true, count });
+  res.json({
+    success: true,
+    count,
+    ceremonyPostId: ceremonyPostObj?.id,
+    imageAttached
+  });
 });
 
 async function persistWallImageToCloudMedia(raw: unknown): Promise<{ url?: string; cloudSaved: boolean }> {
@@ -12595,6 +12791,13 @@ apiRouter.post('/wall/settings', requireRole(STAFF_ROLES), async (req: Request, 
 
 // POST /api/wall/profile-customize - Trainer, Student, Parent or Admin updates their own avatar/cover/bio on النجاح بوك & syncs everywhere
 apiRouter.post('/wall/profile-customize', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('wall', 'allowProfileEdit');
+    if (!check.allowed) {
+      recordBlockedPortalAttempt('النجاح بوك', 'تعديل ملف شخصي', String(req.user?.username || '').slice(0, 30));
+      return res.status(403).json({ success: false, error: check.reason || 'تعديل الملفات متوقف مؤقتاً.' });
+    }
+  }
   try {
     const { photoUrl, coverImage, coverTheme, bio } = req.body || {};
     const userRole = String(req.user?.role || '').toLowerCase();
@@ -12682,7 +12885,14 @@ apiRouter.post('/wall/profile-customize', requireAuth, async (req: Authenticated
 });
 
 // POST /api/wall/upload-media - Upload image, video, PDF, or PowerPoint file for Nagah Book
-apiRouter.post('/wall/upload-media', async (req: Request, res: Response) => {
+apiRouter.post('/wall/upload-media', async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('wall', 'allowMediaUpload');
+    if (!check.allowed) {
+      recordBlockedPortalAttempt('رفع الملفات', 'محاولة رفع ملف', String(req.body?.fileName || '').slice(0, 30));
+      return res.status(403).json({ success: false, error: check.reason || 'رفع الملفات متوقف مؤقتاً.' });
+    }
+  }
   try {
     const { dataUrl, fileName, mimeType } = req.body || {};
     if (!dataUrl || typeof dataUrl !== 'string') {
@@ -12748,7 +12958,13 @@ apiRouter.post('/wall/upload-media', async (req: Request, res: Response) => {
 });
 
 // Stateless chunked media upload for large videos & PowerPoints (<= 18MB, Vercel 4.5MB-safe)
-apiRouter.post('/wall/upload-media-part', async (req: Request, res: Response) => {
+apiRouter.post('/wall/upload-media-part', async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('wall', 'allowMediaUpload');
+    if (!check.allowed) {
+      return res.status(403).json({ success: false, error: check.reason || 'رفع الملفات متوقف مؤقتاً.' });
+    }
+  }
   try {
     const { hash, ext, partNumber, totalParts, chunkBase64 } = req.body || {};
     const cleanHash = String(hash || '').toLowerCase().trim();
@@ -12780,7 +12996,13 @@ apiRouter.post('/wall/upload-media-part', async (req: Request, res: Response) =>
   }
 });
 
-apiRouter.post('/wall/upload-media-finalize', async (req: Request, res: Response) => {
+apiRouter.post('/wall/upload-media-finalize', async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('wall', 'allowMediaUpload');
+    if (!check.allowed) {
+      return res.status(403).json({ success: false, error: check.reason || 'رفع الملفات متوقف مؤقتاً.' });
+    }
+  }
   try {
     const { hash, ext, fileName, mimeType, totalParts, fileSize } = req.body || {};
     const cleanHash = String(hash || '').toLowerCase().trim();
@@ -12881,6 +13103,13 @@ apiRouter.get('/wall/mention-candidates', (req: Request, res: Response) => {
 
 // POST /api/wall/posts - Create post (supports text, mentions, image, video, PDF, PowerPoint + Firestore delta sync + WS push)
 apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('wall', 'allowWallPost');
+    if (!check.allowed) {
+      recordBlockedPortalAttempt('النجاح بوك', 'محاولة نشر منشور', String(req.body?.authorName || req.body?.authorCode || '').slice(0, 30));
+      return res.status(403).json({ success: false, error: check.reason || 'النشر متوقف مؤقتاً.' });
+    }
+  }
   try {
     const { authorName, authorCode, authorPhoto, content, imageUrl, attachment, mentions, clientLocalId } = req.body || {};
     const cleanClientLocalId = typeof clientLocalId === 'string' && clientLocalId.trim()
@@ -13687,14 +13916,18 @@ apiRouter.post('/devices/clear-all', requireRole(STAFF_ROLES), (req: Request, re
 
 apiRouter.post('/agent/leave', (req: Request, res: Response) => {
   const { deviceId, studentCode, traineeId } = req.body || {};
+  const codeUpper = String(studentCode || '').trim().toUpperCase();
   const devices = db.getData().devices || [];
   let changed = false;
   devices.forEach((dev: any) => {
     const matchDevice = deviceId && (dev.deviceId === deviceId || dev.id === deviceId);
     const matchTrainee =
       (traineeId && dev.currentTraineeId === traineeId) ||
-      (studentCode && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === String(studentCode).trim().toUpperCase());
+      (codeUpper && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === codeUpper);
     if (matchDevice || matchTrainee) {
+      if (dev.currentTraineeCode) {
+        recentPulseStudents.delete(String(dev.currentTraineeCode).trim().toUpperCase());
+      }
       dev.isOnline = false;
       dev.status = 'idle';
       dev.currentTraineeName = undefined;
@@ -13705,23 +13938,34 @@ apiRouter.post('/agent/leave', (req: Request, res: Response) => {
       changed = true;
     }
   });
+  if (codeUpper) {
+    recentPulseStudents.delete(codeUpper);
+  }
   if (changed) {
     db.saveLocalOnly().catch(() => {});
   }
+  broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched() });
   res.json({ success: true, message: 'Device disconnected successfully' });
 });
 
 apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const requestedBranchId = typeof req.body?.branchId === 'string' ? req.body.branchId.trim() : '';
   const devices = db.getData().devices || [];
   devices.forEach(d => {
+    if (requestedBranchId && requestedBranchId !== 'all' && d.branchId && d.branchId !== requestedBranchId) return;
     d.currentTraineeName = undefined;
     (d as any).currentTraineeId = undefined;
     (d as any).currentTraineeCode = undefined;
     d.assignedUser = 'جهاز معمل (متاح)';
     d.isOnline = false;
-    d.status = 'active';
+    d.status = 'idle';
+    d.lastHeartbeat = new Date(0).toISOString();
   });
-  db.save();
+  recentPulseStudents.clear();
+  clearLabConnectedStudents(requestedBranchId || undefined);
+  db.saveLocalOnly().catch(() => {});
+  broadcastLabEvent('lab:hourly_reset', { manualReset: true, ts: Date.now() });
+  broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || undefined) });
   db.logAudit({
     userId: 'admin',
     userName: 'مشرف المعامل',
@@ -14647,15 +14891,16 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
       (nowTs - new Date(n.createdAt).getTime()) < 10 * 60 * 1000
     );
     if (!recentLoginNotif) {
-      data.notifications.unshift({
+      const loginNotif = {
         id: 'notif-st-login-' + nowTs + '-' + Math.random().toString(36).substring(2, 5),
-        type: 'system' as any,
+        type: 'login' as any,
         title: `🎓 دخول الطالب: ${trainee.fullName}`,
         message: `دخل الطالب ${trainee.fullName} (كود: ${trainee.code || '-'}) إلى بوابة المتدرب${stuGroup?.name ? ` — مجموعة "${stuGroup.name}"` : ''}.`,
-        linkView: 'trainees',
+        linkView: 'messages',
         branchId: trainee.branchId || 'branch-1',
         createdAt: new Date(nowTs).toISOString(),
         read: false,
+        isRead: false,
         metadata: {
           eventType: 'student_login',
           traineeId: trainee.id,
@@ -14663,13 +14908,23 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
           groupId: trainee.groupId,
           trainerId: resolvedTrainerId
         }
-      });
+      };
+      data.notifications.unshift(loginNotif);
       if (data.notifications.length > 100) {
         data.notifications = data.notifications.slice(0, 100);
       }
       db.saveLocalOnly().catch(() => {});
-      db.markCollectionsDirty(['notifications']).catch(() => {});
+      broadcastLabEvent('notif:updated', { notification: loginNotif });
     }
+    recordPortalActivity({
+      type: 'login',
+      actorRole: 'student',
+      actorId: trainee.id,
+      actorName: trainee.fullName || 'طالب',
+      actorCode: trainee.code,
+      detail: `دخول بوابة الطالب${stuGroup?.name ? ` — مجموعة "${stuGroup.name}"` : ''}`,
+      linkView: 'messages'
+    });
   } catch {}
 
   const payload = await buildStudentPortalPayload(trainee, mustChangePassword, rawIdentifier);
@@ -15576,8 +15831,8 @@ function markStudentRecentlySeen(studentCode: string, studentName?: string) {
     studentName: String(studentName || existing?.studentName || codeUpper).trim(),
     lastSeenAt: Date.now()
   });
-  // Prune stale entries older than 4 minutes
-  const cutoff = Date.now() - 4 * 60 * 1000;
+  // Prune stale entries older than 75 seconds
+  const cutoff = Date.now() - 75 * 1000;
   recentPulseStudents.forEach((val, key) => {
     if (val.lastSeenAt < cutoff) recentPulseStudents.delete(key);
   });
@@ -15639,8 +15894,8 @@ function getAllConnectedLabStudentsEnriched(branchId?: string) {
 
   // 1. Live WebSocket students (branch-scoped)
   getLabConnectedStudents(normalizedBranch || undefined).forEach((c) => upsert(c.studentCode, c.studentName, c.connectedAt, c.branchId));
-  // 2. Recent HTTP kiosk pulse / active exam solving students (within 3 minutes)
-  const cutoff = Date.now() - 3 * 60 * 1000;
+  // 2. Recent HTTP kiosk pulse / active exam solving students (within 60 seconds)
+  const cutoff = Date.now() - 60 * 1000;
   recentPulseStudents.forEach((v) => {
     if (v.lastSeenAt >= cutoff) upsert(v.studentCode, v.studentName, v.lastSeenAt);
   });
@@ -15981,6 +16236,8 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), (req: Request,
   };
   activeLabStatus[branchId] = statusObj;
   activeLabStatus['global'] = statusObj;
+  updatePortalControlState({ portals: { lab: Boolean(isOpen) }, updatedBy: trainerName }, true);
+  broadcastLabEvent('portal:control', getPortalControlState(false));
 
   // Also lock or unlock registered devices in DB
   try {
@@ -17124,26 +17381,19 @@ apiRouter.get(['/notifications', '/notifications/'], requireAuth, async (req: Au
         if (dn && dn.id && !delIds.has(dn.id)) nMap.set(dn.id, dn);
       }
       data.notifications = Array.from(nMap.values())
-        .map((n: any) => ({
-          ...n,
-          read: Boolean(n.read || readIds.has(n.id) || (cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff))
-        }))
+        .map((n: any) => {
+          const isAlreadyRead = Boolean(n.read === true || n.isRead === true || readIds.has(n.id) || (cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff));
+          return {
+            ...n,
+            read: isAlreadyRead,
+            isRead: isAlreadyRead
+          };
+        })
         .sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
         .slice(0, 80);
     }
 
-    // Initialize welcome notification if empty
-    if (data.notifications.length === 0) {
-      data.notifications.push({
-        id: 'notif-welcome',
-        type: 'system',
-        title: 'مرحباً بك في النجاح للتدريب والاستشارات',
-        message: 'النظام متصل الآن بالمزامنة الفورية للسحابة.',
-        createdAt: new Date().toISOString(),
-        read: false
-      });
-      db.saveImmediate();
-    }
+    // Never resurrect a fake unread welcome notification after the admin clears notifications
 
     let scopedNotifications = data.notifications;
     const role = String(req.user?.role || '').toLowerCase();
@@ -17212,16 +17462,36 @@ apiRouter.post(['/notifications/read-all', '/notifications/read-all/'], requireA
   try {
     const data = db.getData();
     const readAllBefore = new Date().toISOString();
+    let markedCount = 0;
     if (Array.isArray(data.notifications)) {
       data.notifications.forEach((n: any) => {
-        n.read = true;
+        if (n && (!n.read || n.isRead === false)) markedCount++;
+        if (n) {
+          n.read = true;
+          n.isRead = true;
+        }
       });
-      db.saveImmediate();
+      await db.saveLocalOnly().catch(() => {});
     }
-    await syncNotificationDeltaToFirestore({ readAllBefore }).catch(() => false);
-    res.json({ success: true, message: 'تم تحديد جميع الإشعارات كمقروءة' });
+    broadcastLabEvent('notif:updated', { readAllBefore });
+    // Best-effort compact delta sync only if cloud doc already exists / quota permits
+    syncNotificationDeltaToFirestore({ readAllBefore }).catch(() => false);
+    res.json({ success: true, markedCount, unreadCount: 0, message: 'تم تحديد جميع الإشعارات كمقروءة' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل تحديث الإشعارات: ' + err.message });
+  }
+});
+
+apiRouter.post(['/notifications/clear-all', '/notifications/clear-all/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const data = db.getData();
+    const prevCount = Array.isArray(data.notifications) ? data.notifications.length : 0;
+    data.notifications = [];
+    await db.saveLocalOnly().catch(() => {});
+    broadcastLabEvent('notif:updated', { clearedAll: true });
+    res.json({ success: true, clearedCount: prevCount, unreadCount: 0, message: 'تم مسح وتصفير جميع الإشعارات بنجاح' });
+  } catch (err: any) {
+    res.status(500).json({ error: 'فشل مسح الإشعارات: ' + err.message });
   }
 });
 
@@ -17239,7 +17509,8 @@ apiRouter.post(['/notifications', '/notifications/'], requireRole(LAB_OPERATIONA
       linkView,
       branchId,
       createdAt: new Date().toISOString(),
-      read: false
+      read: false,
+      isRead: false
     };
     const data = db.getData();
     if (!Array.isArray(data.notifications)) data.notifications = [];
@@ -17247,8 +17518,7 @@ apiRouter.post(['/notifications', '/notifications/'], requireRole(LAB_OPERATIONA
     if (data.notifications.length > 100) {
       data.notifications = data.notifications.slice(0, 100);
     }
-    db.saveImmediate();
-    await syncNotificationDeltaToFirestore({ notification: newNotif }).catch(() => false);
+    await db.saveLocalOnly().catch(() => {});
     broadcastLabEvent('notif:updated', { notification: newNotif });
     res.json({ success: true, notification: newNotif });
   } catch (err: any) {
@@ -17263,11 +17533,11 @@ apiRouter.put('/notifications/:id/read', requireAuth, async (req: Request, res: 
     const notif = (data.notifications || []).find((n: any) => n.id === id);
     if (notif) {
       notif.read = true;
-      db.saveImmediate();
-      await syncNotificationDeltaToFirestore({ readId: id }).catch(() => false);
+      notif.isRead = true;
+      await db.saveLocalOnly().catch(() => {});
+      broadcastLabEvent('notif:updated', { readId: id });
       return res.json({ success: true, notification: notif });
     }
-    await syncNotificationDeltaToFirestore({ readId: id }).catch(() => false);
     res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل تحديث الإشعار: ' + err.message });
@@ -17280,12 +17550,33 @@ apiRouter.delete('/notifications/:id', requireRole(LAB_OPERATIONAL_ROLES), async
     const data = db.getData();
     if (Array.isArray(data.notifications)) {
       data.notifications = data.notifications.filter((n: any) => n.id !== id);
-      db.saveImmediate();
+      await db.saveLocalOnly().catch(() => {});
     }
-    await syncNotificationDeltaToFirestore({ deletedId: id }).catch(() => false);
+    broadcastLabEvent('notif:updated', { deletedId: id });
     res.json({ success: true, message: 'تم حذف الإشعار بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل حذف الإشعار: ' + err.message });
+  }
+});
+
+// Zero-quota local activity beacon for login/exit tracking across portals
+apiRouter.post('/portal/log-exit', async (req: Request, res: Response) => {
+  try {
+    const { actorRole, actorId, actorName, actorCode, detail } = req.body || {};
+    if (actorName || actorId) {
+      recordPortalActivity({
+        type: 'exit',
+        actorRole: (actorRole === 'parent' || actorRole === 'trainer' || actorRole === 'admin') ? actorRole : 'student',
+        actorId: String(actorId || ''),
+        actorName: String(actorName || 'مستخدم'),
+        actorCode: actorCode ? String(actorCode) : undefined,
+        detail: String(detail || 'تسجيل خروج من البوابة'),
+        linkView: 'messages'
+      });
+    }
+    res.json({ success: true });
+  } catch {
+    res.json({ success: true });
   }
 });
 
@@ -17299,28 +17590,55 @@ function ensureDefaultPortalMessages(data: any) {
   }
 }
 
-// Portal Messages & Communication API
+// Portal Messages & Communication API (Zero-Quota Local-First + Trainer Support)
 // ===================================================
+apiRouter.get(['/messages/activity-dashboard', '/messages/activity-dashboard/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+  try {
+    const summary = buildActivityDashboard(db.getData());
+    res.json({ success: true, ...summary });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'فشل جلب لوحة المتابعة: ' + err.message });
+  }
+});
+
 apiRouter.get(['/messages/all-portal', '/messages/all-portal/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = db.getData();
     ensureDefaultPortalMessages(data);
 
     const trainees = data.trainees || [];
+    const trainers = data.trainers || [];
     const enriched = (data.portalMessages || []).filter(Boolean).map((msg: any) => {
-      if (msg) {
-        const t = trainees.find((tr: any) => tr.id === msg.traineeId || (tr.code && tr.code === msg.traineeCode));
-        if (t) {
-          return {
-            ...msg,
-            traineeId: msg.traineeId || t.id,
-            traineeName: msg.traineeName || t.fullName,
-            traineeCode: msg.traineeCode || t.code,
-            parentName: msg.parentName || t.parentName || 'ولي الأمر'
-          };
-        }
+      const normalizedRead = msg.read === true || msg.isRead === true;
+      const normalizedText = msg.message || msg.content || msg.text || msg.title || '';
+      const normalizedDate = msg.createdAt || (msg.date ? `${msg.date}${msg.time ? `T12:00:00` : ''}` : undefined);
+
+      // Trainer-scoped direct message thread
+      if (msg.trainerId && (msg.senderRole === 'trainer' || msg.recipientType === 'trainer' || msg.portalSource === 'trainer')) {
+        const tr = trainers.find((item: any) => item.id === msg.trainerId || item.id === msg.recipientId);
+        return {
+          ...msg,
+          message: normalizedText,
+          createdAt: msg.createdAt || normalizedDate,
+          read: normalizedRead,
+          isRead: normalizedRead,
+          trainerId: msg.trainerId || tr?.id || '',
+          trainerName: msg.trainerName || tr?.name || msg.senderName || 'مدرب'
+        };
       }
-      return msg;
+
+      const t = trainees.find((tr: any) => tr.id === msg.traineeId || (tr.code && tr.code === msg.traineeCode));
+      return {
+        ...msg,
+        message: normalizedText,
+        createdAt: msg.createdAt || normalizedDate,
+        read: normalizedRead,
+        isRead: normalizedRead,
+        traineeId: msg.traineeId || t?.id || '',
+        traineeName: msg.traineeName || t?.fullName || '',
+        traineeCode: msg.traineeCode || t?.code || '',
+        parentName: msg.parentName || t?.parentName || 'ولي الأمر'
+      };
     });
     res.json(enriched);
   } catch (err: any) {
@@ -17328,7 +17646,7 @@ apiRouter.get(['/messages/all-portal', '/messages/all-portal/'], requireRole(STA
   }
 });
 
-// Endpoint for Student and Parent Portals to poll messages live
+// Endpoint for Student and Parent Portals to poll messages live (+ child entry/exit logs for parent)
 apiRouter.get(['/student/messages/:traineeId', '/parent/messages/:traineeId'], async (req: Request, res: Response) => {
   try {
     const { traineeId } = req.params;
@@ -17340,17 +17658,25 @@ apiRouter.get(['/student/messages/:traineeId', '/parent/messages/:traineeId'], a
     const tCode = trainee?.code || traineeId;
 
     const messages = (data.portalMessages || []).filter((m: any) =>
-      m.traineeId === traineeId ||
-      m.traineeId === trainee?.id ||
-      (m.traineeCode && String(m.traineeCode).trim().toLowerCase() === String(tCode).trim().toLowerCase()) ||
-      m.recipientId === traineeId ||
-      m.recipientId === trainee?.id ||
-      m.recipientId === trainee?.groupId ||
-      m.recipientType === 'all' ||
-      m.recipientType === 'students'
-    ).sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      m && (
+        m.traineeId === traineeId ||
+        m.traineeId === trainee?.id ||
+        (m.traineeCode && String(m.traineeCode).trim().toLowerCase() === String(tCode).trim().toLowerCase()) ||
+        m.recipientId === traineeId ||
+        m.recipientId === trainee?.id ||
+        m.recipientId === trainee?.groupId ||
+        m.recipientType === 'all' ||
+        m.recipientType === 'students'
+      )
+    ).map((m: any) => ({
+      ...m,
+      message: m.message || m.content || m.text || m.title || '',
+      createdAt: m.createdAt || m.date || new Date().toISOString(),
+      read: m.read === true || m.isRead === true
+    })).sort((a: any, b: any) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
 
-    res.json({ success: true, messages });
+    const entryExitLogs = getStudentEntryExitLogs(trainee?.id || traineeId, trainee?.code);
+    res.json({ success: true, messages, entryExitLogs });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -17358,8 +17684,8 @@ apiRouter.get(['/student/messages/:traineeId', '/parent/messages/:traineeId'], a
 
 apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
-    const { traineeId, recipientType, message, messageType, senderName, portalSource, senderRole } = req.body;
-    if (!message || !message.trim()) {
+    const { traineeId, trainerId, recipientId, recipientType, message, messageType, senderName, portalSource, senderRole } = req.body;
+    if (!message || !String(message).trim()) {
       return res.status(400).json({ error: 'نص الرسالة مطلوب' });
     }
     const data = db.getData();
@@ -17367,26 +17693,67 @@ apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/
       data.portalMessages = [];
     }
     const trainees = data.trainees || [];
-    const trainee = trainees.find((t: any) => t.id === traineeId || t.code === traineeId);
+    const trainers = data.trainers || [];
+    const effectiveRole = senderRole || 'admin';
+    const isTrainerThread = (recipientType === 'trainer' && !traineeId) || (effectiveRole === 'trainer' && !traineeId);
+    const trainer = trainerId || recipientId
+      ? trainers.find((tr: any) => tr.id === trainerId || tr.id === recipientId || (tr.code && String(tr.code).toLowerCase() === String(trainerId || recipientId).toLowerCase()))
+      : undefined;
+    const trainee = traineeId ? trainees.find((t: any) => t.id === traineeId || t.code === traineeId) : undefined;
 
     const newMsg = {
       id: 'msg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
-      traineeId: traineeId || trainee?.id || '',
-      traineeName: trainee?.fullName || req.body.traineeName || '',
-      traineeCode: trainee?.code || req.body.traineeCode || '',
+      traineeId: isTrainerThread ? '' : (trainee?.id || traineeId || ''),
+      traineeName: isTrainerThread ? '' : (trainee?.fullName || req.body.traineeName || ''),
+      traineeCode: isTrainerThread ? '' : (trainee?.code || req.body.traineeCode || ''),
+      trainerId: trainer?.id || trainerId || '',
+      trainerName: trainer?.name || req.body.trainerName || '',
+      recipientId: isTrainerThread ? (trainer?.id || recipientId || 'admin') : (recipientId || trainee?.id || ''),
       parentName: trainee?.parentName || req.body.parentName || 'ولي الأمر',
-      portalSource: portalSource || (senderRole === 'parent' ? 'parent' : senderRole === 'student' ? 'student' : 'admin'),
-      senderRole: senderRole || 'admin',
-      senderName: senderName || 'إدارة المركز',
-      recipientType: recipientType || 'student',
-      message: message.trim(),
+      portalSource: portalSource || (effectiveRole === 'parent' ? 'parent' : effectiveRole === 'student' ? 'student' : effectiveRole === 'trainer' ? 'trainer' : 'admin'),
+      senderRole: effectiveRole,
+      senderName: senderName || (effectiveRole === 'trainer' ? (trainer?.name || 'مدرب') : 'إدارة المركز'),
+      recipientType: recipientType || (isTrainerThread ? 'trainer' : 'student'),
+      message: String(message).trim(),
       messageType: messageType || 'message',
-      read: senderRole === 'admin',
+      read: effectiveRole === 'admin',
+      isRead: effectiveRole === 'admin',
       createdAt: new Date().toISOString()
     };
 
     data.portalMessages.push(newMsg);
-    db.saveImmediate();
+
+    // Push instant local notification when trainer messages admin (0 Firestore quota!)
+    if (effectiveRole !== 'admin') {
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      const notif = {
+        id: 'notif-msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        type: 'message',
+        title: effectiveRole === 'trainer'
+          ? `👨‍🏫 رسالة من المدرب: ${newMsg.senderName}`
+          : `📩 رسالة جديدة: ${newMsg.senderName || newMsg.traineeName}`,
+        message: newMsg.message.slice(0, 120),
+        linkView: 'messages',
+        createdAt: newMsg.createdAt,
+        read: false,
+        isRead: false,
+        metadata: { trainerId: newMsg.trainerId, traineeId: newMsg.traineeId }
+      };
+      data.notifications.unshift(notif);
+      if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
+      broadcastLabEvent('notif:updated', { notification: notif });
+    }
+
+    await db.saveLocalOnly().catch(() => {});
+    recordPortalActivity({
+      type: 'message',
+      actorRole: (effectiveRole === 'trainer' || effectiveRole === 'parent' || effectiveRole === 'student') ? effectiveRole : 'admin',
+      actorId: effectiveRole === 'trainer' ? (newMsg.trainerId || 'trainer') : (newMsg.traineeId || 'admin'),
+      actorName: newMsg.senderName,
+      actorCode: newMsg.traineeCode || trainer?.code,
+      detail: `رسالة إلى ${newMsg.recipientType === 'trainer' ? (newMsg.trainerName || 'المدرب') : newMsg.recipientType === 'parent' ? 'ولي الأمر' : newMsg.recipientType === 'admin' ? 'الإدارة' : (newMsg.traineeName || 'الطالب')}: ${newMsg.message.slice(0, 70)}`,
+      linkView: 'messages'
+    });
 
     res.json({ success: true, message: newMsg });
   } catch (err: any) {
@@ -17396,21 +17763,37 @@ apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/
 
 apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
-    const { traineeId } = req.body;
+    const { traineeId, traineeCode, trainerId, threadId, markAll } = req.body || {};
     const data = db.getData();
+    let updatedCount = 0;
     if (Array.isArray(data.portalMessages)) {
-      let updated = false;
       data.portalMessages.forEach((m: any) => {
-        if (m && m.traineeId === traineeId && m.senderRole !== 'admin') {
+        if (!m) return;
+        const alreadyRead = m.read === true && m.isRead === true;
+        if (markAll) {
+          if (!alreadyRead || m.senderRole !== 'admin') {
+            m.read = true;
+            m.isRead = true;
+            updatedCount++;
+          }
+          return;
+        }
+        const target = String(threadId || traineeId || trainerId || '').trim();
+        const isTrainerKey = target.startsWith('trainer:') ? target.slice(8) : trainerId;
+        const matchTrainee =
+          (traineeId && (m.traineeId === traineeId || m.recipientId === traineeId || m.traineeCode === traineeId)) ||
+          (traineeCode && m.traineeCode === traineeCode);
+        const matchTrainer =
+          isTrainerKey && (m.trainerId === isTrainerKey || m.recipientId === isTrainerKey);
+        if ((matchTrainee || matchTrainer) && m.senderRole !== 'admin') {
+          if (!alreadyRead) updatedCount++;
           m.read = true;
-          updated = true;
+          m.isRead = true;
         }
       });
-      if (updated) {
-        db.saveImmediate();
-      }
+      await db.saveLocalOnly().catch(() => {});
     }
-    res.json({ success: true });
+    res.json({ success: true, updatedCount });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل تحديث قراءة الرسائل: ' + err.message });
   }
@@ -17419,9 +17802,14 @@ apiRouter.post(['/messages/mark-as-read', '/messages/mark-as-read/'], requireRol
 apiRouter.post(['/messages/clear-all', '/messages/clear-all/'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const data = db.getData();
+    const clearedCount = Array.isArray(data.portalMessages) ? data.portalMessages.length : 0;
     data.portalMessages = [];
-    await db.saveLocalOnly();
-    res.json({ success: true, message: 'تم مسح وتصفير كافة الرسائل بنجاح' });
+    if (req.body?.clearNotifications && Array.isArray(data.notifications)) {
+      data.notifications = data.notifications.filter((n: any) => n && n.type !== 'message');
+    }
+    await db.saveLocalOnly().catch(() => {});
+    broadcastLabEvent('notif:updated', { messagesCleared: true });
+    res.json({ success: true, clearedCount, message: 'تم مسح وتصفير كافة الرسائل بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل مسح الرسائل: ' + err.message });
   }
@@ -17429,15 +17817,23 @@ apiRouter.post(['/messages/clear-all', '/messages/clear-all/'], requireRole(STAF
 
 apiRouter.delete('/messages/thread/:traineeId', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
-    const { traineeId } = req.params;
+    const rawId = decodeURIComponent(String(req.params.traineeId || ''));
+    const isTrainerKey = rawId.startsWith('trainer:') ? rawId.slice(8) : '';
     const data = db.getData();
+    let removed = 0;
     if (Array.isArray(data.portalMessages)) {
-      data.portalMessages = data.portalMessages.filter(
-        (m: any) => m && m.traineeId !== traineeId && m.recipientId !== traineeId
-      );
-      await db.saveLocalOnly();
+      const prevLen = data.portalMessages.length;
+      data.portalMessages = data.portalMessages.filter((m: any) => {
+        if (!m) return false;
+        if (isTrainerKey) {
+          return !(m.trainerId === isTrainerKey && !m.traineeId);
+        }
+        return m.traineeId !== rawId && m.traineeCode !== rawId && m.recipientId !== rawId && m.trainerId !== rawId;
+      });
+      removed = prevLen - data.portalMessages.length;
+      await db.saveLocalOnly().catch(() => {});
     }
-    res.json({ success: true, message: 'تم حذف المحادثة بنجاح' });
+    res.json({ success: true, removed, message: 'تم حذف المحادثة بنجاح' });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل حذف المحادثة: ' + err.message });
   }
@@ -17635,7 +18031,14 @@ apiRouter.post(['/homeworks/ai-batch-grade-queued', '/homeworks/ai-batch-grade-q
 // ===================================================
 // Student Portal Instant AI Homework Auto-Grading & Notification
 // ===================================================
-apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requirePortalOrStaff('student', (req) => req.body?.traineeId || req.body?.studentId), async (req: Request, res: Response) => {
+apiRouter.post(['/student/submit-homework', '/student/submit-homework/'], requirePortalOrStaff('student', (req) => req.body?.traineeId || req.body?.studentId), async (req: AuthenticatedRequest, res: Response) => {
+  if (!isStaffUser(req)) {
+    const check = checkPortalPermission('student', 'allowHomeworkSubmit');
+    if (!check.allowed) {
+      recordBlockedPortalAttempt('بوابة الطالب', 'تسليم واجب منزلي', String(req.body?.traineeId || '').slice(0, 30));
+      return res.status(403).json({ success: false, error: check.reason || 'تسليم الواجبات متوقف مؤقتاً.' });
+    }
+  }
   try {
     const {
       traineeId,
@@ -18797,18 +19200,30 @@ apiRouter.post(['/student/send-message', '/student/send-message/'], requirePorta
     data.portalMessages.push(userMsg);
 
     if (!Array.isArray(data.notifications)) data.notifications = [];
-    data.notifications.unshift({
-      id: 'notif-msg-' + Date.now(),
+    const stuNotif = {
+      id: 'notif-msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
       type: 'message',
       title: `📩 رسالة جديدة من الطالب: ${userMsg.traineeName}`,
-      message: message.substring(0, 80),
+      message: message.substring(0, 120),
       linkView: 'messages',
       createdAt: new Date().toISOString(),
       read: false,
+      isRead: false,
       metadata: { traineeId: traineeId || trainee?.id, traineeCode: trainee?.code }
+    };
+    data.notifications.unshift(stuNotif);
+    if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
+    await db.saveLocalOnly().catch(() => {});
+    broadcastLabEvent('notif:updated', { notification: stuNotif });
+    recordPortalActivity({
+      type: 'message',
+      actorRole: 'student',
+      actorId: trainee?.id || traineeId || '',
+      actorName: userMsg.traineeName,
+      actorCode: trainee?.code,
+      detail: `رسالة من الطالب: ${message.slice(0, 80)}`,
+      linkView: 'messages'
     });
-
-    db.saveImmediate();
     res.json({ success: true, message: userMsg });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل إرسال رسالة الطالب: ' + err.message });
@@ -18849,17 +19264,30 @@ apiRouter.post(['/parent/send-message', '/parent/send-message/'], requirePortalO
     data.portalMessages.push(parentMsg);
 
     if (!Array.isArray(data.notifications)) data.notifications = [];
-    data.notifications.unshift({
-      id: 'notif-pmsg-' + Date.now(),
+    const parNotif = {
+      id: 'notif-pmsg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
       type: 'message',
-      title: `رسالة جديدة من ولي أمر الطالب: ${trainee?.fullName || senderName}`,
-      message: message.substring(0, 80),
+      title: `رسالة من ولي أمر: ${trainee?.fullName || senderName}`,
+      message: message.substring(0, 120),
       linkView: 'messages',
       createdAt: new Date().toISOString(),
-      read: false
+      read: false,
+      isRead: false,
+      metadata: { traineeId: traineeId || trainee?.id, traineeCode: trainee?.code }
+    };
+    data.notifications.unshift(parNotif);
+    if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
+    await db.saveLocalOnly().catch(() => {});
+    broadcastLabEvent('notif:updated', { notification: parNotif });
+    recordPortalActivity({
+      type: 'message',
+      actorRole: 'parent',
+      actorId: trainee?.id || traineeId || '',
+      actorName: parentMsg.senderName || 'ولي الأمر',
+      actorCode: trainee?.code,
+      detail: `رسالة ولي أمر (${trainee?.fullName || ''}): ${message.slice(0, 80)}`,
+      linkView: 'messages'
     });
-
-    db.saveImmediate();
     res.json({ success: true, message: parentMsg });
   } catch (err: any) {
     res.status(500).json({ error: 'فشل إرسال رسالة ولي الأمر: ' + err.message });
@@ -19448,6 +19876,18 @@ apiRouter.post('/parent/login', portalAuthRateLimiter, async (req: Request, res:
       mustChangePassword = true;
     }
 
+    try {
+      const primaryChild = matched[0];
+      recordPortalActivity({
+        type: 'login',
+        actorRole: 'parent',
+        actorId: primaryChild?.id || cleanInputDigits,
+        actorName: primaryChild?.parentName || `ولي أمر ${primaryChild?.fullName || ''}`,
+        actorCode: primaryChild?.code,
+        detail: `دخول بوابة ولي الأمر لمتابعة: ${matched.map((m: any) => m.fullName).slice(0, 2).join('، ')}`,
+        linkView: 'messages'
+      });
+    } catch {}
     const payload = await buildParentPortalPayload(matched, cleanInputDigits, mustChangePassword);
     res.json(payload);
   } catch (err: any) {

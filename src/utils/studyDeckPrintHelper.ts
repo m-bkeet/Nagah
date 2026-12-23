@@ -220,22 +220,36 @@ export function getUnifiedGradeStudyData(packId: BookletPackId): UnifiedGradeStu
     };
   });
 
-  // Build dynamic Dec 21 → Dec 31 revision plan (11 days before Jan 1 / Jan 4 exams)
-  const calendarDays = [
-    { dateLabel: '21 ديسمبر', dayAr: 'الإثنين' },
-    { dateLabel: '22 ديسمبر', dayAr: 'الثلاثاء' },
-    { dateLabel: '23 ديسمبر', dayAr: 'الأربعاء' },
-    { dateLabel: '24 ديسمبر', dayAr: 'الخميس' },
-    { dateLabel: '25 ديسمبر', dayAr: 'الجمعة' },
-    { dateLabel: '26 ديسمبر', dayAr: 'السبت' },
-    { dateLabel: '27 ديسمبر', dayAr: 'الأحد' },
-    { dateLabel: '28 ديسمبر', dayAr: 'الإثنين' },
-    { dateLabel: '29 ديسمبر', dayAr: 'الثلاثاء' },
-    { dateLabel: '30 ديسمبر', dayAr: 'الأربعاء' },
-    { dateLabel: '31 ديسمبر', dayAr: 'الخميس' }
-  ];
+  // Build dynamic Dec 23 → Jan 2 revision plan aligned with official exams (Prep 1: Sat 2/1, G4/5/6: Sun 3/1)
+  const isPrep1 = packId === 'prep1';
+  const calendarDays = isPrep1
+    ? [
+        { dateLabel: '23 ديسمبر', dayAr: 'الأربعاء' },
+        { dateLabel: '24 ديسمبر', dayAr: 'الخميس' },
+        { dateLabel: '25 ديسمبر', dayAr: 'الجمعة' },
+        { dateLabel: '26 ديسمبر', dayAr: 'السبت' },
+        { dateLabel: '27 ديسمبر', dayAr: 'الأحد' },
+        { dateLabel: '28 ديسمبر', dayAr: 'الإثنين' },
+        { dateLabel: '29 ديسمبر', dayAr: 'الثلاثاء' },
+        { dateLabel: '30 ديسمبر', dayAr: 'الأربعاء' },
+        { dateLabel: '31 ديسمبر', dayAr: 'الخميس' },
+        { dateLabel: '1 يناير', dayAr: 'الجمعة (ليلة الامتحان)' }
+      ]
+    : [
+        { dateLabel: '23 ديسمبر', dayAr: 'الأربعاء' },
+        { dateLabel: '24 ديسمبر', dayAr: 'الخميس' },
+        { dateLabel: '25 ديسمبر', dayAr: 'الجمعة' },
+        { dateLabel: '26 ديسمبر', dayAr: 'السبت' },
+        { dateLabel: '27 ديسمبر', dayAr: 'الأحد' },
+        { dateLabel: '28 ديسمبر', dayAr: 'الإثنين' },
+        { dateLabel: '29 ديسمبر', dayAr: 'الثلاثاء' },
+        { dateLabel: '30 ديسمبر', dayAr: 'الأربعاء' },
+        { dateLabel: '31 ديسمبر', dayAr: 'الخميس' },
+        { dateLabel: '1 يناير', dayAr: 'الجمعة' },
+        { dateLabel: '2 يناير', dayAr: 'السبت (ليلة الامتحان)' }
+      ];
 
-  const studyDaysCount = 8; // First 8 days cover all lessons, last 3 days = full exams & weak spots
+  const studyDaysCount = isPrep1 ? 7 : 8; // Cover all lessons first, final 3 days = full review + mock exams + night-before prep
   const perDay = Math.max(1, Math.ceil(lessons.length / studyDaysCount));
   const revisionPlan: DailyRevisionSlot[] = calendarDays.map((d, i) => {
     if (i < studyDaysCount) {
@@ -250,7 +264,7 @@ export function getUnifiedGradeStudyData(packId: BookletPackId): UnifiedGradeStu
         };
       }
     }
-    if (i === 8) {
+    if (i === calendarDays.length - 3) {
       return {
         ...d,
         lessonRange: 'مراجعة شاملة',
@@ -258,18 +272,20 @@ export function getUnifiedGradeStudyData(packId: BookletPackId): UnifiedGradeStu
         lessonIds: []
       };
     }
-    if (i === 9) {
+    if (i === calendarDays.length - 2) {
       return {
         ...d,
         lessonRange: 'نموذج 1',
-        focusTitle: 'حل نموذج امتحان 1 (4 أقسام) بوضع الاختبار + مراجعة الأخطاء',
+        focusTitle: 'حل نموذج امتحان 1 بوضع الاختبار + تصحيح الأخطاء',
         lessonIds: []
       };
     }
     return {
       ...d,
-      lessonRange: 'نموذج 2 + جاهزية',
-      focusTitle: 'حل نموذج امتحان 2 + مراجعة النقاط الضعيفة لليلة الامتحان',
+      lessonRange: 'ليلة الامتحان',
+      focusTitle: isPrep1
+        ? 'مراجعة ليلة الامتحان (امتحان السبت 2 يناير) + حل نموذج 2 ونقاط الضعف'
+        : 'مراجعة ليلة الامتحان (امتحان الأحد 3 يناير) + حل نموذج 2 ونقاط الضعف',
       lessonIds: []
     };
   });
@@ -388,7 +404,7 @@ export function buildThreePageSummaryHtml(
       <div class="hdr">
         <div>
           <h1>${escapeHtml(data.gradeLabelEn)} — Key Terms &amp; Exam Plan (3 / 3)</h1>
-          <span dir="rtl">${centerName} · المصطلحات وخطة المراجعة حتى 31 ديسمبر</span>
+          <span dir="rtl">${centerName} · المصطلحات وخطة المراجعة حتى ليلة الامتحان</span>
         </div>
         <span>Page 3 of 3</span>
       </div>
@@ -398,7 +414,7 @@ export function buildThreePageSummaryHtml(
           ${allTerms.map((t) => `<div class="t-chip"><strong>${escapeHtml(t.term)}</strong><span dir="rtl">${escapeHtml(t.meaningAr)}</span></div>`).join('')}
         </div>
       ` : ''}
-      <div class="sec-bar" dir="rtl">خطة المراجعة اليومية المركّزة (21 ديسمبر ← 31 ديسمبر) قبل امتحانات يناير</div>
+      <div class="sec-bar" dir="rtl">خطة المراجعة اليومية حتى ليلة الامتحان (أولى إعدادي: 2 يناير · رابعة/خامسة/سادسة: 3 يناير)</div>
       <table class="plan-tbl" dir="rtl">
         <thead>
           <tr><th style="width:18%;">التاريخ</th><th style="width:14%;">اليوم</th><th style="width:18%;">النطاق</th><th>موضوع المراجعة والمهام</th><th style="width:8%;">تم؟</th></tr>

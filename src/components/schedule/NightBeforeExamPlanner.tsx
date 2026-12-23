@@ -194,7 +194,7 @@ export const NightBeforeExamPlanner: React.FC<NightBeforeExamPlannerProps> = ({
   const [formState, setFormState] = useState({
     gradeKey: 'grade4',
     subject: 'ICT — تكنولوجيا المعلومات والاتصالات',
-    examDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+    examDate: '2027-01-03',
     period: 'morning' as 'morning' | 'afternoon',
     notes: ''
   });
@@ -420,7 +420,20 @@ export const NightBeforeExamPlanner: React.FC<NightBeforeExamPlannerProps> = ({
               </label>
               <select
                 value={formState.gradeKey}
-                onChange={(e) => setFormState((prev) => ({ ...prev, gradeKey: e.target.value }))}
+                onChange={(e) => {
+                  const key = e.target.value;
+                  const presetDate =
+                    key === 'prep1'
+                      ? '2027-01-02'
+                      : ['grade4', 'grade5', 'grade6'].includes(key)
+                      ? '2027-01-03'
+                      : undefined;
+                  setFormState((prev) => ({
+                    ...prev,
+                    gradeKey: key,
+                    ...(presetDate ? { examDate: presetDate } : {})
+                  }));
+                }}
                 className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
               >
                 {GRADE_PRESETS.map((g) => (
@@ -484,7 +497,7 @@ export const NightBeforeExamPlanner: React.FC<NightBeforeExamPlannerProps> = ({
               className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Plus className="w-4 h-4" />
-              <span>{isSaving ? 'جاري الحفظ...' : 'إضافة موعد امتحان وتوليد خطة المراجعة'}</span>
+              <span>{isSaving ? 'جاري الحفظ...' : 'حفظ الموعد'}</span>
             </button>
           </div>
         </form>

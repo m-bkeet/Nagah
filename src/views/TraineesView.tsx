@@ -5394,40 +5394,47 @@ export const TraineesView: React.FC = () => {
                   {!isVaultUnlocked ? (
                     <div className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs space-y-3">
                       <p className="font-bold text-slate-700 dark:text-slate-300">هذه المنطقة محمية برمز الأمان الإداري الخاص بالخزنة السرية.</p>
-                      <div className="flex items-center justify-center gap-2 max-w-xs mx-auto">
+                      <form
+                        className="flex items-center justify-center gap-2 max-w-xs mx-auto"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const pin = vaultPinInput
+                            .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+                            .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+                            .trim();
+                          if (!pin) {
+                            showToast('يرجى إدخال رمز الأمان الإداري', 'warning');
+                            return;
+                          }
+                          try {
+                            const check = await api.verifyPasscode(pin);
+                            if (check?.verified || check?.success) {
+                              setIsVaultUnlocked(true);
+                              setVaultPinInput('');
+                              showToast('تم فتح الخزنة السرية بنجاح', 'success');
+                            } else {
+                              showToast('رمز الأمان غير صحيح', 'error');
+                            }
+                          } catch (err: any) {
+                            showToast(err?.message || 'رمز الأمان غير صحيح', 'error');
+                          }
+                        }}
+                      >
                         <input
                           type="password"
-                          placeholder="أدخل رمز الأمان الإداري"
+                          inputMode="numeric"
+                          placeholder="أدخل رمز الإدارة السري"
                           value={vaultPinInput}
                           onChange={(e) => setVaultPinInput(e.target.value)}
                           className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3 py-1.5 rounded-xl text-center text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-400"
                         />
                         <button
-                          type="button"
-                          onClick={async () => {
-                            const pin = vaultPinInput.trim();
-                            if (!pin) {
-                              showToast('يرجى إدخال رمز الأمان الإداري', 'warning');
-                              return;
-                            }
-                            try {
-                              const check = await api.verifyPasscode(pin);
-                              if (check?.verified || check?.success) {
-                                setIsVaultUnlocked(true);
-                                setVaultPinInput('');
-                                showToast('تم فتح الخزنة السرية بنجاح', 'success');
-                              } else {
-                                showToast('رمز الأمان غير صحيح', 'error');
-                              }
-                            } catch {
-                              showToast('رمز الأمان غير صحيح', 'error');
-                            }
-                          }}
+                          type="submit"
                           className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl cursor-pointer"
                         >
                           فتح
                         </button>
-                      </div>
+                      </form>
                     </div>
                   ) : (
                     <div className="space-y-3 text-xs animate-in fade-in">

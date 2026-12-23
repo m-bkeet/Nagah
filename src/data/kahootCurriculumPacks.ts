@@ -9,7 +9,7 @@ import { SEC2_BACCALAUREATE_BANK } from './sec2BaccalaureateQuestionBank';
 
 export interface KahootQuestionItem {
   id: string;
-  type: 'mcq' | 'true_false' | 'short_answer' | 'puzzle' | 'poll';
+  type: 'mcq' | 'true_false' | 'fill_blank' | 'short_answer' | 'matching' | 'ordering' | 'puzzle' | 'poll';
   question: string;
   questionAr?: string;
   questionEn?: string;
@@ -17,6 +17,9 @@ export interface KahootQuestionItem {
   optionsAr?: string[];
   optionsEn?: string[];
   correctIndex: number;
+  acceptedAnswers?: string[];
+  pairs?: Array<{ left: string; right: string }>;
+  orderItems?: string[];
   timeLimit: number;
   pointsType: 'normal' | 'double' | 'no_points';
   explanation: string;
@@ -170,32 +173,37 @@ function toKahootItem(
     };
   }
 
-  // Convert concise fill_blanks into an interactive 4-option MCQ for Kahoot playability
-  if (q.questionType === 'fill_blanks' && q.correctAnswer.trim().length <= 45) {
+  // Keep real fill_blank / short_answer questions graded by the flexible local Arabic/English grader!
+  if (q.questionType === 'fill_blanks' && q.correctAnswer.trim()) {
     const ans = q.correctAnswer.trim();
-    const candidates = distractorPool.filter(
-      (d) =>
-        d.toLowerCase() !== ans.toLowerCase() &&
-        d.length <= 42 &&
-        !/^(true|false)$/i.test(d)
-    );
-    if (candidates.length >= 2) {
-      const picked = candidates.slice(0, 3);
-      const allOpts = [ans, ...picked];
-      const rotate = simpleHash(q.id) % allOpts.length;
-      const rotated = [...allOpts.slice(rotate), ...allOpts.slice(0, rotate)];
-      return {
-        id: `kh-${q.id}`,
-        type: 'mcq',
-        question: q.questionText,
-        options: rotated,
-        correctIndex: rotated.indexOf(ans),
-        timeLimit: 20,
-        pointsType: isDoublePoints ? 'double' : 'normal',
-        explanation: q.explanation,
-        emojiOrTheme: '✍️'
-      };
-    }
+    return {
+      id: `kh-${q.id}`,
+      type: 'fill_blank',
+      question: q.questionText,
+      options: [ans],
+      correctIndex: 0,
+      acceptedAnswers: [ans],
+      timeLimit: 25,
+      pointsType: isDoublePoints ? 'double' : 'normal',
+      explanation: q.explanation,
+      emojiOrTheme: '✍️'
+    };
+  }
+
+  if (q.questionType === 'short_answer' && q.correctAnswer.trim() && q.correctAnswer.trim().length <= 80) {
+    const ans = q.correctAnswer.trim();
+    return {
+      id: `kh-${q.id}`,
+      type: 'short_answer',
+      question: q.questionText,
+      options: [ans],
+      correctIndex: 0,
+      acceptedAnswers: [ans],
+      timeLimit: 30,
+      pointsType: isDoublePoints ? 'double' : 'normal',
+      explanation: q.explanation,
+      emojiOrTheme: '📝'
+    };
   }
 
   return null;
@@ -242,7 +250,40 @@ export function buildAllCurriculumKahootDecks(): KahootLibraryDeck[] {
         }
       }
 
-      // If a lesson had mostly essay questions, supplement with 1–2 relevant MCQs from the unit
+      // Add a real matching-pairs question whenever the lesson has 3+ distinct short answers/explanations
+      const matchCandidates = group.items
+        .filter((rq) => rq.correctAnswer && rq.correctAnswer.trim().length >= 2 && rq.correctAnswer.trim().length <= 45 && !/^(true|false|صواب|خطأ|صح)$/i.test(rq.correctAnswer.trim()))
+        .map((rq) => ({
+          left: rq.questionText.replace(/\?|\؟/g, '').trim().slice(0, 58),
+          right: rq.correctAnswer.trim()
+        }));
+      const uniqueRight = new Set<string>();
+      const pickedPairs: Array<{ left: string; right: string }> = [];
+      for (const p of matchCandidates) {
+        const key = p.right.toLowerCase();
+        if (!uniqueRight.has(key) && pickedPairs.length < 4) {
+          uniqueRight.add(key);
+          pickedPairs.push(p);
+        }
+      }
+      if (pickedPairs.length >= 3) {
+        const matchQ: KahootQuestionItem = {
+          id: `kh-match-${cfg.gradeKey}-${lessonId}`,
+          type: 'matching',
+          question: `صِل كل عبارة بالإجابة الصحيحة (${group.title})`,
+          options: pickedPairs.map((p) => p.right),
+          correctIndex: 0,
+          pairs: pickedPairs,
+          timeLimit: 35,
+          pointsType: 'normal',
+          explanation: pickedPairs.map((p) => `${p.left} ← ${p.right}`).join(' | '),
+          emojiOrTheme: '🔗'
+        };
+        converted.push(matchQ);
+        allGradeKahootQuestions.push(matchQ);
+      }
+
+      // If a lesson had mostly essay questions, supplement with 1–2 relevant items from the unit
       if (converted.length === 0) {
         const fallback = cfg.questions
           .map((rawQ) => toKahootItem(rawQ, distractorPool, false))

@@ -217,6 +217,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!initialSession?.student);
 
   const handleLogout = () => {
+    if (student?.id || student?.code) {
+      try {
+        fetch('/api/portal/log-exit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorRole: 'student',
+            actorId: student.id,
+            actorName: student.fullName || 'طالب',
+            actorCode: student.code,
+            detail: 'تسجيل خروج الطالب من البوابة'
+          }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
+    }
     setIsLoggedIn(false);
     setStudent(null);
     setTrainer(null);

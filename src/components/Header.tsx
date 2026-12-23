@@ -11,6 +11,12 @@ import { PortalsQuickMenu } from './PortalsQuickMenu';
 import { ThemeQuickSwitcher } from './ThemeQuickSwitcher';
 import { CloudQuotaMonitorModal } from './CloudQuotaMonitorModal';
 import { PlatformGuideModal } from './PlatformGuideModal';
+import { PortalControlModal } from './PortalControlModal';
+import {
+  usePortalControl,
+  getClosedSummary,
+  notifyPortalControlUpdated
+} from '../hooks/usePortalControl';
 import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
 import {
   Search,
@@ -38,7 +44,9 @@ import {
   GraduationCap,
   Pin,
   PinOff,
-  BookOpen
+  BookOpen,
+  X,
+  Trash2
 } from 'lucide-react';
 import { UserRole } from '../types';
 
@@ -49,14 +57,101 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => {
   const { user, logout, switchDemoUser } = useAuth();
-  const { branches, courses, trainers, trainees, activeBranchId, setActiveBranchId, settings, notifications, unreadNotifsCount, markNotificationsRead, markNotificationRead, refreshNotifications, setIsSearchOpen, serverIp, showToast, isAiModalOpen, setIsAiModalOpen, aiModalTab, setAiModalTab, openAiModal, isTrainerLabActive, labAttendanceCount, toggleTrainerLabSession, setShowDateStatsModal } = useCenter();
+  const { branches, courses, trainers, trainees, activeBranchId, setActiveBranchId, settings, notifications, unreadNotifsCount, markNotificationsRead, markNotificationRead, clearAllNotifications, deleteNotification, refreshNotifications, setIsSearchOpen, serverIp, showToast, isAiModalOpen, setIsAiModalOpen, aiModalTab, setAiModalTab, openAiModal, isTrainerLabActive, labAttendanceCount, toggleTrainerLabSession, setShowDateStatsModal } = useCenter();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
+  const [confirmClearNotifs, setConfirmClearNotifs] = useState(false);
   const [isUserMenuPinned, setIsUserMenuPinned] = useState(false);
   const [isNotifMenuPinned, setIsNotifMenuPinned] = useState(false);
   const [showPortalsMenu, setShowPortalsMenu] = useState(false);
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
+  const [isPortalControlOpen, setIsPortalControlOpen] = useState(false);
+
+  const { control: portalControl, refresh: refreshPortalControl } = usePortalControl(true);
+  const closedSummary = getClosedSummary(portalControl);
+  const labEffectivelyOpen = isTrainerLabActive && portalControl.portals.lab !== false;
+  const anyLocked = !labEffectivelyOpen || closedSummary.anyClosed;
+  const blockedCount = portalControl.totalBlockedAttempts || 0;
+
+  const labClickTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const labHoldTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const labHoldTriggeredRef = React.useRef(false);
+
+  const unlockAllQuick = async () => {
+    try {
+      const token =
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('token');
+      const res = await fetch('/api/system/portal-control', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          portals: { lab: true, student: true, parent: true, trainer: true, register: true, wall: true },
+          permissions: {
+            allowWallPost: true,
+            allowHomeworkSubmit: true,
+            allowMediaUpload: true,
+            allowExamStart: true,
+            allowRegistration: true,
+            allowProfileEdit: true
+          }
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data?.portals) {
+        notifyPortalControlUpdated(data);
+        if (!isTrainerLabActive) toggleTrainerLabSession(activeBranchId, user?.name || 'الإدارة', true);
+        showToast('🟢 تم فتح المعمل وجميع البوابات والصلاحيات', 'success');
+      }
+    } catch {
+      showToast('تعذر فتح البوابات', 'error');
+    }
+  };
+
+  const handleLabBtnPointerDown = () => {
+    labHoldTriggeredRef.current = false;
+    if (labHoldTimerRef.current) clearTimeout(labHoldTimerRef.current);
+    labHoldTimerRef.current = setTimeout(() => {
+      labHoldTriggeredRef.current = true;
+      if (labClickTimerRef.current) clearTimeout(labClickTimerRef.current);
+      unlockAllQuick();
+    }, 700);
+  };
+
+  const handleLabBtnPointerUp = () => {
+    if (labHoldTimerRef.current) {
+      clearTimeout(labHoldTimerRef.current);
+      labHoldTimerRef.current = null;
+    }
+  };
+
+  const handleLabBtnClick = () => {
+    if (labHoldTriggeredRef.current) {
+      labHoldTriggeredRef.current = false;
+      return;
+    }
+    if (labClickTimerRef.current) clearTimeout(labClickTimerRef.current);
+    labClickTimerRef.current = setTimeout(() => {
+      setIsPortalControlOpen(true);
+      labClickTimerRef.current = null;
+    }, 240);
+  };
+
+  const handleLabBtnDoubleClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (labClickTimerRef.current) {
+      clearTimeout(labClickTimerRef.current);
+      labClickTimerRef.current = null;
+    }
+    toggleTrainerLabSession(activeBranchId, user?.name || 'المدرب المشرف');
+    setTimeout(() => refreshPortalControl(), 300);
+  };
 
   const userMenuRef = React.useRef<HTMLDivElement>(null);
   const notifMenuRef = React.useRef<HTMLDivElement>(null);
@@ -74,14 +169,17 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     setter(true);
   };
 
+  const notifPortalRef = React.useRef<HTMLDivElement>(null);
+
   // Auto-close dropdowns when clicking outside if not pinned
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node;
       if (
         showUserMenu &&
         !isUserMenuPinned &&
         userMenuRef.current &&
-        !userMenuRef.current.contains(event.target as Node)
+        !userMenuRef.current.contains(target)
       ) {
         setShowUserMenu(false);
       }
@@ -89,9 +187,11 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         showNotifMenu &&
         !isNotifMenuPinned &&
         notifMenuRef.current &&
-        !notifMenuRef.current.contains(event.target as Node)
+        !notifMenuRef.current.contains(target) &&
+        (!notifPortalRef.current || !notifPortalRef.current.contains(target))
       ) {
         setShowNotifMenu(false);
+        setConfirmClearNotifs(false);
       }
     };
 
@@ -264,7 +364,8 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   };
 
   return (
-    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-50 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 text-slate-800 dark:text-slate-100 no-print transition-colors shadow-xs dark:shadow-md select-none safe-top">
+    <div className="shrink-0 w-full sticky top-0 z-50 no-print">
+    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
       {/* Right Side: Center Brand & Active Branch */}
       <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
         <button
@@ -315,19 +416,28 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </select>
         </div>
 
-        {/* Master Lab Switch Button in Top Header (Desktop/Tablet) */}
+        {/* Master Lab & Portals Control Button (1 click = panel, 2 clicks = lab only, long press = unlock all) */}
         <button
           type="button"
-          onClick={() => toggleTrainerLabSession(activeBranchId, user?.name || 'المدرب المشرف')}
-          className={`hidden sm:flex px-2 py-0.5 rounded-full text-xs font-bold items-center gap-1 border transition-all shrink-0 ${
-            isTrainerLabActive
-              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-              : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
+          onPointerDown={handleLabBtnPointerDown}
+          onPointerUp={handleLabBtnPointerUp}
+          onPointerLeave={handleLabBtnPointerUp}
+          onClick={handleLabBtnClick}
+          onDoubleClick={handleLabBtnDoubleClick}
+          className={`relative flex px-2 py-0.5 rounded-full text-xs font-bold items-center gap-1 border transition-all shrink-0 cursor-pointer ${
+            anyLocked
+              ? 'bg-rose-600/20 text-rose-700 dark:text-rose-200 border-rose-500 ring-2 ring-rose-500/30 animate-pulse'
+              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
           }`}
-          title={`حالة المعمل: ${isTrainerLabActive ? 'مفتوح' : 'مغلق'} • عدد الأجهزة: ${labAttendanceCount}`}
+          title={`التحكم بالمعمل والبوابات:\n• ضغطة واحدة: فتح لوحة قفل البوابات والصلاحيات\n• ضغطتين متتاليتين: قفل/فتح المعمل فقط\n• ضغطة مطوّلة (ثانية): فتح الكل فوراً\nالحالة الآن: ${anyLocked ? `إغلاق جزئي/كلي (${[...closedSummary.closedPortals, ...closedSummary.closedPermissions].join('، ')})` : 'الكل مفتوح'} • الأجهزة: ${labAttendanceCount}${blockedCount > 0 ? ` • محاولات مرفوضة: ${blockedCount}` : ''}`}
         >
-          <div className={`w-1.5 h-1.5 rounded-full ${isTrainerLabActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+          <div className={`w-1.5 h-1.5 rounded-full ${anyLocked ? 'bg-rose-500' : 'bg-emerald-500'}`} />
           <span className="font-mono font-black">{labAttendanceCount}</span>
+          {anyLocked && blockedCount > 0 && (
+            <span className="min-w-[14px] h-3.5 px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center leading-none">
+              {blockedCount > 99 ? '99+' : blockedCount}
+            </span>
+          )}
         </button>
 
         {/* Compact Portals & Links Hub Menu */}
@@ -440,95 +550,282 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <Cloud className="w-4 h-4 text-amber-600 dark:text-amber-400" />
         </button>
 
-        {/* Notifications Popover */}
-        <div
-          className="relative"
-          ref={notifMenuRef}
-          onMouseEnter={() => handleMouseEnter(setShowNotifMenu)}
-          onMouseLeave={() => handleMouseLeave(setShowNotifMenu, isNotifMenuPinned)}
-        >
+        {/* Notifications Popover (Portal-rendered so it stays anchored & never shifts/clips in RTL/mobile) */}
+        <div className="relative" ref={notifMenuRef}>
           <button
+            type="button"
             onClick={() => {
               const next = !showNotifMenu;
               setShowNotifMenu(next);
+              setConfirmClearNotifs(false);
               if (next) refreshNotifications(true);
             }}
-            className="p-1.5 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-300 relative transition-all hover:scale-110 cursor-pointer"
-            title="التنبيهات"
+            className={`p-1.5 relative transition-all cursor-pointer rounded-lg ${
+              showNotifMenu
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                : 'text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="الإشعارات والتنبيهات"
+            aria-label="الإشعارات والتنبيهات"
           >
-            <Bell className="w-5 h-5 filter drop-shadow-[0_0_6px_rgba(0,0,0,0.1)] dark:drop-shadow-[0_0_6px_rgba(255,255,255,0.4)]" />
+            <Bell className="w-5 h-5" />
             {unreadNotifsCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-rose-500 text-white font-bold text-[9px] rounded-full flex items-center justify-center">
-                {unreadNotifsCount}
+              <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 bg-rose-500 text-white font-black text-[9px] rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-slate-900">
+                {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
               </span>
             )}
           </button>
 
-          {showNotifMenu && (
-            <div
-              className="absolute left-0 top-full mt-1.5 w-80 max-w-[90vw] bg-white dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-[999] p-3 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto backdrop-blur-xl"
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700 mb-2 gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-black text-slate-800 dark:text-slate-200">الإشعارات والتنبيهات</span>
-                  <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded-full font-bold">
-                    {unreadNotifsCount > 0 ? `${unreadNotifsCount} جديد` : (notifications || []).length}
-                  </span>
+          {showNotifMenu && typeof document !== 'undefined' && ReactDOM.createPortal(
+            <>
+              <div
+                className="fixed inset-0 z-[998] bg-slate-950/20 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                onClick={() => { setShowNotifMenu(false); setConfirmClearNotifs(false); }}
+              />
+              <div
+                ref={notifPortalRef}
+                dir="rtl"
+                className="fixed inset-x-2.5 top-[60px] sm:inset-x-auto sm:left-4 sm:top-[60px] sm:w-[420px] max-h-[78vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-[999] flex flex-col overflow-hidden text-right"
+              >
+                {/* Header */}
+                <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 space-y-2 shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span className="text-sm font-black text-slate-900 dark:text-slate-100">الإشعارات</span>
+                      {unreadNotifsCount > 0 ? (
+                        <span className="text-[10px] bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full font-black">
+                          {unreadNotifsCount} غير مقروء
+                        </span>
+                      ) : (
+                        <span className="text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full font-bold">
+                          الكل مقروء
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => refreshNotifications(true)}
+                        className="p-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        title="تحديث الآن"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setShowNotifMenu(false); setConfirmClearNotifs(false); }}
+                        className="p-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        title="إغلاق"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Filter + Actions Bar */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1 bg-slate-200/70 dark:bg-slate-800 p-0.5 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setNotifFilter('all')}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                          notifFilter === 'all'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        الكل ({(notifications || []).length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNotifFilter('unread')}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                          notifFilter === 'unread'
+                            ? 'bg-rose-500 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        جديد ({unreadNotifsCount})
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {unreadNotifsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await markNotificationsRead();
+                            showToast('تم تصفير عداد الإشعارات وتحديد الكل كمقروء', 'success');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold cursor-pointer"
+                        >
+                          تصفير العداد ✓
+                        </button>
+                      )}
+                      {(notifications || []).length > 0 && (
+                        confirmClearNotifs ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await clearAllNotifications();
+                                setConfirmClearNotifs(false);
+                                showToast('تم مسح جميع الإشعارات بنجاح', 'success');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer"
+                            >
+                              تأكيد المسح
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearNotifs(false)}
+                              className="px-1.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearNotifs(true)}
+                            className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 text-[10px] font-bold cursor-pointer"
+                          >
+                            مسح الكل
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
+
+                {/* Notifications List */}
+                <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+                  {(() => {
+                    const list = (notifications || []).filter((n) =>
+                      notifFilter === 'unread' ? (!n.read && (n as any).isRead !== true) : true
+                    );
+                    if (list.length === 0) {
+                      return (
+                        <div className="py-10 text-center space-y-1.5">
+                          <Bell className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
+                          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                            {notifFilter === 'unread' ? 'لا توجد إشعارات غير مقروءة حالياً' : 'لا توجد إشعارات حالياً'}
+                          </p>
+                        </div>
+                      );
+                    }
+                    const typeMeta: Record<string, { label: string; cls: string }> = {
+                      message: { label: 'رسالة', cls: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30' },
+                      exam: { label: 'واجب / اختبار', cls: 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30' },
+                      login: { label: 'دخول', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+                      payment: { label: 'مالي', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+                      system: { label: 'النظام', cls: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30' }
+                    };
+                    const formatRelTime = (iso?: string) => {
+                      if (!iso) return '';
+                      const t = new Date(iso).getTime();
+                      if (Number.isNaN(t)) return '';
+                      const diffMin = Math.floor((Date.now() - t) / 60000);
+                      if (diffMin < 1) return 'الآن';
+                      if (diffMin < 60) return `منذ ${diffMin} دقيقة`;
+                      const diffHr = Math.floor(diffMin / 60);
+                      if (diffHr < 24) return `منذ ${diffHr} ساعة`;
+                      const diffDay = Math.floor(diffHr / 24);
+                      return `منذ ${diffDay} يوم`;
+                    };
+                    return list.slice(0, 40).map((n) => {
+                      const isUnread = !n.read && (n as any).isRead !== true;
+                      const badge = typeMeta[String(n.type || 'system')] || typeMeta.system;
+                      const fullDate = n.createdAt && !Number.isNaN(new Date(n.createdAt).getTime())
+                        ? new Date(n.createdAt).toLocaleString('ar-EG', {
+                            timeZone: 'Africa/Cairo',
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true
+                          })
+                        : 'تاريخ غير مسجل';
+                      return (
+                        <div
+                          key={n.id}
+                          className={`rounded-xl border p-3 transition-all ${
+                            isUnread
+                              ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-300 dark:border-amber-600/50 shadow-xs'
+                              : 'bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {isUnread && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                              <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                {formatRelTime(n.createdAt)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteNotification(n.id);
+                              }}
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                              title="حذف هذا الإشعار"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isUnread) markNotificationRead(n.id);
+                              if (n.linkView && onNavigate) {
+                                onNavigate(n.linkView);
+                                setShowNotifMenu(false);
+                              }
+                            }}
+                            className="w-full text-right mt-1.5 cursor-pointer"
+                          >
+                            <p className="text-xs font-black text-slate-900 dark:text-slate-100 leading-snug">
+                              {n.title}
+                            </p>
+                            {n.message && (
+                              <p className="text-[11px] text-slate-700 dark:text-slate-300 mt-1 leading-relaxed whitespace-pre-wrap break-words">
+                                {n.message}
+                              </p>
+                            )}
+                            <div className="flex items-center justify-between gap-2 mt-2 text-[10px] text-slate-500 dark:text-slate-400">
+                              <span className="font-mono">{fullDate}</span>
+                              {n.linkView && (
+                                <span className="font-bold text-amber-700 dark:text-amber-400">فتح التفاصيل ←</span>
+                              )}
+                            </div>
+                          </button>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+
+                {/* Footer Shortcut to Messages & Activity Dashboard */}
+                <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 shrink-0">
                   <button
                     type="button"
-                    onClick={() => refreshNotifications(true)}
-                    className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
-                    title="تحديث الإشعارات الآن"
+                    onClick={() => {
+                      setShowNotifMenu(false);
+                      onNavigate?.('messages');
+                    }}
+                    className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition-all cursor-pointer shadow-xs"
                   >
-                    <RefreshCw className="w-3 h-3" />
+                    فتح مركز الرسائل ولوحة متابعة اليوم ←
                   </button>
-                  {unreadNotifsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => markNotificationsRead()}
-                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                    >
-                      تحديد الكل كمقروء ✓
-                    </button>
-                  )}
                 </div>
               </div>
-              <div className="max-h-72 overflow-y-auto space-y-1.5">
-                {(!notifications || notifications.length === 0) ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">لا توجد إشعارات حالياً</p>
-                ) : (
-                  (notifications || []).slice(0, 30).map((n) => (
-                    <button
-                      type="button"
-                      key={n.id}
-                      onClick={() => {
-                        if (!n.read) markNotificationRead(n.id);
-                        if (n.linkView && onNavigate) {
-                          onNavigate(n.linkView);
-                          setShowNotifMenu(false);
-                        }
-                      }}
-                      className={`w-full p-2.5 rounded-xl border transition-all text-right cursor-pointer ${
-                        n.read
-                          ? 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800 opacity-80'
-                          : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-600/40 shadow-xs'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-bold text-amber-800 dark:text-amber-300">{n.title}</p>
-                        {!n.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 mt-1" />}
-                      </div>
-                      <p className="text-[11px] text-slate-700 dark:text-slate-300 mt-0.5 leading-relaxed">{n.message}</p>
-                      <span className="text-[9px] text-slate-400 dark:text-slate-500 mt-1 block font-mono">
-                        {new Date(n.createdAt).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
+            </>,
+            document.body
           )}
         </div>
 
@@ -698,6 +995,39 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           traineesCount: trainees?.length || 0
         }}
       />
+        {/* Portal & Permissions Control Modal */}
+        {isPortalControlOpen && typeof document !== 'undefined' && ReactDOM.createPortal(
+          <PortalControlModal
+            isOpen={isPortalControlOpen}
+            onClose={() => setIsPortalControlOpen(false)}
+            onLabSynced={(openState) => {
+              toggleTrainerLabSession(activeBranchId, user?.name || 'الإدارة', openState);
+            }}
+            showToast={showToast}
+          />,
+          document.body
+        )}
     </header>
+
+    {/* Slim Non-Blocking Warning Strip when Lab or any External Portal/Permission is Closed */}
+    {anyLocked && (
+      <button
+        type="button"
+        onClick={() => setIsPortalControlOpen(true)}
+        className="w-full h-7 px-3 bg-rose-600/95 hover:bg-rose-600 text-white text-[11px] font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
+        dir="rtl"
+        title="اضغط لفتح لوحة التحكم وإعادة فتح البوابات"
+      >
+        <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+        <span className="truncate">
+          {!labEffectivelyOpen && closedSummary.closedPortals.length === 0
+            ? 'المعمل مغلق الآن'
+            : `مغلق الآن: ${[...closedSummary.closedPortals, ...closedSummary.closedPermissions].join(' • ') || 'المعمل'}`}
+          {blockedCount > 0 ? ` — ${blockedCount} محاولة دخول` : ''}
+        </span>
+        <span className="hidden sm:inline underline opacity-90 shrink-0">تحكم</span>
+      </button>
+    )}
+    </div>
   );
 };

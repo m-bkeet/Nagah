@@ -1109,6 +1109,30 @@ export const StudentKioskView: React.FC = () => {
     setIsShareFullscreen(false);
   };
 
+  useEffect(() => {
+    const notifyLeave = () => {
+      if (!activeStudentCode && !currentTrainee?.id) return;
+      const devId = localStorage.getItem('nagah_lab_device_id');
+      const payload = JSON.stringify({
+        deviceId: devId || undefined,
+        studentCode: activeStudentCode || undefined,
+        traineeId: currentTrainee?.id || undefined
+      });
+      try {
+        if (navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: 'application/json' });
+          navigator.sendBeacon('/api/agent/leave', blob);
+        }
+      } catch {}
+    };
+    window.addEventListener('pagehide', notifyLeave);
+    window.addEventListener('beforeunload', notifyLeave);
+    return () => {
+      window.removeEventListener('pagehide', notifyLeave);
+      window.removeEventListener('beforeunload', notifyLeave);
+    };
+  }, [activeStudentCode, currentTrainee?.id]);
+
   const openFileItem = (file: PushedFileItem) => {
     if (isPowerPointFile(file)) {
       const href = file.fileBase64 || file.fileUrl;

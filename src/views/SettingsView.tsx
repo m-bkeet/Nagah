@@ -1004,7 +1004,7 @@ export const SettingsView: React.FC = () => {
                   className="flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-bold text-xs rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-4 h-4" />
-                  <span>{laptopStatus?.folderName ? `تغيير مجلد اللاب (${laptopStatus.folderName})` : 'تحديد مجلد على اللاب'}</span>
+                  <span>{laptopStatus?.folderName || 'تحديد مجلد'}</span>
                 </button>
 
                 <button
@@ -1014,7 +1014,7 @@ export const SettingsView: React.FC = () => {
                   className="flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  <span>حفظ نسخة على اللاب الآن</span>
+                  <span>حفظ محلي</span>
                 </button>
 
                 <button
@@ -1028,7 +1028,7 @@ export const SettingsView: React.FC = () => {
                   }`}
                 >
                   <Upload className="w-4 h-4" />
-                  <span>{confirmRestoreLaptop ? 'اضغط مجدداً لتأكيد الاستعادة' : 'استعادة من التخزين المحلي'}</span>
+                  <span>{confirmRestoreLaptop ? 'تأكيد الاستعادة' : 'استعادة محلية'}</span>
                 </button>
 
                 <button
@@ -1038,7 +1038,7 @@ export const SettingsView: React.FC = () => {
                   className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-800 dark:text-slate-100 font-bold text-xs rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${isLaptopBusy ? 'animate-spin' : ''}`} />
-                  <span>أرشفة وتجديد التخزين</span>
+                  <span>أرشفة التخزين</span>
                 </button>
               </div>
             </div>
@@ -2068,7 +2068,7 @@ export const SettingsView: React.FC = () => {
       {/* User Edit Modal */}
       {editingUser && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-slate-900 border border-purple-200 dark:border-slate-700 rounded-3xl p-6 w-full max-w-md shadow-2xl">
+          <div className="bg-white dark:bg-slate-900 border border-purple-200 dark:border-slate-700 rounded-3xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-2xl">
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-4">{isCreatingUser ? 'إضافة مستخدم جديد' : 'تعديل حساب المستخدم'}</h3>
             <form onSubmit={handleSaveUser} className="space-y-4">
               <div>
@@ -2340,7 +2340,7 @@ export const SettingsView: React.FC = () => {
       {/* Interactive Custom Confirmation Modal (No window.confirm) */}
       {showResetConfirmModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
-          <div className="bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-500/50 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-500/50 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
                 <div className="p-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-2xl">

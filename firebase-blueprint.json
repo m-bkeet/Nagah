@@ -357,6 +357,7 @@
       "type": "object",
       "properties": {
         "payload": { "type": "string" },
+        "encoding": { "type": "string", "enum": ["plain", "gzip+base64"] },
         "isDelta": { "type": "boolean" },
         "itemCount": { "type": "number" },
         "isSplit": { "type": "boolean" },

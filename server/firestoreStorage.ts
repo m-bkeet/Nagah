@@ -1297,69 +1297,170 @@ async function writeDeltaDoc(docId: string, payloadObj: any, collectionLabel: st
   }
 }
 
+const DIRECT_POINTS_PREFIX = 'tpts_';
+const pendingDirectPointsTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingDirectPointsPayloads = new Map<string, { id: string; p: number; u: string; tx?: { id: string; p: number; r: string; d: string } }>();
+let lastPointsMetaHeartbeatMs = 0;
+
+function toSafeStudentDocId(traineeId: string): string | null {
+  const clean = String(traineeId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  if (!clean) return null;
+  return `${DIRECT_POINTS_PREFIX}${clean}`;
+}
+
 /**
- * Ultra-lightweight Cloud sync for Points (~1–3 KB vs 665 KB full overwrite!)
- * Syncs ONLY point overrides + latest point transactions so lab logins see updated points.
+ * Direct 1-READ-UNIT lookup for a single student's latest points (never scans the table).
+ */
+export async function readTraineePointsDirect(traineeId: string): Promise<{ totalPoints: number; points: number; updatedAt: string; lastTx?: any } | null> {
+  if (isFirestoreBlocked()) return null;
+  const docId = toSafeStudentDocId(traineeId);
+  if (!docId) return null;
+  try {
+    const res = await restReadDoc(docId, 3500);
+    if (res.status === 'ok' && res.fields?.payload?.stringValue) {
+      const parsed = JSON.parse(res.fields.payload.stringValue);
+      if (parsed && typeof parsed.p === 'number') {
+        return {
+          totalPoints: parsed.p,
+          points: parsed.p,
+          updatedAt: String(parsed.u || new Date().toISOString()),
+          lastTx: parsed.tx
+            ? {
+                id: parsed.tx.id,
+                traineeId,
+                points: parsed.tx.p,
+                reason: parsed.tx.r,
+                date: parsed.tx.d
+              }
+            : undefined
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function flushDirectStudentPoints(docId: string): Promise<boolean> {
+  const entry = pendingDirectPointsPayloads.get(docId);
+  pendingDirectPointsTimers.delete(docId);
+  if (!entry || isFirestoreBlocked()) return false;
+  pendingDirectPointsPayloads.delete(docId);
+
+  const gate = canWriteDomain('points', 1);
+  if (!gate.allowed) {
+    console.warn(`[FirestoreQuotaPartition] Skipped direct points write ${docId}: ${gate.reason}`);
+    return false;
+  }
+  try {
+    const serialized = JSON.stringify(entry);
+    // Keep strictly under 1KB so Firestore Enterprise charges EXACTLY 1 write unit per student slot
+    await restWriteDoc(docId, {
+      payload: { stringValue: serialized },
+      updatedAt: { integerValue: String(Date.now()) }
+    }, 5000);
+    recordFirestoreWrite(1, 'points');
+
+    // Keep cached local override map fresh for same-container merges without rewriting shared blob docs
+    if (!cachedTraineePointsDelta) cachedTraineePointsDelta = {};
+    cachedTraineePointsDelta[entry.id] = {
+      totalPoints: entry.p,
+      points: entry.p,
+      updatedAt: entry.u
+    };
+
+    // Debounce sync_meta heartbeat to at most once every 60s so rapid point awards don't add extra writes
+    const now = Date.now();
+    if (now - lastPointsMetaHeartbeatMs > 60000 && !isFirestoreBlocked()) {
+      lastPointsMetaHeartbeatMs = now;
+      updateSyncMetaHeartbeat(['sync_deltas', docId], 'points_direct').catch(() => {});
+    }
+    return true;
+  } catch (err: any) {
+    if (!handleQuotaExceeded(err)) {
+      console.error(`[FirestoreStorage] Direct points write failed for ${docId}:`, err?.code || '', err?.message || err);
+    }
+    return false;
+  }
+}
+
+/**
+ * Direct Per-Student 1-Unit Cloud Sync (0 READS + 1 WRITE UNIT per student, < 300 bytes!)
+ * Replaces legacy 13KB trainee_points_delta + 35KB pt_live_delta rewrites (~49 write units -> 1 write unit).
+ * Coalesces rapid edits to the same student within 1.5s into a single 1-unit write.
  */
 export async function syncPointsDeltaToFirestore(
   affectedTrainees: Array<{ id: string; totalPoints?: number; points?: number; updatedAt?: string }>,
   newTransactions: any[] = []
 ): Promise<boolean> {
   if (isFirestoreBlocked()) return false;
+  if (!Array.isArray(affectedTrainees) || affectedTrainees.length === 0) {
+    // Transaction-only call without a target student total: never rewrite the 35KB legacy pt_live_delta blob!
+    return true;
+  }
+
   try {
-    const remotePts = await readDeltaDocSafe(DELTA_DOC_TRAINEE_POINTS);
-    if (remotePts.status === 'ok' && remotePts.data && typeof remotePts.data === 'object' && !Array.isArray(remotePts.data)) {
-      cachedTraineePointsDelta = { ...(cachedTraineePointsDelta || {}), ...remotePts.data };
-    } else if (remotePts.status === 'not_found') {
-      cachedTraineePointsDelta = cachedTraineePointsDelta || {};
-    } else if (!cachedTraineePointsDelta) {
-      // Avoid clobbering existing remote points delta on a transient read error
-      return false;
+    const txByTrainee = new Map<string, any>();
+    if (Array.isArray(newTransactions)) {
+      for (const tx of newTransactions) {
+        if (tx && tx.traineeId && !txByTrainee.has(tx.traineeId)) {
+          txByTrainee.set(tx.traineeId, tx);
+        }
+      }
     }
 
+    const immediateFlushIds: string[] = [];
     for (const t of affectedTrainees) {
       if (!t || !t.id) continue;
+      const docId = toSafeStudentDocId(t.id);
+      if (!docId) continue;
       const pts = Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0));
-      cachedTraineePointsDelta[t.id] = {
-        totalPoints: pts,
-        points: pts,
-        updatedAt: t.updatedAt || new Date().toISOString()
+      const tx = txByTrainee.get(t.id);
+      const compactPayload = {
+        id: t.id,
+        p: pts,
+        u: t.updatedAt || new Date().toISOString(),
+        ...(tx
+          ? {
+              tx: {
+                id: String(tx.id || `pt-${Date.now()}`).slice(0, 48),
+                p: Number(tx.points || 0),
+                r: String(tx.reason || '').slice(0, 80),
+                d: String(tx.date || tx.createdAt || new Date().toISOString()).slice(0, 32)
+              }
+            }
+          : pendingDirectPointsPayloads.get(docId)?.tx
+          ? { tx: pendingDirectPointsPayloads.get(docId)?.tx }
+          : {})
       };
-    }
+      pendingDirectPointsPayloads.set(docId, compactPayload);
 
-    const writeTasks: Promise<boolean>[] = [
-      writeDeltaDoc(DELTA_DOC_TRAINEE_POINTS, cachedTraineePointsDelta, 'sync_deltas', false)
-    ];
+      // Update local in-memory cache immediately
+      if (!cachedTraineePointsDelta) cachedTraineePointsDelta = {};
+      cachedTraineePointsDelta[t.id] = { totalPoints: pts, points: pts, updatedAt: compactPayload.u };
 
-    if (Array.isArray(newTransactions) && newTransactions.length > 0) {
-      const remotePtRes = await readDeltaDocSafe(DELTA_DOC_POINTS_TX);
-      if (remotePtRes.status === 'ok' && Array.isArray(remotePtRes.data)) {
-        cachedPtDelta = remotePtRes.data;
-      } else if (remotePtRes.status === 'not_found') {
-        cachedPtDelta = cachedPtDelta || [];
+      if (pendingDirectPointsTimers.has(docId)) {
+        clearTimeout(pendingDirectPointsTimers.get(docId)!);
       }
-      if (Array.isArray(cachedPtDelta)) {
-        const existingIds = new Set(cachedPtDelta.map((x: any) => x?.id).filter(Boolean));
-        for (const tx of newTransactions) {
-          if (tx && tx.id && !existingIds.has(tx.id)) {
-            cachedPtDelta.unshift(tx);
-            existingIds.add(tx.id);
-          }
-        }
-        // Cap live delta log to latest 120 transactions (~18 KB max, ~1-3 KB typical)
-        if (cachedPtDelta.length > 120) {
-          cachedPtDelta = cachedPtDelta.slice(0, 120);
-        }
-        writeTasks.push(writeDeltaDoc(DELTA_DOC_POINTS_TX, cachedPtDelta, 'sync_deltas', false));
+      // Single student: wait briefly (1.5s) to coalesce rapid multi-taps into 1 write unit
+      if (affectedTrainees.length === 1) {
+        const timer = setTimeout(() => {
+          flushDirectStudentPoints(docId).catch(() => {});
+        }, 1500);
+        pendingDirectPointsTimers.set(docId, timer);
+      } else {
+        immediateFlushIds.push(docId);
       }
     }
 
-    const res = await Promise.all(writeTasks);
-    const anyWritten = res.some(Boolean);
-    if (anyWritten && !isFirestoreBlocked()) {
-      await updateSyncMetaHeartbeat(['sync_deltas', DELTA_DOC_TRAINEE_POINTS, DELTA_DOC_POINTS_TX], 'sync_deltas');
+    if (immediateFlushIds.length > 0) {
+      // Flush batches directly (1 write unit per student slot, zero reads)
+      const results = await Promise.all(immediateFlushIds.map((docId) => flushDirectStudentPoints(docId)));
+      return results.some(Boolean);
     }
-    return anyWritten;
+
+    return true;
   } catch (err) {
     handleQuotaExceeded(err);
     return false;

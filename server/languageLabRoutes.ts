@@ -644,7 +644,7 @@ languageLabRouter.post('/student/:studentId/save', requirePortalOrStaff('student
     data.languageProfiles[studentId] = profile;
 
     await db.saveLocalOnly();
-    saveCollectionToFirestore('languageProfiles', data.languageProfiles, false, true).catch(() => {});
+    saveCollectionToFirestore('languageProfiles', data.languageProfiles, false, false).catch(() => {});
 
     res.json({ success: true, profile });
   } catch (err: any) {
@@ -687,7 +687,7 @@ languageLabRouter.post('/trainer/activity', requireRole(LAB_OPERATIONAL_ROLES), 
     }
 
     await db.saveLocalOnly();
-    saveCollectionToFirestore('languageActivities', data.languageActivities, false, true).catch(() => {});
+    saveCollectionToFirestore('languageActivities', data.languageActivities, false, false).catch(() => {});
 
     res.json({ success: true, activity: activityData });
   } catch (err: any) {
@@ -716,7 +716,7 @@ languageLabRouter.post('/student/submit-activity', requirePortalOrStaff('student
     }
 
     await db.saveLocalOnly();
-    saveCollectionToFirestore('languageSubmissions', data.languageSubmissions, false, true).catch(() => {});
+    saveCollectionToFirestore('languageSubmissions', data.languageSubmissions, false, false).catch(() => {});
 
     res.json({ success: true, submission });
   } catch (err: any) {
@@ -746,7 +746,7 @@ languageLabRouter.post('/trainer/grade-submission', requireRole(LAB_OPERATIONAL_
       sub.trainerFeedback = trainerFeedback;
       sub.status = 'graded';
       await db.saveLocalOnly();
-      saveCollectionToFirestore('languageSubmissions', data.languageSubmissions, false, true).catch(() => {});
+      saveCollectionToFirestore('languageSubmissions', data.languageSubmissions, false, false).catch(() => {});
     }
 
     res.json({ success: true, message: 'تم تقييم النشاط وإرسال التغذية الراجعة للطالب بنجاح ✓' });

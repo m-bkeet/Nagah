@@ -1173,9 +1173,12 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       <div
         className={`fixed z-[135] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
         style={
-          isPoppedOut 
-            ? { right: '40px', bottom: '40px', left: 'auto', top: 'auto' } 
-            : { left: `${Math.max(8, Math.min(position.x, window.innerWidth - 52))}px`, top: `${Math.max(64, Math.min(position.y, window.innerHeight - 120))}px` }
+          isPoppedOut
+            ? { right: '40px', bottom: '40px', left: 'auto', top: 'auto' }
+            : {
+                left: `${Math.max(8, Math.min(position.x, window.innerWidth - 52))}px`,
+                top: `${Math.max(window.innerWidth < 640 ? 156 : 72, Math.min(position.y, window.innerHeight - (window.innerWidth < 640 ? 148 : 112)))}px`
+              }
         }
       >
         <div className="relative flex items-center justify-center">

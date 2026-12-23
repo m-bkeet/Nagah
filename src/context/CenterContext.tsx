@@ -40,6 +40,8 @@ interface CenterContextType {
   refreshNotifications: (force?: boolean) => Promise<void>;
   markNotificationsRead: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
+  clearAllNotifications: () => Promise<void>;
+  deleteNotification: (id: string) => Promise<void>;
   refreshKey: number;
   serverIp: string;
   isTrainerLabActive: boolean;
@@ -967,17 +969,34 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [isAuthenticated]);
 
   const markNotificationsRead = useCallback(async () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    setNotifications(prev => prev.map(n => ({ ...n, read: true, isRead: true })));
     try {
       await api.markNotificationsRead();
+      lastNotifFetchRef.current = 0;
     } catch {}
   }, []);
 
   const markNotificationRead = useCallback(async (id: string) => {
     if (!id) return;
-    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true, isRead: true } : n)));
     try {
       await api.markSingleNotificationRead(id);
+    } catch {}
+  }, []);
+
+  const clearAllNotifications = useCallback(async () => {
+    setNotifications([]);
+    try {
+      await api.clearAllNotifications();
+      lastNotifFetchRef.current = 0;
+    } catch {}
+  }, []);
+
+  const deleteNotification = useCallback(async (id: string) => {
+    if (!id) return;
+    setNotifications(prev => prev.filter(n => n.id !== id));
+    try {
+      await api.deleteNotification(id);
     } catch {}
   }, []);
 
@@ -1096,7 +1115,7 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const unreadNotifsCount = notifications.filter(n => !n.read).length;
+  const unreadNotifsCount = notifications.filter(n => !n.read && (n as any).isRead !== true).length;
 
   return (
     <CenterContext.Provider
@@ -1123,6 +1142,8 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshNotifications,
         markNotificationsRead,
         markNotificationRead,
+        clearAllNotifications,
+        deleteNotification,
         refreshKey,
         serverIp,
         isTrainerLabActive,

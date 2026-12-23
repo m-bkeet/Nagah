@@ -22,6 +22,7 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
   const { showToast } = useCenter();
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
+  const [trustDevice, setTrustDevice] = useState(false);
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -42,7 +43,10 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
 
       if (res?.verified) {
         sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
-        showToast('تم التحقق بنجاح! تم فتح بوابة الدخول 🔓', 'success');
+        if (trustDevice) {
+          localStorage.setItem('nagah_admin_trusted_device', 'true');
+        }
+        showToast('تم التحقق بنجاح! تم فتح بوابة الإدارة 🔓', 'success');
         setPasscode('');
         onSuccess();
       } else {
@@ -114,6 +118,16 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
               </button>
             </div>
           </div>
+
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 font-bold cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={trustDevice}
+              onChange={(e) => setTrustDevice(e.target.checked)}
+              className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
+            />
+            <span>تذكر هذا الجهاز كجهازي الشخصي (لا تفعّلها على أجهزة المعمل)</span>
+          </label>
 
           <div className="flex gap-3 pt-2">
             <button

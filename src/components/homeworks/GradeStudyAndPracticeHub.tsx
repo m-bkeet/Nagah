@@ -236,7 +236,7 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
                 مركز المراجعة والمذاكرة — {studyData.gradeLabelAr}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {studyData.totalLessons} درس كامل · أتقنت {masteredCount}/{studyData.totalLessons} · خطة المراجعة حتى 31 ديسمبر
+                {studyData.totalLessons} درس كامل · أتقنت {masteredCount}/{studyData.totalLessons} · خطة المراجعة حتى ليلة الامتحان
               </p>
             </div>
           </div>
@@ -694,10 +694,14 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
             <div>
               <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-indigo-600" />
-                <span>خطة المراجعة اليومية المركّزة (21 ← 31 ديسمبر) قبل امتحانات يناير</span>
+                <span>
+                  {studyData.packId === 'prep1'
+                    ? 'خطة المراجعة اليومية (23 ديسمبر ← 1 يناير) — امتحان السبت 2/1'
+                    : 'خطة المراجعة اليومية (23 ديسمبر ← 2 يناير) — امتحان الأحد 3/1'}
+                </span>
               </h4>
               <p className="text-[11px] text-slate-500">
-                توزيع تلقائي لمنهج {studyData.gradeLabelAr} ({studyData.totalLessons} درس) — فور رفع جدول الامتحانات نضيف مراجعة ليلة الامتحان.
+                توزيع تلقائي لمنهج {studyData.gradeLabelAr} ({studyData.totalLessons} درس) مع مراجعة ليلة الامتحان.
               </p>
             </div>
             <button

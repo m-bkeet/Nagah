@@ -151,6 +151,14 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   const [chatInputText, setChatInputText] = useState('');
   const [isSendingChatMessage, setIsSendingChatMessage] = useState(false);
   const [chatSuccessNotice, setChatSuccessNotice] = useState('');
+  const [entryExitLogs, setEntryExitLogs] = useState<Array<{
+    type: 'login' | 'exit' | 'attendance';
+    actorRole: string;
+    detail: string;
+    timestamp: string;
+  }>>([]);
+  const [localArchivedReports, setLocalArchivedReports] = useState<any[]>([]);
+  const [showLocalArchiveList, setShowLocalArchiveList] = useState(false);
 
   // Receipt Modal State
   const [selectedReceipt, setSelectedReceipt] = useState<Payment | null>(null);
@@ -541,6 +549,23 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   };
 
   const handleLogout = () => {
+    const activeChild = children.find(c => c.id === selectedChildId) || children[0];
+    if (activeChild?.id || parentName) {
+      try {
+        fetch('/api/portal/log-exit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorRole: 'parent',
+            actorId: activeChild?.id || '',
+            actorName: parentName || activeChild?.parentName || 'ولي أمر',
+            actorCode: activeChild?.code || '',
+            detail: activeChild?.fullName ? `تسجيل خروج ولي أمر الطالب ${activeChild.fullName}` : 'تسجيل خروج ولي الأمر'
+          }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
+    }
     localStorage.removeItem('parent_session_code');
     localStorage.removeItem('parent_session_password');
     localStorage.removeItem('nagah_parent_cache');
@@ -555,13 +580,149 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     setParentName('');
     setCodeOrPhone('');
     setError('');
+    setEntryExitLogs([]);
+    setLocalArchivedReports([]);
     setIsOfflineFallback(false);
   };
 
   const selectedChild = children.find(c => c.id === selectedChildId) || children[0];
   const parentMessages = selectedChild?.messages || [];
 
-  // Live polling for parent messages every 4 seconds when child is selected
+  const sortedChildRecaps = React.useMemo(() => {
+    const raw = Array.isArray(selectedChild?.recaps) ? [...selectedChild.recaps] : [];
+    return raw.sort((a: any, b: any) => {
+      const ta = new Date(a?.createdAt || a?.sessionDate || a?.date || 0).getTime();
+      const tb = new Date(b?.createdAt || b?.sessionDate || b?.date || 0).getTime();
+      return tb - ta;
+    });
+  }, [selectedChild?.recaps]);
+
+  const activeLectureReport = sortedChildRecaps[0] || null;
+
+  // Auto-archive replaced/older lecture reports strictly in localStorage on the parent's device (0 Firestore quota)
+  useEffect(() => {
+    const childKey = selectedChild?.id || selectedChild?.code;
+    if (!childKey) {
+      setLocalArchivedReports([]);
+      return;
+    }
+    const storageKey = `nagah_parent_report_archive_${childKey}`;
+    const activePointerKey = `nagah_parent_active_report_${childKey}`;
+    const getRecapKey = (r: any) => String(r?.id || `${r?.title || ''}_${r?.sessionDate || r?.date || r?.createdAt || ''}`);
+
+    try {
+      const existingRaw = localStorage.getItem(storageKey);
+      const existing: any[] = existingRaw ? JSON.parse(existingRaw) : [];
+      const archivedMap = new Map<string, any>();
+      if (Array.isArray(existing)) {
+        existing.forEach((item: any) => {
+          if (item) archivedMap.set(getRecapKey(item), item);
+        });
+      }
+
+      // If a previously active report was replaced by a newer report, move it to local archive automatically
+      const prevActiveRaw = localStorage.getItem(activePointerKey);
+      if (prevActiveRaw && activeLectureReport) {
+        try {
+          const prevActive = JSON.parse(prevActiveRaw);
+          if (prevActive && getRecapKey(prevActive) !== getRecapKey(activeLectureReport)) {
+            archivedMap.set(getRecapKey(prevActive), {
+              ...prevActive,
+              archivedAt: prevActive.archivedAt || new Date().toISOString()
+            });
+          }
+        } catch {}
+      }
+
+      // Also archive every older recap behind the newest active one
+      sortedChildRecaps.slice(1).forEach((oldRecap: any) => {
+        if (!oldRecap) return;
+        const k = getRecapKey(oldRecap);
+        if (!archivedMap.has(k)) {
+          archivedMap.set(k, {
+            ...oldRecap,
+            archivedAt: oldRecap.archivedAt || new Date().toISOString()
+          });
+        }
+      });
+
+      // Keep active report separate from archive list view
+      if (activeLectureReport) {
+        localStorage.setItem(activePointerKey, JSON.stringify(activeLectureReport));
+        archivedMap.delete(getRecapKey(activeLectureReport));
+      }
+
+      const mergedList = Array.from(archivedMap.values()).sort((a: any, b: any) => {
+        const ta = new Date(a?.createdAt || a?.sessionDate || a?.date || a?.archivedAt || 0).getTime();
+        const tb = new Date(b?.createdAt || b?.sessionDate || b?.date || b?.archivedAt || 0).getTime();
+        return tb - ta;
+      }).slice(0, 60);
+
+      localStorage.setItem(storageKey, JSON.stringify(mergedList));
+      setLocalArchivedReports(mergedList);
+    } catch {
+      setLocalArchivedReports(sortedChildRecaps.slice(1));
+    }
+  }, [selectedChild?.id, selectedChild?.code, activeLectureReport, sortedChildRecaps]);
+
+  const downloadParentReportsHtml = (reports: any[], filenamePrefix: string) => {
+    if (!reports || reports.length === 0 || !selectedChild) return;
+    const escapeHtml = (v: any) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const cardsHtml = reports
+      .map((r: any, idx: number) => {
+        const dateStr = r.sessionDate || r.date || (r.createdAt ? new Date(r.createdAt).toLocaleString('ar-EG') : '');
+        const bodyText = r.summary || r.content || r.notes || r.description || '';
+        const pointsList = Array.isArray(r.keyPoints || r.highlights || r.topics)
+          ? (r.keyPoints || r.highlights || r.topics)
+              .map((p: any) => `<li>${escapeHtml(typeof p === 'string' ? p : p?.title || p?.text || '')}</li>`)
+              .join('')
+          : '';
+        return `<article class="card">
+          <div class="meta"><span>#${idx + 1}</span><span>${escapeHtml(dateStr)}</span></div>
+          <h2>${escapeHtml(r.title || 'تقرير المحاضرة')}</h2>
+          ${bodyText ? `<p>${escapeHtml(bodyText).replace(/\n/g, '<br/>')}</p>` : ''}
+          ${pointsList ? `<ul>${pointsList}</ul>` : ''}
+          ${r.homework ? `<div class="hw"><strong>الواجب المطلوب:</strong> ${escapeHtml(r.homework)}</div>` : ''}
+        </article>`;
+      })
+      .join('\n');
+
+    const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/>
+      <title>تقارير الطالب ${escapeHtml(selectedChild.fullName)}</title>
+      <style>
+        body{font-family:Tahoma,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:24px;line-height:1.7}
+        header{background:#0f172a;color:#fff;padding:18px 22px;border-radius:14px;margin-bottom:18px}
+        header h1{margin:0 0 4px;font-size:20px}
+        header p{margin:0;font-size:13px;opacity:.85}
+        .card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:12px}
+        .meta{display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-bottom:6px}
+        .card h2{margin:0 0 8px;font-size:16px;color:#1e293b}
+        .hw{margin-top:10px;background:#fef3c7;border:1px solid #fcd34d;padding:8px 10px;border-radius:8px;font-size:13px}
+      </style></head><body>
+      <header>
+        <h1>أرشيف تقارير المحاضرات — ${escapeHtml(selectedChild.fullName)}</h1>
+        <p>كود الطالب: ${escapeHtml(selectedChild.code)} | ${escapeHtml(selectedChild.courseName || '')} | تم الحفظ بتاريخ: ${new Date().toLocaleString('ar-EG')}</p>
+      </header>
+      ${cardsHtml}
+    </body></html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filenamePrefix}-${selectedChild.code || 'student'}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // Live polling for parent messages & child entry/exit timestamps
   useEffect(() => {
     if (!selectedChild?.id && !selectedChild?.code) return;
 
@@ -573,13 +734,16 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.messages)) {
-            setChildren(prevChildren => 
-              prevChildren.map(c => 
+            setChildren(prevChildren =>
+              prevChildren.map(c =>
                 (c.id === selectedChild.id || c.code === selectedChild.code)
                   ? { ...c, messages: data.messages }
                   : c
               )
             );
+          }
+          if (data.success && Array.isArray(data.entryExitLogs)) {
+            setEntryExitLogs(data.entryExitLogs);
           }
         }
       } catch (e) {
@@ -2037,6 +2201,111 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                   );
                 })()}
 
+                {/* 1.8 Active Lecture Report (Replaces Old Report Automatically & Archives Previous Ones Locally) */}
+                {(activeLectureReport || localArchivedReports.length > 0) && (
+                  <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/30 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        <h3 className="font-black text-sm text-slate-900 dark:text-white">
+                          التقرير النشط لآخر محاضرة
+                        </h3>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                          يتحدث تلقائياً
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {activeLectureReport && (
+                          <button
+                            type="button"
+                            onClick={() => downloadParentReportsHtml([activeLectureReport], 'active-report')}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>حفظ التقرير على جهازي</span>
+                          </button>
+                        )}
+                        {localArchivedReports.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => downloadParentReportsHtml(localArchivedReports, 'reports-archive')}
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>تحميل الأرشيف ({localArchivedReports.length})</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {activeLectureReport && (
+                      <div className="p-3.5 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-500/20 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-white">
+                            {activeLectureReport.title || 'ملخص آخر محاضرة'}
+                          </h4>
+                          <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                            {activeLectureReport.sessionDate || activeLectureReport.date || (activeLectureReport.createdAt ? new Date(activeLectureReport.createdAt).toLocaleDateString('ar-EG') : '')}
+                          </span>
+                        </div>
+                        {(activeLectureReport.summary || activeLectureReport.content || activeLectureReport.notes || activeLectureReport.description) && (
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                            {activeLectureReport.summary || activeLectureReport.content || activeLectureReport.notes || activeLectureReport.description}
+                          </p>
+                        )}
+                        {activeLectureReport.homework && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-[11px] text-amber-900 dark:text-amber-200 font-bold">
+                            الواجب: {activeLectureReport.homework}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {localArchivedReports.length > 0 && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowLocalArchiveList(prev => !prev)}
+                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-pointer"
+                        >
+                          <span>الأرشيف المحلي المحفوظ على جهازك ({localArchivedReports.length} تقارير سابقة)</span>
+                          <ChevronDown className={`w-4 h-4 transition-transform ${showLocalArchiveList ? 'rotate-180' : ''}`} />
+                        </button>
+                        {showLocalArchiveList && (
+                          <div className="mt-2 space-y-2 max-h-64 overflow-y-auto pr-1">
+                            {localArchivedReports.map((rep: any, rIdx: number) => (
+                              <div
+                                key={rep.id || rIdx}
+                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0 space-y-1">
+                                  <div className="font-bold text-slate-900 dark:text-white truncate">{rep.title || 'تقرير محاضرة سابق'}</div>
+                                  {(rep.summary || rep.content || rep.notes) && (
+                                    <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2">
+                                      {rep.summary || rep.content || rep.notes}
+                                    </p>
+                                  )}
+                                  <div className="text-[10px] text-slate-400 font-mono">
+                                    {rep.sessionDate || rep.date || (rep.createdAt ? new Date(rep.createdAt).toLocaleDateString('ar-EG') : '')}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadParentReportsHtml([rep], `report-${rIdx + 1}`)}
+                                  className="shrink-0 p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 cursor-pointer"
+                                  title="تحميل هذا التقرير"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* 2. Structured Lecture Recap & Learning Highlights */}
                 <LectureRecapManager
                   mode="parent_view"
@@ -2498,27 +2767,84 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
                   {parentMessages && parentMessages.length > 0 ? (
                     <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                      {parentMessages.map((m: any) => (
-                        <div
-                          key={m.id}
-                          className={`p-3.5 rounded-2xl border ${
-                            m.senderName?.includes('المساعد') || m.messageType === 'ai_reply'
-                              ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200 mr-4'
-                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">{m.parentName || m.senderName || 'ولي الأمر'}</span>
-                            <span className="text-[9px] text-slate-500 font-mono">
-                              {m.createdAt ? new Date(m.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : ''}
-                            </span>
+                      {parentMessages.map((m: any) => {
+                        const isStaffReply = m.senderRole === 'admin' || m.senderRole === 'trainer' || m.senderRole === 'system' || m.senderName?.includes('المساعد') || m.messageType === 'ai_reply';
+                        const displaySender = isStaffReply
+                          ? (m.senderName || (m.senderRole === 'trainer' ? 'المدرب' : 'إدارة المركز'))
+                          : (m.parentName || m.senderName || 'ولي الأمر');
+                        return (
+                          <div
+                            key={m.id}
+                            className={`p-3.5 rounded-2xl border ${
+                              isStaffReply
+                                ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200 mr-4'
+                                : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">{displaySender}</span>
+                              <span className="text-[9px] text-slate-500 font-mono">
+                                {m.createdAt ? new Date(m.createdAt).toLocaleString('ar-EG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                              </span>
+                            </div>
+                            <p className="text-xs leading-relaxed whitespace-pre-wrap">{m.message || m.content || m.title || ''}</p>
                           </div>
-                          <p className="text-xs leading-relaxed">{m.message}</p>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد رسائل سابقة. يمكنك إرسال استفسارك من النموذج أعلاه.</p>
+                  )}
+                </div>
+
+                {/* Child Entry & Exit Activity Log (Zero Firestore Quota) */}
+                <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>أوقات دخول وخروج الطالب بالبوابة</span>
+                    </h3>
+                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                      آخر {entryExitLogs.length} حركة
+                    </span>
+                  </div>
+
+                  {entryExitLogs.length > 0 ? (
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {entryExitLogs.map((log, idx) => (
+                        <div
+                          key={`${log.timestamp}-${idx}`}
+                          className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                log.type === 'login'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                  : log.type === 'exit'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                  : 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300'
+                              }`}
+                            >
+                              {log.type === 'login' ? 'دخول' : log.type === 'exit' ? 'خروج' : 'حضور'}
+                            </span>
+                            <span className="text-slate-700 dark:text-slate-300 truncate">{log.detail}</span>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                            {new Date(log.timestamp).toLocaleString('ar-EG', {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })}
+                          </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">لا توجد رسائل سابقة. يمكنك إرسال استفسارك من النموذج أعلاه.</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      لا توجد حركات دخول أو خروج مسجلة حالياً — ستظهر تلقائياً فور دخول الطالب أو خروجه.
+                    </p>
                   )}
                 </div>
               </div>

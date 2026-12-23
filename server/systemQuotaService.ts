@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { getFirestoreQuotaMetrics, getNextPacificMidnightUtc } from './firestoreStorage.ts';
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
@@ -86,10 +88,155 @@ export interface QuotaStatusResponse {
     recommendedStudentUrl: string;
     isAlwaysOnline: boolean;
   };
+  firestoreRemote?: {
+    ok: boolean;
+    httpStatus: number;
+    statusLabel: string;
+    projectId: string;
+    databaseId: string;
+    consoleUrl: string;
+    lastRemoteWriteIso?: string;
+    lastRemoteWriteCairo?: string;
+    recentCollections: Array<{ name: string; updatedAtIso: string; updatedAtCairo: string }>;
+    checkedAt: string;
+  };
+  localDbSummary?: {
+    totalBytes: number;
+    totalKB: number;
+    topCollections: Array<{ name: string; bytes: number; kb: number; count: number }>;
+  };
+  netlifyNote?: string;
   actions: {
     howToUnpauseVercel: string[];
     howToReduceVercelQuota: string[];
   };
+}
+
+let cachedRemoteMeta: QuotaStatusResponse['firestoreRemote'] | null = null;
+let lastRemoteMetaFetchMs = 0;
+
+async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaStatusResponse['firestoreRemote']> {
+  const now = Date.now();
+  if (!forceRefresh && cachedRemoteMeta && now - lastRemoteMetaFetchMs < 120000) {
+    return cachedRemoteMeta;
+  }
+  let projectId = 'booming-list-379600';
+  let databaseId = 'ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573';
+  let apiKey = '';
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      projectId = cfg.projectId || projectId;
+      databaseId = cfg.firestoreDatabaseId || databaseId;
+      apiKey = cfg.apiKey || '';
+    }
+  } catch {}
+  const consoleUrl = `https://console.firebase.google.com/project/${projectId}/firestore/databases/${databaseId}/usage`;
+  if (!apiKey) {
+    const fallback = {
+      ok: false,
+      httpStatus: 0,
+      statusLabel: 'إعداد غير متاح محلياً',
+      projectId,
+      databaseId,
+      consoleUrl,
+      recentCollections: [],
+      checkedAt: new Date().toISOString()
+    };
+    cachedRemoteMeta = fallback;
+    lastRemoteMetaFetchMs = now;
+    return fallback;
+  }
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/nagah_store/sync_meta?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) {
+      const result = {
+        ok: false,
+        httpStatus: res.status,
+        statusLabel: res.status === 429 ? 'وصل للحد اليومي على Google (429)' : `استجابة غير متوقعة (${res.status})`,
+        projectId,
+        databaseId,
+        consoleUrl,
+        recentCollections: [],
+        checkedAt: new Date().toISOString()
+      };
+      cachedRemoteMeta = result;
+      lastRemoteMetaFetchMs = now;
+      return result;
+    }
+    const json: any = await res.json();
+    const updateTime: string = json.updateTime || '';
+    const payloadStr: string = json.fields?.payload?.stringValue || '{}';
+    let colVersions: Record<string, number> = {};
+    try {
+      const parsed = JSON.parse(payloadStr);
+      if (parsed && parsed.colVersions && typeof parsed.colVersions === 'object') {
+        colVersions = parsed.colVersions;
+      }
+    } catch {}
+    const recentCollections = Object.entries(colVersions)
+      .filter(([name]) => name !== 'sync_deltas')
+      .map(([name, ts]) => {
+        const d = new Date(Number(ts));
+        return {
+          name,
+          ts: Number(ts) || 0,
+          updatedAtIso: isNaN(d.getTime()) ? '' : d.toISOString(),
+          updatedAtCairo: isNaN(d.getTime())
+            ? ''
+            : d.toLocaleString('ar-EG', {
+                timeZone: 'Africa/Cairo',
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit'
+              })
+        };
+      })
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 8)
+      .map(({ name, updatedAtIso, updatedAtCairo }) => ({ name, updatedAtIso, updatedAtCairo }));
+
+    const result = {
+      ok: true,
+      httpStatus: 200,
+      statusLabel: 'متصل ويعمل (200 OK)',
+      projectId,
+      databaseId,
+      consoleUrl,
+      lastRemoteWriteIso: updateTime,
+      lastRemoteWriteCairo: updateTime
+        ? new Date(updateTime).toLocaleString('ar-EG', {
+            timeZone: 'Africa/Cairo',
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        : undefined,
+      recentCollections,
+      checkedAt: new Date().toISOString()
+    };
+    cachedRemoteMeta = result;
+    lastRemoteMetaFetchMs = now;
+    return result;
+  } catch (err: any) {
+    const result = {
+      ok: false,
+      httpStatus: 0,
+      statusLabel: 'تعذر الفحص اللحظي',
+      projectId,
+      databaseId,
+      consoleUrl,
+      recentCollections: [],
+      checkedAt: new Date().toISOString()
+    };
+    cachedRemoteMeta = result;
+    lastRemoteMetaFetchMs = now;
+    return result;
+  }
 }
 
 // In-memory cache for Vercel API responses (cache for 60 seconds to avoid hitting Vercel API rate limits)
@@ -298,7 +445,32 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
   const cloudRunProd = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
   const cloudRunDev = 'https://ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
 
-  const vercelUsage = await fetchLiveVercelUsage(forceRefresh);
+  const [vercelUsage, firestoreRemote] = await Promise.all([
+    fetchLiveVercelUsage(forceRefresh),
+    fetchLiveFirestoreSyncMeta(forceRefresh)
+  ]);
+
+  let localDbSummary: QuotaStatusResponse['localDbSummary'];
+  try {
+    const raw = db.getData() || {};
+    const items = Object.entries(raw).map(([name, val]) => {
+      const bytes = (() => {
+        try { return Buffer.byteLength(JSON.stringify(val || null), 'utf-8'); } catch { return 0; }
+      })();
+      return {
+        name,
+        bytes,
+        kb: Number((bytes / 1024).toFixed(1)),
+        count: Array.isArray(val) ? val.length : 1
+      };
+    });
+    const totalBytes = items.reduce((s, it) => s + it.bytes, 0);
+    localDbSummary = {
+      totalBytes,
+      totalKB: Number((totalBytes / 1024).toFixed(1)),
+      topCollections: items.sort((a, b) => b.bytes - a.bytes).slice(0, 6)
+    };
+  } catch {}
 
   const response: QuotaStatusResponse = {
     timestamp: new Date().toISOString(),
@@ -346,6 +518,10 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
       recommendedStudentUrl: cloudRunProd,
       isAlwaysOnline: true
     },
+    firestoreRemote,
+    localDbSummary,
+    netlifyNote:
+      'رصيد Netlify (300 نقطة شهرياً من 30 نوفمبر إلى 30 ديسمبر) خاص بالبناء والاستضافة والنطاق فقط، ومستقل تماماً عن كوتا Firestore اليومية، لكن النسخة المنشورة على Netlify أو Vercel من نفس المستودع تتصل بنفس قاعدة Firestore.',
     actions: {
       howToUnpauseVercel: [
         '1. ادخل على لوحة تحكم فيرسيال https://vercel.com وافتح مشروع nagah-training-center.',

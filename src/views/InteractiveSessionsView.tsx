@@ -1824,9 +1824,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       await flushSessionChangesSilently({ forceFlushServer: true });
       localStorage.removeItem(`nagah_lab_attendance_${effectiveGroup?.id || 'default'}`);
       setAttendanceMap({});
+      setLiveConnectedStudents([]);
+      await fetch('/api/devices/reset-lab', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined
+        })
+      }).catch(() => {});
       await handleClearExternalBroadcast();
       await handleClearQuestion();
-      showToast('تم مزامنة الجلسة وتفريغ المعمل بنجاح لبدء الجروب الجديد 🔄✨', 'success');
+      await loadDevices();
+      showToast('تم تفريغ المعمل وتجهيزه للمجموعة الجديدة ✅', 'success');
     } catch (e) {
       showToast('فشل إعادة ضبط المعمل', 'error');
     }
@@ -1841,7 +1850,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [examsList, setExamsList] = useState<Exam[]>([]);
   const [isLoadingExams, setIsLoadingExams] = useState(false);
   const [examSearchQuery, setExamSearchQuery] = useState('');
-  const [examListScopeFilter, setExamListScopeFilter] = useState<'all' | 'matching'>('all');
+  const [examListScopeFilter, setExamListScopeFilter] = useState<'all' | 'matching'>('matching');
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [selectedExamResults, setSelectedExamResults] = useState<RichExamResult[]>([]);
   const [isLoadingExamResults, setIsLoadingExamResults] = useState(false);
@@ -2986,7 +2995,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   }, [branches, activeBranchId]);
 
   return (
-    <div className="space-y-4 animate-fadeIn pb-14 font-sans dir-rtl text-right" dir="rtl">
+    <div className="space-y-4 animate-fadeIn pb-16 font-sans dir-rtl text-right w-full max-w-full overflow-x-hidden" dir="rtl">
       
       {/* 1. COMPACT SESSION COMMAND BAR */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 rounded-2xl shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -3030,7 +3039,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             title="كتابة ملخص المحاضرة وتحديد الدروس والواجب وإرساله لجروب الواتساب وبوابات الطلاب"
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>تلخيص وإنهاء المحاضرة</span>
+            <span>إنهاء الحصة</span>
           </button>
 
           {/* Unified Single Ceremony Trigger */}
@@ -3125,16 +3134,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             title="تفريغ المعمل وتجهيزه للمجموعة القادمة"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>تبديل الجروب</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={loadData}
-            className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl transition-all cursor-pointer"
-            title="تحديث البيانات"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <span>جروب جديد</span>
           </button>
         </div>
       </div>
@@ -3167,7 +3167,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             }`}
           >
             <MonitorUp className="w-3.5 h-3.5" />
-            <span>البث والعرض</span>
+            <span>البث</span>
           </button>
 
           <button
@@ -3984,25 +3984,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     </select>
                   </div>
 
-                  {/* Laptop Local Folder Picker & Storage Renewal */}
+                  {/* Laptop Local Folder Picker (single selection, reused automatically) */}
                   <button
                     type="button"
                     onClick={handleSelectLaptopFolderInline}
-                    className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                    title="تحديد مجلد على جهازك اللاب لحفظ السجلات والنسخ الاحتياطي محلياً"
+                    className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer max-w-[200px]"
+                    title="تحديد مجلد الحفظ المحلي على جهازك"
                   >
-                    <FolderOpen className="w-4 h-4 text-amber-600" />
-                    <span>{laptopStatus?.folderName ? `مجلد: ${laptopStatus.folderName}` : 'تحديد مجلد اللاب'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleRenewLaptopStorageInline}
-                    className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                    title="أرشفة القديم وتجديد مساحة التخزين المحلية على اللاب"
-                  >
-                    <HardDrive className="w-4 h-4 text-emerald-600" />
-                    <span>تجديد التخزين</span>
+                    <FolderOpen className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="truncate">{laptopStatus?.folderName || 'تحديد مجلد'}</span>
                   </button>
 
                   {/* Compact Non-Intrusive Auto-Sync Indicator */}
@@ -5082,33 +5072,33 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {activeTab === 'exams' && (
         <div className="space-y-4 animate-fadeIn">
           {/* Calm Single-Row Action Strip */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 sm:px-4 py-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 w-full max-w-full min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <FileCheck2 className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                  اختبارات المعمل ومراقبة الطلاب المباشرة
+                  اختبارات المعمل
                 </h2>
                 <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
-                  {effectiveGroup ? `المجموعة: ${effectiveGroup.name}` : 'جميع المجموعات'} • مكافح الغش الحي مفعل تلقائياً
+                  {effectiveGroup ? effectiveGroup.name : 'كل المجموعات'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
               <button
                 type="button"
                 onClick={() => setIsSavedExamsDrawerOpen((v) => !v)}
-                className={`px-3 py-2 font-black text-xs rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`px-2.5 sm:px-3 py-2 font-black text-xs rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                   isSavedExamsDrawerOpen || !selectedExamObj
                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950'
                     : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700'
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>الاختبارات المحفوظة ({prioritizedExams.length})</span>
+                <span>الاختبارات ({prioritizedExams.length})</span>
               </button>
 
               <button
@@ -5117,19 +5107,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   setManualGradeTargetExamId(undefined);
                   setIsManualGradeModalOpen(true);
                 }}
-                className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 sm:px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>اختبار ورقي</span>
+                <span>ورقي</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsAIExamUploadModalOpen(true)}
-                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 sm:px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>رفع PDF وبث</span>
+                <span>رفع PDF</span>
               </button>
 
               <button
@@ -5139,13 +5129,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   refreshLiveExamMonitor(selectedExamId || undefined, true);
                 }}
                 disabled={isRefreshingLiveMonitor || isLoadingExams}
-                className="px-3 py-2 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-2.5 sm:px-3 py-2 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
                 title="تحديث فوري على الشبكة المحلية"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLiveMonitor || isLoadingExams ? 'animate-spin' : ''}`} />
                 <span>تحديث</span>
                 {liveMonitorLastSync && (
-                  <span className="text-[10px] font-mono opacity-80 hidden sm:inline">{liveMonitorLastSync}</span>
+                  <span className="text-[10px] font-mono opacity-80 hidden md:inline">{liveMonitorLastSync}</span>
                 )}
               </button>
             </div>
@@ -5186,17 +5176,6 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setExamListScopeFilter('all')}
-                  className={`flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-black transition-all cursor-pointer ${
-                    examListScopeFilter === 'all'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
-                  }`}
-                >
-                  كل الاختبارات ({examsList.length})
-                </button>
-                <button
-                  type="button"
                   onClick={() => setExamListScopeFilter('matching')}
                   className={`flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-black transition-all cursor-pointer ${
                     examListScopeFilter === 'matching'
@@ -5204,7 +5183,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                   }`}
                 >
-                  الصف والمجموعة ({matchingExamsCount})
+                  المجموعة ({matchingExamsCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamListScopeFilter('all')}
+                  className={`flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-black transition-all cursor-pointer ${
+                    examListScopeFilter === 'all'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  الكل ({examsList.length})
                 </button>
               </div>
 
@@ -5327,19 +5317,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           </span>
                           <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold flex items-center gap-1">
                             <Shuffle className="w-3 h-3" />
-                            <span>تبديل عشوائي للأسئلة والخيارات</span>
+                            <span>عشوائي</span>
                           </span>
                           {(selectedExamObj as any).language === 'en' && (
                             <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[11px] font-black">
-                              English / لغات
+                              لغات
                             </span>
                           )}
                         </div>
-                        <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                        <h3 className="text-base sm:text-xl font-black text-slate-900 dark:text-white break-words">
                           {selectedExamObj.title}
                         </h3>
                         <p className="text-xs text-slate-500 dark:text-slate-400 font-bold tabular-nums">
-                          التاريخ: {selectedExamObj.examDate || 'غير محدد'} &bull; الدرجة النهائية: {selectedExamObj.totalMarks} &bull; درجة النجاح: {selectedExamObj.passingMarks || Math.ceil((selectedExamObj.totalMarks || 100) * 0.5)}
+                          {selectedExamObj.examDate || '—'} &bull; الدرجة: {selectedExamObj.totalMarks} &bull; النجاح: {selectedExamObj.passingMarks || Math.ceil((selectedExamObj.totalMarks || 100) * 0.5)}
                         </p>
                       </div>
 
@@ -5356,7 +5346,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
-                          <span>تعديل الاسم/الدرجة</span>
+                          <span>تعديل</span>
                         </button>
 
                         {confirmDeleteExamId === selectedExamObj.id ? (
@@ -5461,7 +5451,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-sm cursor-pointer"
                             >
                               <Radio className="w-4 h-4 animate-pulse" />
-                              <span>إيقاف البث النشط</span>
+                              <span>إيقاف البث</span>
                             </button>
                             <button
                               type="button"
@@ -5480,19 +5470,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-sm cursor-pointer"
                           >
                             <Play className="w-3.5 h-3.5 fill-current" />
-                            <span>بث لشاشات المعمل</span>
+                            <span>بث للمعمل</span>
                           </button>
                         )}
-
-                        <button
-                          type="button"
-                          onClick={() => refreshLiveExamMonitor(selectedExamObj.id, true)}
-                          disabled={isRefreshingLiveMonitor}
-                          className="px-3 py-2 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLiveMonitor ? 'animate-spin' : ''}`} />
-                          <span>تحديث المتابعة</span>
-                        </button>
 
                         <button
                           type="button"
@@ -5500,7 +5480,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           className="px-3 py-2 bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200 border border-purple-200 dark:border-purple-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
                         >
                           <Users className="w-3.5 h-3.5" />
-                          <span>إضافة طالب ضيف</span>
+                          <span>طالب ضيف</span>
                         </button>
                       </div>
 
@@ -6635,7 +6615,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {/* 4. Manual / Exceptional Check-in Modal */}
       {isManualCheckinModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative space-y-5 text-right font-sans" dir="rtl">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl relative space-y-5 text-right font-sans" dir="rtl">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 rounded-xl border border-amber-200">
@@ -6830,7 +6810,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           onClick={() => setCustomPointsTarget(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-md w-full p-5 space-y-4"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -7184,6 +7164,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             logoUrl={settings?.logoUrl}
             signatureImageUrl={settings?.signatureImageUrl}
             trainerSignatureUrl={settings?.trainerSignatureUrl}
+            whatsappGroupLink={groupObj?.whatsappGroupLink}
             candidates={candidates}
             initialPreset={topPrintModalPreset}
             defaultTheme={batchCertTheme}
@@ -7256,7 +7237,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           className="fixed inset-0 z-[140] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
           dir="rtl"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl space-y-4 text-center">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center text-3xl">
               📁
             </div>

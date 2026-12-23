@@ -40,8 +40,11 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const [logoTaps, setLogoTaps] = useState<number>(0);
   const [showLoginModal, setShowLoginModal] = useState<boolean>(false);
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState<boolean>(false);
-  const [showSecretLaunchModal, setShowSecretLaunchModal] = useState<boolean>(false);
   const [showTrainerPasscodeModal, setShowTrainerPasscodeModal] = useState<boolean>(false);
+  const [showSecretGateModal, setShowSecretGateModal] = useState<boolean>(false);
+  const [secretPin, setSecretPin] = useState<string>('');
+  const [secretPinError, setSecretPinError] = useState<string>('');
+  const [isVerifyingSecretPin, setIsVerifyingSecretPin] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showIssueModal, setShowIssueModal] = useState<boolean>(false);
 
@@ -124,26 +127,67 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   const tapTimerRef = React.useRef<NodeJS.Timeout | null>(null);
 
-  React.useEffect(() => {
-    const openGate = () => {
-      if (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true') {
-        setShowSecretLaunchModal(true);
-      } else {
-        setShowAdminPasscodeModal(true);
-      }
-    };
+  const openUnifiedSecretGate = () => {
+    setSecretPin('');
+    setSecretPinError('');
+    setShowSecretGateModal(true);
+  };
 
+  const handleSubmitSecretPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = secretPin
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim();
+    if (!cleaned || isVerifyingSecretPin) return;
+    setIsVerifyingSecretPin(true);
+    setSecretPinError('');
+    try {
+      const res = await fetch('/api/auth/resolve-secret-entry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: cleaned })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.verified && data?.target === 'admin') {
+        sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
+        setShowSecretGateModal(false);
+        setSecretPin('');
+        onNavigate('login');
+        return;
+      }
+      if (res.ok && data?.verified && data?.target === 'lab') {
+        sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        setShowSecretGateModal(false);
+        setSecretPin('');
+        if (isNonLiveLabHost().isLiveLabHost) {
+          onNavigate('interactive_sessions');
+        } else {
+          window.location.href = getLiveLabServerUrl('interactive_sessions');
+        }
+        return;
+      }
+      setSecretPinError(data?.error || 'الرمز غير صحيح');
+      setSecretPin('');
+    } catch {
+      setSecretPinError('تعذر التحقق');
+    } finally {
+      setIsVerifyingSecretPin(false);
+    }
+  };
+
+  React.useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('gate') === 'lab') {
-        openGate();
+      if (params.get('gate') === 'lab' || params.get('gate') === 'admin') {
+        openUnifiedSecretGate();
       }
     } catch {}
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key.toLowerCase() === 'l' || e.key.toLowerCase() === 'a')) {
         e.preventDefault();
-        openGate();
+        openUnifiedSecretGate();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -155,11 +199,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
     const next = logoTaps + 1;
     if (next >= 5) {
       setLogoTaps(0);
-      if (sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true') {
-        setShowSecretLaunchModal(true);
-      } else {
-        setShowAdminPasscodeModal(true);
-      }
+      openUnifiedSecretGate();
     } else {
       setLogoTaps(next);
       tapTimerRef.current = setTimeout(() => {
@@ -350,126 +390,77 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         </div>
       )}
 
-      {/* Admin Passcode Gate Modal */}
+      {/* Admin Passcode Gate Modal (Separate from Lab — goes straight to Admin login) */}
       {showAdminPasscodeModal && (
         <AdminPasscodeModal
           isOpen={showAdminPasscodeModal}
           onClose={() => setShowAdminPasscodeModal(false)}
           onSuccess={() => {
             setShowAdminPasscodeModal(false);
-            setShowSecretLaunchModal(true);
+            onNavigate('login');
           }}
         />
       )}
 
-      {/* Secret Private Launch Menu (Lab / Kiosk / Admin) — never visible to public visitors */}
-      {showSecretLaunchModal && (
-        <div className="fixed inset-0 z-[105] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn" dir="rtl">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-amber-500/40 rounded-3xl shadow-2xl p-6 space-y-4 relative">
+      {/* Minimal Silent Dual-PIN Secret Gate (Admin PIN -> login, Lab PIN -> lab directly) */}
+      {showSecretGateModal && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+          dir="rtl"
+          onClick={() => setShowSecretGateModal(false)}
+        >
+          <form
+            onSubmit={handleSubmitSecretPin}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4 relative text-center"
+          >
             <button
-              onClick={() => setShowSecretLaunchModal(false)}
-              className="absolute top-4 left-4 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              type="button"
+              onClick={() => setShowSecretGateModal(false)}
+              className="absolute top-3 left-3 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              aria-label="إغلاق"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
 
-            <div className="text-center space-y-1">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-2">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-black text-slate-900 dark:text-white">
-                البوابة السرية للمعمل والإدارة
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                اختر وجهتك الخاصة (تفتح عبر 5 نقرات على الشعار أو Ctrl+Shift+L)
-              </p>
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-amber-500/40 p-2 mx-auto">
+              <img src="/logo.png" alt="" className="w-full h-full object-contain" />
             </div>
 
-            {!hostInfo.isLiveLabHost && (
-              <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 text-[11px] text-amber-900 dark:text-amber-200 font-bold leading-relaxed">
-                {hostInfo.isVercel
-                  ? 'ملاحظة: رابط فيرسل لا يستضيف اتصالات المعمل المباشرة (WebSocket). أزرار المعمل أدناه تفتح لك سيرفر المعمل الحي مباشرة.'
-                  : 'ملاحظة: أنت على نسخة التطوير (ais-dev) المعزولة — أزرار المعمل أدناه توصلك لسيرفر المعمل الحي المشترك (ais-pre).'}
+            <h3 className="text-sm font-black text-slate-900 dark:text-white">
+              رمز التشفير
+            </h3>
+
+            {secretPinError && (
+              <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                {secretPinError}
               </div>
             )}
 
-            <div className="space-y-2.5">
-              {hostInfo.isLiveLabHost ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSecretLaunchModal(false);
-                    onNavigate('interactive_sessions');
-                  }}
-                  className="w-full p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-between transition-all cursor-pointer shadow-xs"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Monitor className="w-4 h-4" />
-                    <span>دخول المعمل (شاشة المعلم والبث الحي)</span>
-                  </div>
-                  <ArrowRight className="w-4 h-4 rotate-180" />
-                </button>
-              ) : (
-                <a
-                  href={getLiveLabServerUrl('interactive_sessions')}
-                  className="w-full p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-between transition-all shadow-xs"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Monitor className="w-4 h-4" />
-                    <span>دخول المعمل الحي (السيرفر الرئيسي)</span>
-                  </div>
-                  <ArrowRight className="w-4 h-4 rotate-180" />
-                </a>
-              )}
+            <input
+              type="password"
+              dir="ltr"
+              inputMode="numeric"
+              autoFocus
+              required
+              disabled={isVerifyingSecretPin}
+              value={secretPin}
+              onChange={(e) => {
+                setSecretPin(e.target.value);
+                setSecretPinError('');
+              }}
+              placeholder="••••"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-2xl py-3 px-4 text-center text-lg font-mono tracking-widest text-slate-900 dark:text-white outline-none"
+            />
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSecretLaunchModal(false);
-                  if (hostInfo.isLiveLabHost) {
-                    onNavigate('kiosk');
-                  } else {
-                    window.location.href = getPublicKioskUrl();
-                  }
-                }}
-                className="w-full p-3 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-xs flex items-center justify-between transition-all cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Laptop className="w-4 h-4 text-indigo-500" />
-                  <span>فتح هذا الجهاز كشاشة طالب (Kiosk المعمل)</span>
-                </div>
-                <ArrowRight className="w-4 h-4 rotate-180 text-slate-400" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const url = getPublicKioskUrl();
-                  navigator.clipboard?.writeText(url).catch(() => {});
-                  showToast('تم نسخ رابط المعمل الحي للطلاب ✅', 'success');
-                }}
-                className="w-full p-2.5 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-amber-500 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5 text-amber-500" />
-                <span>نسخ رابط دخول الطلاب للمعمل الحي</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSecretLaunchModal(false);
-                  onNavigate('login');
-                }}
-                className="w-full p-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-between transition-all cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>دخول لوحة الإدارة الكاملة</span>
-                </div>
-                <ArrowRight className="w-4 h-4 rotate-180" />
-              </button>
-            </div>
-          </div>
+            <button
+              type="submit"
+              disabled={isVerifyingSecretPin}
+              className="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-60"
+            >
+              {isVerifyingSecretPin ? '...' : 'دخول'}
+            </button>
+          </form>
         </div>
       )}
 

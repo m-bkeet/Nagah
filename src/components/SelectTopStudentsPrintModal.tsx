@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { X, Printer, Trophy, CheckSquare, Square, Award, Crown } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { X, Printer, Trophy, CheckSquare, Square, Crown, Copy, Check, MessageCircle, Globe, Loader2 } from 'lucide-react';
 import {
   CERTIFICATE_LIGHT_THEMES,
   CertificateThemeId,
@@ -9,6 +9,8 @@ import {
 import { buildExamCertificateText } from '../utils/certificateHelpers';
 import { printHonorRollSelection } from '../utils/examReportPrintHelper';
 import { getEffectiveCenterLogo, getResolvedTraineePhoto } from '../utils/centerLogo';
+import { getPublicBaseUrl } from '../utils/urlHelper';
+import { captureElementToCanvas } from '../utils/captureUtils';
 import { api } from '../services/api';
 import { audioService } from '../services/audioService';
 
@@ -44,6 +46,7 @@ interface SelectTopStudentsPrintModalProps {
   logoUrl?: string;
   signatureImageUrl?: string;
   trainerSignatureUrl?: string;
+  whatsappGroupLink?: string;
   candidates: SelectableTopCandidate[];
   initialPreset?: 'top_only' | 'top_three' | 'all_passed';
   defaultTheme?: CertificateThemeId;
@@ -64,6 +67,7 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
   logoUrl,
   signatureImageUrl,
   trainerSignatureUrl,
+  whatsappGroupLink,
   candidates,
   initialPreset = 'top_only',
   defaultTheme = 'royal_gold',
@@ -71,7 +75,31 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [theme, setTheme] = useState<CertificateThemeId>(defaultTheme);
-  const [customCourseCode, setCustomCourseCode] = useState<string>('ICT');
+  const [customCourseCode] = useState<string>('ICT');
+  const [copiedMsg, setCopiedMsg] = useState(false);
+  const [isSharingWa, setIsSharingWa] = useState(false);
+  const [isPostingWall, setIsPostingWall] = useState(false);
+  const [postedToWall, setPostedToWall] = useState(false);
+  const [publishedIds, setPublishedIds] = useState<string[]>([]);
+  const [printedIds, setPrintedIds] = useState<string[]>([]);
+  const honorCardRef = useRef<HTMLDivElement>(null);
+
+  const storageScopeKey = `${examTitle || 'exam'}::${groupName || 'all'}`;
+  const publishedStorageKey = `nagah_top_published_v1:${storageScopeKey}`;
+  const printedStorageKey = `nagah_top_printed_v1:${storageScopeKey}`;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    try {
+      const pub = JSON.parse(localStorage.getItem(publishedStorageKey) || '[]');
+      const prn = JSON.parse(localStorage.getItem(printedStorageKey) || '[]');
+      setPublishedIds(Array.isArray(pub) ? pub : []);
+      setPrintedIds(Array.isArray(prn) ? prn : []);
+    } catch {
+      setPublishedIds([]);
+      setPrintedIds([]);
+    }
+  }, [isOpen, publishedStorageKey, printedStorageKey]);
 
   const passingSorted = useMemo(() => {
     return [...candidates]
@@ -107,6 +135,8 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
   useEffect(() => {
     if (!isOpen) return;
     setTheme(defaultTheme);
+    setCopiedMsg(false);
+    setPostedToWall(false);
     applyPreset(initialPreset);
   }, [isOpen, initialPreset, defaultTheme, passingSorted.length]);
 
@@ -117,14 +147,249 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
   };
 
   const selectedCandidates = passingSorted.filter((c) => selectedIds.includes(c.traineeId));
+  const platformUrl = getPublicBaseUrl();
+  const effectiveLogo = getEffectiveCenterLogo(logoUrl);
+
+  const buildTopAchieversMessage = () => {
+    const winnersText = selectedCandidates
+      .map((c) => {
+        const medal = c.rank === 1 ? '🥇' : c.rank === 2 ? '🥈' : c.rank === 3 ? '🥉' : '⭐';
+        return `${medal} *${c.traineeName}* — ${c.score}/${totalMarks} (${c.percentage}%)`;
+      })
+      .join('\n');
+
+    return (
+      `🏆✨ *تهنئة وتكريم أوائل اختبار: ${examTitle}* ✨🏆\n` +
+      `🏢 *مركز النجاح للتدريب والاستشارات*\n` +
+      (courseName ? `📚 *الدورة:* ${courseName}\n` : '') +
+      (groupName ? `👥 *المجموعة:* ${groupName}\n` : '') +
+      `📅 *التاريخ:* ${examDate || new Date().toLocaleDateString('ar-EG')}\n\n` +
+      `🌟 *لوحة شرف الأبطال المتميزين:*\n${winnersText}\n\n` +
+      `💙 *كلمة شكر وتقدير:* ألف مبروك لجميع أبنائنا وبناتنا المتفوقين، وشكراً جزيلاً لكم على اجتهادكم وتألقكم الرائع! كما نتقدم بخالص الشكر لأولياء الأمور الكرام على دعمهم ومتابعتهم المستمرة. 👏🚀` +
+      (platformUrl ? `\n\n🔗 *رابط المنصة الرسمي لمتابعة النتائج والشهادات:*\n${platformUrl}` : '')
+    );
+  };
+
+  const captureHonorCardCanvas = async (): Promise<HTMLCanvasElement | null> => {
+    if (!honorCardRef.current) return null;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    try {
+      return await captureElementToCanvas(honorCardRef.current, {
+        scale: 2,
+        backgroundColor: '#fffbeb'
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const copyTextSafely = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyMessage = async () => {
+    if (selectedCandidates.length === 0) {
+      onNotify?.('يرجى تحديد طالب واحد على الأقل لنسخ النتيجة والشكر', 'warning');
+      return;
+    }
+    const ok = await copyTextSafely(buildTopAchieversMessage());
+    if (ok) {
+      setCopiedMsg(true);
+      onNotify?.('تم نسخ أسماء الأوائل وكلمة الشكر والرابط بنجاح! يمكنك لصقها مباشرة في واتساب.', 'success');
+      setTimeout(() => setCopiedMsg(false), 3000);
+    } else {
+      onNotify?.('تعذر النسخ التلقائي، يرجى المحاولة مرة أخرى.', 'error');
+    }
+  };
+
+  const handleShareWhatsApp = async () => {
+    if (selectedCandidates.length === 0) {
+      onNotify?.('يرجى تحديد طالب واحد على الأقل للمشاركة على واتساب', 'warning');
+      return;
+    }
+    setIsSharingWa(true);
+    const msg = buildTopAchieversMessage();
+    const safeFileName = `أوائل_${examTitle.replace(/[\/\s]/g, '_')}.png`;
+    let cardBlob: Blob | null = null;
+    let cardFile: File | null = null;
+
+    try {
+      const canvas = await captureHonorCardCanvas();
+      if (canvas) {
+        cardBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
+        if (cardBlob) {
+          cardFile = new File([cardBlob], safeFileName, { type: 'image/png' });
+        }
+      }
+    } catch {}
+
+    // A) Mobile / native Web Share API sends image + Arabic thank-you + link together
+    if (cardFile && typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function') {
+      const canShareFiles =
+        typeof (navigator as any).canShare !== 'function' ||
+        (navigator as any).canShare({ files: [cardFile] });
+      if (canShareFiles) {
+        try {
+          await (navigator as any).share({
+            files: [cardFile],
+            text: msg,
+            title: `أوائل اختبار ${examTitle}`
+          });
+          setIsSharingWa(false);
+          onNotify?.('تمت مشاركة بطاقة الأوائل مع كلمة الشكر والرابط بنجاح! 📲', 'success');
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            setIsSharingWa(false);
+            return;
+          }
+        }
+      }
+    }
+
+    // B) Desktop fallback: single ClipboardItem (image + text) + backup PNG download + saved WhatsApp group link
+    let copiedImage = false;
+    let copiedText = false;
+    if (cardBlob) {
+      try {
+        if (navigator.clipboard && (window as any).ClipboardItem) {
+          try {
+            await navigator.clipboard.write([
+              new (window as any).ClipboardItem({
+                'image/png': cardBlob,
+                'text/plain': new Blob([msg], { type: 'text/plain' })
+              })
+            ]);
+            copiedImage = true;
+            copiedText = true;
+          } catch {
+            await navigator.clipboard.write([
+              new (window as any).ClipboardItem({ 'image/png': cardBlob })
+            ]);
+            copiedImage = true;
+          }
+        }
+      } catch {}
+
+      try {
+        const objectUrl = URL.createObjectURL(cardBlob);
+        const link = document.createElement('a');
+        link.download = safeFileName;
+        link.href = objectUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+      } catch {}
+    }
+
+    if (!copiedImage) {
+      copiedText = await copyTextSafely(msg);
+    }
+
+    const rawGroupLink = whatsappGroupLink?.trim() || '';
+    const hasSavedGroupLink = Boolean(rawGroupLink);
+    const targetUrl = hasSavedGroupLink
+      ? (rawGroupLink.startsWith('http') ? rawGroupLink : `https://${rawGroupLink}`)
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    setIsSharingWa(false);
+
+    if (hasSavedGroupLink) {
+      onNotify?.(
+        copiedImage && copiedText
+          ? 'تم فتح جروب المجموعة المحفوظ! اضغط Ctrl+V للصق بطاقة الأوائل وكلمة الشكر والرابط (وتم حفظ نسخة احتياطية).'
+          : 'تم فتح جروب المجموعة المحفوظ وتنزيل بطاقة الأوائل ونسخ كلمة الشكر والرابط!',
+        'success'
+      );
+    } else {
+      onNotify?.('تم فتح واتساب بنص الشكر والرابط مع تنزيل ونسخ بطاقة الأوائل لإرفاقها فوراً!', 'success');
+    }
+  };
+
+  const handlePublishToNagahBook = async () => {
+    if (selectedCandidates.length === 0) {
+      onNotify?.('يرجى تحديد طالب واحد على الأقل للنشر', 'warning');
+      return;
+    }
+    const newOnly = selectedCandidates.filter((c) => !publishedIds.includes(c.traineeId));
+    if (newOnly.length === 0) {
+      onNotify?.('هؤلاء الطلاب منشورون مسبقاً لنفس المجموعة — لن يتم تكرار المنشور.', 'info');
+      return;
+    }
+    setIsPostingWall(true);
+    try {
+      const canvas = await captureHonorCardCanvas();
+      const imageUrl = canvas ? canvas.toDataURL('image/jpeg', 0.85) : undefined;
+      const winnersLines = newOnly
+        .map((c) => {
+          const medal = c.rank === 1 ? '🥇' : c.rank === 2 ? '🥈' : c.rank === 3 ? '🥉' : '⭐';
+          return `${medal} *${c.traineeName}* — ${c.score}/${totalMarks} (${c.percentage}%)`;
+        })
+        .join('\n');
+      const msg =
+        `🏆✨ *تهنئة وتكريم أوائل اختبار: ${examTitle}* ✨🏆\n` +
+        `🏢 *مركز النجاح للتدريب والاستشارات*\n` +
+        (groupName ? `👥 *المجموعة:* ${groupName}\n` : '') +
+        `📅 *التاريخ:* ${examDate || new Date().toLocaleDateString('ar-EG')}\n\n` +
+        `🌟 *الأبطال:*\n${winnersLines}\n\n` +
+        `💙 خالص الشكر لأبطالنا المتميزين وأولياء الأمور الكرام على دعمهم المستمر! 👏` +
+        (platformUrl ? `\n\n🔗 ${platformUrl}` : '');
+      const stableIds = newOnly.map((c) => c.traineeId).sort().join(',');
+      const res = await api.createWallPost({
+        authorName: 'إدارة مركز النجاح للتدريب',
+        authorRole: 'admin',
+        content: msg,
+        imageUrl,
+        clientLocalId: `top-achievers:${storageScopeKey}:${stableIds}`.slice(0, 100)
+      });
+      if (res?.success) {
+        const merged = Array.from(new Set([...publishedIds, ...newOnly.map((c) => c.traineeId)]));
+        setPublishedIds(merged);
+        try { localStorage.setItem(publishedStorageKey, JSON.stringify(merged)); } catch {}
+        setPostedToWall(true);
+        onNotify?.(`تم نشر ${newOnly.length} طالب جديد على النجاح بوك دون تكرار!`, 'success');
+      } else {
+        onNotify?.(res?.error || 'تعذر النشر على النجاح بوك حالياً', 'error');
+      }
+    } catch (err: any) {
+      onNotify?.(err?.message || 'تعذر النشر على النجاح بوك', 'error');
+    } finally {
+      setIsPostingWall(false);
+    }
+  };
 
   const handlePrintCertificates = () => {
     if (selectedCandidates.length === 0) {
       onNotify?.('يرجى تحديد طالب واحد على الأقل للطباعة', 'warning');
       return;
     }
-    const effectiveLogo = getEffectiveCenterLogo(logoUrl);
-    const certsHtml = selectedCandidates.map((c, idx) => {
+    const newOnly = selectedCandidates.filter((c) => !printedIds.includes(c.traineeId));
+    if (newOnly.length === 0) {
+      onNotify?.('تمت طباعة شهادات هؤلاء الطلاب مسبقاً لنفس المجموعة — اختر طلاباً جدد.', 'info');
+      return;
+    }
+    const certsHtml = newOnly.map((c, idx) => {
       const wording = buildExamCertificateText({
         examTitle,
         score: c.score,
@@ -190,11 +455,17 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
     });
 
     if (printBatchCertificatesAsA4Pdf(certsHtml, `شهادات_الأوائل_${examTitle}`)) {
-      onNotify?.(`تم تجهيز طباعة ${selectedCandidates.length} شهادة مختارة (A4 PDF) بنجاح!`, 'success');
+      const mergedPrinted = Array.from(new Set([...printedIds, ...newOnly.map((c) => c.traineeId)]));
+      setPrintedIds(mergedPrinted);
+      try { localStorage.setItem(printedStorageKey, JSON.stringify(mergedPrinted)); } catch {}
+      copyTextSafely(buildTopAchieversMessage()).catch(() => {});
+      onNotify?.(
+        `تم تجهيز طباعة ${newOnly.length} شهادة جديدة (A4 PDF) ونسخ الشكر والرابط دون تكرار!`,
+        'success'
+      );
       try {
         audioService.playClapping(2);
       } catch {}
-      onClose();
     }
   };
 
@@ -210,7 +481,7 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
       trainerName,
       examDate,
       totalMarks,
-      logoUrl: getEffectiveCenterLogo(logoUrl),
+      logoUrl: effectiveLogo,
       selectedStudents: selectedCandidates.map((c) => ({
         rank: c.rank,
         name: c.traineeName,
@@ -233,9 +504,9 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
               <Crown className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black">تحديد الأوائل للطباعة والتكريم</h3>
+              <h3 className="text-base font-black">تحديد الأوائل للطباعة والتكريم والمشاركة</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                اختر بالضبط الطلاب الذين تريد طباعة شهاداتهم أو لوحة الشرف الخاصة بهم ({examTitle})
+                اختر الطلاب لطباعة شهاداتهم أو نسخ النتيجة ومشاركتها مع كلمة شكر والرابط ({examTitle})
               </p>
             </div>
           </div>
@@ -302,6 +573,48 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
           </select>
         </div>
 
+        {/* Compact Share Bar */}
+        <div className="px-4 sm:px-5 py-2 border-b border-amber-200/70 dark:border-amber-500/20 bg-amber-50/50 dark:bg-amber-950/20 flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyMessage}
+            disabled={selectedCandidates.length === 0}
+            title="نسخ النتيجة وكلمة الشكر والرابط"
+            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          >
+            {copiedMsg ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-sky-600" />}
+            <span>{copiedMsg ? 'تم' : 'نسخ'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            disabled={selectedCandidates.length === 0 || isSharingWa}
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-xs"
+            title={whatsappGroupLink ? 'إرسال لجروب المجموعة المحفوظ' : 'مشاركة على واتساب'}
+          >
+            {isSharingWa ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
+            <span>واتساب</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePublishToNagahBook}
+            disabled={selectedCandidates.length === 0 || isPostingWall}
+            className={`px-2.5 py-1.5 rounded-lg text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-xs ${
+              postedToWall ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-600 hover:bg-blue-700'
+            }`}
+            title="نشر الجدد فقط على النجاح بوك دون تكرار"
+          >
+            {isPostingWall ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : postedToWall ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Globe className="w-3.5 h-3.5" />
+            )}
+            <span>{postedToWall ? 'نُشر' : 'نشر'}</span>
+          </button>
+        </div>
+
         {/* Ranked Students Checklist */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-2">
           {passingSorted.length === 0 ? (
@@ -332,7 +645,19 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
                       {c.rank === 1 ? '🥇' : c.rank === 2 ? '🥈' : c.rank === 3 ? '🥉' : `#${c.rank}`}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-black text-xs sm:text-sm truncate">{c.traineeName}</div>
+                      <div className="font-black text-xs sm:text-sm truncate flex items-center gap-1.5">
+                        <span className="truncate">{c.traineeName}</span>
+                        {publishedIds.includes(c.traineeId) && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold shrink-0">
+                            نُشر
+                          </span>
+                        )}
+                        {printedIds.includes(c.traineeId) && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-bold shrink-0">
+                            طُبع
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 font-mono">
                         {c.traineeCode || '—'} {c.groupName ? `• ${c.groupName}` : ''}
                       </div>
@@ -355,7 +680,7 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
         {/* Footer */}
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex flex-wrap items-center justify-between gap-2.5">
           <div className="text-xs font-black text-slate-600 dark:text-slate-300 tabular-nums">
-            المختارون للطباعة: <span className="text-amber-600 dark:text-amber-400">{selectedCandidates.length}</span> طالب
+            المختارون: <span className="text-amber-600 dark:text-amber-400">{selectedCandidates.length}</span> طالب
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -379,6 +704,98 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
           </div>
         </div>
       </div>
+
+      {/* Off-screen high-resolution Honor Roll Card captured for WhatsApp & Nagah Book */}
+      <div
+        aria-hidden="true"
+        className="fixed -left-[9999px] top-0 pointer-events-none"
+        dir="rtl"
+      >
+        <div
+          ref={honorCardRef}
+          className="w-[780px] rounded-3xl border-4 border-amber-400 bg-gradient-to-b from-amber-50 via-white to-amber-50/90 p-7 text-slate-900 shadow-2xl space-y-5"
+        >
+          <div className="flex items-center justify-between border-b-2 border-amber-200 pb-4">
+            <div className="space-y-1">
+              <div className="text-xs font-black text-amber-700">🏆 لوحة شرف وتكريم الأوائل الرسمية</div>
+              <h2 className="text-2xl font-black text-slate-900">{examTitle}</h2>
+              <div className="text-xs font-bold text-slate-600 flex items-center gap-2">
+                <span>📚 {courseName || 'الدورة التدريبية'}</span>
+                {groupName && (
+                  <>
+                    <span>•</span>
+                    <span>👥 {groupName}</span>
+                  </>
+                )}
+                <span>•</span>
+                <span>📅 {examDate || new Date().toLocaleDateString('ar-EG')}</span>
+              </div>
+            </div>
+            {effectiveLogo && (
+              <img
+                src={effectiveLogo}
+                alt=""
+                className="w-16 h-16 rounded-2xl object-contain border border-amber-300 bg-white p-1"
+              />
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5">
+            {selectedCandidates.slice(0, 12).map((c) => {
+              const medal = c.rank === 1 ? '🥇' : c.rank === 2 ? '🥈' : c.rank === 3 ? '🥉' : `#${c.rank}`;
+              const bgClass =
+                c.rank === 1
+                  ? 'bg-gradient-to-l from-amber-200 to-yellow-100 border-amber-400'
+                  : c.rank === 2
+                    ? 'bg-slate-100 border-slate-300'
+                    : c.rank === 3
+                      ? 'bg-orange-100 border-orange-300'
+                      : 'bg-white border-amber-200';
+              return (
+                <div
+                  key={c.traineeId}
+                  className={`flex items-center justify-between px-4 py-3 rounded-2xl border-2 ${bgClass}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-10 h-10 rounded-xl bg-white border border-amber-300 flex items-center justify-center text-lg font-black">
+                      {medal}
+                    </span>
+                    <div>
+                      <div className="font-black text-base text-slate-900">{c.traineeName}</div>
+                      {c.traineeCode && (
+                        <div className="text-[11px] font-bold text-slate-500">كود: {c.traineeCode}</div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 font-black">
+                    <span className="px-3 py-1 rounded-xl bg-white border border-slate-200 text-sm text-slate-900">
+                      {c.score} / {totalMarks}
+                    </span>
+                    <span className="px-3 py-1 rounded-xl bg-emerald-600 text-white text-sm">
+                      {c.percentage}%
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+            {selectedCandidates.length > 12 && (
+              <div className="text-center text-xs font-black text-amber-800 pt-1">
+                + {selectedCandidates.length - 12} طالب متفوق آخرون في قائمة الشرف
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-blue-50 border border-blue-200 px-4 py-3 text-center text-xs font-bold text-blue-900 leading-relaxed">
+            💙 خالص الشكر والتقدير لجميع أبطالنا المتفوقين على اجتهادهم الرائع، ولأولياء الأمور الكرام على دعمهم المستمر لأبنائهم!
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 pt-2 border-t border-amber-200">
+            <span>🏢 مركز النجاح للتدريب والاستشارات • إشراف: {trainerName}</span>
+            {platformUrl && <span dir="ltr" className="text-blue-700 font-black">{platformUrl}</span>}
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
+

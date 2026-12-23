@@ -31,12 +31,12 @@ export const LoginView: React.FC = () => {
   const effectiveCenterName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
   const effectiveSubtitle = settings?.centerSubtitle || 'نظام الإدارة والتشغيل السحابي المتكامل';
   
-  const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState(() => {
-    return sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true';
-  });
-  const [showPasscodeModal, setShowPasscodeModal] = useState(() => {
-    return sessionStorage.getItem('nagah_admin_passcode_unlocked') !== 'true';
-  });
+  const isDeviceUnlocked = () =>
+    sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' ||
+    localStorage.getItem('nagah_admin_trusted_device') === 'true';
+
+  const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState(isDeviceUnlocked);
+  const [showPasscodeModal, setShowPasscodeModal] = useState(() => !isDeviceUnlocked());
 
   // Admin form state
   const [username, setUsername] = useState('');

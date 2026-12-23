@@ -30,6 +30,7 @@ import {
 import { audioService } from '../services/audioService';
 import { captureElementToCanvas } from '../utils/captureUtils';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { getPublicBaseUrl } from '../utils/urlHelper';
 import confetti from 'canvas-confetti';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from './LectureExcellenceCertificateModal';
 
@@ -101,8 +102,12 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
 
   // Capture & Share State
   const podiumCardRef = useRef<HTMLDivElement>(null);
+  const ceremonyPostIdRef = useRef<string | null>(null);
+  const podiumImageUploadedRef = useRef<boolean>(false);
   const [isCapturing, setIsCapturing] = useState<boolean>(false);
   const [isCopiedImage, setIsCopiedImage] = useState<boolean>(false);
+  const [isPublishingWall, setIsPublishingWall] = useState<boolean>(false);
+  const [wallPublished, setWallPublished] = useState<boolean>(false);
   const [certInitialData, setCertInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
   const [isCertModalOpen, setIsCertModalOpen] = useState<boolean>(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -254,8 +259,14 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
   const top3 = eligibleTrainees.slice(0, 3);
   const activeGroupObj = safeGroups.find(g => g?.id === selectedGroup);
 
-  const handleCloseModal = () => {
+  const handleCloseModal = async () => {
     try { audioService.stopAll(); } catch (e) {}
+    if (ceremonyStep >= 3 && !podiumImageUploadedRef.current && top3.length > 0) {
+      setActionNotice('⏳ جاري نشر صورة منصة التتويج على النجاح بوك...');
+      try {
+        await publishPodiumToWall(ceremonyStep, true);
+      } catch {}
+    }
     if (ceremonyStep > 0) {
       api.broadcastCeremony({ step: 0, top3: [], sessionName, isFinished: true, isCleared: true }).catch(() => {});
       api.forceCeremony(false).catch(() => {});
@@ -329,12 +340,35 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
         const periodTitle = celebrationTimeframe === 'today' ? 'اليوم' : celebrationTimeframe === 'week' ? 'الأسبوع' : celebrationTimeframe === 'month' ? 'الشهر' : 'المركز';
         await speakText(`والآن نحتفل ببطل ونجم ${periodTitle}، صاحب التاج الذهبي، البطل ${top3[0]?.fullName || ''} برصيد استثنائي بلغ ${(top3[0] as any)?.periodPoints || 0} نجمة! ألف مبروك لجميع أبطالنا!`);
       } catch {}
-      try { await api.broadcastCeremony({ step: 3, top3, sessionName }); } catch (e) {}
+      try {
+        const res = await api.broadcastCeremony({
+          step: 3,
+          top3,
+          sessionName,
+          platformUrl: getPublicBaseUrl(),
+          ceremonyPostId: ceremonyPostIdRef.current || undefined
+        });
+        if (res?.ceremonyPostId) ceremonyPostIdRef.current = res.ceremonyPostId;
+      } catch (e) {}
+      // Auto-capture the actual podium snapshot and attach it to the Nagah Book post
+      setTimeout(() => {
+        publishPodiumToWall(3, true).catch(() => {});
+      }, 650);
     } else if (ceremonyStep === 3) {
       setCeremonyStep(4); // Finished ceremony
       fireConfetti(0.4);
-      try { 
-        await api.broadcastCeremony({ step: 4, top3, sessionName, isFinished: true });
+      if (!podiumImageUploadedRef.current) {
+        await publishPodiumToWall(4, true).catch(() => {});
+      }
+      try {
+        await api.broadcastCeremony({
+          step: 4,
+          top3,
+          sessionName,
+          isFinished: true,
+          platformUrl: getPublicBaseUrl(),
+          ceremonyPostId: ceremonyPostIdRef.current || undefined
+        });
         await api.forceCeremony(false);
       } catch (e) {}
     }
@@ -359,34 +393,43 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
     }
   };
 
-  // Build Arabic Congratulatory Text for WhatsApp & Sharing
+  // Build Arabic Congratulatory Text for WhatsApp & Sharing (with Thank-You + Platform Link)
   const buildCongratsMessage = () => {
     const groupName = activeGroupObj?.name || (selectedGroup === 'all' ? 'طلاب المركز العام' : 'المجموعة التدريبية');
-    const periodName = 
+    const periodName =
       celebrationTimeframe === 'today' ? 'نجوم اليوم' :
       celebrationTimeframe === 'week' ? 'أبطال الأسبوع' :
       celebrationTimeframe === 'month' ? 'فرسان وشرف الشهر' : 'لوحة الشرف العامة للمركز';
+    const platformUrl = getPublicBaseUrl();
 
-    const firstPlace = top3[0] 
-      ? `🥇 *المركز الأول (بطل ${periodName} والتاج):* ${top3[0].fullName} (كود: ${top3[0].code || '---'}) - *+${(top3[0] as any)?.periodPoints || 0} ${(top3[0] as any)?.periodLabel || 'نجمة'}* 👑` 
+    const firstPlace = top3[0]
+      ? `🥇 *المركز الأول (بطل ${periodName} والتاج):* ${top3[0].fullName} (كود: ${top3[0].code || '---'}) - *+${(top3[0] as any)?.periodPoints || 0} ${(top3[0] as any)?.periodLabel || 'نجمة'}* 👑`
       : '';
-    const secondPlace = top3[1] 
-      ? `🥈 *المركز الثاني (فارس التميز):* ${top3[1].fullName} (كود: ${top3[1].code || '---'}) - *+${(top3[1] as any)?.periodPoints || 0} ${(top3[1] as any)?.periodLabel || 'نجمة'}* ⭐` 
+    const secondPlace = top3[1]
+      ? `🥈 *المركز الثاني (فارس التميز):* ${top3[1].fullName} (كود: ${top3[1].code || '---'}) - *+${(top3[1] as any)?.periodPoints || 0} ${(top3[1] as any)?.periodLabel || 'نجمة'}* ⭐`
       : '';
-    const thirdPlace = top3[2] 
-      ? `🥉 *المركز الثالث (نجم الإصرار):* ${top3[2].fullName} (كود: ${top3[2].code || '---'}) - *+${(top3[2] as any)?.periodPoints || 0} ${(top3[2] as any)?.periodLabel || 'نجمة'}* ⭐` 
+    const thirdPlace = top3[2]
+      ? `🥉 *المركز الثالث (نجم الإصرار):* ${top3[2].fullName} (كود: ${top3[2].code || '---'}) - *+${(top3[2] as any)?.periodPoints || 0} ${(top3[2] as any)?.periodLabel || 'نجمة'}* ⭐`
       : '';
 
-    return `🏆✨ *حفل تتويج ${periodName}* ✨🏆\n🏢 *مركز النجاح للتدريب والاستشارات*\n👥 *المجموعة:* ${groupName}\n📅 *التاريخ:* ${new Date().toLocaleDateString('ar-EG')}\n\n🌟 *لوحة شرف وفرسان المنصة:*\n${firstPlace}\n${secondPlace}\n${thirdPlace}\n\n🎉 ألف مبروك لجميع أبطالنا المتميزين على تفاعلهم الاستثنائي! تم توثيق منصة التتويج بنجاح 🚀👏`;
+    const winnersBlock = [firstPlace, secondPlace, thirdPlace].filter(Boolean).join('\n');
+
+    return `🏆✨ *حفل تتويج ${periodName}* ✨🏆\n` +
+      `🏢 *مركز النجاح للتدريب والاستشارات*\n` +
+      `👥 *المجموعة:* ${groupName}\n` +
+      `📅 *التاريخ:* ${new Date().toLocaleDateString('ar-EG')}\n\n` +
+      `🌟 *لوحة شرف وفرسان المنصة:*\n${winnersBlock}\n\n` +
+      `💙 *كلمة شكر وتقدير:* ألف مبروك لجميع أبطالنا المتميزين، وشكراً جزيلاً لكم على اجتهادكم وتفاعلكم الاستثنائي، وخالص الشكر لأولياء الأمور الكرام على دعمهم المستمر لأبنائهم! 🚀👏` +
+      (platformUrl ? `\n\n🔗 *رابط المنصة الرسمي لمتابعة النتائج والشهادات:*\n${platformUrl}` : '');
   };
 
   // Generate high-resolution image capture of the podium (Guaranteed 100% visible & oklab safe)
   const capturePodiumCanvas = async (): Promise<HTMLCanvasElement | null> => {
     if (!podiumCardRef.current) return null;
     setIsCapturing(true);
-    
-    // Give React 150ms to render the capture mode (ensuring all 3 cards are fully visible & buttons hidden)
-    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    // Give React 180ms to render the capture mode (ensuring all 3 cards are fully visible & buttons hidden)
+    await new Promise((resolve) => setTimeout(resolve, 180));
 
     try {
       const isDark = document.documentElement.classList.contains('dark');
@@ -401,6 +444,54 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
       return null;
     } finally {
       setIsCapturing(false);
+    }
+  };
+
+  // Capture actual podium card image & publish/update it on Nagah Book wall
+  const publishPodiumToWall = async (stepValue = ceremonyStep || 3, silent = false) => {
+    if (top3.length === 0) return false;
+    setIsPublishingWall(true);
+    if (!silent) {
+      setActionNotice('⏳ جاري التقاط صورة منصة التتويج ونشرها على النجاح بوك...');
+    }
+    try {
+      const canvas = await capturePodiumCanvas();
+      let podiumImageUrl: string | undefined;
+      if (canvas) {
+        podiumImageUrl = canvas.toDataURL('image/jpeg', 0.85);
+      }
+      const res = await api.broadcastCeremony({
+        step: stepValue,
+        top3,
+        sessionName,
+        podiumImageUrl,
+        ceremonyPostId: ceremonyPostIdRef.current || undefined,
+        platformUrl: getPublicBaseUrl(),
+        updateWallOnly: true
+      });
+      if (res?.ceremonyPostId) {
+        ceremonyPostIdRef.current = res.ceremonyPostId;
+      }
+      if (res?.imageAttached || podiumImageUrl) {
+        podiumImageUploadedRef.current = true;
+        setWallPublished(true);
+        setActionNotice('🌐✅ تم نشر صورة منصة التتويج مع كلمة الشكر والرابط على النجاح بوك بنجاح!');
+        setTimeout(() => setActionNotice(null), 5000);
+        return true;
+      }
+      if (!silent) {
+        setActionNotice('⚠️ تم نشر نص التتويج على النجاح بوك لكن تعذر التقاط الصورة، يمكنك إعادة المحاولة.');
+        setTimeout(() => setActionNotice(null), 4000);
+      }
+      return false;
+    } catch {
+      if (!silent) {
+        setActionNotice('⚠️ تعذر النشر على النجاح بوك حالياً، تأكد من الاتصال وحاول مرة أخرى.');
+        setTimeout(() => setActionNotice(null), 4000);
+      }
+      return false;
+    } finally {
+      setIsPublishingWall(false);
     }
   };
 
@@ -455,31 +546,113 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
     setTimeout(() => setActionNotice(null), 5000);
   };
 
-  // Share to WhatsApp (Direct WhatsApp Dispatch with Pre-filled Text + Image Auto-Save)
+  // Share to WhatsApp (Native Web Share first -> Desktop single ClipboardItem + backup PNG + saved group link)
   const handleShareToWhatsApp = async () => {
-    setActionNotice('⏳ جاري تجهيز نص التهنئة وصورة التتويج...');
+    setActionNotice('⏳ جاري تجهيز نص الشكر والرابط وصورة التتويج...');
     const msg = buildCongratsMessage();
+    const groupTitle = (activeGroupObj?.name || 'الطلاب').replace(/[\/\s]/g, '_');
+    const safeFileName = `منصة_تتويج_${groupTitle}_${new Date().toISOString().split('T')[0]}.png`;
 
-    // 1. Trigger high-resolution snapshot download & clipboard copy in parallel
-    handleDownloadSnapshot();
+    let podiumBlob: Blob | null = null;
+    let podiumFile: File | null = null;
     try {
       const canvas = await capturePodiumCanvas();
       if (canvas) {
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-        if (blob && navigator.clipboard && (window as any).ClipboardItem) {
-          await navigator.clipboard.write([
-            new (window as any).ClipboardItem({ 'image/png': blob })
-          ]);
+        podiumBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
+        if (podiumBlob) {
+          podiumFile = new File([podiumBlob], safeFileName, { type: 'image/png' });
         }
       }
     } catch {}
 
-    // 2. Open WhatsApp directly with the complete formatted congratulatory text
-    const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
-    window.open(whatsappUrl, '_blank');
+    // A) Try native OS share sheet (mobile & supported browsers send image + Arabic text together!)
+    if (podiumFile && typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function') {
+      const canShareFiles =
+        typeof (navigator as any).canShare !== 'function' ||
+        (navigator as any).canShare({ files: [podiumFile] });
+      if (canShareFiles) {
+        try {
+          await (navigator as any).share({
+            files: [podiumFile],
+            text: msg,
+            title: sessionName || 'منصة تتويج الأبطال'
+          });
+          setActionNotice('✅ تمت مشاركة صورة منصة التتويج مع نص الشكر والرابط بنجاح!');
+          setTimeout(() => setActionNotice(null), 5000);
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            setActionNotice(null);
+            return;
+          }
+        }
+      }
+    }
 
-    setActionNotice('🚀 تم فتح الواتساب بنص التهنئة الكامل، وتم تنزيل ونسخ صورة التتويج بنجاح!');
-    setTimeout(() => setActionNotice(null), 5000);
+    // B) Desktop fallback: single ClipboardItem (image + text) + backup PNG download + open saved group link
+    let copiedImage = false;
+    let copiedText = false;
+    if (podiumBlob) {
+      try {
+        if (navigator.clipboard && (window as any).ClipboardItem) {
+          try {
+            await navigator.clipboard.write([
+              new (window as any).ClipboardItem({
+                'image/png': podiumBlob,
+                'text/plain': new Blob([msg], { type: 'text/plain' })
+              })
+            ]);
+            copiedImage = true;
+            copiedText = true;
+            setIsCopiedImage(true);
+            setTimeout(() => setIsCopiedImage(false), 3500);
+          } catch {
+            await navigator.clipboard.write([
+              new (window as any).ClipboardItem({ 'image/png': podiumBlob })
+            ]);
+            copiedImage = true;
+            setIsCopiedImage(true);
+            setTimeout(() => setIsCopiedImage(false), 3500);
+          }
+        }
+      } catch {}
+
+      try {
+        const objectUrl = URL.createObjectURL(podiumBlob);
+        const link = document.createElement('a');
+        link.download = safeFileName;
+        link.href = objectUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+      } catch {}
+    }
+
+    if (!copiedImage) {
+      try {
+        await navigator.clipboard.writeText(msg);
+        copiedText = true;
+      } catch {}
+    }
+
+    const rawGroupLink = activeGroupObj?.whatsappGroupLink?.trim() || '';
+    const hasSavedGroupLink = Boolean(rawGroupLink);
+    const whatsappUrl = hasSavedGroupLink
+      ? (rawGroupLink.startsWith('http') ? rawGroupLink : `https://${rawGroupLink}`)
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+
+    if (hasSavedGroupLink) {
+      setActionNotice(
+        copiedImage && copiedText
+          ? '🚀 تم فتح جروب المجموعة المحفوظ! اضغط Ctrl+V داخل المحادثة للصق الصورة ونص الشكر والرابط (وتم تنزيل نسخة احتياطية).'
+          : '🚀 تم فتح جروب المجموعة المحفوظ وتنزيل الصورة ونسخ النص لإرسالهما مباشرة!'
+      );
+    } else {
+      setActionNotice('🚀 تم فتح الواتساب بنص الشكر والرابط، وتم نسخ وتنزيل صورة التتويج لإرفاقها فوراً!');
+    }
+    setTimeout(() => setActionNotice(null), 6000);
   };
 
   return (
@@ -771,7 +944,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                     title="مشاركة نتائج التتويج وبطاقة الأبطال على جروب الواتساب"
                   >
                     <MessageCircle className="w-4 h-4 fill-white" />
-                    <span>مشاركة على الواتساب 📲</span>
+                    <span>واتساب</span>
                   </button>
 
                   {/* Download PNG Snapshot */}
@@ -780,10 +953,10 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                     disabled={isCapturing}
                     onClick={handleDownloadSnapshot}
                     className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                    title="تنزيل منصة التتويج كصورة PNG عالية الجودة"
+                    title="تنزيل منصة التتويج كصورة PNG"
                   >
                     <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                    <span>{isCapturing ? 'جاري الالتقاط...' : 'لقطة شاشة (صورة) 📸'}</span>
+                    <span>{isCapturing ? '...' : 'صورة'}</span>
                   </button>
 
                   {/* Copy Image to Clipboard */}
@@ -792,14 +965,14 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                     disabled={isCapturing}
                     onClick={handleCopySnapshot}
                     className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                    title="نسخ الصورة للحافظة للصقها مباشرة في أي محادثة"
+                    title="نسخ صورة منصة التتويج للحافظة"
                   >
                     {isCopiedImage ? (
                       <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <Copy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                     )}
-                    <span>{isCopiedImage ? 'تم النسخ للحافظة ✅' : 'نسخ كصورة 📋'}</span>
+                    <span>{isCopiedImage ? 'تم' : 'نسخ'}</span>
                   </button>
                 </div>
               </div>

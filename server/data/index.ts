@@ -143,7 +143,8 @@ function createRepo<T extends { id: string }>(key: string) {
           } else if (key === 'payments') {
             deltaOk = await syncPaymentDeltaToFirestore(fullItem);
           } else if (key === 'pointTransactions') {
-            deltaOk = await syncPointsDeltaToFirestore([], [fullItem]);
+            // Point totals are synced directly per-student (1 write unit) via trainees; never rewrite the full pointTransactions blob
+            deltaOk = true;
           } else if (key === 'attendance') {
             deltaOk = await syncAttendanceDeltaToFirestore([fullItem]);
           } else if (key === 'examResults') {
@@ -152,12 +153,14 @@ function createRepo<T extends { id: string }>(key: string) {
             // Smart coalesced dirty-collection cloud sync for all other core collections (courses, groups, exams, homeworks, etc.)
             await db.markCollectionsDirty([key]);
           }
-          if (!deltaOk) {
+          if (!deltaOk && !['trainees', 'pointTransactions'].includes(key)) {
             await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta create sync notice:`, fsErr);
-          await db.markCollectionsDirty([key]).catch(() => {});
+          if (!['trainees', 'pointTransactions'].includes(key)) {
+            await db.markCollectionsDirty([key]).catch(() => {});
+          }
         }
       }
 
@@ -198,12 +201,14 @@ function createRepo<T extends { id: string }>(key: string) {
           } else {
             await db.markCollectionsDirty([key]);
           }
-          if (!deltaOk) {
+          if (!deltaOk && !['trainees', 'pointTransactions'].includes(key)) {
             await db.markCollectionsDirty([key]);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta update sync notice:`, fsErr);
-          await db.markCollectionsDirty([key]).catch(() => {});
+          if (!['trainees', 'pointTransactions'].includes(key)) {
+            await db.markCollectionsDirty([key]).catch(() => {});
+          }
         }
       }
 

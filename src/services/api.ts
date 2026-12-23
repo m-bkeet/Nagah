@@ -1399,10 +1399,37 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data)
     }),
-  broadcastCeremony: (data: { step: number; top3: any[]; sessionName: string; isStarting?: boolean; isFinished?: boolean }) =>
-    request<{ success: boolean; count: number }>('/interactive-sessions/broadcast-ceremony', {
+  broadcastCeremony: (data: {
+    step: number;
+    top3: any[];
+    sessionName: string;
+    isStarting?: boolean;
+    isFinished?: boolean;
+    isCleared?: boolean;
+    podiumImageUrl?: string;
+    ceremonyPostId?: string;
+    platformUrl?: string;
+    updateWallOnly?: boolean;
+  }) =>
+    request<{ success: boolean; count: number; ceremonyPostId?: string; imageAttached?: boolean }>('/interactive-sessions/broadcast-ceremony', {
       method: 'POST',
       body: JSON.stringify(data)
+    }),
+  createWallPost: (data: {
+    authorName?: string;
+    authorRole?: string;
+    content: string;
+    imageUrl?: string;
+    clientLocalId?: string;
+  }) =>
+    request<{ success: boolean; post?: any; synced?: boolean; error?: string }>('/wall/posts', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  verifyPasscode: (passcode: string) =>
+    request<{ success: boolean; verified: boolean }>('/auth/verify-passcode', {
+      method: 'POST',
+      body: JSON.stringify({ passcode })
     }),
   forceCeremony: (active: boolean) =>
     request<{ success: boolean }>('/devices/force-ceremony', {
@@ -1717,6 +1744,10 @@ export const api = {
   markNotificationsRead: () => request<{ success: boolean }>('/notifications/read-all', { method: 'POST' }),
   markSingleNotificationRead: (id: string) =>
     request<{ success: boolean }>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PUT' }),
+  clearAllNotifications: () =>
+    request<{ success: boolean; clearedCount?: number }>('/notifications/clear-all', { method: 'POST' }),
+  deleteNotification: (id: string) =>
+    request<{ success: boolean }>(`/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getAuditLogs: () => request<AuditLog[]>('/audit-logs'),
 
   // Settings & Backup

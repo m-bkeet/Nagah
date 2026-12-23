@@ -17,6 +17,7 @@ import { FloatingTeachingToolsOverlay } from './components/FloatingTeachingTools
 import { AudioAutoplayUnlockBanner } from './components/AudioAutoplayUnlockBanner';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PortalAccessGuard } from './components/PortalAccessGuard';
 
 // Immediate Loading Critical Views
 import { LoginView } from './views/LoginView';
@@ -374,33 +375,61 @@ const AppContent: React.FC = () => {
       case 'apply':
       case 'signup':
       case 'register-student':
-        return <PublicRegistrationView onBack={() => setActiveTab('public_home')} />;
+        return (
+          <PortalAccessGuard portalKey="register" portalLabel="صفحة التسجيل" onBack={() => setActiveTab('public_home')}>
+            <PublicRegistrationView onBack={() => setActiveTab('public_home')} />
+          </PortalAccessGuard>
+        );
       case 'register-trainer':
       case 'register_trainer':
       case 'trainer_registration':
       case 'trainer-registration':
-        return <PublicTrainerRegistrationView onBack={() => setActiveTab('public_home')} />;
+        return (
+          <PortalAccessGuard portalKey="register" portalLabel="تسجيل المدربين" onBack={() => setActiveTab('public_home')}>
+            <PublicTrainerRegistrationView onBack={() => setActiveTab('public_home')} />
+          </PortalAccessGuard>
+        );
       case 'student':
       case 'student-portal':
       case 'student_portal':
-        return <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />;
+        return (
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة الطالب" onBack={() => setActiveTab('public_home')}>
+            <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
+          </PortalAccessGuard>
+        );
       case 'parent':
       case 'parent-portal':
       case 'parent_portal':
-        return <PublicParentPortalView onBack={() => setActiveTab('public_home')} />;
+        return (
+          <PortalAccessGuard portalKey="parent" portalLabel="بوابة ولي الأمر" onBack={() => setActiveTab('public_home')}>
+            <PublicParentPortalView onBack={() => setActiveTab('public_home')} />
+          </PortalAccessGuard>
+        );
       case 'portal':
       case 'family':
-        return <UnifiedStudentParentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />;
+        return (
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة الطالب وولي الأمر" onBack={() => setActiveTab('public_home')}>
+            <UnifiedStudentParentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
+          </PortalAccessGuard>
+        );
       case 'quiz-challenge':
       case 'challenge':
-        return <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />;
+        return (
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة التحديات" onBack={() => setActiveTab('public_home')}>
+            <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
+          </PortalAccessGuard>
+        );
       case 'trainer':
       case 'trainer-portal':
       case 'trainer_portal':
       case 'teacher':
       case 'teacher-portal':
       case 'teacher_portal':
-        return <PublicTrainerPortalView standalone={true} />;
+        return (
+          <PortalAccessGuard portalKey="trainer" portalLabel="بوابة المدرب" onBack={() => setActiveTab('public_home')}>
+            <PublicTrainerPortalView standalone={true} />
+          </PortalAccessGuard>
+        );
       case 'verify_document':
         return <PublicVerificationView onBack={() => { window.location.href = window.location.origin; }} />;
       default:
@@ -489,7 +518,7 @@ const AppContent: React.FC = () => {
       case 'interactive':
         return guard('interactive', <InteractiveSessionsView />);
       case 'messages':
-        return guard('messages', <MessagesView />);
+        return guard('messages', <MessagesView onNavigate={(view) => setActiveTab(view as any)} />);
       case 'reports':
         return guard('reports', <ReportsView />);
       case 'certificates':

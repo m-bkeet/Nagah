@@ -33,7 +33,8 @@ import {
   Download,
   AtSign,
   UserPlus,
-  ChevronDown
+  ChevronDown,
+  Flag
 } from 'lucide-react';
 import { getResolvedTraineePhoto, getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
 import { getStaffAuthHeaders } from '../utils/authHeaders';
@@ -439,6 +440,26 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null);
   const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
   const [savedPostIds, setSavedPostIds] = useState<string[]>([]);
+  const [reportedPostIds, setReportedPostIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('nagah_wall_reported_posts_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const handleReportPost = (postId: string) => {
+    setOpenMenuPostId(null);
+    setReportedPostIds((prev) => {
+      if (prev.includes(postId)) return prev;
+      const next = [...prev, postId];
+      try {
+        localStorage.setItem('nagah_wall_reported_posts_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    onShowToast('تم إرسال البلاغ للمراجعة', 'info');
+  };
   const [editingPost, setEditingPost] = useState<WallPost | null>(null);
   const [editContent, setEditContent] = useState<string>('');
   const [editMentions, setEditMentions] = useState<WallMention[]>([]);
@@ -2180,6 +2201,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         </a>
                       )}
 
+                      <button
+                        type="button"
+                        onClick={() => handleReportPost(post.id)}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-2.5 cursor-pointer text-right"
+                      >
+                        <Flag className="w-4 h-4 shrink-0" />
+                        <span>{reportedPostIds.includes(post.id) ? 'تم الإبلاغ' : 'إبلاغ'}</span>
+                      </button>
+
                       {canManage && (
                         <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800">
                           {confirmDeletePostId === post.id ? (
@@ -2897,7 +2927,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       {/* CUSTOMIZE COVER & THEME MODAL */}
       {showCustomizeModal && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 bg-slate-950/70 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4 relative">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4 relative">
             <button
               type="button"
               onClick={() => setShowCustomizeModal(false)}

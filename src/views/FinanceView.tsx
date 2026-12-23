@@ -3418,7 +3418,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <form onSubmit={handleVerifySecretAccess} className="space-y-4">
                   <input
                     type="password"
-                    placeholder="رمز الأمان السري للمدير (مثال: 1234)"
+                    placeholder="أدخل رمز الإدارة السري"
                     value={secretPin}
                     onChange={(e) => setSecretPin(e.target.value)}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 font-mono text-center focus:outline-none focus:border-indigo-500"

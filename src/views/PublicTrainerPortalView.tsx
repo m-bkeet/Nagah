@@ -103,6 +103,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [activeTrainerChatTraineeId, setActiveTrainerChatTraineeId] = useState<string | null>(null);
   const [trainerReplyInput, setTrainerReplyInput] = useState<string>('');
   const [isSendingTrainerReply, setIsSendingTrainerReply] = useState<boolean>(false);
+  const [adminMsgInput, setAdminMsgInput] = useState<string>('');
+  const [isSendingAdminMsg, setIsSendingAdminMsg] = useState<boolean>(false);
   const [financesSubTab, setFinancesSubTab] = useState<'collections' | 'dues'>('collections');
   const [collectModalOpen, setCollectModalOpen] = useState<boolean>(false);
   const [collectModalTrainee, setCollectModalTrainee] = useState<Trainee | null>(null);
@@ -835,7 +837,53 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     }
   };
 
+  const handleSendTrainerToAdmin = async () => {
+    const text = adminMsgInput.trim();
+    if (!text || !trainer) return;
+    setIsSendingAdminMsg(true);
+    try {
+      const res = await fetch('/api/trainer-portal/send-admin-message', {
+        method: 'POST',
+        headers: getTrainerAuthHeaders(true),
+        body: JSON.stringify({
+          trainerId: trainer.id,
+          message: text
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setAdminMsgInput('');
+        if (data.message) {
+          setPortalMessages(prev => [...prev, data.message]);
+        }
+        showToast('تم إرسال رسالتك إلى إدارة المركز فوراً ✅', 'success');
+      } else {
+        showToast(data.error || 'تعذر إرسال الرسالة للإدارة', 'error');
+      }
+    } catch {
+      showToast('حدث خطأ أثناء الاتصال بالخادم', 'error');
+    } finally {
+      setIsSendingAdminMsg(false);
+    }
+  };
+
   const handleLogout = () => {
+    if (trainer?.id) {
+      try {
+        fetch('/api/portal/log-exit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorRole: 'trainer',
+            actorId: trainer.id,
+            actorName: trainer.name || 'مدرب',
+            actorCode: trainer.code,
+            detail: 'تسجيل خروج المدرب من البوابة'
+          }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
+    }
     localStorage.removeItem('nagah_active_trainer_id');
     localStorage.removeItem('nagah_trainer_portal_token');
     sessionStorage.removeItem('nagah_trainer_portal_token');
@@ -1440,8 +1488,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     }`}
                   >
                     <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate max-w-[120px]">
-                      {trainerFolderName ? `مجلد: ${trainerFolderName}` : 'مجلد الحفظ المحلي'}
+                    <span className="truncate max-w-[165px]">
+                      {trainerFolderName || 'تحديد مجلد'}
                     </span>
                   </button>
                   {trainerFolderName && (
@@ -1569,11 +1617,11 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 {/* Direct 1-click Trainer shortcuts to every tool inside the Live Lab Cockpit */}
                 <div className="flex flex-wrap items-center gap-1.5 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs">
                   {[
-                    { id: 'roster' as const, label: 'الحضور والمعمل' },
-                    { id: 'studio' as const, label: 'البث والعرض والكتب' },
-                    { id: 'exams' as const, label: 'الاختبارات ومكافح الغش' },
-                    { id: 'activities' as const, label: 'الأنشطة والمسابقات' },
-                    { id: 'recap' as const, label: 'الملخصات والواجب' },
+                    { id: 'roster' as const, label: 'الحضور' },
+                    { id: 'studio' as const, label: 'البث' },
+                    { id: 'exams' as const, label: 'الاختبارات' },
+                    { id: 'activities' as const, label: 'الأنشطة' },
+                    { id: 'recap' as const, label: 'الملخصات' },
                     { id: 'calendar' as const, label: 'التقويم' }
                   ].map((s) => (
                     <button
@@ -2531,6 +2579,98 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   )}
                 </div>
 
+                {/* Direct Admin ↔ Trainer Messaging Box (Zero Quota) */}
+                {trainer && (() => {
+                  const adminThreadMsgs = portalMessages
+                    .filter((m: any) =>
+                      m &&
+                      !m.traineeId &&
+                      (m.trainerId === trainer.id || m.recipientId === trainer.id || (m.senderRole === 'trainer' && m.trainerId === trainer.id))
+                    )
+                    .sort((a: any, b: any) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+
+                  return (
+                    <div className="bg-white/90 dark:bg-slate-900/80 border border-amber-300 dark:border-amber-500/30 rounded-3xl p-5 shadow-sm backdrop-blur-md space-y-4">
+                      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 flex items-center justify-center">
+                            <UserCheck className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
+                              مراسلة إدارة المركز مباشرة
+                            </h3>
+                            <p className="text-xs text-slate-600 dark:text-slate-400">
+                              تصل رسالتك لإشعارات الإدارة فوراً وتظهر ردود الإدارة هنا مباشرة
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/20">
+                          {adminThreadMsgs.length} رسالة
+                        </span>
+                      </div>
+
+                      {adminThreadMsgs.length > 0 ? (
+                        <div className="max-h-56 overflow-y-auto space-y-2.5 p-2 bg-slate-50/80 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800">
+                          {adminThreadMsgs.map((m: any, idx: number) => {
+                            const isFromAdmin = m.senderRole === 'admin';
+                            return (
+                              <div
+                                key={m.id || idx}
+                                className={`flex flex-col max-w-[88%] ${isFromAdmin ? 'ml-auto items-start' : 'mr-auto items-end'}`}
+                              >
+                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                                  {isFromAdmin ? (m.senderName || 'إدارة المركز') : 'أنت'}
+                                </span>
+                                <div
+                                  className={`px-3 py-2 rounded-2xl text-xs leading-relaxed ${
+                                    isFromAdmin
+                                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-amber-200 dark:border-amber-500/30 rounded-tr-none'
+                                      : 'bg-amber-600 text-white rounded-tl-none'
+                                  }`}
+                                >
+                                  {m.message || m.content || ''}
+                                </div>
+                                <span className="text-[9px] text-slate-400 mt-0.5 font-mono">
+                                  {m.createdAt ? new Date(m.createdAt).toLocaleString('ar-EG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-center py-4 text-xs text-slate-500 dark:text-slate-400 bg-slate-50/80 dark:bg-slate-950/60 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
+                          لا توجد رسائل متبادلة مع الإدارة بعد. أرسل أول رسالة أو ملاحظة بالأسفل.
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={adminMsgInput}
+                          onChange={(e) => setAdminMsgInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && adminMsgInput.trim() && !isSendingAdminMsg) {
+                              handleSendTrainerToAdmin();
+                            }
+                          }}
+                          placeholder="اكتب رسالة أو طلب أو ملاحظة لإدارة المركز..."
+                          className="flex-1 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSendTrainerToAdmin}
+                          disabled={isSendingAdminMsg || !adminMsgInput.trim()}
+                          className="px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>{isSendingAdminMsg ? 'جاري...' : 'إرسال للإدارة'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Direct Student Inquiries & Interactive Chat Inbox */}
                 <div className="bg-white/90 dark:bg-slate-900/80 border border-indigo-300 dark:border-indigo-500/30 rounded-3xl p-5 sm:p-6 shadow-sm backdrop-blur-md space-y-5">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -2720,7 +2860,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       {/* HOMEWORK REVIEW MODAL */}
       {reviewModalSubmission && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 dark:bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-lg w-full p-6 text-slate-900 dark:text-slate-100 space-y-4 shadow-2xl">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 text-slate-900 dark:text-slate-100 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="font-bold text-sm">تصحيح واجب: {reviewModalSubmission.studentName}</h3>
               <button onClick={() => setReviewModalSubmission(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer">
@@ -2810,7 +2950,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       {/* Forgot Password Modal */}
       {isForgotPasswordOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 dark:bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl text-slate-900 dark:text-slate-100 animate-fade-in">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl text-slate-900 dark:text-slate-100 animate-fade-in">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-sm">
                 <Lock className="w-5 h-5" />
@@ -2850,7 +2990,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       {/* Mandatory First-Login Change Password Modal */}
       {trainer && mustChangePasswordOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
-          <div className="bg-white dark:bg-slate-900 border-2 border-amber-500/50 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl text-slate-900 dark:text-slate-100 animate-fade-in">
+          <div className="bg-white dark:bg-slate-900 border-2 border-amber-500/50 rounded-3xl p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl text-slate-900 dark:text-slate-100 animate-fade-in">
             <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 text-amber-600 dark:text-amber-400 font-black text-sm">
               <Lock className="w-5 h-5" />
               <h3>تأمين الحساب وتعيين كلمة مرور جديدة (إلزامي)</h3>
@@ -2963,7 +3103,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           onClick={() => setIsPortalLinksModalOpen(false)}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-5 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">

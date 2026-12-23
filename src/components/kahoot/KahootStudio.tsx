@@ -29,7 +29,8 @@ import {
   X,
   Check,
   Medal,
-  Crown
+  Crown,
+  Crosshair
 } from 'lucide-react';
 import { Group, Course, Trainee } from '../../types';
 import { api } from '../../services/api';
@@ -55,6 +56,32 @@ import { extractPdfPageRange } from '../../utils/pdfPageRangeExtractor';
 export type { KahootQuestionItem, KahootGamePackage };
 
 export type NagahHootAssistLevel = 'training' | 'exam_open' | 'exam_strict';
+export type NagahHootGameMode = 'accuracy' | 'balanced' | 'speed' | 'teams' | 'mastery' | 'trainer_paced';
+
+interface NagahHootPhaseDurations {
+  readQuestion: number;
+  readOptions: number;
+  answer: number;
+  reveal: number;
+}
+
+interface TeamStandingRow {
+  teamName: string;
+  totalScore: number;
+  playersCount: number;
+  correctCount: number;
+}
+
+const GAME_MODE_OPTIONS: Array<{ id: NagahHootGameMode; label: string; hint: string }> = [
+  { id: 'accuracy', label: 'دقة', hint: 'الأولوية لصحة الإجابة' },
+  { id: 'balanced', label: 'متوازن', hint: 'توازن بين الدقة والسرعة' },
+  { id: 'speed', label: 'سرعة', hint: 'مكافأة أكبر للأسرع' },
+  { id: 'teams', label: 'فرق', hint: 'ترتيب جماعي للمجموعات' },
+  { id: 'mastery', label: 'إتقان', hint: 'تراكم سلاسل الإجابة الصحيحة' },
+  { id: 'trainer_paced', label: 'يدوي', hint: 'الانتقال بإدارة المدرب فقط' }
+];
+
+const HIGHLIGHT_SWATCHES = ['#fde047', '#38bdf8', '#4ade80', '#fb7185'];
 
 export interface NagahHootSessionContext {
   gradeKey?: string;
@@ -101,6 +128,7 @@ interface LivePlayer {
   lastAnswerIndex?: number;
   lastEarnedPoints?: number;
   lastAnswerCorrect?: boolean;
+  starsEarned?: number;
   isBot?: boolean;
 }
 
@@ -401,8 +429,23 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [wsConnectedStudents, setWsConnectedStudents] = useState<Array<{ studentCode: string; studentName: string }>>([]);
   const [roomActiveOnServer, setRoomActiveOnServer] = useState<boolean>(false);
   const [gamePin, setGamePin] = useState<string>('849 201');
-  const [hostStage, setHostStage] = useState<'lobby' | 'get_ready' | 'question' | 'reveal_answer' | 'leaderboard' | 'podium'>('lobby');
+  const [hostStage, setHostStage] = useState<'lobby' | 'get_ready' | 'read_question' | 'read_options' | 'question' | 'reveal_answer' | 'leaderboard' | 'podium'>('lobby');
   const [assistLevel, setAssistLevel] = useState<NagahHootAssistLevel>('exam_open');
+  const [gameMode, setGameMode] = useState<NagahHootGameMode>('balanced');
+  const [phasedModeEnabled, setPhasedModeEnabled] = useState<boolean>(true);
+  const [phaseDurations, setPhaseDurations] = useState<NagahHootPhaseDurations>({
+    readQuestion: 15,
+    readOptions: 15,
+    answer: 15,
+    reveal: 15
+  });
+  const [maxStarsPerMatch, setMaxStarsPerMatch] = useState<number>(10);
+  const [teamStandings, setTeamStandings] = useState<TeamStandingRow[]>([]);
+  const [highlightedWordIndices, setHighlightedWordIndices] = useState<number[]>([]);
+  const [answerKeyColor, setAnswerKeyColor] = useState<string>('#fde047');
+  const [laserMode, setLaserMode] = useState<boolean>(false);
+  const [hostLaserPos, setHostLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const lastLaserSendRef = useRef<number>(0);
   const [autoAdvance, setAutoAdvance] = useState<boolean>(false);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(0);
   const [timerSeconds, setTimerSeconds] = useState<number>(20);
@@ -491,6 +534,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             setHostStage(s.stage);
           }
           if (s.assistLevel) setAssistLevel(s.assistLevel);
+          if (s.gameMode) setGameMode(s.gameMode);
+          if (typeof s.phasedModeEnabled === 'boolean') setPhasedModeEnabled(s.phasedModeEnabled);
+          if (s.phaseDurations) setPhaseDurations(s.phaseDurations);
+          if (typeof s.maxStarsPerMatch === 'number') setMaxStarsPerMatch(s.maxStarsPerMatch);
+          if (Array.isArray(s.teamStandings)) setTeamStandings(s.teamStandings);
+          if (Array.isArray(s.highlightedWordIndices)) setHighlightedWordIndices(s.highlightedWordIndices);
+          if (typeof s.answerKeyColor === 'string') setAnswerKeyColor(s.answerKeyColor);
           if (typeof s.autoAdvance === 'boolean') setAutoAdvance(s.autoAdvance);
           if (typeof s.currentQuestionIndex === 'number') setCurrentQuestionIndex(s.currentQuestionIndex);
           if (typeof s.timerSeconds === 'number') setTimerSeconds(s.timerSeconds);
@@ -559,6 +609,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       branchId: sessionContext?.branchId || 'global',
       track: selectedTrack,
       assistLevel,
+      gameMode,
+      phasedModeEnabled,
+      phaseDurations,
       autoAdvance,
       autoPullConnected: true,
       extraStudents: mergedConnectedLabStudents,
@@ -785,6 +838,58 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     wsConnRef.current?.send('nagahhoot:set_auto_advance', { autoAdvance: next });
   };
 
+  const handleChangeGameMode = (mode: NagahHootGameMode) => {
+    setGameMode(mode);
+    wsConnRef.current?.send('nagahhoot:set_game_mode', { gameMode: mode, phasedModeEnabled });
+  };
+
+  const handleTogglePhasedMode = () => {
+    const next = !phasedModeEnabled;
+    setPhasedModeEnabled(next);
+    wsConnRef.current?.send('nagahhoot:set_game_mode', { gameMode, phasedModeEnabled: next });
+  };
+
+  const handleUpdatePhaseDuration = (key: keyof NagahHootPhaseDurations, rawVal: number) => {
+    const val = key === 'answer' ? Math.max(5, Math.min(120, rawVal || 15)) : Math.max(3, Math.min(60, rawVal || 15));
+    const next = { ...phaseDurations, [key]: val };
+    setPhaseDurations(next);
+    wsConnRef.current?.send('nagahhoot:set_phase_durations', { phaseDurations: next });
+  };
+
+  const handleToggleWordHighlight = (wordIndex: number) => {
+    wsConnRef.current?.send('nagahhoot:toggle_highlight', { wordIndex, color: answerKeyColor });
+  };
+
+  const handlePickHighlightColor = (color: string) => {
+    setAnswerKeyColor(color);
+    wsConnRef.current?.send('nagahhoot:toggle_highlight', { color });
+  };
+
+  const handleClearHighlights = () => {
+    setHighlightedWordIndices([]);
+    wsConnRef.current?.send('nagahhoot:toggle_highlight', { clear: true });
+  };
+
+  const handleLaserMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!laserMode) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+    setHostLaserPos({ x, y });
+    const now = Date.now();
+    if (now - lastLaserSendRef.current >= 50) {
+      lastLaserSendRef.current = now;
+      wsConnRef.current?.send('nagahhoot:laser', { pos: { x, y } });
+    }
+  };
+
+  const handleLaserLeave = () => {
+    if (!laserMode) return;
+    setHostLaserPos(null);
+    wsConnRef.current?.send('nagahhoot:laser', { pos: null });
+  };
+
   const handleGenerateNewPin = () => {
     const randomPin = Math.floor(100000 + Math.random() * 900000)
       .toString()
@@ -811,7 +916,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     let awarded = 0;
 
     winners.forEach((winner, idx) => {
-      const pts = idx === 0 ? 50 : idx === 1 ? 30 : 20;
+      const cap = Math.max(1, maxStarsPerMatch || 10);
+      const fallbackStars = idx === 0 ? cap : idx === 1 ? Math.max(1, Math.round(cap * 0.7)) : Math.max(1, Math.round(cap * 0.5));
+      const pts = Math.min(cap, Math.max(1, Number(winner.starsEarned ?? fallbackStars)));
       const matchedTrainee =
         (winner.traineeId && trainees.find((t) => t.id === winner.traineeId)) ||
         (winner.traineeCode &&
@@ -824,14 +931,14 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
         onAwardPoints(
           matchedTrainee.id,
           pts,
-          `المركز ${idx + 1} في مسابقة نجاح هوت (${activeGame.title})`
+          `المركز ${idx + 1} في نجاح هوت (${activeGame.title}) — ★ ${pts}/${cap}`
         );
         awarded++;
       }
     });
 
     if (awarded > 0) {
-      onShowToast(`تم منح نقاط التميز للأبطال (${awarded}) بنجاح! 🏆`, 'success');
+      onShowToast(`تم منح نجوم الإنجاز (${awarded}) بحد أقصى ${maxStarsPerMatch} نجوم! ★`, 'success');
     } else {
       onShowToast('أبطال المسابقة في القائمة لا يرتبطون بكود طالب مسجل في هذه المجموعة.', 'info');
     }
@@ -1037,8 +1144,69 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               }`}
             >
               <FastForward className="w-3.5 h-3.5" />
-              <span>{autoAdvance ? 'انتقال تلقائي: مفعل' : 'انتقال يدوي'}</span>
+              <span>{autoAdvance ? 'انتقال تلقائي' : 'انتقال يدوي'}</span>
             </button>
+          </div>
+        </div>
+
+        {/* 6 Game Modes + Separated Phase Timing Bar */}
+        <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1 flex-wrap">
+            {GAME_MODE_OPTIONS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                title={m.hint}
+                onClick={() => handleChangeGameMode(m.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer transition-colors ${
+                  gameMode === m.id
+                    ? 'bg-amber-500 text-slate-950 border-amber-300'
+                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleTogglePhasedMode}
+              className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer ${
+                phasedModeEnabled
+                  ? 'bg-sky-600 text-white border-sky-400'
+                  : 'bg-slate-950 text-slate-400 border-slate-800'
+              }`}
+              title="فصل قراءة السؤال عن الاختيارات ثم إشارة البدء"
+            >
+              {phasedModeEnabled ? 'مراحل منفصلة' : 'مباشر'}
+            </button>
+
+            {phasedModeEnabled && (
+              <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-bold">
+                {(
+                  [
+                    { key: 'readQuestion', label: 'سؤال' },
+                    { key: 'readOptions', label: 'خيارات' },
+                    { key: 'answer', label: 'إجابة' },
+                    { key: 'reveal', label: 'كشف' }
+                  ] as const
+                ).map((item) => (
+                  <label key={item.key} className="inline-flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg px-1.5 py-0.5">
+                    <span>{item.label}</span>
+                    <input
+                      type="number"
+                      min={item.key === 'answer' ? 5 : 3}
+                      max={item.key === 'answer' ? 120 : 60}
+                      value={phaseDurations[item.key]}
+                      onChange={(e) => handleUpdatePhaseDuration(item.key, Number(e.target.value))}
+                      className="w-9 bg-transparent text-amber-300 font-mono text-center outline-none tabular-nums"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1372,7 +1540,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         }}
                         className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-black cursor-pointer shadow-lg"
                       >
-                        🚀 إرسال وفتح غرفة اللعب لكل الطلاب الآن
+                        فتح الغرفة
                       </button>
                     ) : (
                       <button
@@ -1393,7 +1561,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       }}
                       className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black cursor-pointer"
                     >
-                      ✏️ مراجعة وتعديل الأسئلة
+                      تعديل الأسئلة
                     </button>
                   </div>
                 </div>
@@ -1520,113 +1688,323 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               </div>
             )}
 
-            {/* LIVE QUESTION STAGE */}
-            {hostStage === 'question' && currentQ && (
-              <div className="space-y-5">
-                <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-2xl flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-2 text-xs font-bold">
-                    <span className="bg-indigo-600 text-white px-3 py-1 rounded-xl tabular-nums">
-                      سؤال {currentQuestionIndex + 1} من {activeGame.questions.length}
-                    </span>
-                    {currentQ.pointsType === 'double' && (
-                      <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-xl flex items-center gap-1">
-                        <Star className="w-3.5 h-3.5 fill-amber-400" />
-                        <span>دبل 2x</span>
+            {/* LIVE READ QUESTION / READ OPTIONS / QUESTION STAGE */}
+            {(hostStage === 'read_question' || hostStage === 'read_options' || hostStage === 'question') && currentQ && (() => {
+              const isReadQ = hostStage === 'read_question';
+              const isReadOpts = hostStage === 'read_options';
+              const isGo = hostStage === 'question';
+              const qWords = String(currentQ.question || '').split(/\s+/).filter(Boolean);
+              return (
+                <div className="space-y-5">
+                  <div className="bg-slate-950/80 border border-slate-800 p-3.5 rounded-2xl flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
+                      <span className="bg-indigo-600 text-white px-3 py-1 rounded-xl tabular-nums">
+                        سؤال {currentQuestionIndex + 1} من {activeGame.questions.length}
                       </span>
+                      <span className="bg-violet-500/20 text-violet-200 border border-violet-400/40 px-2.5 py-1 rounded-xl">
+                        {currentQ.type === 'true_false'
+                          ? 'صح / خطأ'
+                          : currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
+                          ? 'أكمل / قصيرة'
+                          : currentQ.type === 'matching'
+                          ? 'توصيل'
+                          : currentQ.type === 'ordering'
+                          ? 'ترتيب'
+                          : 'اختيار متعدد'}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-xl border ${
+                          isReadQ
+                            ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
+                            : isReadOpts
+                            ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                            : 'bg-emerald-500 text-slate-950 border-emerald-300'
+                        }`}
+                      >
+                        {isReadQ ? 'قراءة السؤال' : isReadOpts ? 'قراءة الاختيارات' : 'مفتوح للإجابة'}
+                      </span>
+                      {currentQ.pointsType === 'double' && (
+                        <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-xl flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 fill-amber-400" />
+                          <span>دبل 2x</span>
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowHostTranslation((p) => !p)}
+                        className={`px-2.5 py-1 rounded-xl border flex items-center gap-1 cursor-pointer ${
+                          showHostTranslation
+                            ? 'bg-emerald-600 border-emerald-500 text-white'
+                            : 'bg-slate-900 border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        <Languages className="w-3.5 h-3.5" />
+                        <span>{showHostTranslation ? 'إخفاء التوضيح' : 'ترجمة'}</span>
+                      </button>
+
+                      {/* Live Highlighter Swatches + Laser Toggle */}
+                      <div className="inline-flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1">
+                        {HIGHLIGHT_SWATCHES.map((sw) => (
+                          <button
+                            key={sw}
+                            type="button"
+                            onClick={() => handlePickHighlightColor(sw)}
+                            style={{ backgroundColor: sw }}
+                            title="لون تظليل الكلمات"
+                            className={`w-4 h-4 rounded-full cursor-pointer ${
+                              answerKeyColor === sw ? 'ring-2 ring-white scale-110' : 'opacity-70'
+                            }`}
+                          />
+                        ))}
+                        {highlightedWordIndices.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleClearHighlights}
+                            className="text-[10px] font-black text-rose-300 px-1 cursor-pointer"
+                            title="مسح التظليل"
+                          >
+                            مسح
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLaserMode((prev) => {
+                            const next = !prev;
+                            if (!next) {
+                              setHostLaserPos(null);
+                              wsConnRef.current?.send('nagahhoot:laser', { pos: null });
+                            }
+                            return next;
+                          });
+                        }}
+                        className={`px-2.5 py-1 rounded-xl border flex items-center gap-1 cursor-pointer ${
+                          laserMode
+                            ? 'bg-rose-600 border-rose-300 text-white'
+                            : 'bg-slate-900 border-slate-700 text-slate-300'
+                        }`}
+                        title="مؤشر ليزر مباشر يظهر على شاشات الطلاب"
+                      >
+                        <Crosshair className="w-3.5 h-3.5" />
+                        <span>ليزر</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 bg-slate-900 px-4 py-1.5 rounded-xl border border-slate-700">
+                      <Clock className="w-4 h-4 text-amber-400" />
+                      <span className="text-xl font-black text-amber-300 font-mono tabular-nums">{timerSeconds}s</span>
+                    </div>
+
+                    <div className="text-xs font-bold text-slate-300 tabular-nums">
+                      المجيبون: <strong className="text-white text-sm">{responsesCount}</strong> / {joinedPlayers.length}
+                    </div>
+                  </div>
+
+                  {/* Interactive Question Prompt (Click any word to highlight live for students) */}
+                  <div
+                    onMouseMove={handleLaserMove}
+                    onMouseLeave={handleLaserLeave}
+                    className={`relative overflow-hidden bg-gradient-to-br from-indigo-950 to-slate-950 border border-indigo-800/70 p-7 rounded-3xl text-center space-y-2 ${
+                      laserMode ? 'cursor-crosshair ring-2 ring-rose-500/60' : ''
+                    }`}
+                  >
+                    {hostLaserPos && laserMode && (
+                      <span
+                        style={{ left: `${hostLaserPos.x}%`, top: `${hostLaserPos.y}%` }}
+                        className="pointer-events-none absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-[0_0_16px_5px_rgba(244,63,94,0.85)] ring-2 ring-white z-20"
+                      />
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setShowHostTranslation((p) => !p)}
-                      className={`px-2.5 py-1 rounded-xl border flex items-center gap-1 cursor-pointer ${
-                        showHostTranslation
-                          ? 'bg-emerald-600 border-emerald-500 text-white'
-                          : 'bg-slate-900 border-slate-700 text-slate-300'
-                      }`}
+                    <div className="text-3xl">{currentQ.emojiOrTheme || '🎯'}</div>
+                    <h3
+                      className="text-2xl font-black text-white leading-relaxed flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
+                      dir="auto"
                     >
-                      <Languages className="w-3.5 h-3.5" />
-                      <span>{showHostTranslation ? 'إخفاء الترجمة والتوضيح' : 'ترجمة وتوضيح للمدرب'}</span>
-                    </button>
+                      {qWords.map((word, wIdx) => {
+                        const isHl = highlightedWordIndices.includes(wIdx);
+                        return (
+                          <button
+                            key={wIdx}
+                            type="button"
+                            onClick={() => handleToggleWordHighlight(wIdx)}
+                            title="اضغط لتظليل الكلمة للطلاب"
+                            style={isHl ? { backgroundColor: `${answerKeyColor}55`, boxShadow: `0 0 0 2px ${answerKeyColor}aa` } : undefined}
+                            className={`px-1 rounded-lg transition-colors cursor-pointer ${
+                              isHl ? '' : 'hover:bg-white/10'
+                            }`}
+                          >
+                            {word}
+                          </button>
+                        );
+                      })}
+                    </h3>
+                    <p className="text-[10px] text-indigo-300/80">اضغط على أي كلمة لتظليلها مباشرة على شاشات الطلاب</p>
+                    {showHostTranslation && (currentQ.questionAr || currentQ.questionEn || currentQ.explanation) && (
+                      <div className="mt-3 pt-3 border-t border-indigo-800/50 text-sm text-emerald-200 space-y-1">
+                        {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
+                          <div>الترجمة العربية: {currentQ.questionAr}</div>
+                        )}
+                        {currentQ.questionEn && currentQ.questionEn !== currentQ.question && (
+                          <div dir="ltr">English: {currentQ.questionEn}</div>
+                        )}
+                        {(currentQ.explanationAr || currentQ.explanation) && (
+                          <div className="text-xs text-amber-200">
+                            💡 التوضيح: {currentQ.explanationAr || currentQ.explanation}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2 bg-slate-900 px-4 py-1.5 rounded-xl border border-slate-700">
-                    <Clock className="w-4 h-4 text-amber-400" />
-                    <span className="text-xl font-black text-amber-300 font-mono tabular-nums">{timerSeconds}s</span>
-                  </div>
-
-                  <div className="text-xs font-bold text-slate-300 tabular-nums">
-                    المجيبون: <strong className="text-white text-sm">{responsesCount}</strong> / {joinedPlayers.length}
-                  </div>
-                </div>
-
-                {/* Question Prompt */}
-                <div className="bg-gradient-to-br from-indigo-950 to-slate-950 border border-indigo-800/70 p-7 rounded-3xl text-center space-y-2">
-                  <div className="text-3xl">{currentQ.emojiOrTheme || '🎯'}</div>
-                  <h3 className="text-2xl font-black text-white leading-relaxed" dir="auto">
-                    {currentQ.question}
-                  </h3>
-                  {showHostTranslation && (currentQ.questionAr || currentQ.questionEn || currentQ.explanation) && (
-                    <div className="mt-3 pt-3 border-t border-indigo-800/50 text-sm text-emerald-200 space-y-1">
-                      {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
-                        <div>الترجمة العربية: {currentQ.questionAr}</div>
-                      )}
-                      {currentQ.questionEn && currentQ.questionEn !== currentQ.question && (
-                        <div dir="ltr">English: {currentQ.questionEn}</div>
-                      )}
-                      {(currentQ.explanationAr || currentQ.explanation) && (
-                        <div className="text-xs text-amber-200">
-                          💡 التوضيح: {currentQ.explanationAr || currentQ.explanation}
+                  {/* Options/Type preview hidden during read_question, locked preview during read_options, live during question */}
+                  {isReadQ ? (
+                    <div className="bg-sky-950/50 border border-sky-400/30 rounded-2xl p-4 text-center text-xs font-bold text-sky-200">
+                      مرحلة قراءة السؤال — عناصر الإجابة مخفية مؤقتاً عند الطلاب حتى ينتقل السؤال للمرحلة التالية.
+                    </div>
+                  ) : currentQ.type === 'fill_blank' || currentQ.type === 'short_answer' ? (
+                    <div className={`bg-slate-950/80 border border-indigo-500/40 rounded-2xl p-5 text-center space-y-2 ${isReadOpts ? 'opacity-75' : ''}`}>
+                      <div className="text-xs font-bold text-indigo-300">
+                        {isReadOpts ? 'يكتب الطالب إجابته في المرحلة التالية 🔒' : 'يكتب الطلاب إجاباتهم النصية الآن — تصحيح مرن ذكي للهمزات والأرقام'}
+                      </div>
+                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-emerald-300">
+                        <span>للمدرب فقط — الإجابة المقبولة:</span>
+                        <span dir="auto" className="text-white">
+                          {(currentQ.acceptedAnswers && currentQ.acceptedAnswers.length > 0
+                            ? currentQ.acceptedAnswers
+                            : [currentQ.options?.[currentQ.correctIndex] || '']
+                          ).filter(Boolean).join(' / ') || '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : currentQ.type === 'matching' && Array.isArray(currentQ.pairs) && currentQ.pairs.length > 0 ? (
+                    <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${isReadOpts ? 'opacity-75' : ''}`}>
+                      {currentQ.pairs.map((pair, pIdx) => (
+                        <div
+                          key={pIdx}
+                          className="bg-slate-950/85 border border-cyan-500/40 p-3.5 rounded-2xl flex items-center justify-between gap-2 text-xs sm:text-sm font-black"
+                        >
+                          <span className="text-white" dir="auto">{pair.left}</span>
+                          <span className="text-cyan-400 shrink-0">↔</span>
+                          <span className="text-amber-300" dir="auto">{isReadOpts ? '•••' : pair.right}</span>
                         </div>
-                      )}
+                      ))}
+                    </div>
+                  ) : currentQ.type === 'ordering' && Array.isArray(currentQ.orderItems) && currentQ.orderItems.length > 0 ? (
+                    <div className={`space-y-2 ${isReadOpts ? 'opacity-75' : ''}`}>
+                      <div className="text-center text-xs font-bold text-fuchsia-300">
+                        الطلاب يرون العناصر مبعثرة ويقومون بترتيبها — الترتيب الصحيح للمدرب فقط:
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {currentQ.orderItems.map((step, sIdx) => (
+                          <div
+                            key={sIdx}
+                            className="bg-slate-950/85 border border-fuchsia-500/40 p-3 rounded-2xl flex items-center gap-3 text-xs sm:text-sm font-black"
+                          >
+                            <span className="w-7 h-7 rounded-lg bg-fuchsia-600 text-white flex items-center justify-center shrink-0 tabular-nums">
+                              {sIdx + 1}
+                            </span>
+                            <span className="text-white" dir="auto">{step}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className={`grid grid-cols-1 md:grid-cols-2 gap-3.5 ${isReadOpts ? 'opacity-75' : ''}`}>
+                      {currentQ.options.map((option, optIdx) => {
+                        const color = kahootColors[optIdx % 4];
+                        return (
+                          <div
+                            key={optIdx}
+                            className={`${color.bg} ${color.text} p-4 rounded-2xl shadow-xl border-x border-t border-white/25 border-b-[6px] border-b-black/35 flex items-center justify-between gap-3`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <span className="w-9 h-9 rounded-xl bg-black/20 flex items-center justify-center text-lg font-black shrink-0">
+                                {isReadOpts ? <Lock className="w-4 h-4" /> : color.shape}
+                              </span>
+                              <div className="text-right">
+                                <div className="text-base font-black" dir="auto">{option}</div>
+                                {showHostTranslation && currentQ.optionsAr?.[optIdx] && currentQ.optionsAr[optIdx] !== option && (
+                                  <div className="text-xs opacity-90">{currentQ.optionsAr[optIdx]}</div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
-                </div>
 
-                {/* 4 Accessible Color+Shape Answer Pads */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {currentQ.options.map((option, optIdx) => {
-                    const color = kahootColors[optIdx % 4];
-                    return (
-                      <div
-                        key={optIdx}
-                        className={`${color.bg} ${color.text} p-4 rounded-2xl shadow-xl border-x border-t border-white/25 border-b-[6px] border-b-black/35 flex items-center justify-between gap-3`}
+                  <div className="flex justify-end gap-2">
+                    {isReadQ || isReadOpts ? (
+                      <button
+                        type="button"
+                        onClick={() => wsConnRef.current?.send('nagahhoot:next')}
+                        className={`px-6 py-2.5 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer ${
+                          isReadQ
+                            ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                            : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                        }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <span className="w-9 h-9 rounded-xl bg-black/20 flex items-center justify-center text-lg font-black shrink-0">
-                            {color.shape}
-                          </span>
-                          <div className="text-right">
-                            <div className="text-base font-black" dir="auto">{option}</div>
-                            {showHostTranslation && currentQ.optionsAr?.[optIdx] && currentQ.optionsAr[optIdx] !== option && (
-                              <div className="text-xs opacity-90">{currentQ.optionsAr[optIdx]}</div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                        <FastForward className="w-4 h-4" />
+                        <span>{isReadQ ? 'عرض الاختيارات' : 'فتح الإجابة'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => wsConnRef.current?.send('nagahhoot:reveal')}
+                        className="px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>كشف الإجابة</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => wsConnRef.current?.send('nagahhoot:reveal')}
-                    className="px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>كشف الإجابة الآن</span>
-                  </button>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* ANSWER REVEAL STAGE */}
-            {hostStage === 'reveal_answer' && currentQ && (
+            {hostStage === 'reveal_answer' && currentQ && (() => {
+              const isTextType = currentQ.type === 'fill_blank' || currentQ.type === 'short_answer';
+              const isMatchingType = currentQ.type === 'matching' && Array.isArray(currentQ.pairs) && currentQ.pairs.length > 0;
+              const isOrderingType = currentQ.type === 'ordering' && Array.isArray(currentQ.orderItems) && currentQ.orderItems.length > 0;
+              const isNonMcq = isTextType || isMatchingType || isOrderingType;
+              return (
               <div className="space-y-5 text-center">
-                <div className="bg-slate-950 border border-emerald-700/60 p-5 rounded-2xl">
-                  <div className="text-xs font-bold text-emerald-400 mb-1">الإجابة الصحيحة</div>
-                  <h3 className="text-2xl font-black text-white mb-2" dir="auto">
-                    {currentQ.options[currentQ.correctIndex]}
-                  </h3>
+                <div className="bg-slate-950 border border-emerald-700/60 p-5 rounded-2xl space-y-2">
+                  <div className="text-xs font-bold text-emerald-400">الإجابة الصحيحة</div>
+                  {isTextType ? (
+                    <h3 className="text-2xl font-black text-white" dir="auto">
+                      {(currentQ.acceptedAnswers && currentQ.acceptedAnswers.length > 0
+                        ? currentQ.acceptedAnswers
+                        : [currentQ.options?.[currentQ.correctIndex] || '']
+                      ).filter(Boolean).join(' / ') || '—'}
+                    </h3>
+                  ) : isMatchingType ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-2xl mx-auto text-right">
+                      {currentQ.pairs!.map((pair, pIdx) => (
+                        <div key={pIdx} className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-3 py-2 text-xs font-bold flex items-center justify-between gap-2">
+                          <span className="text-white" dir="auto">{pair.left}</span>
+                          <span className="text-emerald-400">↔</span>
+                          <span className="text-amber-300" dir="auto">{pair.right}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : isOrderingType ? (
+                    <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto">
+                      {currentQ.orderItems!.map((step, sIdx) => (
+                        <span key={sIdx} className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl px-3 py-1.5 text-xs font-black text-white flex items-center gap-1.5">
+                          <span className="text-emerald-400 tabular-nums">{sIdx + 1}.</span>
+                          <span dir="auto">{step}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <h3 className="text-2xl font-black text-white" dir="auto">
+                      {currentQ.options[currentQ.correctIndex]}
+                    </h3>
+                  )}
                   {(currentQ.explanationAr || currentQ.explanation) && (
                     <p className="text-xs text-slate-200 bg-slate-900 p-3 rounded-xl max-w-2xl mx-auto border border-slate-800">
                       💡 {currentQ.explanationAr || currentQ.explanation}
@@ -1635,26 +2013,49 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 </div>
 
                 <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-2xl">
-                  <div className="grid grid-cols-4 gap-4 items-end h-36 pt-2">
-                    {currentQ.options.map((_, idx) => {
-                      const color = kahootColors[idx % 4];
-                      const isCorrect = idx === currentQ.correctIndex;
-                      const count = answerBreakdown[idx] || 0;
-                      const pct = responsesCount > 0 ? Math.round((count / responsesCount) * 100) : 8;
-                      return (
-                        <div key={idx} className="flex flex-col items-center gap-1.5 h-full justify-end">
-                          <div className="text-xs font-black text-white tabular-nums">{count}</div>
-                          <div
-                            style={{ height: `${Math.max(14, pct)}%` }}
-                            className={`w-full rounded-t-xl ${color.bg} relative flex items-center justify-center transition-all duration-500`}
-                          >
-                            {isCorrect && <CheckCircle2 className="w-6 h-6 text-white drop-shadow" />}
+                  {isNonMcq ? (
+                    <div className="grid grid-cols-2 gap-6 items-end h-36 pt-2 max-w-md mx-auto">
+                      {[
+                        { label: 'إجابة صحيحة ✓', count: answerBreakdown[0] || 0, bg: 'bg-emerald-500', isCorrect: true },
+                        { label: 'تحتاج مراجعة ✕', count: answerBreakdown[1] || 0, bg: 'bg-rose-500', isCorrect: false }
+                      ].map((bar, bIdx) => {
+                        const pct = responsesCount > 0 ? Math.round((bar.count / responsesCount) * 100) : 8;
+                        return (
+                          <div key={bIdx} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                            <div className="text-xs font-black text-white tabular-nums">{bar.count}</div>
+                            <div
+                              style={{ height: `${Math.max(14, pct)}%` }}
+                              className={`w-full rounded-t-xl ${bar.bg} relative flex items-center justify-center transition-all duration-500`}
+                            >
+                              {bar.isCorrect && <CheckCircle2 className="w-6 h-6 text-white drop-shadow" />}
+                            </div>
+                            <div className="text-xs font-black text-slate-300">{bar.label}</div>
                           </div>
-                          <div className="text-xs font-black text-slate-300">{color.shape}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={`grid ${currentQ.options.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-4'} gap-4 items-end h-36 pt-2`}>
+                      {currentQ.options.map((_, idx) => {
+                        const color = kahootColors[idx % 4];
+                        const isCorrect = idx === currentQ.correctIndex;
+                        const count = answerBreakdown[idx] || 0;
+                        const pct = responsesCount > 0 ? Math.round((count / responsesCount) * 100) : 8;
+                        return (
+                          <div key={idx} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                            <div className="text-xs font-black text-white tabular-nums">{count}</div>
+                            <div
+                              style={{ height: `${Math.max(14, pct)}%` }}
+                              className={`w-full rounded-t-xl ${color.bg} relative flex items-center justify-center transition-all duration-500`}
+                            >
+                              {isCorrect && <CheckCircle2 className="w-6 h-6 text-white drop-shadow" />}
+                            </div>
+                            <div className="text-xs font-black text-slate-300">{color.shape}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-center">
@@ -1669,7 +2070,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   </button>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* LEADERBOARD INTERMISSION STAGE */}
             {hostStage === 'leaderboard' && (
@@ -1765,6 +2167,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <div className="text-[11px] text-amber-300 font-mono font-bold tabular-nums">
                         {sortedPlayers[1].score} نقطة
                       </div>
+                      <div className="text-[10px] font-black text-yellow-200 tabular-nums">
+                        ★ {sortedPlayers[1].starsEarned ?? 0}/{maxStarsPerMatch}
+                      </div>
                       <div className="w-full bg-slate-700 border border-slate-500 h-28 rounded-t-2xl flex flex-col items-center justify-center font-black text-2xl text-white shadow-xl">
                         <span>2 🥈</span>
                       </div>
@@ -1782,6 +2187,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <div className="text-xs text-amber-400 font-mono font-bold tabular-nums">
                         {sortedPlayers[0].score} نقطة
                       </div>
+                      <div className="text-[11px] font-black text-yellow-200 tabular-nums">
+                        ★ {sortedPlayers[0].starsEarned ?? 0}/{maxStarsPerMatch}
+                      </div>
                       <div className="w-full bg-gradient-to-b from-amber-400 to-amber-600 border border-amber-300 h-36 rounded-t-2xl flex flex-col items-center justify-center font-black text-3xl text-slate-950 shadow-2xl">
                         <span>1 🥇</span>
                       </div>
@@ -1798,12 +2206,28 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <div className="text-[11px] text-amber-300 font-mono font-bold tabular-nums">
                         {sortedPlayers[2].score} نقطة
                       </div>
+                      <div className="text-[10px] font-black text-yellow-200 tabular-nums">
+                        ★ {sortedPlayers[2].starsEarned ?? 0}/{maxStarsPerMatch}
+                      </div>
                       <div className="w-full bg-amber-900/90 border border-amber-700 h-20 rounded-t-2xl flex flex-col items-center justify-center font-black text-xl text-amber-100 shadow-xl">
                         <span>3 🥉</span>
                       </div>
                     </div>
                   )}
                 </div>
+
+                {/* Team Standings when Teams mode is active */}
+                {gameMode === 'teams' && teamStandings.length > 0 && (
+                  <div className="bg-slate-950 border border-sky-500/40 rounded-2xl p-4 max-w-2xl mx-auto text-right space-y-2">
+                    <div className="text-xs font-black text-sky-300">ترتيب الفرق في هذه الجولة</div>
+                    {teamStandings.slice(0, 5).map((t, idx) => (
+                      <div key={t.teamName} className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-900/80 text-xs font-bold">
+                        <span className="text-white">#{idx + 1} · {t.teamName} ({t.playersCount})</span>
+                        <span className="font-mono text-amber-300 tabular-nums">{t.totalScore} نقطة</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Center-Wide Inter-Group Cup Rank Summary */}
                 {activeGroupCupRank && (
@@ -1851,7 +2275,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-2 cursor-pointer"
                   >
                     <Award className="w-4 h-4" />
-                    <span>منح نقاط التميز للأبطال الثلاثة (+50 / +30 / +20)</span>
+                    <span>منح النجوم (≤{maxStarsPerMatch})</span>
                   </button>
 
                   <button
@@ -2210,7 +2634,84 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       />
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                      <select
+                        value={
+                          q.type === 'short_answer'
+                            ? 'fill_blank'
+                            : q.type === 'true_false' || q.type === 'fill_blank' || q.type === 'matching' || q.type === 'ordering'
+                            ? q.type
+                            : 'mcq'
+                        }
+                        onChange={(e) => {
+                          const nextType = e.target.value as KahootQuestionItem['type'];
+                          setDraftQuestions((prev) =>
+                            prev.map((item, i) => {
+                              if (i !== idx) return item;
+                              if (nextType === 'true_false') {
+                                return {
+                                  ...item,
+                                  type: 'true_false',
+                                  options: ['صح (صواب)', 'خطأ'],
+                                  correctIndex: item.correctIndex === 1 ? 1 : 0
+                                };
+                              }
+                              if (nextType === 'fill_blank') {
+                                const fallback = item.acceptedAnswers?.length
+                                  ? item.acceptedAnswers
+                                  : [item.options?.[item.correctIndex] || ''].filter(Boolean);
+                                return {
+                                  ...item,
+                                  type: 'fill_blank',
+                                  acceptedAnswers: fallback.length > 0 ? fallback : ['']
+                                };
+                              }
+                              if (nextType === 'matching') {
+                                return {
+                                  ...item,
+                                  type: 'matching',
+                                  pairs:
+                                    item.pairs && item.pairs.length >= 2
+                                      ? item.pairs
+                                      : [
+                                          { left: 'العنصر 1', right: 'المطابق 1' },
+                                          { left: 'العنصر 2', right: 'المطابق 2' },
+                                          { left: 'العنصر 3', right: 'المطابق 3' }
+                                        ]
+                                };
+                              }
+                              if (nextType === 'ordering') {
+                                return {
+                                  ...item,
+                                  type: 'ordering',
+                                  orderItems:
+                                    item.orderItems && item.orderItems.length >= 2
+                                      ? item.orderItems
+                                      : ['الخطوة الأولى', 'الخطوة الثانية', 'الخطوة الثالثة']
+                                };
+                              }
+                              const paddedOpts =
+                                item.options && item.options.length >= 4
+                                  ? item.options.slice(0, 4)
+                                  : ['الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4'];
+                              return {
+                                ...item,
+                                type: 'mcq',
+                                options: paddedOpts,
+                                correctIndex: Math.min(item.correctIndex || 0, paddedOpts.length - 1)
+                              };
+                            })
+                          );
+                        }}
+                        className="bg-slate-900 border border-violet-500/50 rounded-lg px-2 py-1 text-[11px] font-bold text-violet-200"
+                      >
+                        <option value="mcq">اختيار متعدد</option>
+                        <option value="true_false">صح / خطأ</option>
+                        <option value="fill_blank">أكمل / قصيرة</option>
+                        <option value="matching">توصيل</option>
+                        <option value="ordering">ترتيب</option>
+                      </select>
+
                       <select
                         value={q.timeLimit || 20}
                         onChange={(e) => {
@@ -2260,57 +2761,214 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* Options with click-to-mark correct answer */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {q.options.map((opt, oIdx) => {
-                      const isCorrect = oIdx === q.correctIndex;
-                      return (
-                        <div
-                          key={oIdx}
-                          className={`p-2 rounded-xl border flex items-center gap-2 ${
-                            isCorrect
-                              ? 'bg-emerald-950/50 border-emerald-500'
-                              : 'bg-slate-900 border-slate-800'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDraftQuestions((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, correctIndex: oIdx } : item))
-                              );
-                            }}
-                            className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 cursor-pointer ${
-                              isCorrect
-                                ? 'bg-emerald-500 text-slate-950'
-                                : 'bg-slate-800 text-slate-300 hover:bg-emerald-700'
-                            }`}
-                            title="تعيين كإجابة صحيحة"
-                          >
-                            {isCorrect ? '✓' : String.fromCharCode(65 + oIdx)}
-                          </button>
+                  {/* Type-specific editor */}
+                  {q.type === 'fill_blank' || q.type === 'short_answer' ? (
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold text-emerald-300">
+                        الإجابات المقبولة (افصل بين البدائل بفاصلة ، أو ,)
+                      </label>
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={(q.acceptedAnswers || []).join(' , ')}
+                        onChange={(e) => {
+                          const list = e.target.value.split(/[،,]/).map((s) => s.trim()).filter(Boolean);
+                          setDraftQuestions((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, acceptedAnswers: list.length ? list : [e.target.value] } : item))
+                          );
+                        }}
+                        placeholder="مثال: لوحة المفاتيح , keyboard"
+                        className="w-full bg-emerald-950/30 border border-emerald-600/60 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+                      />
+                    </div>
+                  ) : q.type === 'matching' ? (
+                    <div className="space-y-2">
+                      {(q.pairs || []).map((pair, pIdx) => (
+                        <div key={pIdx} className="grid grid-cols-[1fr_auto_1fr_auto] gap-2 items-center">
                           <input
                             type="text"
-                            value={opt}
                             dir="auto"
+                            value={pair.left}
                             onChange={(e) => {
                               const val = e.target.value;
                               setDraftQuestions((prev) =>
                                 prev.map((item, i) => {
                                   if (i !== idx) return item;
-                                  const nextOpts = [...item.options];
-                                  nextOpts[oIdx] = val;
-                                  return { ...item, options: nextOpts };
+                                  const next = [...(item.pairs || [])];
+                                  next[pIdx] = { ...next[pIdx], left: val };
+                                  return { ...item, pairs: next };
                                 })
                               );
                             }}
-                            className="flex-1 bg-transparent text-xs font-semibold text-white outline-none min-w-0"
-                            placeholder={`الاختيار ${oIdx + 1}`}
+                            placeholder="العنصر"
+                            className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
                           />
+                          <span className="text-cyan-400 text-xs font-black">↔</span>
+                          <input
+                            type="text"
+                            dir="auto"
+                            value={pair.right}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDraftQuestions((prev) =>
+                                prev.map((item, i) => {
+                                  if (i !== idx) return item;
+                                  const next = [...(item.pairs || [])];
+                                  next[pIdx] = { ...next[pIdx], right: val };
+                                  return { ...item, pairs: next };
+                                })
+                              );
+                            }}
+                            placeholder="المطابق"
+                            className="bg-slate-900 border border-cyan-700/60 rounded-lg px-2.5 py-1.5 text-xs text-amber-200 outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, pairs: (item.pairs || []).filter((_, pi) => pi !== pIdx) }
+                                    : item
+                                )
+                              );
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftQuestions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, pairs: [...(item.pairs || []), { left: '', right: '' }] }
+                                : item
+                            )
+                          );
+                        }}
+                        className="px-3 py-1 rounded-lg bg-cyan-900/50 hover:bg-cyan-700 text-cyan-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        + إضافة زوج
+                      </button>
+                    </div>
+                  ) : q.type === 'ordering' ? (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold text-fuchsia-300">
+                        اكتب العناصر بالترتيب الصحيح (من الأول للأخير)
+                      </div>
+                      {(q.orderItems || []).map((step, sIdx) => (
+                        <div key={sIdx} className="flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-md bg-fuchsia-600 text-white text-[11px] font-black flex items-center justify-center shrink-0">
+                            {sIdx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            dir="auto"
+                            value={step}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDraftQuestions((prev) =>
+                                prev.map((item, i) => {
+                                  if (i !== idx) return item;
+                                  const next = [...(item.orderItems || [])];
+                                  next[sIdx] = val;
+                                  return { ...item, orderItems: next };
+                                })
+                              );
+                            }}
+                            placeholder={`الخطوة ${sIdx + 1}`}
+                            className="flex-1 bg-slate-900 border border-fuchsia-700/50 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, orderItems: (item.orderItems || []).filter((_, si) => si !== sIdx) }
+                                    : item
+                                )
+                              );
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftQuestions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, orderItems: [...(item.orderItems || []), ''] }
+                                : item
+                            )
+                          );
+                        }}
+                        className="px-3 py-1 rounded-lg bg-fuchsia-900/50 hover:bg-fuchsia-700 text-fuchsia-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        + إضافة خطوة
+                      </button>
+                    </div>
+                  ) : (
+                    /* MCQ & True/False Options with click-to-mark correct answer */
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {q.options.map((opt, oIdx) => {
+                        const isCorrect = oIdx === q.correctIndex;
+                        return (
+                          <div
+                            key={oIdx}
+                            className={`p-2 rounded-xl border flex items-center gap-2 ${
+                              isCorrect
+                                ? 'bg-emerald-950/50 border-emerald-500'
+                                : 'bg-slate-900 border-slate-800'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraftQuestions((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, correctIndex: oIdx } : item))
+                                );
+                              }}
+                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 cursor-pointer ${
+                                isCorrect
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : 'bg-slate-800 text-slate-300 hover:bg-emerald-700'
+                              }`}
+                              title="تعيين كإجابة صحيحة"
+                            >
+                              {isCorrect ? '✓' : String.fromCharCode(65 + oIdx)}
+                            </button>
+                            <input
+                              type="text"
+                              value={opt}
+                              dir="auto"
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftQuestions((prev) =>
+                                  prev.map((item, i) => {
+                                    if (i !== idx) return item;
+                                    const nextOpts = [...item.options];
+                                    nextOpts[oIdx] = val;
+                                    return { ...item, options: nextOpts };
+                                  })
+                                );
+                              }}
+                              className="flex-1 bg-transparent text-xs font-semibold text-white outline-none min-w-0"
+                              placeholder={`الاختيار ${oIdx + 1}`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Explanation */}
                   <input
@@ -2337,7 +2995,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
             <div className="px-4 py-3 border-t border-slate-800 bg-slate-950 flex items-center justify-between gap-2 flex-wrap">
               <span className="text-[11px] text-slate-400">
-                اضغط الدائرة بجانب أي اختيار لتحديد الإجابة الصحيحة ✓
+                اختر نوع السؤال من القائمة (اختيار / صح وخطأ / أكمل / توصيل / ترتيب)
               </span>
               <div className="flex items-center gap-2">
                 <button

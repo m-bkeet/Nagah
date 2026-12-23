@@ -157,3 +157,70 @@ export function computeCenterGroupCupStandings(
     totalCenterGroups
   }));
 }
+
+const STAR_AWARDS_FILE_PATH = path.resolve(process.cwd(), 'data', 'nagahhoot-star-awards.json');
+
+export const DEFAULT_MAX_STARS_PER_MATCH = 10;
+
+/**
+ * Decouples raw game points (e.g. 1,000 - 50,000) from cumulative achievement stars.
+ * Every student earns fair stars proportional to accuracy, strictly capped at maxStars (default 10).
+ */
+export function computeMatchStarReward(
+  correctCount: number,
+  answeredCount: number,
+  totalQuestions: number,
+  maxStars: number = DEFAULT_MAX_STARS_PER_MATCH
+): number {
+  const safeMax = Math.max(1, Math.min(50, Math.round(Number(maxStars) || DEFAULT_MAX_STARS_PER_MATCH)));
+  const totalQ = Math.max(1, Number(totalQuestions) || 1);
+  if (answeredCount <= 0) return 0;
+  const accuracy = Math.max(0, Math.min(1, Number(correctCount || 0) / totalQ));
+  if (accuracy === 0) return 1; // Positive encouragement star for completing the challenge
+  return Math.max(1, Math.min(safeMax, Math.round(accuracy * safeMax)));
+}
+
+/**
+ * Records star awards once per (matchId, playerId) so reloading podium or reconnecting never duplicates stars.
+ */
+export function claimMatchStarAwardsOnce(
+  matchId: string,
+  players: Array<{ id: string; traineeCode?: string; correctCount: number; answeredCount: number }>,
+  totalQuestions: number,
+  maxStars: number = DEFAULT_MAX_STARS_PER_MATCH
+): Record<string, { starsEarned: number; alreadyAwarded: boolean }> {
+  const result: Record<string, { starsEarned: number; alreadyAwarded: boolean }> = {};
+  let store: Record<string, number> = {};
+  try {
+    if (fs.existsSync(STAR_AWARDS_FILE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(STAR_AWARDS_FILE_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') store = parsed;
+    }
+  } catch {}
+
+  let changed = false;
+  for (const p of players) {
+    const key = `${matchId}::${String(p.traineeCode || p.id).trim().toUpperCase()}`;
+    if (typeof store[key] === 'number') {
+      result[p.id] = { starsEarned: store[key], alreadyAwarded: true };
+    } else {
+      const starsEarned = computeMatchStarReward(p.correctCount, p.answeredCount, totalQuestions, maxStars);
+      store[key] = starsEarned;
+      result[p.id] = { starsEarned, alreadyAwarded: false };
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    try {
+      ensureDataDir();
+      // Trim oldest entries beyond 5000 keys to keep file tiny
+      const entries = Object.entries(store);
+      const trimmed = entries.length > 5000 ? Object.fromEntries(entries.slice(entries.length - 5000)) : store;
+      fs.writeFileSync(STAR_AWARDS_FILE_PATH, JSON.stringify(trimmed), 'utf8');
+    } catch {}
+  }
+
+  return result;
+}
+
