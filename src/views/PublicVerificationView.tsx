@@ -15,7 +15,8 @@ import {
   Palette,
   Languages,
   RotateCcw,
-  LayoutTemplate
+  LayoutTemplate,
+  X
 } from 'lucide-react';
 import { numberToArabicWords } from '../utils/numberToArabicWords';
 import { resolveDisplayNextDueDate } from '../utils/paymentUtils';
@@ -504,10 +505,31 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({ 
             <span>واتساب</span>
           </button>
           <button
+            type="button"
             onClick={onBack}
-            className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-all cursor-pointer ml-1 shadow-md whitespace-nowrap shrink-0"
+            className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-all cursor-pointer shadow-md whitespace-nowrap shrink-0"
           >
             الرئيسية
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              window.close();
+              setTimeout(() => {
+                if (!window.closed) {
+                  if (window.history.length > 1) {
+                    window.history.back();
+                  } else {
+                    onBack();
+                  }
+                }
+              }, 120);
+            }}
+            className="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 flex items-center justify-center transition-all cursor-pointer shadow-xs shrink-0"
+            title="إغلاق المعاينة"
+            aria-label="إغلاق المعاينة"
+          >
+            <X className="w-4.5 h-4.5" />
           </button>
         </div>
       </header>

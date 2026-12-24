@@ -118,7 +118,7 @@ const DAILY_FREE_DELETES = 20000;
 export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
   grades:       { labelAr: 'الاختبارات والدرجات',     dailyWriteLimit: 5500, protected: true,  priority: 1 },
   points:       { labelAr: 'النجوم والنقاط',          dailyWriteLimit: 4500, protected: true,  priority: 1 },
-  attendance:   { labelAr: 'المعمل والحضور',          dailyWriteLimit: 3000, protected: true,  priority: 1 },
+  attendance:   { labelAr: 'المعمل والحضور',          dailyWriteLimit: 8000, protected: true,  priority: 1 },
   payments:     { labelAr: 'الماليات والمدفوعات',     dailyWriteLimit: 1500, protected: true,  priority: 1 },
   certificates: { labelAr: 'الشهادات',                dailyWriteLimit: 1500, protected: true,  priority: 1 },
   trainees:     { labelAr: 'ملفات الطلاب',            dailyWriteLimit: 1500, protected: true,  priority: 1 },
@@ -3289,17 +3289,52 @@ export interface LabCloudState {
     groupId?: string;
     deviceId?: string;
   }>;
+  raisedHands?: Array<{
+    studentCode: string;
+    studentName: string;
+    reason: string;
+    raisedAt: number;
+    branchId?: string;
+  }>;
+  raisedHandsUpdatedAt?: number;
+  labMessages?: Array<{
+    id: string;
+    fromRole: 'student' | 'trainer';
+    studentCode: string;
+    studentName: string;
+    text: string;
+    createdAt: number;
+    branchId?: string;
+    acked?: boolean;
+  }>;
+  labMessagesUpdatedAt?: number;
+  pushedFile?: {
+    id: string;
+    fileName: string;
+    fileUrl?: string;
+    fileBase64?: string;
+    fileType?: string;
+    courseName?: string;
+    openImmediately?: boolean;
+    timestamp: number;
+  } | null;
+  activeUrl?: {
+    url: string;
+    title?: string;
+    timestamp: number;
+  } | null;
   leftStudents?: Record<string, number>;
   lastResetAt: number;
   updatedAt: number;
 }
 
 const LAB_CLOUD_DOC_ID = 'devices';
-const LAB_CLOUD_READ_CACHE_MS = 2500;
-const LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
+const LAB_CLOUD_READ_CACHE_MS = 1200;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 800;
 const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
 const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
 const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
+const LAB_INBOX_TTL_MS = 2 * 60 * 60 * 1000;
 
 let cachedLabCloudState: LabCloudState | null = null;
 let lastLabCloudReadAt = 0;
@@ -3326,6 +3361,12 @@ function createEmptyLabCloudState(): LabCloudState {
     activeCeremony: null,
     labExamProgress: {},
     recentPulseStudents: [],
+    raisedHands: [],
+    raisedHandsUpdatedAt: 0,
+    labMessages: [],
+    labMessagesUpdatedAt: 0,
+    pushedFile: null,
+    activeUrl: null,
     leftStudents: {},
     lastResetAt: 0,
     updatedAt: 0
@@ -3522,6 +3563,24 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
     const assignments = Array.isArray(raw.assignments)
       ? raw.assignments.filter((a: any) => a && (!a.expiresAt || Number(a.expiresAt) > now)).slice(0, 20)
       : [];
+    const raisedHands = Array.isArray(raw.raisedHands)
+      ? raw.raisedHands
+          .filter((h: any) => h && h.studentCode && Number(h.raisedAt || 0) >= now - LAB_INBOX_TTL_MS)
+          .slice(0, 35)
+      : [];
+    const labMessages = Array.isArray(raw.labMessages)
+      ? raw.labMessages
+          .filter((m: any) => m && m.id && m.studentCode && Number(m.createdAt || 0) >= now - LAB_INBOX_TTL_MS)
+          .slice(-40)
+      : [];
+    const pushedFile =
+      raw.pushedFile && typeof raw.pushedFile === 'object' && raw.pushedFile.fileName && Number(raw.pushedFile.timestamp || 0) >= now - LAB_INBOX_TTL_MS
+        ? raw.pushedFile
+        : null;
+    const activeUrl =
+      raw.activeUrl && typeof raw.activeUrl === 'object' && raw.activeUrl.url && Number(raw.activeUrl.timestamp || 0) >= now - LAB_INBOX_TTL_MS
+        ? raw.activeUrl
+        : null;
     return {
       __nagahLabCloud: 1,
       devices,
@@ -3537,6 +3596,12 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       activeCeremony: raw.activeCeremony || null,
       labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === 'object' ? raw.labExamProgress : {},
       recentPulseStudents: pulses,
+      raisedHands,
+      raisedHandsUpdatedAt: Number(raw.raisedHandsUpdatedAt || 0),
+      labMessages,
+      labMessagesUpdatedAt: Number(raw.labMessagesUpdatedAt || 0),
+      pushedFile,
+      activeUrl,
       leftStudents,
       lastResetAt,
       updatedAt: Number(raw.updatedAt || 0)
@@ -3619,6 +3684,16 @@ export async function patchLabCloudState(
     recentPulseStudents: Array.isArray(current.recentPulseStudents)
       ? current.recentPulseStudents.map((p) => ({ ...p }))
       : [],
+    raisedHands: Array.isArray(current.raisedHands)
+      ? current.raisedHands.map((h) => ({ ...h }))
+      : [],
+    raisedHandsUpdatedAt: Number(current.raisedHandsUpdatedAt || 0),
+    labMessages: Array.isArray(current.labMessages)
+      ? current.labMessages.map((m) => ({ ...m }))
+      : [],
+    labMessagesUpdatedAt: Number(current.labMessagesUpdatedAt || 0),
+    pushedFile: current.pushedFile ? { ...current.pushedFile } : null,
+    activeUrl: current.activeUrl ? { ...current.activeUrl } : null,
     leftStudents: current.leftStudents && typeof current.leftStudents === 'object' ? { ...current.leftStudents } : {},
     lastResetAt: Number(current.lastResetAt || 0),
     updatedAt: Number(current.updatedAt || 0)
@@ -3659,6 +3734,55 @@ export async function patchLabCloudState(
   draft.recentPulseStudents = draft.recentPulseStudents
     .filter((p) => p && p.studentCode && Number(p.lastSeenAt || 0) >= pruneNow - LAB_RECENT_PULSE_TTL_MS)
     .slice(0, 60);
+
+  draft.raisedHands = Array.isArray(draft.raisedHands)
+    ? draft.raisedHands
+        .filter((h) => h && h.studentCode && Number(h.raisedAt || 0) >= pruneNow - LAB_INBOX_TTL_MS)
+        .slice(0, 35)
+    : [];
+
+  draft.labMessages = Array.isArray(draft.labMessages)
+    ? draft.labMessages
+        .filter((m) => m && m.id && m.studentCode && Number(m.createdAt || 0) >= pruneNow - LAB_INBOX_TTL_MS)
+        .slice(-40)
+        .map((m: any) => ({
+          id: String(m.id),
+          fromRole: m.fromRole === 'trainer' ? 'trainer' : 'student',
+          studentCode: String(m.studentCode).trim().toUpperCase(),
+          studentName: String(m.studentName || m.studentCode).slice(0, 60),
+          text: String(m.text || '').slice(0, 400),
+          createdAt: Number(m.createdAt || pruneNow),
+          branchId: m.branchId || 'global',
+          acked: Boolean(m.acked)
+        }))
+    : [];
+
+  if (draft.pushedFile && typeof draft.pushedFile === 'object') {
+    const pf: any = {
+      id: String(draft.pushedFile.id || `file-${pruneNow}`),
+      fileName: String(draft.pushedFile.fileName || '').slice(0, 180),
+      fileUrl: draft.pushedFile.fileUrl ? String(draft.pushedFile.fileUrl).slice(0, 1000) : undefined,
+      fileType: draft.pushedFile.fileType ? String(draft.pushedFile.fileType).slice(0, 100) : undefined,
+      courseName: draft.pushedFile.courseName ? String(draft.pushedFile.courseName).slice(0, 100) : undefined,
+      openImmediately: draft.pushedFile.openImmediately !== false,
+      timestamp: Number(draft.pushedFile.timestamp || pruneNow)
+    };
+    if (typeof draft.pushedFile.fileBase64 === 'string' && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= 120000) {
+      pf.fileBase64 = draft.pushedFile.fileBase64;
+    }
+    draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
+  } else {
+    draft.pushedFile = null;
+  }
+
+  if (draft.activeUrl && typeof draft.activeUrl === 'object' && draft.activeUrl.url) {
+    const ts = Number(draft.activeUrl.timestamp || pruneNow);
+    draft.activeUrl = pruneNow - ts <= LAB_INBOX_TTL_MS
+      ? { url: String(draft.activeUrl.url).slice(0, 1000), title: draft.activeUrl.title ? String(draft.activeUrl.title).slice(0, 120) : undefined, timestamp: ts }
+      : null;
+  } else {
+    draft.activeUrl = null;
+  }
 
   // Prune exam progress entries older than 6 hours and cap per exam
   const cleanProgress: Record<string, Record<string, any>> = {};

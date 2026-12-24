@@ -28,6 +28,8 @@
       "main.cjs",
       "preload.cjs",
       "settings.html",
+      "icon.png",
+      "icon.ico",
       "package.json"
     ],
     "extraResources": [
@@ -40,6 +42,8 @@
       }
     ],
     "win": {
+      "icon": "icon.ico",
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",
@@ -56,7 +60,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Nagah"
+      "shortcutName": "النجاح للتدريب والاستشارات",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "installerHeaderIcon": "icon.ico"
     },
     "publish": [
       {

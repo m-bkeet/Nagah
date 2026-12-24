@@ -21,42 +21,47 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
-      - name: Install root dependencies
+      - name: Install root dependencies (Windows-native)
         shell: pwsh
-        run: npm install --no-audit --no-fund
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Build web frontend & Express server (Windows-safe)
         shell: pwsh
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
+          $ErrorActionPreference = "Stop"
           npx vite build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Force "dist/server.cjs" "server.cjs"
+          New-Item -ItemType Directory -Force -Path "api" | Out-Null
           npx esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Prepare isolated server runtime for Windows
+      - name: Prepare slim isolated server runtime for Windows
         shell: pwsh
         run: |
-          $runtime = "desktop/server-runtime"
-          Remove-Item -Recurse -Force $runtime -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
-          Copy-Item -Recurse -Force "dist" "$runtime/dist"
-          Copy-Item -Force "server.cjs" "$runtime/server.cjs"
-          Copy-Item -Force "package.json" "$runtime/package.json"
-          if (Test-Path "package-lock.json") { Copy-Item -Force "package-lock.json" "$runtime/package-lock.json" }
-          if (Test-Path "firebase-applet-config.json") { Copy-Item -Force "firebase-applet-config.json" "$runtime/firebase-applet-config.json" }
-          if (Test-Path "public") { Copy-Item -Recurse -Force "public" "$runtime/public" }
-          Push-Location $runtime
+          $ErrorActionPreference = "Stop"
+          node desktop/prepare-runtime.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location desktop/server-runtime
           npm install --omit=dev --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
           Pop-Location
 
       - name: Install desktop dependencies
         working-directory: desktop
         shell: pwsh
-        run: npm install --no-audit --no-fund
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund
 
       - name: Build Nagah Windows installer (.exe)
         working-directory: desktop
@@ -65,11 +70,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
+          $ErrorActionPreference = "Stop"
           if ("${{ github.ref }}" -like "refs/tags/v*") {
             npx electron-builder --win nsis --publish always
           } else {
             npx electron-builder --win nsis --publish never
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem -Path "release" -Filter "*.exe"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4

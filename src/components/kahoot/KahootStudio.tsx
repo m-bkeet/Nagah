@@ -471,7 +471,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
   // Host UI Toggles
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
-  const [showHostTranslation, setShowHostTranslation] = useState<boolean>(false);
+  const [showHostTranslation, setShowHostTranslation] = useState<boolean>(true);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
 
   // Solo self-check fallback state
@@ -616,7 +616,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
           if (json?.success && json?.state) applyServerState(json.state);
         })
         .catch(() => {});
-    }, 3000);
+    }, 2000);
     return () => clearInterval(timer);
   }, [roomActiveOnServer, wsConnected]);
 
@@ -2096,42 +2096,62 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               const isNonMcq = isTextType || isMatchingType || isOrderingType;
               return (
               <div className="space-y-5 text-center">
-                <div className="bg-slate-950 border border-emerald-700/60 p-5 rounded-2xl space-y-2">
-                  <div className="text-xs font-bold text-emerald-400">الإجابة الصحيحة</div>
-                  {isTextType ? (
-                    <h3 className="text-2xl font-black text-white" dir="auto">
-                      {(currentQ.acceptedAnswers && currentQ.acceptedAnswers.length > 0
-                        ? currentQ.acceptedAnswers
-                        : [currentQ.options?.[currentQ.correctIndex] || '']
-                      ).filter(Boolean).join(' / ') || '—'}
-                    </h3>
-                  ) : isMatchingType ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-2xl mx-auto text-right">
-                      {currentQ.pairs!.map((pair, pIdx) => (
-                        <div key={pIdx} className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-3 py-2 text-xs font-bold flex items-center justify-between gap-2">
-                          <span className="text-white" dir="auto">{pair.left}</span>
-                          <span className="text-emerald-400">↔</span>
-                          <span className="text-amber-300" dir="auto">{pair.right}</span>
-                        </div>
-                      ))}
+                <div className="bg-slate-950 border border-emerald-700/60 p-5 rounded-2xl space-y-2.5">
+                  {/* Question context during reveal */}
+                  <div className="text-sm font-black text-slate-200 leading-relaxed" dir="auto">
+                    {currentQ.question}
+                  </div>
+                  {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
+                    <div className="text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-xl inline-block" dir="rtl">
+                      {currentQ.questionAr}
                     </div>
-                  ) : isOrderingType ? (
-                    <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto">
-                      {currentQ.orderItems!.map((step, sIdx) => (
-                        <span key={sIdx} className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl px-3 py-1.5 text-xs font-black text-white flex items-center gap-1.5">
-                          <span className="text-emerald-400 tabular-nums">{sIdx + 1}.</span>
-                          <span dir="auto">{step}</span>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <h3 className="text-2xl font-black text-white" dir="auto">
-                      {currentQ.options[currentQ.correctIndex]}
-                    </h3>
                   )}
+
+                  <div className="pt-1 border-t border-slate-800/80">
+                    <div className="text-xs font-bold text-emerald-400 mb-1">✅ الإجابة الصحيحة</div>
+                    {isTextType ? (
+                      <h3 className="text-2xl font-black text-white" dir="auto">
+                        {(currentQ.acceptedAnswers && currentQ.acceptedAnswers.length > 0
+                          ? currentQ.acceptedAnswers
+                          : [currentQ.options?.[currentQ.correctIndex] || '']
+                        ).filter(Boolean).join(' / ') || '—'}
+                      </h3>
+                    ) : isMatchingType ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-2xl mx-auto text-right">
+                        {currentQ.pairs!.map((pair, pIdx) => (
+                          <div key={pIdx} className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-3 py-2 text-xs font-bold flex items-center justify-between gap-2">
+                            <span className="text-white" dir="auto">{pair.left}</span>
+                            <span className="text-emerald-400">↔</span>
+                            <span className="text-amber-300" dir="auto">{pair.right}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : isOrderingType ? (
+                      <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto">
+                        {currentQ.orderItems!.map((step, sIdx) => (
+                          <span key={sIdx} className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl px-3 py-1.5 text-xs font-black text-white flex items-center gap-1.5">
+                            <span className="text-emerald-400 tabular-nums">{sIdx + 1}.</span>
+                            <span dir="auto">{step}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <h3 className="text-2xl font-black text-white" dir="auto">
+                          {currentQ.options[currentQ.correctIndex]}
+                        </h3>
+                        {currentQ.optionsAr?.[currentQ.correctIndex] &&
+                          currentQ.optionsAr[currentQ.correctIndex] !== currentQ.options[currentQ.correctIndex] && (
+                            <p className="text-sm font-bold text-emerald-300" dir="rtl">
+                              {currentQ.optionsAr[currentQ.correctIndex]}
+                            </p>
+                          )}
+                      </div>
+                    )}
+                  </div>
                   {(currentQ.explanationAr || currentQ.explanation) && (
-                    <p className="text-xs text-slate-200 bg-slate-900 p-3 rounded-xl max-w-2xl mx-auto border border-slate-800">
-                      💡 {currentQ.explanationAr || currentQ.explanation}
+                    <p className="text-xs sm:text-sm font-bold text-slate-100 bg-slate-900 p-3 rounded-xl max-w-2xl mx-auto border border-emerald-500/30" dir="rtl">
+                      💡 الشرح: {currentQ.explanationAr || currentQ.explanation}
                     </p>
                   )}
                 </div>
@@ -2159,22 +2179,68 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       })}
                     </div>
                   ) : (
-                    <div className={`grid ${currentQ.options.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-4'} gap-4 items-end h-36 pt-2`}>
-                      {currentQ.options.map((_, idx) => {
+                    <div className={`grid ${currentQ.options.length === 2 ? 'grid-cols-1 sm:grid-cols-2 max-w-2xl mx-auto' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'} gap-3 text-right`}>
+                      {currentQ.options.map((optText, idx) => {
                         const color = kahootColors[idx % 4];
                         const isCorrect = idx === currentQ.correctIndex;
                         const count = answerBreakdown[idx] || 0;
-                        const pct = responsesCount > 0 ? Math.round((count / responsesCount) * 100) : 8;
+                        const pct = responsesCount > 0 ? Math.round((count / responsesCount) * 100) : 0;
+                        const optAr = currentQ.optionsAr?.[idx];
+                        const pickers = sortedPlayers.filter((p) => p.lastAnswerIndex === idx);
                         return (
-                          <div key={idx} className="flex flex-col items-center gap-1.5 h-full justify-end">
-                            <div className="text-xs font-black text-white tabular-nums">{count}</div>
-                            <div
-                              style={{ height: `${Math.max(14, pct)}%` }}
-                              className={`w-full rounded-t-xl ${color.bg} relative flex items-center justify-center transition-all duration-500`}
-                            >
-                              {isCorrect && <CheckCircle2 className="w-6 h-6 text-white drop-shadow" />}
+                          <div
+                            key={idx}
+                            className={`rounded-2xl p-3 border-2 flex flex-col justify-between gap-2 transition-all ${
+                              isCorrect
+                                ? 'bg-emerald-950/60 border-emerald-400 shadow-lg shadow-emerald-500/15'
+                                : 'bg-slate-900/90 border-slate-800'
+                            }`}
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black ${color.bg} ${color.text}`}>
+                                  <span>{color.shape}</span>
+                                  <span>{isCorrect ? '✓ الصحيح' : color.name}</span>
+                                </span>
+                                <span className="text-xs font-black text-white tabular-nums">
+                                  {count} ({pct}%)
+                                </span>
+                              </div>
+                              <div className="text-sm font-black text-white leading-snug break-words" dir="auto">
+                                {optText}
+                              </div>
+                              {optAr && optAr !== optText && (
+                                <div className="text-[11px] font-bold text-amber-300 leading-snug" dir="rtl">
+                                  {optAr}
+                                </div>
+                              )}
                             </div>
-                            <div className="text-xs font-black text-slate-300">{color.shape}</div>
+
+                            <div className="space-y-1.5">
+                              <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                                <div
+                                  style={{ width: `${Math.max(count > 0 ? 12 : 0, pct)}%` }}
+                                  className={`h-full rounded-full transition-all duration-500 ${isCorrect ? 'bg-emerald-400' : color.bg.split(' ')[0]}`}
+                                />
+                              </div>
+                              {pickers.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {pickers.slice(0, 6).map((pl) => (
+                                    <span
+                                      key={pl.id}
+                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                                        isCorrect ? 'bg-emerald-500/20 text-emerald-200' : 'bg-slate-800 text-slate-300'
+                                      }`}
+                                    >
+                                      {pl.avatar} {pl.nickname}
+                                    </span>
+                                  ))}
+                                  {pickers.length > 6 && (
+                                    <span className="text-[10px] font-bold text-slate-400">+{pickers.length - 6}</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
                         );
                       })}

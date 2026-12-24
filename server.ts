@@ -3,7 +3,6 @@ import http from "http";
 import path from "path";
 import os from "os";
 import fs from "fs";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import pg from "pg";
 
@@ -458,6 +457,7 @@ app.use("/api", (req, res) => {
 
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

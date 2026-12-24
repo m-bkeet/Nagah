@@ -39,7 +39,7 @@ export const NAGAHHOOT_AVATARS: Array<{ emoji: string; label: string; bg: string
   { emoji: '⚡', label: 'برق', bg: 'from-amber-300 to-yellow-600' }
 ];
 
-export const NAGAHHOOT_HATS = ['', '👑', '🎓', '🕶️', '🎧', '🎩', '🧢', '⭐', '🔥'];
+export const NAGAHHOOT_HATS = ['', '👑', '🎓', '🕶️', '🎧', '🎩', '🧢', '🦸', '🎀', '⭐', '🔥', '🏅', '🪄'];
 
 export const NAGAHHOOT_FRAMES = [
   { id: 'gold', label: 'ذهبي', ring: 'ring-amber-300 shadow-amber-400/50' },
@@ -630,8 +630,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     <div
       dir="rtl"
       className={`${
-        standalone ? 'min-h-screen w-full' : 'fixed inset-0 z-[120] overflow-y-auto'
-      } relative bg-slate-950 text-white flex flex-col overflow-x-hidden`}
+        standalone ? 'relative min-h-screen w-full' : 'fixed inset-0 z-[160] overflow-y-auto'
+      } bg-slate-950 text-white flex flex-col overflow-x-hidden`}
     >
       {/* Joyful Studio Backdrop Artwork */}
       <img
@@ -1317,25 +1317,25 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
         {/* Active Game — REVEAL ANSWER */}
         {roomState?.isActive && hasConfirmedJoin && stage === 'reveal_answer' && currentQ && (
-          <div className="w-full max-w-xl text-center space-y-5">
+          <div className="w-full max-w-2xl text-center space-y-4">
             {myPlayerRecord?.lastAnswerCorrect ? (
-              <div className="bg-emerald-600/95 border-b-[6px] border-emerald-900 rounded-3xl p-8 space-y-3 shadow-2xl">
-                <CheckCircle2 className="w-16 h-16 mx-auto text-white" />
-                <h2 className="text-3xl font-black">أحسنت — إجابة صحيحة</h2>
-                <div className="text-3xl font-black font-mono text-amber-200 tabular-nums">
+              <div className="bg-emerald-600/95 border-b-[6px] border-emerald-900 rounded-3xl p-6 space-y-2.5 shadow-2xl">
+                <CheckCircle2 className="w-14 h-14 mx-auto text-white" />
+                <h2 className="text-2xl sm:text-3xl font-black">أحسنت — إجابة صحيحة! 🎉</h2>
+                <div className="text-2xl sm:text-3xl font-black font-mono text-amber-200 tabular-nums">
                   +{myPlayerRecord.lastEarnedPoints || 0} نقطة
                 </div>
                 {myRank && <div className="text-sm font-bold text-emerald-100 tabular-nums">ترتيبك الآن: المركز #{myRank}</div>}
               </div>
             ) : (
-              <div className="bg-rose-700/95 border-b-[6px] border-rose-950 rounded-3xl p-8 space-y-3 shadow-2xl">
-                <XCircle className="w-16 h-16 mx-auto text-white" />
+              <div className="bg-rose-700/95 border-b-[6px] border-rose-950 rounded-3xl p-6 space-y-2.5 shadow-2xl">
+                <XCircle className="w-14 h-14 mx-auto text-white" />
                 <h2 className="text-2xl font-black">
-                  {selectedOption === null ? 'انتهى الوقت' : 'حظ أوفر في السؤال القادم'}
+                  {selectedOption === null ? 'انتهى الوقت ⏰' : 'حظ أوفر في السؤال القادم 💪'}
                 </h2>
-                <div className="bg-black/25 rounded-2xl p-3 text-sm font-bold text-white">
+                <div className="bg-black/30 rounded-2xl p-3 text-sm sm:text-base font-black text-white">
                   الإجابة الصحيحة:{' '}
-                  <span className="text-amber-300">
+                  <span className="text-amber-300" dir="auto">
                     {currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
                       ? (currentQ.acceptedAnswers?.[0] || currentQ.options?.[0] || '')
                       : currentQ.type === 'matching' && Array.isArray(currentQ.pairs)
@@ -1347,8 +1347,56 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Full Question + All Options with Exact Texts & Winning Highlight */}
+            <div className="bg-slate-950/90 backdrop-blur border border-white/15 rounded-3xl p-4 sm:p-5 space-y-3 text-right">
+              <div className="text-sm sm:text-base font-black text-white text-center" dir="auto">
+                {currentQ.question}
+              </div>
+              {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
+                <div className="text-xs font-bold text-emerald-300 text-center">{currentQ.questionAr}</div>
+              )}
+              {Array.isArray(currentQ.options) && currentQ.options.length > 0 && currentQ.type !== 'fill_blank' && currentQ.type !== 'short_answer' && currentQ.type !== 'matching' && currentQ.type !== 'ordering' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  {currentQ.options.map((optText: string, idx: number) => {
+                    const st = OPTION_STYLES[idx % 4];
+                    const isCorrect = idx === currentQ.correctIndex;
+                    const isMyPick = selectedOption === idx;
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-3 rounded-2xl border-2 flex items-center gap-2.5 transition-all ${
+                          isCorrect
+                            ? 'bg-emerald-600/90 border-amber-300 text-white shadow-lg ring-2 ring-amber-300/60'
+                            : isMyPick
+                            ? 'bg-rose-900/70 border-rose-400 text-rose-100'
+                            : 'bg-slate-900/70 border-white/10 text-slate-300 opacity-75'
+                        }`}
+                      >
+                        <span className="w-8 h-8 rounded-lg bg-black/25 flex items-center justify-center text-sm font-black shrink-0">
+                          {isCorrect ? '✓' : st.shape}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs sm:text-sm font-black break-words" dir="auto">{optText}</div>
+                          {currentQ.optionsAr?.[idx] && currentQ.optionsAr[idx] !== optText && (
+                            <div className="text-[11px] opacity-90">{currentQ.optionsAr[idx]}</div>
+                          )}
+                        </div>
+                        {isMyPick && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-black/35 shrink-0">
+                            إجابتك
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {(currentQ.explanationAr || currentQ.explanation) && (
-              <div className="bg-slate-950/85 backdrop-blur border border-white/15 rounded-2xl p-4 text-xs sm:text-sm text-slate-100">
+              <div className="bg-amber-500/15 backdrop-blur border border-amber-400/45 rounded-2xl p-4 text-xs sm:text-sm font-bold text-amber-100 text-right leading-relaxed">
+                <span className="text-amber-300 font-black">💡 التوضيح والشرح: </span>
                 {currentQ.explanationAr || currentQ.explanation}
               </div>
             )}

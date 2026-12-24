@@ -30,6 +30,7 @@ interface LabStudentHelpBarProps {
   messages: LabReplyMessage[];
   screenShareRequestedBy?: string | null;
   onDismissScreenRequest: () => void;
+  onMessageSent?: (msg: LabReplyMessage) => void;
   compact?: boolean;
 }
 
@@ -50,6 +51,7 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
   messages,
   screenShareRequestedBy,
   onDismissScreenRequest,
+  onMessageSent,
   compact = false
 }) => {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
@@ -84,6 +86,11 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
     }
     setIsSharingScreen(false);
     sendWs('student:screen_stop', { studentCode });
+    fetch('/api/lab/screen-stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ studentCode })
+    }).catch(() => {});
   };
 
   useEffect(() => {
@@ -106,16 +113,26 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
     return canvas.toDataURL('image/jpeg', quality);
   };
 
-  const handleToggleHand = () => {
+  const handleToggleHand = async () => {
     const next = !handRaised;
     onHandRaisedChange(next);
-    sendWs('student:raise_hand', {
+    flashToast(next ? '✋ تم رفع يدك — سيراك المدرب فوراً' : 'تم إنزال اليد');
+    const payload = {
       studentCode,
       studentName,
       raised: next,
       reason: 'طلب مساعدة من المعمل'
-    });
-    flashToast(next ? '✋ تم رفع يدك — سيراك المدرب فوراً' : 'تم إنزال اليد');
+    };
+    sendWs('student:raise_hand', payload);
+    try {
+      await fetch('/api/lab/raise-hand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch {
+      // WS already sent above
+    }
   };
 
   const handleCaptureOneScreenshot = async () => {
@@ -155,8 +172,8 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      flashToast('المتصفح على هذا الجهاز يدعم إرسال صورة بدلاً من البث المباشر');
-      fileInputRef.current?.click();
+      setIsHelpOpen(true);
+      flashToast('المتصفح يتطلب رابطاً آمناً لبث الشاشة الحية — يمكنك إرسال لقطة/صورة للشاشة من هنا');
       return;
     }
     try {
@@ -173,17 +190,31 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       setIsSharingScreen(true);
       onDismissScreenRequest();
 
+      let frameCounter = 0;
       const pushFrame = () => {
         if (!videoRef.current || !streamRef.current) return;
         const frame = captureFrameFromVideo(videoRef.current, 900, 0.58);
-        if (frame) {
-          sendWs('student:screen_frame', {
-            studentCode,
-            studentName,
-            frame,
-            isLive: true
-          });
+        if (!frame) return;
+        const sentOverWs = sendWs('student:screen_frame', {
+          studentCode,
+          studentName,
+          frame,
+          isLive: true
+        });
+        // Always HTTP-sync the first frame and whenever WS is offline so trainer sees it instantly
+        if (!sentOverWs || frameCounter === 0 || frameCounter % 4 === 0) {
+          fetch('/api/lab/screen-frame', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              studentCode,
+              studentName,
+              frame,
+              isLive: true
+            })
+          }).catch(() => {});
         }
+        frameCounter += 1;
       };
 
       setTimeout(pushFrame, 250);
@@ -192,9 +223,9 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         stopScreenShare();
       });
-      flashToast('🖥️ شاشتك معروضة للمدرب الآن عبر الشبكة المحلية');
+      flashToast('🖥️ شاشتك معروضة للمدرب الآن');
     } catch {
-      // Cancelled
+      // Cancelled by student
     }
   };
 
@@ -222,19 +253,41 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
     e.target.value = '';
   };
 
-  const handleSendHelp = (e?: React.FormEvent) => {
+  const handleSendHelp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = helpText.trim();
     if (!trimmed && !attachedScreenshot) return;
+    const textToSend = trimmed || '📸 لقطة شاشة للمدرب';
+    const shotToSend = attachedScreenshot || undefined;
+    setHelpText('');
+    setAttachedScreenshot('');
+    try {
+      const res = await fetch('/api/lab/help-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentCode,
+          studentName,
+          text: textToSend,
+          screenshot: shotToSend
+        })
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.message) {
+        onMessageSent?.(json.message);
+        flashToast('✅ وصلت رسالتك للمدرب بنجاح');
+        return;
+      }
+    } catch {
+      // fallback to WS below
+    }
     sendWs('student:help_message', {
       studentCode,
       studentName,
-      text: trimmed || '📸 لقطة شاشة للمدرب',
-      screenshot: attachedScreenshot || undefined
+      text: textToSend,
+      screenshot: shotToSend
     });
-    setHelpText('');
-    setAttachedScreenshot('');
-    flashToast('✅ وصلت رسالتك للمدرب على الشبكة المحلية');
+    flashToast('✅ وصلت رسالتك للمدرب');
   };
 
   const latestTrainerReply = [...messages].reverse().find((m) => m.fromRole === 'trainer');
@@ -254,7 +307,6 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
         <button
           type="button"
           onClick={handleToggleHand}
-          disabled={!wsConnected}
           title={handRaised ? 'إنزال اليد' : 'رفع اليد لطلب مساعدة المدرب'}
           className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap ${
             handRaised
@@ -269,12 +321,11 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
         <button
           type="button"
           onClick={() => setIsHelpOpen(true)}
-          disabled={!wsConnected}
           title="إرسال رسالة أو لقطة شاشة للمدرب"
           className="relative px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 transition-all cursor-pointer whitespace-nowrap"
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          {!compact && <span className="hidden md:inline">مساعدة</span>}
+          {!compact && <span className="hidden sm:inline">مساعدة</span>}
           {messages.length > 0 && (
             <span className="min-w-[16px] h-4 px-1 rounded-full bg-sky-600 text-white text-[10px] font-black flex items-center justify-center tabular-nums">
               {messages.length}
@@ -285,16 +336,15 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
         <button
           type="button"
           onClick={handleStartLiveScreenShare}
-          disabled={!wsConnected}
-          title={isSharingScreen ? 'إيقاف مشاركة شاشتك' : 'مشاركة شاشتك للمدرب على الشبكة المحلية'}
+          title={isSharingScreen ? 'إيقاف مشاركة شاشتك' : 'مشاركة شاشتك للمدرب'}
           className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap ${
             isSharingScreen
-              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-              : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm animate-pulse'
+              : 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
           }`}
         >
           {isSharingScreen ? <MonitorOff className="w-3.5 h-3.5" /> : <MonitorUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
-          {!compact && <span className="hidden lg:inline">{isSharingScreen ? 'إيقاف البث' : 'شاشتي'}</span>}
+          {!compact && <span className="hidden sm:inline">{isSharingScreen ? 'إيقاف البث' : 'شاشتي'}</span>}
         </button>
       </div>
 
@@ -309,7 +359,7 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
               <div className="text-xs font-black text-slate-900 dark:text-white">
                 {screenShareRequestedBy} يطلب مشاهدة شاشتك للمساعدة
               </div>
-              <div className="text-[11px] text-slate-500">عبر الشبكة المحلية فقط — يمكنك الإيقاف في أي وقت</div>
+              <div className="text-[11px] text-slate-500">عبر الشبكة المحلية — يمكنك الإيقاف في أي وقت</div>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -322,7 +372,14 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
             </button>
             <button
               type="button"
-              onClick={onDismissScreenRequest}
+              onClick={() => {
+                onDismissScreenRequest();
+                fetch('/api/lab/screen-request/dismiss', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ studentCode })
+                }).catch(() => {});
+              }}
               className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
             >
               لاحقاً

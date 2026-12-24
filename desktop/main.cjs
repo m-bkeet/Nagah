@@ -13,25 +13,74 @@ try {
 }
 
 const DEFAULT_PORT = 3000;
+const DEFAULT_CLOUD_URL = 'https://ngah.vercel.app';
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
 const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
+
+function getAppIconPath() {
+  const candidates = [
+    path.join(__dirname, 'icon.png'),
+    path.join(__dirname, 'icon.ico'),
+    path.join(__dirname, '..', 'public', 'icon-512.png'),
+    path.join(__dirname, '..', 'public', 'logo.png')
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+function getLogoDataUri() {
+  try {
+    const p = path.join(__dirname, 'icon.png');
+    if (fs.existsSync(p)) {
+      return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+function showSplashScreen(statusText = 'جاري تشغيل منصة النجاح للتدريب والاستشارات...') {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const logoUri = getLogoDataUri();
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+  body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center; font-family:"Segoe UI",Tahoma,sans-serif; background:radial-gradient(circle at top,#1e293b,#0b1120 70%); color:#f8fafc; overflow:hidden; }
+  .card { text-align:center; padding:36px 44px; border-radius:28px; background:rgba(15,23,42,0.85); border:1px solid rgba(245,158,11,0.35); box-shadow:0 24px 60px rgba(0,0,0,0.45); max-width:440px; }
+  .logo { width:112px; height:112px; border-radius:50%; background:#fff; padding:6px; border:3px solid #f59e0b; box-shadow:0 0 35px rgba(245,158,11,0.35); object-fit:contain; margin:0 auto 18px; display:block; }
+  h1 { margin:0 0 8px; font-size:21px; font-weight:800; color:#fef3c7; }
+  p { margin:0 0 20px; font-size:13px; color:#cbd5e1; }
+  .spin { width:34px; height:34px; border:3.5px solid rgba(245,158,11,0.2); border-top-color:#f59e0b; border-radius:50%; animation:sp .85s linear infinite; margin:0 auto; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+</style></head><body><div class="card">
+  ${logoUri ? `<img class="logo" src="${logoUri}" alt="النجاح">` : ''}
+  <h1>النجاح للتدريب والاستشارات</h1>
+  <p>${statusText}</p>
+  <div class="spin"></div>
+</div></body></html>`;
+  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
+}
 
 let mainWindow = null;
 let settingsWindow = null;
 let serverProcess = null;
 let serverReady = false;
+let lastServerError = '';
 
 function readConfig() {
   try {
     const file = CONFIG_FILE();
     if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
       return {
         mode: 'local', // 'local' (LAN server) | 'cloud' (Vercel remote)
         defaultView: 'admin', // 'admin' (full platform) | 'trainer_portal' | 'kiosk'
         port: DEFAULT_PORT,
-        cloudUrl: '',
         autoCheckUpdates: true,
-        ...JSON.parse(fs.readFileSync(file, 'utf8'))
+        ...parsed,
+        cloudUrl: (parsed.cloudUrl && String(parsed.cloudUrl).trim()) || DEFAULT_CLOUD_URL
       };
     }
   } catch {
@@ -41,7 +90,7 @@ function readConfig() {
     mode: 'local',
     defaultView: 'admin',
     port: DEFAULT_PORT,
-    cloudUrl: '',
+    cloudUrl: DEFAULT_CLOUD_URL,
     autoCheckUpdates: true
   };
 }
@@ -94,11 +143,12 @@ function checkHealth(port) {
   });
 }
 
-async function waitForServer(port, timeoutMs = 25000) {
+async function waitForServer(port, timeoutMs = 20000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
+    if (!serverProcess) return false;
     if (await checkHealth(port)) return true;
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 350));
   }
   return false;
 }
@@ -146,6 +196,7 @@ async function startLocalServer(port) {
     console.warn('[NagahDesktop] Data dir link fallback:', err?.message || err);
   }
 
+  lastServerError = '';
   serverProcess = spawn(process.execPath, [path.join(runtimeDir, 'server.cjs')], {
     cwd: runtimeDir,
     env: {
@@ -160,7 +211,11 @@ async function startLocalServer(port) {
   });
 
   serverProcess.stdout?.on('data', (d) => console.log('[LocalServer]', d.toString().trim()));
-  serverProcess.stderr?.on('data', (d) => console.error('[LocalServer ERR]', d.toString().trim()));
+  serverProcess.stderr?.on('data', (d) => {
+    const txt = d.toString().trim();
+    if (txt) lastServerError = txt.slice(0, 300);
+    console.error('[LocalServer ERR]', txt);
+  });
   serverProcess.on('exit', (code) => {
     console.log(`[LocalServer] exited with code ${code}`);
     serverReady = false;
@@ -169,7 +224,14 @@ async function startLocalServer(port) {
 
   const ok = await waitForServer(port);
   serverReady = ok;
-  return ok ? { ok: true } : { ok: false, error: 'انتهى وقت انتظار تشغيل السيرفر المحلي.' };
+  return ok
+    ? { ok: true }
+    : {
+        ok: false,
+        error: lastServerError
+          ? `تعذر تشغيل السيرفر المحلي: ${lastServerError}`
+          : 'انتهى وقت انتظار تشغيل السيرفر المحلي.'
+      };
 }
 
 function normalizeUrl(raw) {
@@ -189,27 +251,36 @@ function buildViewUrl(baseUrl, defaultView) {
 async function navigateToActiveMode() {
   if (!mainWindow) return;
   const cfg = readConfig();
+  const cloudTarget = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL);
+
   if (cfg.mode === 'cloud') {
-    const target = normalizeUrl(cfg.cloudUrl);
-    if (!target) {
-      openSettingsWindow();
-      return;
-    }
-    await mainWindow.loadURL(buildViewUrl(target, cfg.defaultView));
+    showSplashScreen('جاري الاتصال بالمنصة السحابية (Vercel)...');
+    await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
     return;
   }
 
+  showSplashScreen('جاري تشغيل السيرفر المحلي داخل السنتر...');
   const res = await startLocalServer(cfg.port || DEFAULT_PORT);
   if (res.ok) {
     await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${cfg.port || DEFAULT_PORT}`, cfg.defaultView));
   } else {
-    openSettingsWindow();
-    dialog.showMessageBox(mainWindow, {
+    const choice = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
       title: 'تعذر تشغيل السيرفر المحلي',
       message: res.error || 'تعذر بدء تشغيل السيرفر المحلي على هذا الجهاز.',
-      detail: 'يمكنك التبديل إلى الوضع السحابي (Vercel) مؤقتاً أو إعادة المحاولة من نافذة الإعدادات.'
+      detail: `يمكنك فتح المنصة فوراً عبر السحابة (${cloudTarget}) أو فتح الإعدادات.`,
+      buttons: ['فتح المنصة عبر السحابة الآن', 'فتح الإعدادات', 'إعادة المحاولة'],
+      defaultId: 0
     });
+    if (choice.response === 0) {
+      writeConfig({ mode: 'cloud', cloudUrl: cloudTarget });
+      buildAppMenu();
+      await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
+    } else if (choice.response === 1) {
+      openSettingsWindow();
+    } else {
+      await navigateToActiveMode();
+    }
   }
 }
 
@@ -222,7 +293,8 @@ function openSettingsWindow() {
     width: 560,
     height: 620,
     resizable: false,
-    title: 'Nagah - إعدادات التطبيق',
+    title: 'النجاح للتدريب والاستشارات - إعدادات التطبيق',
+    icon: getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -237,126 +309,116 @@ function openSettingsWindow() {
 }
 
 function buildAppMenu() {
+  // Hide the native top menu bar completely; all controls live in the sleek auto-hiding top hover bar
+  Menu.setApplicationMenu(null);
+}
+
+function injectAutoHideHoverBar() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   const cfg = readConfig();
-  const lanIps = getLanIps();
-  const kioskUrl = `http://${lanIps[0] || '127.0.0.1'}:${cfg.port || DEFAULT_PORT}/?view=kiosk`;
+  const logoUri = getLogoDataUri();
+  const modeLabel = cfg.mode === 'cloud' ? 'Cloud' : 'LAN';
 
-  const template = [
-    {
-      label: 'البوابة والصلاحية',
-      submenu: [
-        {
-          label: 'المنصة الكاملة (المدير والإدارة)',
-          type: 'radio',
-          checked: cfg.defaultView === 'admin',
-          click: async () => {
-            writeConfig({ defaultView: 'admin' });
-            await navigateToActiveMode();
-            buildAppMenu();
-          }
-        },
-        {
-          label: 'بوابة المدربين (صلاحيات مدرب)',
-          type: 'radio',
-          checked: cfg.defaultView === 'trainer_portal',
-          click: async () => {
-            writeConfig({ defaultView: 'trainer_portal' });
-            await navigateToActiveMode();
-            buildAppMenu();
-          }
-        },
-        {
-          label: 'واجهة جهاز الطالب (المعمل - اختياري)',
-          type: 'radio',
-          checked: cfg.defaultView === 'kiosk',
-          click: async () => {
-            writeConfig({ defaultView: 'kiosk' });
-            await navigateToActiveMode();
-            buildAppMenu();
-          }
-        }
-      ]
-    },
-    {
-      label: 'وضع التشغيل',
-      submenu: [
-        {
-          label: 'سيرفر محلي داخل السنتر (LAN — سريع وبدون كوتة)',
-          type: 'radio',
-          checked: cfg.mode === 'local',
-          click: async () => {
-            writeConfig({ mode: 'local' });
-            await navigateToActiveMode();
-            buildAppMenu();
-          }
-        },
-        {
-          label: 'الوضع السحابي عبر الإنترنت (Vercel)',
-          type: 'radio',
-          checked: cfg.mode === 'cloud',
-          click: async () => {
-            writeConfig({ mode: 'cloud' });
-            await navigateToActiveMode();
-            buildAppMenu();
-          }
-        },
-        { type: 'separator' },
-        {
-          label: 'إعدادات الربط وعناوين المعمل...',
-          click: () => openSettingsWindow()
-        },
-        {
-          label: 'نسخ رابط أجهزة الطلاب بالمعمل',
-          click: () => {
-            clipboard.writeText(kioskUrl);
-            if (mainWindow) {
-              dialog.showMessageBox(mainWindow, {
-                type: 'info',
-                title: 'تم نسخ الرابط',
-                message: `افتح هذا الرابط على متصفح أجهزة الطلاب (بدون تثبيت التطبيق):\n${kioskUrl}`
-              });
-            }
-          }
-        },
-        {
-          label: 'إعادة تشغيل السيرفر المحلي',
-          click: async () => {
-            stopLocalServer();
-            await navigateToActiveMode();
-          }
-        },
-        { type: 'separator' },
-        { role: 'quit', label: 'إغلاق التطبيق' }
-      ]
-    },
-    {
-      label: 'عرض',
-      submenu: [
-        { role: 'reload', label: 'تحديث الصفحة' },
-        { role: 'forceReload', label: 'إعادة تحميل كاملة' },
-        { role: 'togglefullscreen', label: 'ملء الشاشة' },
-        { type: 'separator' },
-        { role: 'zoomIn', label: 'تكبير' },
-        { role: 'zoomOut', label: 'تصغير' },
-        { role: 'resetZoom', label: 'الحجم الافتراضي' }
-      ]
-    },
-    {
-      label: 'التحديثات',
-      submenu: [
-        {
-          label: 'التحقق من وجود تحديثات من GitHub',
-          click: () => triggerUpdateCheck(true)
-        },
-        {
-          label: `الإصدار الحالي: ${app.getVersion()}`,
-          enabled: false
-        }
-      ]
-    }
-  ];
+  const script = `
+  (function() {
+    if (document.getElementById('nagah-desktop-hover-host')) return;
+    if (!window.nagahDesktop) return;
 
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    const host = document.createElement('div');
+    host.id = 'nagah-desktop-hover-host';
+    host.style.cssText = 'position:fixed;top:0;left:0;right:0;height:6px;z-index:2147483647;pointer-events:auto;background:transparent;';
+
+    const bar = document.createElement('div');
+    bar.id = 'nagah-desktop-hover-bar';
+    bar.setAttribute('dir', 'rtl');
+    bar.style.cssText = [
+      'position:fixed',
+      'top:0',
+      'left:50%',
+      'transform:translate(-50%, -115%)',
+      'opacity:0',
+      'transition:transform 220ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease',
+      'z-index:2147483647',
+      'display:flex',
+      'align-items:center',
+      'gap:6px',
+      'padding:5px 10px',
+      'border-radius:0 0 16px 16px',
+      'background:rgba(15, 23, 42, 0.72)',
+      'backdrop-filter:blur(14px)',
+      '-webkit-backdrop-filter:blur(14px)',
+      'border:1px solid rgba(255,255,255,0.16)',
+      'border-top:none',
+      'box-shadow:0 10px 30px rgba(0,0,0,0.28)',
+      'color:#f8fafc',
+      'font-family:"Segoe UI",Tahoma,sans-serif',
+      'font-size:11.5px',
+      'font-weight:700',
+      'user-select:none',
+      'pointer-events:auto'
+    ].join(';');
+
+    const btnStyle = 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.1);color:#f8fafc;border-radius:9px;padding:4px 9px;cursor:pointer;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;transition:background 150ms;-webkit-app-region:no-drag;';
+    const winBtnStyle = 'border:none;background:rgba(255,255,255,0.12);color:#f8fafc;width:26px;height:24px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:background 150ms;-webkit-app-region:no-drag;';
+
+    const brand = document.createElement('div');
+    brand.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:0 6px;-webkit-app-region:drag;cursor:grab;';
+    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:18px;height:18px;border-radius:50%;background:#fff;padding:1px;object-fit:contain;" />` : '')} + '<span style="color:#fde68a;font-size:11.5px;">النجاح</span>';
+    bar.appendChild(brand);
+
+    const makeBtn = (label, title, onClick, extraCss) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.title = title;
+      b.style.cssText = (extraCss || btnStyle);
+      b.onmouseenter = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? '#e11d48' : 'rgba(255,255,255,0.22)'; };
+      b.onmouseleave = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? 'rgba(225,29,72,0.82)' : 'rgba(255,255,255,0.12)'; };
+      b.onclick = (e) => { e.stopPropagation(); onClick(); };
+      return b;
+    };
+
+    bar.appendChild(makeBtn('⚙️ الإعدادات (' + ${JSON.stringify(modeLabel)} + ')', 'إعدادات التشغيل والربط (محلي / Vercel / البوابة)', () => window.nagahDesktop.openSettings()));
+    bar.appendChild(makeBtn('🖥️ رابط المعمل', 'نسخ رابط أجهزة الطلاب بالمعمل', () => window.nagahDesktop.copyLabUrl()));
+    bar.appendChild(makeBtn('🔄 تحديث', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow()));
+    bar.appendChild(makeBtn('⬇️ التحديثات', 'التحقق من وجود تحديثات من GitHub', () => window.nagahDesktop.checkForUpdates()));
+
+    const divider = document.createElement('span');
+    divider.style.cssText = 'width:1px;height:16px;background:rgba(255,255,255,0.22);margin:0 2px;';
+    bar.appendChild(divider);
+
+    bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), winBtnStyle));
+    bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), winBtnStyle));
+    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), winBtnStyle + 'background:rgba(225,29,72,0.82);'));
+
+    let hideTimer = null;
+    const show = () => {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      bar.style.transform = 'translate(-50%, 0)';
+      bar.style.opacity = '1';
+    };
+    const scheduleHide = () => {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        bar.style.transform = 'translate(-50%, -115%)';
+        bar.style.opacity = '0';
+      }, 420);
+    };
+
+    host.addEventListener('mouseenter', show);
+    bar.addEventListener('mouseenter', show);
+    host.addEventListener('mouseleave', scheduleHide);
+    bar.addEventListener('mouseleave', scheduleHide);
+
+    document.addEventListener('mousemove', (e) => {
+      if (e.clientY <= 4) show();
+    }, { passive: true });
+
+    document.documentElement.appendChild(host);
+    document.documentElement.appendChild(bar);
+  })();
+  `;
+  mainWindow.webContents.executeJavaScript(script).catch(() => {});
 }
 
 function setupAutoUpdater() {
@@ -485,6 +547,56 @@ function registerIpc() {
     shell.openExternal(url);
     return true;
   });
+  ipcMain.handle('nagah:set-default-view', async (_e, view) => {
+    writeConfig({ defaultView: view || 'admin' });
+    await navigateToActiveMode();
+    return { ok: true };
+  });
+  ipcMain.handle('nagah:copy-lab-url', () => {
+    const cfg = readConfig();
+    const lanIps = getLanIps();
+    const kioskUrl = cfg.mode === 'cloud'
+      ? `${normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL).replace(/\/$/, '')}/?view=kiosk`
+      : `http://${lanIps[0] || '127.0.0.1'}:${cfg.port || DEFAULT_PORT}/?view=kiosk`;
+    clipboard.writeText(kioskUrl);
+    if (mainWindow) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'تم نسخ رابط أجهزة المعمل',
+        message: `افتح هذا الرابط على متصفح أجهزة الطلاب:\n${kioskUrl}`
+      });
+    }
+    return kioskUrl;
+  });
+  ipcMain.handle('nagah:open-settings', () => {
+    openSettingsWindow();
+    return true;
+  });
+  ipcMain.handle('nagah:win-minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+    return true;
+  });
+  ipcMain.handle('nagah:win-toggle-maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMaximized()) mainWindow.unmaximize();
+      else mainWindow.maximize();
+    }
+    return true;
+  });
+  ipcMain.handle('nagah:win-toggle-fullscreen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    }
+    return true;
+  });
+  ipcMain.handle('nagah:win-reload', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
+    return true;
+  });
+  ipcMain.handle('nagah:win-close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    return true;
+  });
 }
 
 function createMainWindow() {
@@ -493,11 +605,34 @@ function createMainWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 620,
-    title: 'Nagah',
+    frame: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#0b1120',
+    title: 'النجاح للتدريب والاستشارات - Nagah',
+    icon: getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false
+    }
+  });
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.maximize();
+  showSplashScreen();
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    injectAutoHideHoverBar();
+  });
+
+  mainWindow.webContents.on('before-input-event', (_event, input) => {
+    if (input.type === 'keyDown') {
+      if (input.key === 'F11') {
+        mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      } else if ((input.control || input.meta) && input.key === ',') {
+        openSettingsWindow();
+      } else if ((input.control || input.meta) && input.key.toLowerCase() === 'r') {
+        mainWindow.webContents.reload();
+      }
     }
   });
 

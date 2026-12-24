@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Hand,
   MessageSquare,
@@ -39,6 +39,7 @@ export interface TrainerStudentScreen {
 
 interface TrainerLabInboxDrawerProps {
   isOpen: boolean;
+  initialTab?: 'hands' | 'messages' | 'screens';
   onClose: () => void;
   raisedHands: TrainerRaisedHand[];
   messages: TrainerLabMessage[];
@@ -53,6 +54,7 @@ interface TrainerLabInboxDrawerProps {
 
 export const TrainerLabInboxDrawer: React.FC<TrainerLabInboxDrawerProps> = ({
   isOpen,
+  initialTab,
   onClose,
   raisedHands,
   messages,
@@ -63,9 +65,21 @@ export const TrainerLabInboxDrawer: React.FC<TrainerLabInboxDrawerProps> = ({
   onRequestStudentScreen,
   onClearInbox
 }) => {
-  const [tab, setTab] = useState<'hands' | 'messages' | 'screens'>('hands');
+  const [tab, setTab] = useState<'hands' | 'messages' | 'screens'>(initialTab || 'hands');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [zoomedScreen, setZoomedScreen] = useState<TrainerStudentScreen | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialTab) {
+      setTab(initialTab);
+      return;
+    }
+    if (raisedHands.length > 0) setTab('hands');
+    else if (studentScreens.length > 0) setTab('screens');
+    else if (messages.length > 0) setTab('messages');
+    else setTab('hands');
+  }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
 

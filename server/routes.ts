@@ -44,7 +44,27 @@ import {
   handleNagahHootPlayerAnswer,
   exportNagahHootSnapshot,
   importNagahHootSnapshot,
-  syncNagahHootClockIfNeeded
+  syncNagahHootClockIfNeeded,
+  getLabRaisedHands,
+  getLabStudentScreens,
+  getLabEphemeralMessages,
+  isStudentHandRaised,
+  setStudentHandRaisedHttp,
+  setStudentScreenFrameHttp,
+  stopStudentScreenHttp,
+  requestStudentScreenHttp,
+  getPendingScreenRequest,
+  clearPendingScreenRequest,
+  addLabHelpMessageHttp,
+  ackStudentHandHttp,
+  replyToStudentHttp,
+  clearLabInboxHttp,
+  syncLabInboxFromCloud,
+  setLabPushedFileSilent,
+  setLabActiveUrlSilent,
+  getLabPushedFilesHistory,
+  deleteLabPushedFile,
+  broadcastSessionEndedCelebration
 } from './labWs.ts';
 import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
 import {
@@ -1855,6 +1875,52 @@ apiRouter.get('/download/shortcut-url', (req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/internet-shortcut; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="Nagah-MS.url"');
   res.send(urlContent);
+});
+
+// Direct Download: Lightweight Student Lab PC Connector (.bat)
+apiRouter.get('/download/lab-student-bat', (req: Request, res: Response) => {
+  const rawHost = String(req.get('host') || '').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
+  const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+  let kioskUrl = `${protocol}://${safeHost}/?view=kiosk`;
+
+  const customUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (/^https?:\/\/[a-zA-Z0-9._:/?=&%-]+$/.test(customUrl)) {
+    kioskUrl = customUrl;
+  }
+
+  const bat = `@echo off
+chcp 65001 >nul 2>&1
+title Nagah Lab - Student PC Connector
+set "KIOSK_URL=${kioskUrl}"
+set "DESKTOP_DIR=%USERPROFILE%\\Desktop"
+set "BROWSER_EXE="
+
+if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
+if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"
+
+echo ========================================================
+echo      Nagah Training Center - Lab Student Connector
+echo      Target: %KIOSK_URL%
+echo ========================================================
+echo.
+
+if defined BROWSER_EXE (
+  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah-Lab-Student.lnk'); $s.TargetPath = '%BROWSER_EXE%'; $s.Arguments = '--app=%KIOSK_URL% --start-maximized'; $s.Description = 'Nagah Lab Student Kiosk'; $s.Save()" >nul 2>&1
+  start "" "%BROWSER_EXE%" --app="%KIOSK_URL%" --start-maximized
+) else (
+  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah-Lab-Student.url'); $s.TargetPath = '%KIOSK_URL%'; $s.Save()" >nul 2>&1
+  start "" "%KIOSK_URL%"
+)
+exit /b 0
+`;
+
+  res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="Nagah-Lab-Student.bat"');
+  res.send(bat);
 });
 
 // ----------------------------------------------------
@@ -14283,9 +14349,9 @@ setInterval(() => {
   }
 }, HOURLY_ROLLOVER_INTERVAL_MS);
 
-const LAB_ONLINE_FRESH_MS = 65 * 1000;
-const LAB_RECONNECTING_WINDOW_MS = 180 * 1000;
-const LAB_HEARTBEAT_WRITE_INTERVAL_MS = 45 * 1000;
+const LAB_ONLINE_FRESH_MS = 95 * 1000;
+const LAB_RECONNECTING_WINDOW_MS = 210 * 1000;
+const LAB_HEARTBEAT_WRITE_INTERVAL_MS = 30 * 1000;
 let labCloudLastResetAt = 0;
 let labCloudLocalExternalClearedAt = 0;
 let labCloudLocalQuestionClearedAt = 0;
@@ -14484,6 +14550,27 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
             lastSeenAt: seenAt
           });
         }
+      }
+    }
+    if (cloud.raisedHands !== undefined || cloud.labMessages !== undefined) {
+      syncLabInboxFromCloud(cloud.raisedHands, cloud.labMessages);
+    }
+    if (cloud.pushedFile !== undefined) {
+      const localFileTs = Number(getLabCurrentPushedFile()?.timestamp || 0);
+      const remoteFileTs = Number(cloud.pushedFile?.timestamp || 0);
+      if (cloud.pushedFile && remoteFileTs >= localFileTs) {
+        setLabPushedFileSilent(cloud.pushedFile);
+      } else if (!cloud.pushedFile && localFileTs === 0) {
+        setLabPushedFileSilent(null);
+      }
+    }
+    if (cloud.activeUrl !== undefined) {
+      const localUrlTs = Number(getLabCurrentActiveUrl()?.timestamp || 0);
+      const remoteUrlTs = Number(cloud.activeUrl?.timestamp || 0);
+      if (cloud.activeUrl && remoteUrlTs >= localUrlTs) {
+        setLabActiveUrlSilent(cloud.activeUrl);
+      } else if (!cloud.activeUrl && localUrlTs === 0) {
+        setLabActiveUrlSilent(null);
       }
     }
   } catch {}
@@ -14921,15 +15008,106 @@ apiRouter.get('/agent/broadcast/state', (req: Request, res: Response) => {
   res.json(masterBroadcast);
 });
 
+// In-memory binary store for pushed lab files so Chrome/Edge render PDFs via real HTTP URL (never blocked data: iframes)
+const pushedFileBlobs = new Map<string, { buffer: Buffer; mimeType: string; fileName: string; createdAt: number }>();
+
+function storePushedFileBlob(id: string, fileName: string, dataUrlOrB64: string, fallbackMime = 'application/pdf'): string | null {
+  try {
+    let mimeType = fallbackMime || 'application/pdf';
+    let b64Part = dataUrlOrB64;
+    const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrlOrB64);
+    if (match) {
+      mimeType = match[1];
+      b64Part = match[2];
+    }
+    if (fileName.toLowerCase().endsWith('.pdf')) {
+      mimeType = 'application/pdf';
+    }
+    const buffer = Buffer.from(b64Part, 'base64');
+    if (!buffer.length) return null;
+    pushedFileBlobs.set(id, { buffer, mimeType, fileName, createdAt: Date.now() });
+    // Cap RAM store to 15 most recent files
+    if (pushedFileBlobs.size > 15) {
+      const oldestKey = pushedFileBlobs.keys().next().value;
+      if (oldestKey) pushedFileBlobs.delete(oldestKey);
+    }
+    return `/api/lab/pushed-file/${encodeURIComponent(id)}`;
+  } catch {
+    return null;
+  }
+}
+
+// Serve pushed lab PDF/Image natively over HTTP so browsers render inline reliably
+apiRouter.get('/lab/pushed-file/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  const entry = pushedFileBlobs.get(id);
+  if (!entry) {
+    return res.status(404).json({ error: 'الملف غير متاح حالياً على السيرفر المحلي' });
+  }
+  const encodedName = encodeURIComponent(entry.fileName || 'file.pdf');
+  res.setHeader('Content-Type', entry.mimeType || 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="lab-file.pdf"; filename*=UTF-8''${encodedName}`);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.send(entry.buffer);
+});
+
+// List currently pushed lab files (for trainer delete/manage panel)
+apiRouter.get('/agent/pushed-files', requireRole(LAB_OPERATIONAL_ROLES), (_req: Request, res: Response) => {
+  res.json({ success: true, files: getLabPushedFilesHistory() });
+});
+
+// Delete a pushed lab file from server, students' screens, and any linked group recap
+apiRouter.delete('/agent/push-file/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const fileId = String(req.params.id || '').trim();
+  if (!fileId) return res.status(400).json({ error: 'معرّف الملف مطلوب' });
+
+  pushedFileBlobs.delete(fileId);
+  const { deleted, remaining } = deleteLabPushedFile(fileId);
+
+  if (masterBroadcast.pushedFile && ((masterBroadcast.pushedFile as any).id === fileId || (deleted && masterBroadcast.pushedFile.fileName === deleted.fileName))) {
+    masterBroadcast.pushedFile = remaining[0] ? {
+      fileName: remaining[0].fileName,
+      fileUrl: remaining[0].fileUrl,
+      fileType: remaining[0].fileType,
+      openImmediately: false
+    } : null;
+    masterBroadcast.updatedAt = new Date().toISOString();
+  }
+
+  // Also remove any linked lab file recap entry so test files don't stay in group recaps
+  try {
+    const data: any = db.getData();
+    if (Array.isArray(data.lectureRecaps)) {
+      const beforeLen = data.lectureRecaps.length;
+      data.lectureRecaps = data.lectureRecaps.filter(
+        (r: any) => r?.labPushedFileId !== fileId && (!deleted?.recapId || r?.id !== deleted.recapId)
+      );
+      if (data.lectureRecaps.length !== beforeLen) {
+        db.saveLocalOnly();
+      }
+    }
+  } catch {}
+
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      if (state.pushedFile && (state.pushedFile.id === fileId || (deleted && state.pushedFile.fileName === deleted.fileName))) {
+        state.pushedFile = remaining[0] || null;
+      }
+    }, { forceWrite: true }).catch(() => {});
+  }
+
+  res.json({ success: true, deletedId: fileId, remaining });
+});
+
 // Push File / Assignment to All or Selected Lab PCs
-apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds } = req.body || {};
+apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds, courseId, courseName, groupId, groupName, trainerName, linkToRecap } = req.body || {};
   if (!fileName || typeof fileName !== 'string') return res.status(400).json({ error: 'اسم الملف مطلوب' });
 
   let safeFileUrl: string | undefined = undefined;
   if (typeof fileUrl === 'string' && fileUrl.trim()) {
     const trimmed = fileUrl.trim();
-    if (trimmed.startsWith('/api/media/')) {
+    if (trimmed.startsWith('/api/media/') || trimmed.startsWith('/api/lab/pushed-file/')) {
       safeFileUrl = trimmed;
     } else {
       try {
@@ -14958,20 +15136,83 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Req
     }
   }
 
+  const fileId = 'file-' + Date.now();
+  const cleanFileName = fileName.slice(0, 180);
+  const cleanFileType = typeof fileType === 'string' && fileType.trim()
+    ? fileType.slice(0, 100)
+    : (cleanFileName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
+
+  if (safeFileBase64 && !safeFileUrl) {
+    const httpUrl = storePushedFileBlob(fileId, cleanFileName, safeFileBase64, cleanFileType);
+    if (httpUrl) safeFileUrl = httpUrl;
+  }
+
+  // Optionally link pushed file into active Group's Lecture Recaps so students/trainers see it in الملخصات
+  let linkedRecapId: string | undefined = undefined;
+  if (linkToRecap !== false && (groupId || groupName || courseId || courseName)) {
+    try {
+      const data: any = db.getData();
+      if (!Array.isArray(data.lectureRecaps)) data.lectureRecaps = [];
+      linkedRecapId = `recap-lab-${fileId}`;
+      const displayTitle = cleanFileName.replace(/\.pdf$/i, '');
+      data.lectureRecaps.unshift({
+        id: linkedRecapId,
+        labPushedFileId: fileId,
+        title: `📄 ملف حصة: ${displayTitle}`,
+        gradeLevel: typeof courseName === 'string' && courseName ? courseName : 'ملفات المعمل',
+        subject: typeof courseName === 'string' && courseName ? courseName : 'ملف تفاعلي من المعمل',
+        courseId: typeof courseId === 'string' ? courseId : '',
+        courseName: typeof courseName === 'string' ? courseName.slice(0, 100) : '',
+        groupId: typeof groupId === 'string' ? groupId : '',
+        groupName: typeof groupName === 'string' ? groupName.slice(0, 100) : '',
+        trainerName: typeof trainerName === 'string' && trainerName ? trainerName : 'المحاضر',
+        lectureDate: new Date().toISOString(),
+        recapSummary: {
+          points: [`تم مشاركة الملف "${cleanFileName}" أثناء حصة المعمل.`],
+          detailedNotes: safeFileUrl ? `رابط الملف داخل المعمل: ${safeFileUrl}` : ''
+        },
+        homeworkTasks: { tasks: [], bonusChallenge: '' },
+        nextLecturePrep: { prepPoints: [], teaserNotes: '' },
+        closingMessage: 'بالتوفيق يا أبطال النجاح! 🌟',
+        attachmentUrl: safeFileUrl,
+        attachmentName: cleanFileName,
+        isPublished: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      db.saveLocalOnly();
+    } catch {}
+  }
+
   masterBroadcast.pushedFile = {
-    fileName: fileName.slice(0, 180),
+    id: fileId,
+    fileName: cleanFileName,
     fileUrl: safeFileUrl,
     fileBase64: safeFileBase64,
-    fileType: typeof fileType === 'string' ? fileType.slice(0, 100) : 'application/octet-stream',
+    fileType: cleanFileType,
     openImmediately: openImmediately !== false
-  };
+  } as any;
   masterBroadcast.updatedAt = new Date().toISOString();
-  setLabPushedFile({
-    id: 'file-' + Date.now(),
-    ...masterBroadcast.pushedFile,
-    courseName: typeof req.body?.courseName === 'string' ? req.body.courseName.slice(0, 100) : undefined,
+  const pushedObj = {
+    id: fileId,
+    fileName: cleanFileName,
+    fileUrl: safeFileUrl,
+    fileBase64: safeFileBase64,
+    fileType: cleanFileType,
+    openImmediately: openImmediately !== false,
+    courseName: typeof courseName === 'string' ? courseName.slice(0, 100) : undefined,
+    groupId: typeof groupId === 'string' ? groupId : undefined,
+    groupName: typeof groupName === 'string' ? groupName.slice(0, 100) : undefined,
+    recapId: linkedRecapId,
     timestamp: Date.now()
-  });
+  };
+  setLabPushedFile(pushedObj);
+
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      state.pushedFile = pushedObj;
+    }, { forceWrite: true }).catch(() => {});
+  }
 
   const devices = db.getData().devices.filter(d => !targetDeviceIds || targetDeviceIds.includes(d.deviceId) || targetDeviceIds.includes(d.id));
   devices.forEach(d => {
@@ -14989,11 +15230,16 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), (req: Req
     });
   });
 
-  res.json({ success: true, deliveredToCount: devices.length, file: getLabCurrentPushedFile() });
+  res.json({
+    success: true,
+    deliveredToCount: devices.length,
+    file: getLabCurrentPushedFile(),
+    pushedFilesList: getLabPushedFilesHistory()
+  });
 });
 
 // Remote Launch URL on Lab PCs
-apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { url, targetDeviceIds } = req.body || {};
   if (!url || typeof url !== 'string') return res.status(400).json({ error: 'الرابط مطلوب' });
 
@@ -15010,11 +15256,18 @@ apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), (req: Requ
 
   masterBroadcast.activeUrl = safeUrl;
   masterBroadcast.updatedAt = new Date().toISOString();
-  setLabActiveUrl({
+  const activeUrlObj = {
     url: safeUrl,
     title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : undefined,
     timestamp: Date.now()
-  });
+  };
+  setLabActiveUrl(activeUrlObj);
+
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      state.activeUrl = activeUrlObj;
+    }, { forceWrite: true }).catch(() => {});
+  }
 
   const devices = db.getData().devices.filter(d => !targetDeviceIds || targetDeviceIds.includes(d.deviceId) || targetDeviceIds.includes(d.id));
   devices.forEach(d => {
@@ -16757,8 +17010,12 @@ function getAllConnectedLabStudentsEnriched(branchId?: string) {
 const LIVE_BROADCAST_TTL_MS = 2 * 60 * 60 * 1000; // Auto-expire live Kahoot/ClassPoint/Quizizz/Live lectures after 2 hours
 
 function isLabCurrentlyOpen(): boolean {
-  const statusOpen = activeLabStatus['global']?.isOpen;
-  if (statusOpen === false) return false;
+  const statusObj = activeLabStatus['global'];
+  if (statusObj?.isOpen === false) return false;
+  // On Vercel serverless, cloud-hydrated activeLabStatus is authoritative over stale bundled disk portalControlStore
+  if (shouldSyncLabToCloud() && statusObj?.isOpen === true && statusObj?.updatedAt) {
+    return true;
+  }
   try {
     const pc = getPortalControlState(false);
     if (pc?.portals && typeof pc.portals.lab === 'boolean' && pc.portals.lab === false) {
@@ -17244,9 +17501,9 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
             minWriteIntervalMs: needsImmediateCloudWrite ? 0 : LAB_HEARTBEAT_WRITE_INTERVAL_MS,
             throttleKey: hbKey
           }).catch(() => false);
-          if (needsImmediateCloudWrite) {
-            await syncWritePromise;
-          }
+          // CRITICAL on Vercel serverless: ALWAYS await so the Lambda never freezes before the Firestore write completes!
+          // (Throttled calls return false immediately in <1ms via minWriteIntervalMs.)
+          await syncWritePromise;
         }
       }
     }
@@ -17290,6 +17547,7 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
   const activeAssignments = assignmentsList.filter((a) => !a.expiresAt || Number(a.expiresAt) > nowTs).slice(0, 20);
 
   let studentPoints: { id: string; code?: string; points: number; totalPoints: number; starsCount: number } | null = null;
+  let studentRank: { rank: number; totalPeers: number; points: number; groupName?: string } | null = null;
   if (qStudentCode) {
     const allTrainees = db.getData().trainees || [];
     const matchedStudent = allTrainees.find(
@@ -17307,6 +17565,27 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
         totalPoints: pts,
         starsCount: Math.max(0, Math.floor(pts / 10))
       };
+      // Compute student's live rank among classmates in the same group (or branch fallback)
+      const peers = matchedStudent.groupId
+        ? allTrainees.filter((t: any) => t.groupId === matchedStudent.groupId)
+        : matchedStudent.branchId
+        ? allTrainees.filter((t: any) => t.branchId === matchedStudent.branchId)
+        : allTrainees;
+      const sortedPeers = [...peers].sort((a: any, b: any) => {
+        const pa = Number(a.totalPoints !== undefined ? a.totalPoints : (a.points || 0));
+        const pb = Number(b.totalPoints !== undefined ? b.totalPoints : (b.points || 0));
+        return pb - pa;
+      });
+      const foundIdx = sortedPeers.findIndex((t: any) => t.id === matchedStudent.id);
+      const grpObj = matchedStudent.groupId
+        ? (db.getData().groups || []).find((g: any) => g.id === matchedStudent.groupId)
+        : null;
+      studentRank = {
+        rank: foundIdx >= 0 ? foundIdx + 1 : 1,
+        totalPeers: Math.max(1, sortedPeers.length),
+        points: pts,
+        groupName: grpObj?.name || undefined
+      };
     }
   }
 
@@ -17320,12 +17599,17 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     assignments: activeAssignments,
     activeCeremony,
     studentPoints,
+    studentRank,
     lastPointsAwarded: masterBroadcast.lastPointsAwarded || null,
     pushedFile: getLabCurrentPushedFile(),
+    pushedFilesList: getLabPushedFilesHistory(),
     activeUrl: getLabCurrentActiveUrl(),
     screenState: getLabScreenState(),
     latestFrame: getLabLatestScreenFrame() || masterBroadcast.streamFrame || '',
     nagahhootState: getNagahHootStateForRole(isTeacher ? 'trainer' : 'student'),
+    handRaised: qStudentCode ? isStudentHandRaised(qStudentCode) : false,
+    labMessages: qStudentCode ? getLabEphemeralMessages(qStudentCode) : [],
+    screenShareRequestedBy: qStudentCode ? (getPendingScreenRequest(qStudentCode)?.trainerName || null) : null,
     timestamp: Date.now()
   });
 });
@@ -17413,6 +17697,14 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Re
   }
 
   broadcastLabEvent('lab:status', statusObj);
+  if (!isOpen) {
+    broadcastSessionEndedCelebration({
+      trainerName,
+      roomName,
+      branchId,
+      endedAt: closedAtTs
+    });
+  }
   res.json({ success: true, ...statusObj });
 });
 
@@ -17440,7 +17732,235 @@ apiRouter.get('/lab/quick-question', async (req: AuthenticatedRequest, res: Resp
   res.json({
     success: true,
     data: dataToSend,
-    externalActivity: external
+    externalActivity: external,
+    ...(isTeacher
+      ? {
+          raisedHands: getLabRaisedHands(),
+          labMessages: getLabEphemeralMessages(),
+          studentScreens: getLabStudentScreens(),
+          connectedStudents: getAllConnectedLabStudentsEnriched()
+        }
+      : {})
+  });
+});
+
+// HTTP REST Student Raise-Hand Endpoint (works on BOTH LAN WebSocket and Vercel Serverless!)
+apiRouter.post('/lab/raise-hand', async (req: Request, res: Response) => {
+  try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || 'طالب').trim().slice(0, 60);
+    const raised = Boolean(body.raised);
+    const reason = String(body.reason || 'طلب مساعدة من المعمل').trim().slice(0, 120);
+    const branchId = String(body.branchId || 'global');
+    if (!studentCode) {
+      return res.status(400).json({ success: false, error: 'كود الطالب مطلوب' });
+    }
+    markStudentRecentlySeen(studentCode, studentName);
+    const hands = setStudentHandRaisedHttp(studentCode, studentName, raised, reason, branchId);
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state) => {
+        const rest = (state.raisedHands || []).filter(
+          (h: any) => String(h?.studentCode || '').toUpperCase() !== studentCode
+        );
+        if (raised) {
+          rest.push({
+            studentCode,
+            studentName,
+            reason,
+            raisedAt: Date.now(),
+            branchId
+          });
+        }
+        state.raisedHands = rest;
+        state.raisedHandsUpdatedAt = Date.now();
+      }, { forceWrite: true }).catch(() => {});
+    }
+    res.json({ success: true, raised, raisedHands: hands });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر تحديث حالة رفع اليد' });
+  }
+});
+
+// HTTP REST Student Help Message Endpoint (works on BOTH LAN WebSocket and Vercel Serverless!)
+apiRouter.post('/lab/help-message', async (req: Request, res: Response) => {
+  try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || 'طالب').trim().slice(0, 60);
+    const text = String(body.text || '').trim().slice(0, 500);
+    const screenshot = typeof body.screenshot === 'string' ? body.screenshot : undefined;
+    const branchId = String(body.branchId || 'global');
+    if (!studentCode || (!text && !screenshot)) {
+      return res.status(400).json({ success: false, error: 'الرسالة وكود الطالب مطلوبان' });
+    }
+    markStudentRecentlySeen(studentCode, studentName);
+    const entry = addLabHelpMessageHttp(studentCode, studentName, text, screenshot, branchId);
+    if (!entry) {
+      return res.status(400).json({ success: false, error: 'تعذر إرسال الرسالة' });
+    }
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state) => {
+        const list = Array.isArray(state.labMessages) ? [...state.labMessages] : [];
+        list.push({
+          id: entry.id,
+          fromRole: 'student',
+          studentCode: entry.studentCode,
+          studentName: entry.studentName,
+          text: entry.text,
+          createdAt: entry.createdAt,
+          branchId: entry.branchId,
+          acked: false
+        });
+        state.labMessages = list.slice(-40);
+        state.labMessagesUpdatedAt = Date.now();
+      }, { forceWrite: true }).catch(() => {});
+    }
+    res.json({ success: true, message: entry });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر إرسال رسالة المساعدة' });
+  }
+});
+
+// HTTP REST Trainer Inbox Actions (Ack Hand / Reply / Clear — works on BOTH LAN and Vercel!)
+apiRouter.post('/lab/trainer-inbox/action', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const action = String(body.action || '').trim();
+    const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || 'طالب').trim().slice(0, 60);
+    const branchId = String(body.branchId || req.user?.branchId || 'global');
+
+    if (action === 'ack_hand' && studentCode) {
+      const reply = String(body.reply || '').trim().slice(0, 300);
+      const result = ackStudentHandHttp(studentCode, studentName, reply, branchId);
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState((state) => {
+          state.raisedHands = (state.raisedHands || []).filter(
+            (h: any) => String(h?.studentCode || '').toUpperCase() !== studentCode
+          );
+          state.raisedHandsUpdatedAt = Date.now();
+          if (result.replyEntry) {
+            const list = Array.isArray(state.labMessages) ? [...state.labMessages] : [];
+            list.push({
+              id: result.replyEntry.id,
+              fromRole: 'trainer',
+              studentCode: result.replyEntry.studentCode,
+              studentName: result.replyEntry.studentName,
+              text: result.replyEntry.text,
+              createdAt: result.replyEntry.createdAt,
+              branchId: result.replyEntry.branchId,
+              acked: true
+            });
+            state.labMessages = list.slice(-40);
+            state.labMessagesUpdatedAt = Date.now();
+          }
+        }, { forceWrite: true }).catch(() => {});
+      }
+      return res.json({ success: true, raisedHands: result.raisedHands, replyEntry: result.replyEntry || null });
+    }
+
+    if (action === 'reply_student' && studentCode) {
+      const text = String(body.text || '').trim().slice(0, 400);
+      if (!text) return res.status(400).json({ success: false, error: 'نص الرد مطلوب' });
+      const replyEntry = replyToStudentHttp(studentCode, studentName, text, branchId);
+      if (replyEntry && shouldSyncLabToCloud()) {
+        await patchLabCloudState((state) => {
+          const list = Array.isArray(state.labMessages) ? [...state.labMessages] : [];
+          list.push({
+            id: replyEntry.id,
+            fromRole: 'trainer',
+            studentCode: replyEntry.studentCode,
+            studentName: replyEntry.studentName,
+            text: replyEntry.text,
+            createdAt: replyEntry.createdAt,
+            branchId: replyEntry.branchId,
+            acked: true
+          });
+          state.labMessages = list.slice(-40);
+          state.labMessagesUpdatedAt = Date.now();
+        }, { forceWrite: true }).catch(() => {});
+      }
+      return res.json({ success: true, replyEntry });
+    }
+
+    if (action === 'request_screen' && studentCode) {
+      const trainerName = String(body.trainerName || req.user?.fullName || 'المدرب').trim().slice(0, 60);
+      requestStudentScreenHttp(studentCode, trainerName);
+      return res.json({ success: true });
+    }
+
+    if (action === 'clear_inbox') {
+      clearLabInboxHttp();
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState((state) => {
+          state.raisedHands = [];
+          state.raisedHandsUpdatedAt = Date.now();
+          state.labMessages = [];
+          state.labMessagesUpdatedAt = Date.now();
+        }, { forceWrite: true }).catch(() => {});
+      }
+      return res.json({ success: true });
+    }
+
+    return res.status(400).json({ success: false, error: 'إجراء غير معروف' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر تنفيذ إجراء صندوق المعمل' });
+  }
+});
+
+// HTTP REST Student Screen Share Frame & Stop (works on BOTH LAN and HTTP fallback!)
+apiRouter.post('/lab/screen-frame', (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || 'طالب').trim().slice(0, 60);
+    const frame = typeof body.frame === 'string' ? body.frame : '';
+    const isLive = body.isLive !== false;
+    const branchId = String(body.branchId || 'global');
+    if (!studentCode || !frame.startsWith('data:image/')) {
+      return res.status(400).json({ success: false, error: 'كود الطالب وصورة الشاشة مطلوبان' });
+    }
+    markStudentRecentlySeen(studentCode, studentName);
+    const preview = setStudentScreenFrameHttp(studentCode, studentName, frame, isLive, branchId);
+    if (!preview) {
+      return res.status(400).json({ success: false, error: 'حجم أو صيغة الشاشة غير صالحة' });
+    }
+    res.json({ success: true, preview });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر إرسال شاشة الطالب' });
+  }
+});
+
+apiRouter.post('/lab/screen-stop', (req: Request, res: Response) => {
+  try {
+    const studentCode = String(req.body?.studentCode || '').trim().toUpperCase();
+    if (studentCode) {
+      stopStudentScreenHttp(studentCode);
+    }
+    res.json({ success: true });
+  } catch {
+    res.json({ success: true });
+  }
+});
+
+apiRouter.post('/lab/screen-request/dismiss', (req: Request, res: Response) => {
+  const studentCode = String(req.body?.studentCode || '').trim().toUpperCase();
+  if (studentCode) clearPendingScreenRequest(studentCode);
+  res.json({ success: true });
+});
+
+apiRouter.get('/lab/trainer-inbox', requireRole(LAB_OPERATIONAL_ROLES), async (_req: AuthenticatedRequest, res: Response) => {
+  await hydrateLocalLabFromCloud();
+  res.json({
+    success: true,
+    raisedHands: getLabRaisedHands(),
+    messages: getLabEphemeralMessages(),
+    studentScreens: getLabStudentScreens(),
+    connectedStudents: getAllConnectedLabStudentsEnriched()
   });
 });
 
@@ -20835,11 +21355,27 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
     const rawEvent = String(req.body?.event || '').trim();
     const event = rawEvent.startsWith('nagahhoot:') ? rawEvent : `nagahhoot:${rawEvent}`;
     const branchId = String(req.body?.branchId || req.body?.data?.branchId || req.user?.branchId || 'global');
-    if (event !== 'nagahhoot:host_open' && event !== 'nagahhoot:close') {
+    if (event !== 'nagahhoot:close') {
       await hydrateLocalLabFromCloud(true);
       syncNagahHootClockIfNeeded();
     }
-    const handled = handleNagahHootHostCommand(event, req.body?.data || {}, branchId);
+    const hostData = { ...(req.body?.data || {}) };
+    if (event === 'nagahhoot:host_open' || event === 'nagahhoot:pull_connected_students') {
+      const serverOnline = getAllConnectedLabStudentsEnriched(branchId);
+      const fallbackAll = serverOnline.length > 0 ? serverOnline : getAllConnectedLabStudentsEnriched();
+      const incomingExtra = Array.isArray(hostData.extraStudents) ? hostData.extraStudents : [];
+      const mergedMap = new Map<string, { studentCode: string; studentName: string }>();
+      for (const s of [...incomingExtra, ...fallbackAll]) {
+        const code = String(s?.studentCode || s?.code || '').trim().toUpperCase();
+        if (!code || mergedMap.has(code)) continue;
+        mergedMap.set(code, {
+          studentCode: code,
+          studentName: String(s?.studentName || s?.name || code).trim()
+        });
+      }
+      hostData.extraStudents = Array.from(mergedMap.values());
+    }
+    const handled = handleNagahHootHostCommand(event, hostData, branchId);
     if (!handled && event !== 'nagahhoot:close') {
       return res.status(400).json({
         success: false,

@@ -91,6 +91,7 @@ export interface StudioStudentItem {
 interface LabPresentationStudioProps {
   courseId?: string;
   courseName?: string;
+  groupId?: string;
   groupName?: string;
   gradeKey?: string;
   gradeLabel?: string;
@@ -151,6 +152,7 @@ function describeWheelSlicePath(cx: number, cy: number, r: number, startAngleDeg
 export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   courseId = 'general',
   courseName = 'الدورة الحالية',
+  groupId = '',
   groupName = '',
   gradeKey,
   gradeLabel,
@@ -260,6 +262,10 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   // Push File / Link state
   const [linkUrl, setLinkUrl] = useState('');
   const [linkTitle, setLinkTitle] = useState('');
+  const [pushCustomName, setPushCustomName] = useState('');
+  const [linkPushToRecap, setLinkPushToRecap] = useState(true);
+  const [pushedFilesList, setPushedFilesList] = useState<Array<{ id: string; fileName: string; fileUrl?: string; courseName?: string; groupName?: string; timestamp: number }>>([]);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [isPushing, setIsPushing] = useState(false);
 
   // Active Interactive Question Launcher & Live Results
@@ -391,6 +397,20 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           if (data?.stats?.students !== undefined) setOnlineStudents(data.stats.students);
           if (data?.quickQuestion) {
             setLiveQuestion(normalizeServerQuestion(data.quickQuestion));
+          }
+          if (Array.isArray(data?.pushedFilesList)) {
+            setPushedFilesList(data.pushedFilesList);
+          }
+        } else if (event === 'lab:file_push' && data?.id) {
+          setPushedFilesList((prev) => [
+            { id: data.id, fileName: data.fileName, fileUrl: data.fileUrl, courseName: data.courseName, groupName: data.groupName, timestamp: data.timestamp || Date.now() },
+            ...prev.filter((f) => f.id !== data.id)
+          ].slice(0, 15));
+        } else if (event === 'lab:file_deleted') {
+          if (Array.isArray(data?.remaining)) {
+            setPushedFilesList(data.remaining);
+          } else if (data?.id) {
+            setPushedFilesList((prev) => prev.filter((f) => f.id !== data.id));
           }
         } else if (event === 'lab:stats') {
           if (data?.students !== undefined) setOnlineStudents(data.students);
@@ -892,12 +912,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
   const openLocalPdfBlob = async (blob: Blob, meta: LocalCourseFileMeta) => {
     setIsPdfLoading(true);
+    const nextBlobUrl = URL.createObjectURL(blob);
+    setPdfBlobUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return nextBlobUrl;
+    });
     try {
-      const nextBlobUrl = URL.createObjectURL(blob);
-      setPdfBlobUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return nextBlobUrl;
-      });
       const buf = await blob.arrayBuffer();
       const loadingTask = pdfjsLib.getDocument({
         data: new Uint8Array(buf),
@@ -919,7 +939,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       setStudioMode('pdf');
       clearDrawingLayer();
     } catch {
-      onShowToast('تعذر فتح ملف الـ PDF', 'error');
+      // Seamless fallback to native browser PDF viewer so the trainer can ALWAYS open and broadcast the PDF
+      setPdfDoc(null);
+      setActiveFileMeta(meta);
+      setLastOpenedBookId(resolvedGradeKey, meta.id);
+      setTotalPages(1);
+      setPageNumber(1);
+      setIsNativePdfView(true);
+      setStudioMode('pdf');
+      onShowToast(`تم فتح "${meta.fileName}" بعارض PDF المباشر بنجاح`, 'info');
     } finally {
       setIsPdfLoading(false);
     }
@@ -1492,24 +1520,67 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     }
   };
 
-  const handlePushPdfFile = async (file: File) => {
+  const refreshPushedFilesList = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agent/pushed-files', { headers: getStaffAuthHeaders() });
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.files)) {
+        setPushedFilesList(data.files);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    refreshPushedFilesList();
+  }, [refreshPushedFilesList]);
+
+  const handleDeletePushedFile = async (fileId: string, fileName: string) => {
+    setDeletingFileId(fileId);
+    try {
+      const res = await fetch(`/api/agent/push-file/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+        headers: getStaffAuthHeaders()
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setPushedFilesList(Array.isArray(data.remaining) ? data.remaining : (prev) => prev.filter((f) => f.id !== fileId));
+        onShowToast(`تم حذف "${fileName}" من شاشات الطلاب والملخصات فوراً`, 'success');
+      } else {
+        throw new Error(data?.error || 'تعذر حذف الملف');
+      }
+    } catch (err: any) {
+      onShowToast(err?.message || 'تعذر حذف الملف', 'error');
+    } finally {
+      setDeletingFileId(null);
+    }
+  };
+
+  const handlePushPdfFile = async (file: File, customDisplayName?: string) => {
     if (file.size > 12 * 1024 * 1024) {
       onShowToast('اختر ملفاً أصغر من 12 ميجا للبث الفوري عبر الشبكة المحلية', 'warning');
       return;
     }
     setIsPushing(true);
     try {
-      // Save locally on trainer's device (IndexedDB) so books/notes stay offline with zero DB bloat
+      const isImg = file.type.startsWith('image/');
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      const trimmedCustom = (customDisplayName ?? pushCustomName).trim();
+      let finalFileName = file.name;
+      if (trimmedCustom) {
+        const extMatch = file.name.match(/(\.[a-z0-9]{2,5})$/i);
+        const ext = extMatch ? extMatch[1] : (isPdf ? '.pdf' : '');
+        finalFileName = ext && !trimmedCustom.toLowerCase().endsWith(ext.toLowerCase()) ? `${trimmedCustom}${ext}` : trimmedCustom;
+      }
+
+      // Save locally on trainer's device (IndexedDB) organized by Grade so books stay offline with zero DB bloat
       try {
-        const isImg = file.type.startsWith('image/');
-        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
         const savedMeta = await saveLocalCourseFile({
           courseId: courseId || 'general',
           courseName,
           groupName,
           gradeKey: resolvedGradeKey,
           gradeLabel: resolvedGradeLabel,
-          fileName: file.name,
+          fileName: finalFileName,
           fileType: isPdf ? 'pdf' : isImg ? 'image' : 'other',
           fileSize: file.size,
           blob: file
@@ -1527,17 +1598,29 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         method: 'POST',
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
-          fileName: file.name,
+          fileName: finalFileName,
           fileBase64: dataUrl,
-          fileType: file.type || 'application/pdf',
+          fileType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          courseId,
           courseName,
+          groupId,
+          groupName,
+          trainerName,
+          linkToRecap: linkPushToRecap,
           openImmediately: true
         })
       });
       const data = await res.json();
       if (data?.success) {
+        setPushCustomName('');
+        if (Array.isArray(data.pushedFilesList)) {
+          setPushedFilesList(data.pushedFilesList);
+        }
         sendBrowseControl();
-        onShowToast(`تم إرسال "${file.name}" وحفظه محلياً على جهازك (دون استهلاك قاعدة البيانات)!`, 'success');
+        onShowToast(
+          `تم إرسال "${finalFileName}" للطلاب وحفظه في مجلد ${resolvedGradeLabel}${linkPushToRecap ? ' وملخصات المجموعة' : ''}!`,
+          'success'
+        );
       } else {
         throw new Error(data?.error || 'فشل إرسال الملف');
       }
@@ -1551,7 +1634,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const handlePushActiveCoursePdf = async (meta: LocalCourseFileMeta) => {
     const rec = await getLocalCourseFile(meta.id);
     if (!rec) return;
-    await handlePushPdfFile(new File([rec.blob], rec.fileName, { type: 'application/pdf' }));
+    await handlePushPdfFile(new File([rec.blob], rec.fileName, { type: 'application/pdf' }), pushCustomName || rec.fileName);
   };
 
   const totalAnswers = liveQuestion ? Object.keys(liveQuestion.answers || {}).length : 0;
@@ -2212,6 +2295,17 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     {isNativePdfView ? 'وضع القلم' : 'عرض أصلي'}
                   </button>
                 )}
+                {isNativePdfView && activeFileMeta && (
+                  <button
+                    type="button"
+                    disabled={isPushing}
+                    onClick={() => handlePushActiveCoursePdf(activeFileMeta)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>إرسال الملف للطلاب</span>
+                  </button>
+                )}
                 {!isNativePdfView && (
                   <button
                     type="button"
@@ -2245,7 +2339,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <span>جاري فتح الشريحة بدقة عالية...</span>
                 </div>
               )}
-              {pdfDoc && isNativePdfView && pdfBlobUrl ? (
+              {isNativePdfView && pdfBlobUrl ? (
                 <iframe
                   src={pdfBlobUrl}
                   title={activeFileMeta?.fileName || 'PDF'}
@@ -2331,8 +2425,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               <span>إرسال ملف PDF للطلاب</span>
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              يُبث الملف مباشرةً بالذاكرة اللحظية لأجهزة المعمل (بدون حفظ على قاعدة البيانات) ليفتحه الطالب فوراً.
+              يُبث الملف مباشرةً للطلاب ليُفتح فوراً، ويُحفظ محلياً في مجلد الصف ({resolvedGradeLabel}) ليظهر تلقائياً في كل مجموعات نفس الصف.
             </p>
+            <input
+              type="text"
+              value={pushCustomName}
+              onChange={(e) => setPushCustomName(e.target.value)}
+              placeholder="اسم الملف قبل الإرسال (اختياري — مثال: ملخص الوحدة الأولى)"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            />
+            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={linkPushToRecap}
+                onChange={(e) => setLinkPushToRecap(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>إظهار الملف تلقائياً في ملخصات المجموعة ({groupName || resolvedGradeLabel})</span>
+            </label>
             <input
               ref={pushPdfInputRef}
               type="file"
@@ -2350,14 +2460,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               onClick={() => pushPdfInputRef.current?.click()}
               className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Upload className="w-4 h-4" />
-              <span>اختيار ملف وإرساله</span>
+              {isPushing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              <span>اختيار ملف وإرساله فوراً</span>
             </button>
             {courseFiles.length > 0 && (
               <div className="pt-1 space-y-1">
-                <p className="text-[10px] font-bold text-slate-400">أو أرسل من كتب {resolvedGradeLabel}:</p>
+                <p className="text-[10px] font-bold text-slate-400">أو أرسل من مجلد صف {resolvedGradeLabel}:</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {courseFiles.slice(0, 4).map((m) => (
+                  {courseFiles.slice(0, 5).map((m) => (
                     <button
                       key={m.id}
                       type="button"
@@ -2367,6 +2477,42 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                       <FileText className="w-3 h-3 text-indigo-500 shrink-0" />
                       <span className="truncate">{m.fileName}</span>
                     </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* Sent Lab Files List with instant Delete from trainer + all students + recaps */}
+            {pushedFilesList.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
+                    الملفات المرسلة للمعمل ({pushedFilesList.length}):
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-bold">الحذف يزيل الملف من شاشات الطلاب أيضاً</span>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  {pushedFilesList.map((pf) => (
+                    <div
+                      key={pf.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate" title={pf.fileName}>
+                          {pf.fileName}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={deletingFileId === pf.id}
+                        onClick={() => handleDeletePushedFile(pf.id, pf.fileName)}
+                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                        title="حذف الملف من المعمل ومن أجهزة الطلاب"
+                      >
+                        {deletingFileId === pf.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                        <span>حذف</span>
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>

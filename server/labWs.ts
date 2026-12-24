@@ -147,16 +147,21 @@ let currentScreenState: LabScreenState = {
   updatedAt: 0
 };
 let latestScreenFrame: string = '';
-let currentPushedFile: {
+export interface LabPushedFileEntry {
   id: string;
   fileName: string;
   fileUrl?: string;
   fileBase64?: string;
   fileType?: string;
   courseName?: string;
+  groupId?: string;
+  groupName?: string;
+  recapId?: string;
   openImmediately?: boolean;
   timestamp: number;
-} | null = null;
+}
+let currentPushedFile: LabPushedFileEntry | null = null;
+const pushedFilesHistory: LabPushedFileEntry[] = [];
 let currentActiveUrl: {
   url: string;
   title?: string;
@@ -212,10 +217,283 @@ export interface LabStudentScreenPreview {
 const labRaisedHands = new Map<string, LabRaisedHand>();
 const labEphemeralMessages: LabEphemeralMessage[] = [];
 const labStudentScreens = new Map<string, LabStudentScreenPreview>();
+const labPendingScreenRequests = new Map<string, { trainerName: string; requestedAt: number }>();
 
 function broadcastRaisedHandsToTrainers() {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [k, v] of labRaisedHands.entries()) {
+    if (v.raisedAt < cutoff) labRaisedHands.delete(k);
+  }
   const list = Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt);
   broadcastLabEvent('lab:raised_hands', list, 'trainer');
+}
+
+export function getLabRaisedHands(): LabRaisedHand[] {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [k, v] of labRaisedHands.entries()) {
+    if (v.raisedAt < cutoff) labRaisedHands.delete(k);
+  }
+  return Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt);
+}
+
+export function getLabStudentScreens(): LabStudentScreenPreview[] {
+  const cutoff = Date.now() - 10 * 60 * 1000;
+  for (const [k, v] of labStudentScreens.entries()) {
+    if (v.updatedAt < cutoff) labStudentScreens.delete(k);
+  }
+  return Array.from(labStudentScreens.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function setStudentScreenFrameHttp(
+  studentCode: string,
+  studentName: string,
+  frame: string,
+  isLive = true,
+  branchId = 'global'
+): LabStudentScreenPreview | null {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code || typeof frame !== 'string' || !frame.startsWith('data:image/') || frame.length > 2_500_000) {
+    return null;
+  }
+  const preview: LabStudentScreenPreview = {
+    studentCode: code,
+    studentName: String(studentName || code).trim().slice(0, 60),
+    frame,
+    isLive: Boolean(isLive),
+    updatedAt: Date.now(),
+    branchId: branchId || 'global'
+  };
+  labStudentScreens.set(code, preview);
+  labPendingScreenRequests.delete(code);
+  broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
+  return preview;
+}
+
+export function stopStudentScreenHttp(studentCode: string): boolean {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code) return false;
+  const existed = labStudentScreens.delete(code);
+  if (existed) {
+    broadcastLabEvent('lab:student_screen_stop', { studentCode: code }, 'trainer');
+  }
+  return existed;
+}
+
+export function requestStudentScreenHttp(studentCode: string, trainerName = 'المدرب') {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code) return;
+  const cleanTrainer = String(trainerName || 'المدرب').trim().slice(0, 60);
+  labPendingScreenRequests.set(code, { trainerName: cleanTrainer, requestedAt: Date.now() });
+  sendToStudentByCode(code, 'lab:request_screen_share', {
+    trainerName: cleanTrainer,
+    ts: Date.now()
+  });
+}
+
+export function getPendingScreenRequest(studentCode: string): { trainerName: string; requestedAt: number } | null {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code) return null;
+  const req = labPendingScreenRequests.get(code);
+  if (!req) return null;
+  if (Date.now() - req.requestedAt > 3 * 60 * 1000) {
+    labPendingScreenRequests.delete(code);
+    return null;
+  }
+  return req;
+}
+
+export function clearPendingScreenRequest(studentCode: string) {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (code) labPendingScreenRequests.delete(code);
+}
+
+export function getLabEphemeralMessages(studentCode?: string): LabEphemeralMessage[] {
+  if (!studentCode) return labEphemeralMessages.slice(-40);
+  const codeUpper = String(studentCode).trim().toUpperCase();
+  return labEphemeralMessages.filter((m) => m.studentCode.toUpperCase() === codeUpper).slice(-30);
+}
+
+export function isStudentHandRaised(studentCode: string): boolean {
+  const codeUpper = String(studentCode || '').trim().toUpperCase();
+  return Boolean(codeUpper && labRaisedHands.has(codeUpper));
+}
+
+export function setStudentHandRaisedHttp(
+  studentCode: string,
+  studentName: string,
+  raised: boolean,
+  reason = 'طلب مساعدة من المعمل',
+  branchId = 'global'
+): LabRaisedHand[] {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code) return getLabRaisedHands();
+  const name = String(studentName || code).trim().slice(0, 60);
+  if (raised) {
+    labRaisedHands.set(code, {
+      studentCode: code,
+      studentName: name,
+      reason: String(reason || 'طلب مساعدة من المعمل').trim().slice(0, 120),
+      raisedAt: Date.now(),
+      branchId: branchId || 'global'
+    });
+  } else {
+    labRaisedHands.delete(code);
+  }
+  broadcastRaisedHandsToTrainers();
+  sendToStudentByCode(code, 'lab:hand_status', { raised });
+  return getLabRaisedHands();
+}
+
+export function addLabHelpMessageHttp(
+  studentCode: string,
+  studentName: string,
+  text: string,
+  screenshot?: string,
+  branchId = 'global'
+): LabEphemeralMessage | null {
+  const code = String(studentCode || '').trim().toUpperCase();
+  const cleanText = String(text || '').trim().slice(0, 500);
+  const cleanShot =
+    typeof screenshot === 'string' && screenshot.startsWith('data:image/') && screenshot.length < 2_500_000
+      ? screenshot
+      : undefined;
+  if (!code || (!cleanText && !cleanShot)) return null;
+  const name = String(studentName || code).trim().slice(0, 60);
+  const entry: LabEphemeralMessage = {
+    id: `lm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    fromRole: 'student',
+    studentCode: code,
+    studentName: name,
+    text: cleanText || '📸 لقطة شاشة للمساعدة',
+    screenshot: cleanShot,
+    createdAt: Date.now(),
+    branchId: branchId || 'global',
+    acked: false
+  };
+  labEphemeralMessages.push(entry);
+  if (labEphemeralMessages.length > 60) {
+    labEphemeralMessages.splice(0, labEphemeralMessages.length - 60);
+  }
+  if (cleanShot) {
+    labStudentScreens.set(code, {
+      studentCode: code,
+      studentName: name,
+      frame: cleanShot,
+      isLive: false,
+      updatedAt: Date.now(),
+      branchId: branchId || 'global'
+    });
+    broadcastLabEvent('lab:student_screen_frame', labStudentScreens.get(code), 'trainer');
+  }
+  broadcastLabEvent('lab:student_message', entry, 'trainer');
+  sendToStudentByCode(code, 'lab:message_sent', entry);
+  return entry;
+}
+
+export function ackStudentHandHttp(
+  studentCode: string,
+  studentName?: string,
+  reply?: string,
+  branchId = 'global'
+): { raisedHands: LabRaisedHand[]; replyEntry?: LabEphemeralMessage } {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code) return { raisedHands: getLabRaisedHands() };
+  labRaisedHands.delete(code);
+  const replyText = String(reply || '').trim().slice(0, 300);
+  let replyEntry: LabEphemeralMessage | undefined;
+  if (replyText) {
+    replyEntry = {
+      id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fromRole: 'trainer',
+      studentCode: code,
+      studentName: String(studentName || code).slice(0, 60),
+      text: replyText,
+      createdAt: Date.now(),
+      branchId: branchId || 'global',
+      acked: true
+    };
+    labEphemeralMessages.push(replyEntry);
+    if (labEphemeralMessages.length > 60) labEphemeralMessages.shift();
+    sendToStudentByCode(code, 'lab:trainer_reply', replyEntry);
+    broadcastLabEvent('lab:student_message', replyEntry, 'trainer');
+  }
+  sendToStudentByCode(code, 'lab:hand_status', { raised: false, acked: true, reply: replyText || 'تم الاستلام 👍' });
+  broadcastRaisedHandsToTrainers();
+  return { raisedHands: getLabRaisedHands(), replyEntry };
+}
+
+export function replyToStudentHttp(
+  studentCode: string,
+  studentName: string,
+  text: string,
+  branchId = 'global'
+): LabEphemeralMessage | null {
+  const code = String(studentCode || '').trim().toUpperCase();
+  const cleanText = String(text || '').trim().slice(0, 400);
+  if (!code || !cleanText) return null;
+  const replyEntry: LabEphemeralMessage = {
+    id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    fromRole: 'trainer',
+    studentCode: code,
+    studentName: String(studentName || code).slice(0, 60),
+    text: cleanText,
+    createdAt: Date.now(),
+    branchId: branchId || 'global',
+    acked: true
+  };
+  labEphemeralMessages.push(replyEntry);
+  if (labEphemeralMessages.length > 60) labEphemeralMessages.shift();
+  sendToStudentByCode(code, 'lab:trainer_reply', replyEntry);
+  broadcastLabEvent('lab:student_message', replyEntry, 'trainer');
+  return replyEntry;
+}
+
+export function clearLabInboxHttp() {
+  labRaisedHands.clear();
+  labEphemeralMessages.length = 0;
+  labStudentScreens.clear();
+  labPendingScreenRequests.clear();
+  broadcastRaisedHandsToTrainers();
+  broadcastLabEvent('lab:inbox_cleared', {}, 'trainer');
+}
+
+export function syncLabInboxFromCloud(
+  cloudHands?: Array<{ studentCode: string; studentName: string; reason: string; raisedAt: number; branchId?: string }>,
+  cloudMessages?: Array<{ id: string; fromRole: 'student' | 'trainer'; studentCode: string; studentName: string; text: string; createdAt: number; branchId?: string; acked?: boolean }>
+) {
+  if (Array.isArray(cloudHands)) {
+    labRaisedHands.clear();
+    for (const h of cloudHands) {
+      const code = String(h?.studentCode || '').trim().toUpperCase();
+      if (!code) continue;
+      labRaisedHands.set(code, {
+        studentCode: code,
+        studentName: String(h.studentName || code).slice(0, 60),
+        reason: String(h.reason || 'طلب مساعدة').slice(0, 120),
+        raisedAt: Number(h.raisedAt || Date.now()),
+        branchId: h.branchId || 'global'
+      });
+    }
+  }
+  if (Array.isArray(cloudMessages)) {
+    const byId = new Map<string, LabEphemeralMessage>();
+    for (const m of cloudMessages) {
+      if (!m?.id || !m?.studentCode) continue;
+      byId.set(String(m.id), {
+        id: String(m.id),
+        fromRole: m.fromRole === 'trainer' ? 'trainer' : 'student',
+        studentCode: String(m.studentCode).trim().toUpperCase(),
+        studentName: String(m.studentName || m.studentCode).slice(0, 60),
+        text: String(m.text || '').slice(0, 400),
+        createdAt: Number(m.createdAt || Date.now()),
+        branchId: m.branchId || 'global',
+        acked: Boolean(m.acked)
+      });
+    }
+    const merged = Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt).slice(-60);
+    labEphemeralMessages.length = 0;
+    labEphemeralMessages.push(...merged);
+  }
 }
 
 function sendToStudentByCode(studentCode: string, event: string, data: any) {
@@ -1581,6 +1859,49 @@ export function getLabCurrentPushedFile() {
   return currentPushedFile;
 }
 
+export function getLabPushedFilesHistory() {
+  return pushedFilesHistory.map(({ fileBase64: _b64, ...meta }) => meta);
+}
+
+export function deleteLabPushedFile(fileId: string): { deleted: LabPushedFileEntry | null; remaining: ReturnType<typeof getLabPushedFilesHistory> } {
+  const idx = pushedFilesHistory.findIndex((f) => f.id === fileId);
+  let deleted: LabPushedFileEntry | null = null;
+  if (idx !== -1) {
+    deleted = pushedFilesHistory.splice(idx, 1)[0] || null;
+  }
+  if (currentPushedFile && currentPushedFile.id === fileId) {
+    if (!deleted) deleted = currentPushedFile;
+    currentPushedFile = pushedFilesHistory[0] || null;
+  }
+  broadcastLabEvent('lab:file_deleted', {
+    id: fileId,
+    fileName: deleted?.fileName || '',
+    recapId: deleted?.recapId || undefined,
+    remaining: getLabPushedFilesHistory()
+  });
+  return { deleted, remaining: getLabPushedFilesHistory() };
+}
+
+export function broadcastSessionEndedCelebration(payload: {
+  trainerName?: string;
+  roomName?: string;
+  branchId?: string;
+  message?: string;
+  endedAt?: number;
+}) {
+  broadcastLabEvent(
+    'lab:session_ended_celebration',
+    {
+      trainerName: payload.trainerName || 'المحاضر',
+      roomName: payload.roomName || 'المعمل',
+      branchId: payload.branchId || 'global',
+      message: payload.message || 'أحسنتم يا أبطال النجاح! انتهت الحصة بنجاح وتفوق 🌟🎉',
+      endedAt: payload.endedAt || Date.now()
+    },
+    'student'
+  );
+}
+
 export function getLabCurrentActiveUrl() {
   return currentActiveUrl;
 }
@@ -1637,14 +1958,36 @@ export function broadcastLabQuestion(rawQuestion: any) {
   });
 }
 
-export function setLabPushedFile(file: typeof currentPushedFile) {
+export function setLabPushedFile(file: LabPushedFileEntry | null) {
   currentPushedFile = file;
+  if (file && file.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+    if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
+    const { fileBase64: _b64, ...lightCopy } = file;
+    pushedFilesHistory.unshift(lightCopy);
+    if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
+  }
   broadcastLabEvent('lab:file_push', file);
+}
+
+export function setLabPushedFileSilent(file: LabPushedFileEntry | null) {
+  currentPushedFile = file;
+  if (file && file.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+    if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
+    const { fileBase64: _b64, ...lightCopy } = file;
+    pushedFilesHistory.unshift(lightCopy);
+    if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
+  }
 }
 
 export function setLabActiveUrl(link: typeof currentActiveUrl) {
   currentActiveUrl = link;
   broadcastLabEvent('lab:url_open', link);
+}
+
+export function setLabActiveUrlSilent(link: typeof currentActiveUrl) {
+  currentActiveUrl = link;
 }
 
 export function setLabScreenState(state: Partial<LabScreenState>) {
@@ -1743,6 +2086,7 @@ export function initLabWebSocket(server: HttpServer) {
         screenState: currentScreenState,
         latestFrame: currentScreenState.isSharing ? latestScreenFrame : '',
         pushedFile: currentPushedFile,
+        pushedFilesList: getLabPushedFilesHistory(),
         activeUrl: currentActiveUrl,
         quickQuestion: safeQuestion,
         externalActivity: snapshot.externalActivity,
@@ -1753,12 +2097,14 @@ export function initLabWebSocket(server: HttpServer) {
         stats: getLabWsStats(meta.branchId),
         ...(meta.role === 'trainer'
           ? {
-              raisedHands: Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt),
+              raisedHands: getLabRaisedHands(),
               labMessages: labEphemeralMessages.slice(-40),
-              studentScreens: Array.from(labStudentScreens.values())
+              studentScreens: getLabStudentScreens()
             }
           : {
-              handRaised: meta.studentCode ? labRaisedHands.has(meta.studentCode) : false
+              handRaised: meta.studentCode ? labRaisedHands.has(meta.studentCode) : false,
+              labMessages: meta.studentCode ? getLabEphemeralMessages(meta.studentCode) : [],
+              screenShareRequestedBy: meta.studentCode ? (getPendingScreenRequest(meta.studentCode)?.trainerName || null) : null
             })
       },
       ts: Date.now()
@@ -1985,20 +2331,15 @@ export function initLabWebSocket(server: HttpServer) {
       }
 
       if (msg.event === 'trainer:request_student_screen' && msg.data?.studentCode) {
-        const code = String(msg.data.studentCode).trim().toUpperCase();
-        sendToStudentByCode(code, 'lab:request_screen_share', {
-          trainerName: String(msg.data.trainerName || 'المدرب').slice(0, 60),
-          ts: Date.now()
-        });
+        requestStudentScreenHttp(
+          String(msg.data.studentCode),
+          String(msg.data.trainerName || 'المدرب')
+        );
         return;
       }
 
       if (msg.event === 'trainer:clear_lab_inbox') {
-        labRaisedHands.clear();
-        labEphemeralMessages.length = 0;
-        labStudentScreens.clear();
-        broadcastRaisedHandsToTrainers();
-        broadcastLabEvent('lab:inbox_cleared', {}, 'trainer');
+        clearLabInboxHttp();
         return;
       }
 
@@ -2048,14 +2389,7 @@ export function initLabWebSocket(server: HttpServer) {
 
     ws.on('close', () => {
       clients.delete(meta);
-      if (meta.role === 'student' && meta.studentCode) {
-        if (labRaisedHands.delete(meta.studentCode)) {
-          broadcastRaisedHandsToTrainers();
-        }
-        if (labStudentScreens.delete(meta.studentCode)) {
-          broadcastLabEvent('lab:student_screen_stop', { studentCode: meta.studentCode }, 'trainer');
-        }
-      }
+      // Keep raised hands & screenshots alive across brief WS reconnects/tab updates
       broadcastLabStatsByBranch();
     });
 

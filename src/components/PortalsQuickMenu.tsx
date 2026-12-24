@@ -16,7 +16,8 @@ import {
   Zap,
   Layers,
   X,
-  Send
+  Send,
+  Download
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import {
@@ -258,10 +259,38 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     await copyText(text, 'all-links', 'تم نسخ دليل جميع الروابط بالكامل بنجاح!');
   };
 
+  const handleDownloadLabBat = () => {
+    const kioskUrl = `${getBaseForMode(domainMode)}/?view=kiosk`;
+    const batContent = [
+      '@echo off',
+      'title Nagah Lab - Student PC Connector',
+      `set "KIOSK_URL=${kioskUrl}"`,
+      'set "DESKTOP_DIR=%USERPROFILE%\\Desktop"',
+      'powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut(\'%DESKTOP_DIR%\\Nagah-Lab-Student.lnk\'); $s.TargetPath = \'msedge.exe\'; $s.Arguments = \'--app=%KIOSK_URL% --start-maximized\'; $s.Description = \'Nagah Lab Student Kiosk\'; $s.Save()" >nul 2>&1',
+      'start "" chrome.exe --app="%KIOSK_URL%" --start-maximized 2>nul || start "" msedge.exe --app="%KIOSK_URL%" --start-maximized 2>nul || start "" "%KIOSK_URL%"',
+      'exit /b 0'
+    ].join('\r\n');
+
+    try {
+      const blob = new Blob([batContent], { type: 'application/x-bat;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = 'Nagah-Lab-Student.bat';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+      showToast('تم تنزيل ملف ربط أجهزة المعمل (Nagah-Lab-Student.bat) بنجاح — انسخه على أجهزة الطلاب وشغّله بنقرتين!', 'success');
+    } catch {
+      window.open(`/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`, '_blank');
+    }
+  };
+
   return (
     <div
       ref={menuRef}
-      className="absolute top-full right-0 mt-2 w-[345px] sm:w-[440px] max-h-[84vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl shadow-slate-500/15 dark:shadow-black/60 z-[100] overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans text-right"
+      className="absolute top-full left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-0 mt-2 w-[345px] sm:w-[440px] max-w-[92vw] max-h-[84vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl shadow-slate-500/15 dark:shadow-black/60 z-[100] overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans text-right"
       dir="rtl"
     >
       {/* Header Bar */}
@@ -404,7 +433,17 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       </div>
 
       {/* Footer Actions */}
-      <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 shrink-0">
+      <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 shrink-0 space-y-1.5">
+        <button
+          type="button"
+          onClick={handleDownloadLabBat}
+          className="w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-sm"
+          title="نزّل الملف الصغير وضعه على أجهزة الطلاب لفتح المعمل مباشرة بضغطة واحدة"
+        >
+          <Download className="w-3.5 h-3.5 shrink-0" />
+          <span>تنزيل ملف ربط أجهزة المعمل (Nagah-Lab-Student.bat)</span>
+        </button>
+
         <button
           type="button"
           onClick={handleCopyAllLinks}

@@ -7,6 +7,7 @@ import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
 import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena';
 import { LabStudentHelpBar, LabReplyMessage } from '../components/lab/LabStudentHelpBar';
+import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
 import { audioService } from '../services/audioService';
 import {
   CheckCircle2,
@@ -93,6 +94,37 @@ async function loadAllBooksFromStudentCache(): Promise<any[]> {
     });
   } catch {
     return [];
+  }
+}
+
+async function removeBookFromStudentCache(fileId?: string, fileName?: string): Promise<void> {
+  try {
+    const db = await openStudentBookCacheDB();
+    const tx = db.transaction(STUDENT_BOOK_CACHE_STORE, 'readwrite');
+    const store = tx.objectStore(STUDENT_BOOK_CACHE_STORE);
+    if (fileId) store.delete(String(fileId));
+    if (fileName) store.delete(String(fileName));
+  } catch {}
+}
+
+function base64DataUrlToObjectUrl(dataUrl: string, fallbackMime = 'application/pdf'): string | null {
+  try {
+    let mime = fallbackMime;
+    let b64 = dataUrl;
+    const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl);
+    if (match) {
+      mime = match[1] || fallbackMime;
+      b64 = match[2];
+    }
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mime });
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
   }
 }
 
@@ -317,11 +349,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [pushedFile, setPushedFile] = useState<PushedFileItem | null>(null);
   const [sharedFilesHistory, setSharedFilesHistory] = useState<PushedFileItem[]>([]);
   const [viewerFile, setViewerFile] = useState<PushedFileItem | null>(null);
+  const [viewerBlobUrl, setViewerBlobUrl] = useState<string | null>(null);
 
   const [pushedUrl, setPushedUrl] = useState<PushedLinkItem | null>(null);
   const [sharedLinksHistory, setSharedLinksHistory] = useState<PushedLinkItem[]>([]);
 
   const [pointsAwardBanner, setPointsAwardBanner] = useState<{ points: number; reason?: string } | null>(null);
+  const [studentRank, setStudentRank] = useState<{ rank: number; totalPeers: number; points: number; groupName?: string } | null>(null);
+  const [balloonCelebration, setBalloonCelebration] = useState<{
+    isActive: boolean;
+    title?: string;
+    subtitle?: string;
+    pointsBadge?: string;
+    durationMs?: number;
+  }>({ isActive: false });
   const [wallToast, setWallToast] = useState<string>('');
   const [attendanceFeedback, setAttendanceFeedback] = useState<any>(null);
   const [lectureWindow, setLectureWindow] = useState<any>(null);
@@ -482,16 +523,37 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     } catch {}
   }, [activeStudentCode]);
 
-  // Smooth local 1-second tick ONLY when displaying an active grace or pre-ending countdown (0 network calls)
+  // Convert base64 PDF to Blob URL when viewerFile opens (Chrome/Edge block data:application/pdf iframes)
+  useEffect(() => {
+    if (!viewerFile) {
+      setViewerBlobUrl(null);
+      return;
+    }
+    if (viewerFile.fileUrl) {
+      setViewerBlobUrl(null);
+      return;
+    }
+    if (viewerFile.fileBase64 && !isImageFile(viewerFile) && !isPowerPointFile(viewerFile)) {
+      const objUrl = base64DataUrlToObjectUrl(viewerFile.fileBase64, viewerFile.fileType || 'application/pdf');
+      setViewerBlobUrl(objUrl);
+      return () => {
+        if (objUrl) URL.revokeObjectURL(objUrl);
+      };
+    }
+    setViewerBlobUrl(null);
+  }, [viewerFile]);
+
+  // Smooth local 1-second tick for session countdown in the sticky top bar and grace timers (0 network calls)
   useEffect(() => {
     const needsTick =
+      Boolean(currentTrainee) ||
       Boolean(sessionNotice?.action === 'warn_grace' && (sessionNotice?.remainingGraceSeconds || 0) > 0) ||
       Boolean(sessionNotice?.preEndingSeconds && sessionNotice.preEndingSeconds > 0);
     if (!needsTick) return;
     setNowTickMs(Date.now());
     const id = setInterval(() => setNowTickMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [sessionNotice?.action, sessionNotice?.receivedAt, sessionNotice?.remainingGraceSeconds, sessionNotice?.preEndingSeconds]);
+  }, [currentTrainee, sessionNotice?.action, sessionNotice?.receivedAt, sessionNotice?.remainingGraceSeconds, sessionNotice?.preEndingSeconds]);
 
   const openLabExam = useCallback((examId: string) => {
     if (!examId) return;
@@ -529,6 +591,33 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       if (prev.some((f) => (f.id || `${f.fileName}-${f.timestamp || ''}`) === key)) return prev;
       return [file, ...prev].slice(0, 15);
     });
+  }, []);
+
+  const handleRemoteFileDeleted = useCallback((fileId?: string, fileName?: string) => {
+    if (!fileId && !fileName) return;
+    removeBookFromStudentCache(fileId, fileName).catch(() => {});
+    const matches = (f?: PushedFileItem | null) =>
+      Boolean(f && ((fileId && f.id === fileId) || (fileName && f.fileName === fileName)));
+    setSharedFilesHistory((prev) => prev.filter((f) => !matches(f)));
+    setPushedFile((prev) => (matches(prev) ? null : prev));
+    setViewerFile((prev) => (matches(prev) ? null : prev));
+  }, []);
+
+  const triggerPointsBalloons = useCallback((points: number, reason?: string) => {
+    if (points <= 0) return;
+    const starsAdded = Math.max(1, Math.round(points / 5));
+    setBalloonCelebration({
+      isActive: true,
+      pointsBadge: `+${points} نقطة ⭐`,
+      title: 'أحسنت يا بطل النجاح! 👏',
+      subtitle: `${reason || 'تفاعل وتميز في الحصة'} (${'⭐'.repeat(Math.min(5, starsAdded))})`,
+      durationMs: 4200
+    });
+    try {
+      audioService.playCelebrationCheer();
+    } catch {
+      try { audioService.playStarSuccess(); } catch {}
+    }
   }, []);
 
   const recordSharedLink = useCallback((link: PushedLinkItem | null) => {
@@ -694,6 +783,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         });
       }
 
+      if (json.studentRank && typeof json.studentRank === 'object') {
+        setStudentRank(json.studentRank);
+      }
+
       if (json.lastPointsAwarded && Number(json.lastPointsAwarded.timestamp || 0) > lastAwardTimestampRef.current) {
         const award = json.lastPointsAwarded;
         const myId = String(currentTrainee?.id || '');
@@ -705,7 +798,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           const pts = Number(award.points || 0);
           if (pts !== 0) {
             setPointsAwardBanner({ points: pts, reason: award.reason || 'تميز وتفاعل في الحصة' });
-            if (pts > 0) audioService.playStarSuccess();
+            if (pts > 0) triggerPointsBalloons(pts, award.reason || 'تميز وتفاعل في الحصة');
             setTimeout(() => setPointsAwardBanner(null), 5000);
           }
         }
@@ -713,6 +806,31 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
       if (Array.isArray(json.assignments)) {
         setLabAssignments(json.assignments);
+      }
+
+      if (typeof json.handRaised === 'boolean') {
+        setHandRaised(json.handRaised);
+      }
+      if (json.screenShareRequestedBy) {
+        setScreenShareRequestedBy(String(json.screenShareRequestedBy));
+      }
+      if (Array.isArray(json.labMessages) && json.labMessages.length > 0) {
+        setLabHelpMessages((prev) => {
+          const prevIds = new Set(prev.map((m) => m.id));
+          const newestTrainer = [...json.labMessages]
+            .reverse()
+            .find((m: any) => m?.fromRole === 'trainer' && m?.id && !prevIds.has(m.id));
+          if (newestTrainer && prev.length > 0) {
+            setTrainerReplyToast(`💬 رد المدرب: ${newestTrainer.text}`);
+            setTimeout(() => setTrainerReplyToast(''), 6000);
+            try { audioService.playStarSuccess(); } catch {}
+          }
+          const byId = new Map<string, LabReplyMessage>();
+          [...prev, ...json.labMessages].forEach((m: any) => {
+            if (m?.id) byId.set(m.id, m);
+          });
+          return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt).slice(-30);
+        });
       }
 
       if (needsFollowUpAck && codeKey && !pendingImmediateAckRef.current) {
@@ -837,6 +955,18 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           if (typeof data?.handRaised === 'boolean') {
             setHandRaised(data.handRaised);
           }
+          if (Array.isArray(data?.labMessages) && data.labMessages.length > 0) {
+            setLabHelpMessages((prev) => {
+              const byId = new Map<string, LabReplyMessage>();
+              [...prev, ...data.labMessages].forEach((m: any) => {
+                if (m?.id) byId.set(m.id, m);
+              });
+              return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt).slice(-30);
+            });
+          }
+          if (data?.screenShareRequestedBy) {
+            setScreenShareRequestedBy(String(data.screenShareRequestedBy));
+          }
           if (typeof data?.labStatus?.isOpen === 'boolean') setIsLabLocked(!data.labStatus.isOpen);
         } else if (event === 'lab:hand_status' && data) {
           setHandRaised(Boolean(data.raised));
@@ -960,6 +1090,21 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             setViewerZoom(100);
             setViewerFile(data);
           }
+        } else if (event === 'lab:file_deleted') {
+          handleRemoteFileDeleted(data?.id, data?.fileName);
+        } else if (event === 'lab:session_ended_celebration') {
+          const pts = Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0);
+          const stars = Math.max(1, Math.floor(pts / 10));
+          setBalloonCelebration({
+            isActive: true,
+            pointsBadge: `⭐ رصيدك الآن ${pts} نقطة (${stars} نجمة)`,
+            title: '👏 أحسنتم يا أبطال النجاح! انتهت الحصة بتفوق 🎉',
+            subtitle: data?.message || 'شكراً لتفاعلك الرائع اليوم — ننتظرك الحصة القادمة بمزيد من النجوم!',
+            durationMs: 6500
+          });
+          try {
+            audioService.playCelebrationCheer();
+          } catch {}
         } else if (event === 'lab:url_open') {
           recordSharedLink(data || null);
         } else if (event === 'lab:external_activity') {
@@ -1014,7 +1159,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
             if (isFreshEvent && pts !== 0) {
               setPointsAwardBanner({ points: pts, reason: data?.reason || 'إجابة صحيحة وتفاعل متميز' });
-              if (pts > 0) audioService.playStarSuccess();
+              if (pts > 0) triggerPointsBalloons(pts, data?.reason || 'إجابة صحيحة وتفاعل متميز');
               setTimeout(() => setPointsAwardBanner(null), 5000);
             }
           }
@@ -1045,8 +1190,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
     const intervalMs = !wsConnected
       ? isVercelHost
-        ? (activeStudentCode ? 5000 : 8000)
-        : (liveScreenState?.isSharing || nagahHootState?.isActive ? 2500 : 4500)
+        ? (activeStudentCode ? 3000 : 5000)
+        : (liveScreenState?.isSharing || nagahHootState?.isActive ? 2500 : 4000)
       : 25000;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -1816,6 +1961,21 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
               </div>
+              <LabStudentHelpBar
+                compact
+                studentCode={String(studentCode)}
+                studentName={studentName}
+                wsConnected={wsConnected}
+                sendWs={(ev, payload) => wsConnRef.current?.send(ev, payload) || false}
+                handRaised={handRaised}
+                onHandRaisedChange={setHandRaised}
+                messages={labHelpMessages}
+                screenShareRequestedBy={screenShareRequestedBy}
+                onDismissScreenRequest={() => setScreenShareRequestedBy(null)}
+                onMessageSent={(msg) =>
+                  setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== msg.id), msg].slice(-30))
+                }
+              />
               <button
                 type="button"
                 onClick={toggleShareFullscreen}
@@ -1916,14 +2076,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }
 
   // NORMAL LAB VIEW (Shown automatically when trainer is NOT sharing screen):
-  // Tools, points, logout, تحدي الحصة, كاهوت, كلاس بوينت, pushed files/links, AND النجاح بوك right underneath!
+  // Fixed top header (with Timer, Check-in, Rank, Help/Hand/Screen, Stars) + Active Broadcasts + النجاح بوك right underneath!
+  const headerRemaining = computeRemainingSessionInfo(lectureWindow, nowTickMs);
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
-      {/* Slim Adaptive Top Bar: Student Info + LAN Help/Raise-Hand/Screen Share + Points + Logout */}
-      <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
-        <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-4">
+      {/* Rock-Solid Fixed Top Bar: Student Info + Session Timer & Check-in + Rank Badge + LAN Help/Raise-Hand/Screen Share + Stars + Logout */}
+      <header className="fixed top-0 inset-x-0 z-50 w-full border-b border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xs">
+        <div className="w-full max-w-[1600px] mx-auto px-2.5 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-3">
           {/* Student identity */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             {onBack && (
               <button
                 type="button"
@@ -1932,7 +2093,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 title="الرجوع للصفحة الرئيسية"
               >
                 <ArrowRight className="w-4 h-4 shrink-0" />
-                <span className="hidden lg:inline">الرئيسية</span>
+                <span className="hidden xl:inline">الرئيسية</span>
               </button>
             )}
             <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
@@ -1948,20 +2109,61 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             </div>
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">{studentName}</div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="tabular-nums">{studentCode}</span>
-                {traineeGroup?.name && (
+              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="tabular-nums font-bold">{studentCode}</span>
+                {checkInTime && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="truncate hidden sm:inline">{traineeGroup.name}</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold whitespace-nowrap" title="وقت تسجيل الحضور">
+                      حضور {checkInTime}
+                    </span>
+                  </>
+                )}
+                {traineeGroup?.name && (
+                  <>
+                    <span aria-hidden="true" className="hidden lg:inline">·</span>
+                    <span className="truncate hidden lg:inline">{traineeGroup.name}</span>
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Center/Right: Zero-Firestore LAN Help Bar + Points + Logout */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Center: Live Session Countdown + Student Rank Circle among classmates */}
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <div
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-black tabular-nums ${
+                headerRemaining.isUrgent
+                  ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 animate-pulse'
+                  : headerRemaining.isWarning
+                  ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-300'
+                  : 'bg-sky-50 dark:bg-sky-500/15 border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-300'
+              }`}
+              title="الوقت المتبقي على نهاية الحصة"
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[10px] font-bold opacity-80 hidden lg:inline">متبقي</span>
+              <span className="font-mono" dir="ltr">{headerRemaining.text}</span>
+            </div>
+
+            {studentRank && (
+              <div
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-l from-amber-500/15 to-yellow-500/10 border border-amber-300/80 dark:border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs font-black"
+                title={`ترتيبك الآن رقم ${studentRank.rank} من ${studentRank.totalPeers} في ${studentRank.groupName || 'مجموعتك'}`}
+              >
+                <span className="w-5 h-5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center text-[11px] font-black shadow-xs">
+                  {studentRank.rank}
+                </span>
+                <span className="hidden xl:inline text-[11px]">
+                  ترتيبك #{studentRank.rank}/{studentRank.totalPeers}
+                </span>
+                <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              </div>
+            )}
+          </div>
+
+          {/* Left: Zero-Firestore LAN Help Bar + Stars + Refresh + Logout */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LabStudentHelpBar
               studentCode={String(studentCode)}
               studentName={studentName}
@@ -1972,9 +2174,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               messages={labHelpMessages}
               screenShareRequestedBy={screenShareRequestedBy}
               onDismissScreenRequest={() => setScreenShareRequestedBy(null)}
+              onMessageSent={(msg) =>
+                setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== msg.id), msg].slice(-30))
+              }
             />
 
-            <div className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30">
+            <div className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30" title="مجموع نجومك ونقاطك">
               <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
               <span>{currentPoints}</span>
             </div>
@@ -1993,13 +2198,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               title="تسجيل الخروج"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden md:inline">خروج</span>
+              <span className="hidden lg:inline">خروج</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-4">
+      <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 pt-[4.25rem] pb-4 space-y-4">
         {trainerReplyToast && (
           <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-md flex items-center justify-between gap-2 text-xs sm:text-sm font-black">
             <span>{trainerReplyToast}</span>
@@ -2220,12 +2425,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => {
-                      copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName}) — الصقه عند الدخول`);
+                      copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName}) تلقائياً — اضغط Ctrl+V للصقه عند الدخول ثم ارجع وسجل مركزك ونقاطك!`);
                       handleJoinExternalActivity(activeExternalActivity);
                     }}
-                    className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shadow-md"
                   >
-                    <span>انضمام الآن</span>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>انسخ اسمي وافتح المسابقة</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -2468,105 +2674,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           </section>
         )}
 
-        {/* LAB TOOLS ROW: تحدي الحصة | كاهوت | كلاس بوينت */}
-        <section aria-label="أدوات المعمل" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* 1. تحدي الحصة */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">تحدي الحصة</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {activeQuestion
-                    ? 'يوجد سؤال مباشر متاح الآن بالأعلى'
-                    : 'في انتظار إطلاق تحدي أو سؤال من المدرب'}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
-                <Zap className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="flex items-center justify-between text-xs pt-3 border-t border-slate-100 dark:border-slate-800">
-              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{attendanceLabel}</span>
-              <span className="text-slate-500 dark:text-slate-400">{wsConnected ? 'متصل لحظياً' : 'متصل تلقائياً'}</span>
-            </div>
-          </div>
-
-          {/* 2. كاهوت */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">كاهوت</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  أدخل الكود وسيُنسخ اسمك تلقائياً للصقه عند الدخول
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-purple-600 text-white font-black text-sm flex items-center justify-center shrink-0">
-                K!
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="كود كاهوت (PIN)"
-                value={kahootPin}
-                onChange={(e) => setKahootPin(e.target.value)}
-                className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-center font-bold text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-purple-500"
-              />
-              <a
-                href={kahootPin.trim() ? `https://kahoot.it/?pin=${encodeURIComponent(kahootPin.trim())}` : 'https://kahoot.it'}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName}) — الصقه في كاهوت`)}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <span>دخول</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-
-          {/* 3. كلاس بوينت */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">كلاس بوينت</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  أدخل كود الفصل وسيُنسخ اسمك تلقائياً للصقه عند الدخول
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0">
-                CP
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="كود كلاس بوينت"
-                value={classPointCode}
-                onChange={(e) => setClassPointCode(e.target.value)}
-                className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-center font-bold text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-              />
-              <a
-                href="https://www.classpoint.app"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => {
-                  const trimmed = classPointCode.trim();
-                  copyNameWithNotice(
-                    studentDisplayName,
-                    trimmed
-                      ? `تم نسخ اسمك (${studentDisplayName}) — كود الفصل: ${trimmed}`
-                      : `تم نسخ اسمك (${studentDisplayName}) — الصقه في كلاس بوينت`
-                  );
-                }}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <span>دخول</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-        </section>
+        {/* Idle 3-card row removed so النجاح بوك & Podium appear directly under the fixed top bar; active broadcasts appear above automatically when pushed by trainer */}
 
         {/* Pushed Files (PDF / PowerPoint / Images) & Links */}
         {(pushedFile || pushedUrl?.url || sharedFilesHistory.length > 0 || sharedLinksHistory.length > 0) && (
@@ -2768,18 +2876,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         </div>
       )}
 
-      {/* Inline Viewer for Pushed PDF / Image / PowerPoint File — with Fit-Width, Fit-Screen, Zoom, Fullscreen & Scroll */}
+      {/* Inline Viewer for Pushed PDF / Image / PowerPoint File — HTTP/Blob URL so Chrome/Edge ALWAYS render PDFs */}
       {viewerFile && (() => {
-        const rawSrc = viewerFile.fileBase64 || viewerFile.fileUrl || '';
         const isImg = isImageFile(viewerFile);
         const isPpt = isPowerPointFile(viewerFile);
-        const isDataUri = rawSrc.startsWith('data:');
+        // Prefer real HTTP URL (/api/lab/pushed-file/...) or Blob URL; never embed raw data:application/pdf in iframe!
+        const safeNonDataSrc = viewerFile.fileUrl || viewerBlobUrl || '';
+        const rawSrc = isImg || isPpt ? (viewerFile.fileBase64 || viewerFile.fileUrl || '') : (safeNonDataSrc || viewerFile.fileBase64 || '');
         const pdfDisplaySrc =
-          !isImg && !isPpt && rawSrc && !isDataUri
-            ? `${rawSrc.split('#')[0]}#page=${viewerPage}&view=${viewerFitMode === 'fit_width' ? 'FitH' : 'Fit'}&zoom=${viewerZoom}&toolbar=1&navpanes=0`
-            : !isImg && !isPpt && rawSrc && isDataUri
-              ? `${rawSrc.split('#')[0]}#page=${viewerPage}`
-              : rawSrc;
+          !isImg && !isPpt && safeNonDataSrc
+            ? `${safeNonDataSrc.split('#')[0]}#page=${viewerPage}&view=${viewerFitMode === 'fit_width' ? 'FitH' : 'Fit'}&zoom=${viewerZoom}&toolbar=1&navpanes=0`
+            : rawSrc;
         const isTrainerControlled = browseControl.mode === 'trainer';
 
         const toggleViewerFullscreen = async () => {
@@ -2906,6 +3013,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   {isViewerFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                   <span className="hidden sm:inline">{isViewerFullscreen ? 'تصغير' : 'ملء الشاشة'}</span>
                 </button>
+
+                {safeNonDataSrc && !isImg && !isPpt && (
+                  <a
+                    href={safeNonDataSrc}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold flex items-center gap-1"
+                    title="فتح الملف في نافذة مستقلة"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">فتح بنافذة</span>
+                  </a>
+                )}
 
                 {rawSrc && (
                   <a
@@ -3064,6 +3184,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           }}
         />
       )}
+
+      {/* ClassPoint-style Celebration Balloons & Applause on Points Earned or End-of-Session */}
+      <CelebrationBalloonsOverlay
+        isActive={balloonCelebration.isActive}
+        title={balloonCelebration.title}
+        subtitle={balloonCelebration.subtitle}
+        pointsBadge={balloonCelebration.pointsBadge}
+        durationMs={balloonCelebration.durationMs || 4500}
+        onComplete={() => setBalloonCelebration((prev) => ({ ...prev, isActive: false }))}
+      />
 
       <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span>النجاح للتدريب والاستشارات</span>

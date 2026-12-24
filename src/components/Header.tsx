@@ -46,7 +46,11 @@ import {
   PinOff,
   BookOpen,
   X,
-  Trash2
+  Trash2,
+  Layers,
+  MapPin,
+  Landmark,
+  Crown
 } from 'lucide-react';
 import { UserRole } from '../types';
 
@@ -65,9 +69,69 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [isUserMenuPinned, setIsUserMenuPinned] = useState(false);
   const [isNotifMenuPinned, setIsNotifMenuPinned] = useState(false);
   const [showPortalsMenu, setShowPortalsMenu] = useState(false);
+  const [showBranchMenu, setShowBranchMenu] = useState(false);
+  const branchMenuRef = React.useRef<HTMLDivElement>(null);
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [isPortalControlOpen, setIsPortalControlOpen] = useState(false);
+
+  useEffect(() => {
+    if (!showBranchMenu) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (branchMenuRef.current && !branchMenuRef.current.contains(e.target as Node)) {
+        setShowBranchMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [showBranchMenu]);
+
+  const getBranchMeta = (branchId: string, name?: string, index = 0) => {
+    if (branchId === 'all') {
+      return {
+        label: 'جميع الفروع',
+        Icon: Building2,
+        btnCls:
+          'bg-gradient-to-br from-amber-50 to-orange-100/80 hover:from-amber-100 hover:to-orange-200/80 text-amber-700 border-amber-300/90 dark:from-amber-500/20 dark:to-orange-500/20 dark:hover:from-amber-500/30 dark:text-amber-300 dark:border-amber-500/50',
+        badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
+        dotCls: 'bg-amber-500'
+      };
+    }
+    const lower = String(name || '').toLowerCase();
+    if (lower.includes('النجاح') || lower.includes('رئيس') || lower.includes('nagah') || index === 0) {
+      return {
+        label: name || 'فرع النجاح',
+        Icon: Landmark,
+        btnCls:
+          'bg-gradient-to-br from-purple-100/90 to-violet-100/90 hover:from-purple-200/80 hover:to-violet-200/80 text-purple-700 border-purple-400/90 dark:from-purple-500/25 dark:to-violet-600/25 dark:hover:from-purple-500/35 dark:text-purple-200 dark:border-purple-400/60',
+        badgeCls: 'bg-purple-100 text-purple-700 dark:bg-purple-500/25 dark:text-purple-300',
+        dotCls: 'bg-purple-600'
+      };
+    }
+    if (lower.includes('بدر') || lower.includes('badr') || index === 1) {
+      return {
+        label: name || 'فرع بدر',
+        Icon: MapPin,
+        btnCls:
+          'bg-gradient-to-br from-teal-100/90 to-cyan-100/90 hover:from-teal-200/80 hover:to-cyan-200/80 text-teal-700 border-teal-400/90 dark:from-teal-500/25 dark:to-cyan-600/25 dark:hover:from-teal-500/35 dark:text-teal-200 dark:border-teal-400/60',
+        badgeCls: 'bg-teal-100 text-teal-700 dark:bg-teal-500/25 dark:text-teal-300',
+        dotCls: 'bg-teal-600'
+      };
+    }
+    return {
+      label: name || 'فرع',
+      Icon: Crown,
+      btnCls:
+        'bg-gradient-to-br from-rose-100/90 to-pink-100/90 hover:from-rose-200/80 hover:to-pink-200/80 text-rose-700 border-rose-400/90 dark:from-rose-500/25 dark:to-pink-600/25 dark:hover:from-rose-500/35 dark:text-rose-200 dark:border-rose-400/60',
+      badgeCls: 'bg-rose-100 text-rose-700 dark:bg-rose-500/25 dark:text-rose-300',
+      dotCls: 'bg-rose-600'
+    };
+  };
+
+  const activeBranchIndex = (branches || []).findIndex((b) => b.id === activeBranchId);
+  const activeBranchObj = activeBranchIndex >= 0 ? (branches || [])[activeBranchIndex] : null;
+  const activeBranchMeta = getBranchMeta(activeBranchId, activeBranchObj?.name, activeBranchIndex >= 0 ? activeBranchIndex : 0);
+  const ActiveBranchIcon = activeBranchMeta.Icon;
 
   const effectiveLogoUrl = getEffectiveCenterLogo(settings?.logoUrl);
   const [headerLogoSrc, setHeaderLogoSrc] = useState<string>(effectiveLogoUrl);
@@ -384,19 +448,19 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
 
   return (
     <div className="shrink-0 w-full sticky top-0 z-50 no-print">
-    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 h-14 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
-      {/* Right Side: Center Brand & Active Branch */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 px-2.5 sm:px-4 min-h-[56px] py-1.5 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center gap-2 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
+      {/* RIGHT ZONE (RTL Start): Sidebar Menu + Center Brand + Bell-Sized Lab Control Button */}
+      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0 lg:justify-self-start">
         <button
           onClick={toggleSidebar}
-          className="p-2 sm:p-1.5 -mr-1 sm:mr-0 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="w-9 h-9 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 hover:bg-amber-50/80 dark:bg-slate-800/70 dark:hover:bg-slate-800"
           title="إظهار / إخفاء القائمة الجانبية"
           aria-label="القائمة الجانبية"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-4.5 h-4.5" />
         </button>
 
-        <div className="flex items-center gap-2 cursor-pointer min-w-0 flex-1 sm:flex-initial" onClick={() => onNavigate?.('dashboard')}>
+        <div className="flex items-center gap-2 cursor-pointer min-w-0" onClick={() => onNavigate?.('dashboard')}>
           <div className="w-9 h-9 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
             {!headerLogoFailed ? (
               <img
@@ -410,8 +474,8 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
               <span className="text-sm font-black text-amber-600 dark:text-amber-400">ن</span>
             )}
           </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="font-extrabold text-[13px] sm:text-sm md:text-base text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight">
+          <div className="min-w-0">
+            <h1 className="font-extrabold text-[13px] sm:text-sm md:text-[15px] text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight max-w-[135px] sm:max-w-[185px] xl:max-w-[220px]">
               {String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
             </h1>
             <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate" dir="ltr">
@@ -428,28 +492,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </div>
         </div>
 
-        {/* Branch Selector Filter */}
-        <div className="hidden lg:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 px-2.5 py-1.5 rounded-xl shrink-0">
-          <Building2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          <select
-            id="header-branch-select"
-            value={activeBranchId}
-            onChange={(e) => setActiveBranchId(e.target.value)}
-            className="no-3d bg-transparent border-0 text-xs font-semibold text-amber-800 dark:text-amber-300 focus:outline-none cursor-pointer pr-1"
-            title="تصفية البيانات حسب الفرع"
-          >
-            <option value="all" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
-              جميع الفروع
-            </option>
-            {(branches || []).map((b) => (
-              <option key={b.id} value={b.id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Master Lab & Portals Control Button (Desktop/Tablet header; available in mobile account menu) */}
+        {/* Master Lab & Lab Notifications Button — Sized Identically to Notifications Bell (w-9 h-9) */}
         <button
           type="button"
           onPointerDown={handleLabBtnPointerDown}
@@ -457,36 +500,123 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           onPointerLeave={handleLabBtnPointerUp}
           onClick={handleLabBtnClick}
           onDoubleClick={handleLabBtnDoubleClick}
-          className={`relative hidden md:flex px-2 py-0.5 rounded-full text-xs font-bold items-center gap-1 border transition-all shrink-0 cursor-pointer ${
+          className={`relative w-9 h-9 rounded-xl border transition-all flex items-center justify-center shrink-0 cursor-pointer ${
             anyLocked
-              ? 'bg-rose-600/20 text-rose-700 dark:text-rose-200 border-rose-500 ring-2 ring-rose-500/30 animate-pulse'
-              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+              ? 'bg-gradient-to-br from-rose-50 to-rose-100/90 hover:from-rose-100 hover:to-rose-200/80 text-rose-700 border-rose-400 ring-2 ring-rose-500/25 shadow-[0_2px_8px_rgba(244,63,94,0.22)] animate-pulse dark:from-rose-500/25 dark:to-rose-600/20 dark:text-rose-200 dark:border-rose-500'
+              : 'bg-gradient-to-br from-emerald-50 to-teal-100/80 hover:from-emerald-100 hover:to-teal-200/80 text-emerald-700 border-emerald-300/90 shadow-[0_2px_8px_rgba(16,185,129,0.18)] dark:from-emerald-500/20 dark:to-teal-600/20 dark:hover:from-emerald-500/30 dark:hover:to-teal-600/30 dark:text-emerald-300 dark:border-emerald-500/50'
           }`}
-          title={`التحكم بالمعمل والبوابات:\n• ضغطة واحدة: فتح لوحة قفل البوابات والصلاحيات\n• ضغطتين متتاليتين: قفل/فتح المعمل فقط\n• ضغطة مطوّلة (ثانية): فتح الكل فوراً\nالحالة الآن: ${anyLocked ? `إغلاق جزئي/كلي (${[...closedSummary.closedPortals, ...closedSummary.closedPermissions].join('، ')})` : 'الكل مفتوح'} • الأجهزة: ${labAttendanceCount}${blockedCount > 0 ? ` • محاولات مرفوضة: ${blockedCount}` : ''}`}
+          title={`التحكم بالمعمل وإشعارات المعمل:\n• ضغطة واحدة: فتح لوحة قفل البوابات والصلاحيات\n• ضغطتين متتاليتين: قفل/فتح المعمل فقط\n• ضغطة مطوّلة (ثانية): فتح الكل فوراً\nالحالة الآن: ${anyLocked ? `إغلاق جزئي/كلي (${[...closedSummary.closedPortals, ...closedSummary.closedPermissions].join('، ')})` : 'الكل مفتوح'} • الأجهزة المتصلة: ${labAttendanceCount}${blockedCount > 0 ? ` • محاولات مرفوضة: ${blockedCount}` : ''}`}
+          aria-label="التحكم بالمعمل وإشعارات المعمل"
         >
-          <div className={`w-1.5 h-1.5 rounded-full ${anyLocked ? 'bg-rose-500' : 'bg-emerald-500'}`} />
-          <span className="font-mono font-black">{labAttendanceCount}</span>
-          {anyLocked && blockedCount > 0 && (
-            <span className="min-w-[14px] h-3.5 px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center leading-none">
-              {blockedCount > 99 ? '99+' : blockedCount}
+          <Monitor className="w-4.5 h-4.5" />
+          <span
+            className={`absolute bottom-1 left-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+              anyLocked ? 'bg-rose-500' : 'bg-emerald-500'
+            }`}
+          />
+          <span
+            className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white font-mono font-black text-[9.5px] flex items-center justify-center leading-none shadow ring-2 ring-white dark:ring-slate-900 ${
+              anyLocked && blockedCount > 0
+                ? 'bg-rose-600'
+                : labAttendanceCount > 0
+                  ? 'bg-emerald-600'
+                  : 'bg-slate-500 dark:bg-slate-600'
+            }`}
+          >
+            {anyLocked && blockedCount > 0
+              ? (blockedCount > 99 ? '99+' : blockedCount)
+              : (labAttendanceCount > 99 ? '99+' : labAttendanceCount)}
+          </span>
+        </button>
+      </div>
+
+      {/* CENTER ZONE: Exact Dead-Center Symmetry (4 Uniform Icons + Centered Date/Clock + 4 Uniform Icons) */}
+      <div className="hidden md:flex items-center justify-center gap-1.5 xl:gap-2 lg:justify-self-center shrink-0">
+        {/* RIGHT OF CLOCK: 4 Identical w-9 h-9 Square Icons */}
+        {/* 1. Smart Color-Coded Branch Icon Switcher */}
+        <div className="relative shrink-0" ref={branchMenuRef}>
+          <button
+            type="button"
+            id="header-branch-select"
+            onClick={() => setShowBranchMenu((prev) => !prev)}
+            className={`relative w-9 h-9 rounded-xl border transition-all flex items-center justify-center cursor-pointer shadow-2xs ${activeBranchMeta.btnCls} ${showBranchMenu ? 'ring-2 ring-amber-400/50' : ''}`}
+            title={`الفرع النشط: ${activeBranchMeta.label} — اضغط للتبديل بين الفروع`}
+            aria-label={`الفرع النشط: ${activeBranchMeta.label}`}
+          >
+            <ActiveBranchIcon className="w-4 h-4" />
+            <span className={`absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shadow-xs ring-1 ring-white dark:ring-slate-900 ${activeBranchMeta.dotCls}`}>
+              <ChevronDown className="w-2.5 h-2.5" />
             </span>
+          </button>
+
+          {showBranchMenu && (
+            <div
+              dir="rtl"
+              className="absolute top-full right-0 mt-2 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-1.5 z-[120] space-y-1 animate-in fade-in zoom-in-95 duration-150"
+            >
+              <div className="px-2.5 py-1 text-[10px] font-black text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                تصفية حسب الفرع
+              </div>
+              {[
+                { id: 'all', name: 'جميع الفروع', idx: -1 },
+                ...(branches || []).map((b, idx) => ({ id: b.id, name: b.name, idx }))
+              ].map((item) => {
+                const meta = getBranchMeta(item.id, item.name, item.idx);
+                const ItemIcon = meta.Icon;
+                const selected = activeBranchId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveBranchId(item.id);
+                      setShowBranchMenu(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white ring-1 ring-amber-400/50'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${meta.badgeCls}`}>
+                        <ItemIcon className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="truncate">{meta.label}</span>
+                    </div>
+                    {selected && <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
           )}
+        </div>
+
+        {/* 2. Nagah Book */}
+        <button
+          type="button"
+          onClick={() => onNavigate?.('nagah_book')}
+          className="w-9 h-9 rounded-xl border bg-emerald-50/90 hover:bg-emerald-100 text-emerald-700 border-emerald-200/90 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800/80 flex items-center justify-center transition-all cursor-pointer shadow-2xs shrink-0"
+          title="النجاح بوك"
+          aria-label="النجاح بوك"
+        >
+          <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
         </button>
 
-        {/* Compact Portals & Links Hub Menu */}
-        <div className="relative hidden md:block shrink-0">
+        {/* 3. Portals & Lab Connector Hub */}
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => setShowPortalsMenu((prev) => !prev)}
-            className={`p-1.5 rounded-lg border transition-all flex items-center justify-center shadow-xs cursor-pointer ${
+            className={`w-9 h-9 rounded-xl border transition-all flex items-center justify-center shadow-2xs cursor-pointer ${
               showPortalsMenu
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/80'
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 border-indigo-200/90 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:text-indigo-300 dark:border-indigo-800/80'
             }`}
-            title="روابط وبوابات المركز"
+            title="روابط وبوابات المركز وملف ربط المعمل"
             aria-label="روابط وبوابات المركز"
           >
-            <Monitor className="w-3.5 h-3.5" />
+            <Layers className="w-4 h-4" />
           </button>
 
           <PortalsQuickMenu
@@ -495,88 +625,96 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           />
         </div>
 
-        {/* Desktop quick link to Nagah Book inside the app shell */}
-        <button
-          onClick={() => onNavigate?.('nagah_book')}
-          className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border font-bold text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800 transition-all cursor-pointer shadow-xs shrink-0"
-          title="النجاح بوك"
-        >
-          <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>النجاح بوك</span>
-        </button>
-      </div>
-
-      {/* Left Side: Essential Actions (clean & non-overlapping on mobile) */}
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-        <button
-          onClick={() => setIsSearchOpen(true)}
-          className="p-1.5 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors flex items-center justify-center shrink-0 cursor-pointer"
-          title="بحث (Ctrl + K)"
-        >
-          <Search className="w-4 h-4 sm:w-5 sm:h-5" />
-        </button>
-
+        {/* 4. Quick Search */}
         <button
           type="button"
-          onClick={() => {
-            setAiModalTab('manager');
-            setIsAiModalOpen(true);
-          }}
-          className="hidden sm:flex relative w-9 h-9 text-amber-500 hover:bg-amber-50 dark:hover:bg-slate-800 rounded-lg transition-colors items-center justify-center shrink-0 cursor-pointer"
-          title="المساعد الذكي"
+          onClick={() => setIsSearchOpen(true)}
+          className="w-9 h-9 rounded-xl border border-sky-200/90 dark:border-slate-700/80 bg-sky-50/80 hover:bg-sky-100/90 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-sky-700 dark:text-amber-400 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+          title="بحث سريع (Ctrl + K)"
+          aria-label="بحث سريع"
         >
-          <Sparkles className="w-5 h-5" />
+          <Search className="w-4 h-4" />
         </button>
 
-        {/* Live Hijri & Gregorian Date / Clock */}
+        {/* EXACT CENTER ANCHOR: Live Hijri & Gregorian Date / Clock */}
         <button
           type="button"
           onClick={() => setShowDateStatsModal(true)}
-          className="hidden xl:flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 hover:border-purple-500 px-3 py-1 rounded-xl transition-all cursor-pointer group"
-          title="إحصائيات اليوم"
+          className="flex items-center gap-2 h-9 px-3.5 rounded-xl bg-gradient-to-b from-amber-50/70 via-white to-slate-100/90 hover:from-amber-50 hover:to-amber-100/70 dark:from-slate-800/95 dark:to-slate-900/95 dark:hover:border-amber-500/70 border border-amber-300/70 hover:border-amber-400 dark:border-amber-500/35 text-xs text-slate-800 dark:text-slate-200 shadow-xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
+          title="التاريخ والوقت وإحصائيات اليوم"
         >
-          <div className="flex flex-col text-right">
-            <span className="font-bold text-slate-800 dark:text-slate-200 leading-none">{currentTime}</span>
+          <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+          <div className="flex flex-col text-right leading-none">
+            <span className="font-black text-[11.5px] font-mono tabular-nums text-slate-900 dark:text-slate-100 leading-none">
+              {currentTime}
+            </span>
             {hijriDate && (
-              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+              <span className="text-[9.5px] text-amber-700 dark:text-amber-400 font-bold mt-0.5 leading-none">
                 {hijriDate}
               </span>
             )}
           </div>
         </button>
 
-        {/* PWA Desktop/Mobile Install Button */}
-        <div className="hidden sm:flex">
-          <PwaInstallPrompt />
-        </div>
+        {/* LEFT OF CLOCK: 4 Identical w-9 h-9 Square Icons */}
+        {/* 1. AI Assistant */}
+        <button
+          type="button"
+          onClick={() => {
+            setAiModalTab('manager');
+            setIsAiModalOpen(true);
+          }}
+          className="w-9 h-9 rounded-xl border border-violet-200/90 dark:border-violet-800/70 bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/50 text-violet-700 dark:text-amber-400 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+          title="المساعد الذكي"
+          aria-label="المساعد الذكي"
+        >
+          <Sparkles className="w-4 h-4" />
+        </button>
 
-        {/* Global Themes & Color Switcher (Desktop/Tablet header; inside mobile menu on phones) */}
-        <div className="hidden md:flex">
-          <ThemeQuickSwitcher />
-        </div>
+        {/* 2. Global Theme Switcher */}
+        <ThemeQuickSwitcher className="!w-9 !h-9 !rounded-xl" />
 
-        {/* Global Platform Guide & Live Catalog PDF Button */}
+        {/* 3. Platform Guide & Catalog */}
         <button
           type="button"
           onClick={() => setIsGuideModalOpen(true)}
-          className="hidden md:flex p-1.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-100 items-center gap-1.5 transition-all cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-xl border border-cyan-200/90 dark:border-slate-700/80 bg-cyan-50/80 hover:bg-cyan-100/90 text-cyan-800 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 dark:text-slate-100 flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-2xs"
           title="الدليل والكتالوج"
+          aria-label="الدليل والكتالوج"
         >
-          <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="hidden xl:inline font-bold text-xs">الدليل</span>
+          <BookOpen className="w-4 h-4 text-cyan-700 dark:text-amber-400" />
         </button>
 
-        {/* Cloud & Quota Monitor Button (Desktop/Tablet header; inside mobile account menu on phones) */}
+        {/* 4. Cloud & Quota Monitor */}
         <button
           type="button"
           onClick={() => setIsQuotaModalOpen(true)}
-          className="hidden md:flex p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 items-center gap-1.5 transition-all cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/90 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
           title="مراقب الكوتا والسحابة"
+          aria-label="مراقب الكوتا والسحابة"
         >
-          <Cloud className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+          <Cloud className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* LEFT ZONE (RTL End): PWA Install + Colored Notifications Bell + User Account Menu */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:justify-self-end">
+        <div className="hidden xl:flex shrink-0">
+          <PwaInstallPrompt />
+        </div>
+
+        {/* Mobile-only Quick Search */}
+        <button
+          type="button"
+          onClick={() => setIsSearchOpen(true)}
+          className="flex md:hidden w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors items-center justify-center shrink-0 cursor-pointer"
+          title="بحث (Ctrl + K)"
+          aria-label="بحث"
+        >
+          <Search className="w-4 h-4" />
         </button>
 
-        {/* Notifications Popover (Portal-rendered so it stays anchored & never shifts/clips in RTL/mobile) */}
+        {/* Colored Notifications Bell Button — Positioned Next to User Account & Matched Size to Lab Button (w-9 h-9) */}
         <div className="relative" ref={notifMenuRef}>
           <button
             type="button"
@@ -586,17 +724,17 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
               setConfirmClearNotifs(false);
               if (next) refreshNotifications(true);
             }}
-            className={`p-1.5 relative transition-all cursor-pointer rounded-lg ${
+            className={`w-9 h-9 relative transition-all cursor-pointer rounded-xl border flex items-center justify-center shrink-0 ${
               showNotifMenu
-                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                : 'text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-amber-500 text-white border-amber-600 shadow-md shadow-amber-500/30'
+                : 'bg-gradient-to-br from-amber-50 via-amber-100/90 to-orange-100/80 hover:from-amber-100 hover:to-orange-200/80 text-amber-700 border-amber-300/90 shadow-[0_2px_8px_rgba(245,158,11,0.2)] dark:from-amber-500/20 dark:via-amber-600/20 dark:to-orange-500/20 dark:hover:from-amber-500/30 dark:hover:to-orange-500/30 dark:text-amber-300 dark:border-amber-500/50 dark:shadow-[0_0_12px_rgba(245,158,11,0.18)]'
             }`}
             title="الإشعارات والتنبيهات"
             aria-label="الإشعارات والتنبيهات"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className={`w-4.5 h-4.5 ${unreadNotifsCount > 0 && !showNotifMenu ? 'text-amber-600 dark:text-amber-300' : ''}`} />
             {unreadNotifsCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 bg-rose-500 text-white font-black text-[9px] rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-slate-900">
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white font-mono font-black text-[9.5px] rounded-full flex items-center justify-center leading-none shadow ring-2 ring-white dark:ring-slate-900">
                 {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
               </span>
             )}

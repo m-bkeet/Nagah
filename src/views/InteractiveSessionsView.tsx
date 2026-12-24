@@ -60,7 +60,8 @@ import {
   ChevronUp,
   FileText,
   MonitorUp,
-  Hand
+  Hand,
+  MessageSquare
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult, ExamQuestion } from '../types';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
@@ -237,10 +238,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showRevisionPlanBar, setShowRevisionPlanBar] = useState<boolean>(true);
   const [isLabInboxOpen, setIsLabInboxOpen] = useState<boolean>(false);
+  const [labInboxInitialTab, setLabInboxInitialTab] = useState<'hands' | 'messages' | 'screens' | undefined>(undefined);
   const [labRaisedHands, setLabRaisedHands] = useState<TrainerRaisedHand[]>([]);
   const [labStudentMessages, setLabStudentMessages] = useState<TrainerLabMessage[]>([]);
   const [labStudentScreens, setLabStudentScreens] = useState<TrainerStudentScreen[]>([]);
   const trainerWsRef = useRef<LabWsConnection | null>(null);
+  const lastRaisedHandCodesRef = useRef<Set<string>>(new Set());
+  const lastStudentScreenCodesRef = useRef<Set<string>>(new Set());
   const lastDevicesSigRef = useRef<string>('');
   const lastLabStateSigRef = useRef<string>('');
   const lastLiveMonitorSigRef = useRef<string>('');
@@ -519,6 +523,47 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             }
           }
         }
+        if (Array.isArray(json.raisedHands)) {
+          setLabRaisedHands(json.raisedHands);
+          const nextCodes = new Set<string>(json.raisedHands.map((h: any) => String(h?.studentCode || '').toUpperCase()));
+          json.raisedHands.forEach((h: any) => {
+            const code = String(h?.studentCode || '').toUpperCase();
+            if (code && !lastRaisedHandCodesRef.current.has(code)) {
+              showToast(`✋ الطالب ${h.studentName || code} رفع يده يطلب مساعدة!`, 'info');
+            }
+          });
+          lastRaisedHandCodesRef.current = nextCodes;
+        }
+        if (Array.isArray(json.labMessages)) {
+          setLabStudentMessages((prev) => {
+            const prevIds = new Set(prev.map((m) => m.id));
+            const newStudentMsg = [...json.labMessages]
+              .reverse()
+              .find((m: any) => m?.fromRole === 'student' && m?.id && !prevIds.has(m.id));
+            if (newStudentMsg && prev.length > 0) {
+              showToast(`💬 ${newStudentMsg.studentName}: ${String(newStudentMsg.text || '').slice(0, 60)}`, 'info');
+            }
+            const byId = new Map<string, any>();
+            [...prev, ...json.labMessages].forEach((m: any) => {
+              if (m?.id) byId.set(m.id, m);
+            });
+            return Array.from(byId.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).slice(-60);
+          });
+        }
+        if (Array.isArray(json.studentScreens)) {
+          setLabStudentScreens(json.studentScreens);
+          const nextScreenCodes = new Set<string>(json.studentScreens.map((s: any) => String(s?.studentCode || '').toUpperCase()));
+          json.studentScreens.forEach((s: any) => {
+            const code = String(s?.studentCode || '').toUpperCase();
+            if (code && !lastStudentScreenCodesRef.current.has(code)) {
+              showToast(`🖥️ الطالب ${s.studentName || code} يشارك شاشته معك الآن!`, 'info');
+            }
+          });
+          lastStudentScreenCodesRef.current = nextScreenCodes;
+        }
+        if (Array.isArray(json.connectedStudents)) {
+          setLiveConnectedStudents(json.connectedStudents);
+        }
       }
     } catch (e) {
       // silent
@@ -541,24 +586,46 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           if (Array.isArray(data?.stats?.connectedStudents)) {
             setLiveConnectedStudents(data.stats.connectedStudents);
           }
-          if (Array.isArray(data?.raisedHands)) setLabRaisedHands(data.raisedHands);
+          if (Array.isArray(data?.raisedHands)) {
+            setLabRaisedHands(data.raisedHands);
+            lastRaisedHandCodesRef.current = new Set(data.raisedHands.map((h: any) => String(h?.studentCode || '').toUpperCase()));
+          }
           if (Array.isArray(data?.labMessages)) setLabStudentMessages(data.labMessages);
-          if (Array.isArray(data?.studentScreens)) setLabStudentScreens(data.studentScreens);
+          if (Array.isArray(data?.studentScreens)) {
+            setLabStudentScreens(data.studentScreens);
+            lastStudentScreenCodesRef.current = new Set(data.studentScreens.map((s: any) => String(s?.studentCode || '').toUpperCase()));
+          }
         } else if (event === 'lab:raised_hands' && Array.isArray(data)) {
           setLabRaisedHands(data);
+          const nextCodes = new Set<string>(data.map((h: any) => String(h?.studentCode || '').toUpperCase()));
+          data.forEach((h: any) => {
+            const code = String(h?.studentCode || '').toUpperCase();
+            if (code && !lastRaisedHandCodesRef.current.has(code)) {
+              showToast(`✋ الطالب ${h.studentName || code} رفع يده يطلب مساعدة!`, 'info');
+            }
+          });
+          lastRaisedHandCodesRef.current = nextCodes;
         } else if (event === 'lab:student_message' && data?.id) {
           setLabStudentMessages((prev) => [...prev.filter((m) => m.id !== data.id), data].slice(-60));
           if (data.fromRole === 'student') {
             showToast(`💬 ${data.studentName}: ${String(data.text || '').slice(0, 60)}`, 'info');
           }
         } else if (event === 'lab:student_screen_frame' && data?.studentCode) {
+          const code = String(data.studentCode).toUpperCase();
+          if (!lastStudentScreenCodesRef.current.has(code)) {
+            lastStudentScreenCodesRef.current.add(code);
+            showToast(`🖥️ الطالب ${data.studentName || code} يشارك شاشته معك الآن!`, 'info');
+          }
           setLabStudentScreens((prev) => {
             const rest = prev.filter((s) => s.studentCode !== data.studentCode);
             return [data, ...rest];
           });
         } else if (event === 'lab:student_screen_stop' && data?.studentCode) {
+          lastStudentScreenCodesRef.current.delete(String(data.studentCode).toUpperCase());
           setLabStudentScreens((prev) => prev.filter((s) => s.studentCode !== data.studentCode));
         } else if (event === 'lab:inbox_cleared') {
+          lastRaisedHandCodesRef.current.clear();
+          lastStudentScreenCodesRef.current.clear();
           setLabRaisedHands([]);
           setLabStudentMessages([]);
           setLabStudentScreens([]);
@@ -666,10 +733,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const labPollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       loadDevices();
-      if (isVercelHost) {
-        fetchActiveLabState();
-      }
-    }, isVercelHost ? 15000 : 12000);
+      fetchActiveLabState();
+    }, isVercelHost ? 4000 : 3500);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -782,15 +847,6 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           return false;
         }
       }
-      if (groupFilterActive && effectiveGroup && !isGuest) {
-        const matched = trainees.find(t => (devId && String(t.id) === devId) || (devCode && String(t.code || '').trim().toUpperCase() === devCode));
-        const inGroup =
-          (devId && groupTraineeIds.has(devId)) ||
-          (matched?.id && groupTraineeIds.has(String(matched.id))) ||
-          (matched?.groupId && String(matched.groupId) === String(effectiveGroup.id)) ||
-          (d.currentGroupId && String(d.currentGroupId) === String(effectiveGroup.id));
-        if (!inGroup) return false;
-      }
       if (isTrainerScoped) {
         const matchesOwn =
           (devId && allowedTraineeIds.has(devId)) ||
@@ -799,7 +855,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
       return true;
     });
-  }, [devices, trainees, guestLabTrainees, isTrainerScoped, activeBranchId, effectiveGroup, selectedGroupId]);
+  }, [devices, trainees, guestLabTrainees, isTrainerScoped, activeBranchId]);
 
   const activeCourseForLab = useMemo(
     () => courses.find(c => c.id === effectiveGroup?.courseId),
@@ -3301,24 +3357,33 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           {/* Direct Color-Coded 3D Daily Tool Icon Buttons with Tooltips (Single Clean Row) */}
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Raised Hands / Help Messages / Student Screens LAN Inbox */}
-            <button
-              type="button"
-              onClick={() => setIsLabInboxOpen(true)}
-              title="الأيدي المرفوعة ورسائل وشاشات الطلاب (شبكة محلية)"
-              className={`relative p-1.5 xl:px-2.5 xl:py-1.5 rounded-xl font-black text-xs flex items-center gap-1 transition-all cursor-pointer border border-b-[3px] whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
-                labRaisedHands.length > 0 || labStudentScreens.length > 0
-                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-[0_3px_10px_rgba(245,158,11,0.4)]'
-                  : 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80 shadow-xs'
-              }`}
-            >
-              <Hand className={`w-3.5 h-3.5 ${labRaisedHands.length > 0 ? 'animate-bounce' : ''}`} />
-              <span className="hidden 2xl:inline">الطلاب</span>
-              {(labRaisedHands.length + labStudentScreens.length) > 0 && (
-                <span className="min-w-[16px] h-4 px-1 rounded-full bg-slate-950 text-amber-300 text-[10px] font-black flex items-center justify-center tabular-nums">
-                  {labRaisedHands.length + labStudentScreens.length}
-                </span>
-              )}
-            </button>
+            {(() => {
+              const studentMsgCount = labStudentMessages.filter((m) => m.fromRole === 'student' && !m.acked).length;
+              const totalAlerts = labRaisedHands.length + studentMsgCount + labStudentScreens.length;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLabInboxInitialTab(undefined);
+                    setIsLabInboxOpen(true);
+                  }}
+                  title="الأيدي المرفوعة ورسائل وشاشات الطلاب"
+                  className={`relative p-1.5 xl:px-2.5 xl:py-1.5 rounded-xl font-black text-xs flex items-center gap-1 transition-all cursor-pointer border border-b-[3px] whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+                    totalAlerts > 0
+                      ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-[0_3px_10px_rgba(245,158,11,0.45)] animate-pulse'
+                      : 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80 shadow-xs'
+                  }`}
+                >
+                  <Hand className={`w-3.5 h-3.5 ${labRaisedHands.length > 0 ? 'animate-bounce' : ''}`} />
+                  <span className="hidden xl:inline">طلبات الطلاب</span>
+                  {totalAlerts > 0 && (
+                    <span className="min-w-[18px] h-4 px-1 rounded-full bg-slate-950 text-amber-300 text-[10px] font-black flex items-center justify-center tabular-nums">
+                      {totalAlerts}
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
 
             <button
               type="button"
@@ -3451,33 +3516,160 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             );
           })}
         </nav>
+        {/* LIVE STUDENT ALERTS BAR (Hands Raised, Help Messages, Live Student Screens — impossible to miss!) */}
+        {(() => {
+          const recentStudentMsgs = labStudentMessages.filter((m) => m.fromRole === 'student');
+          if (labRaisedHands.length === 0 && labStudentScreens.length === 0 && recentStudentMsgs.length === 0) {
+            return null;
+          }
+          const latestMsg = recentStudentMsgs[recentStudentMsgs.length - 1];
+          return (
+            <div className="pt-2 border-t border-amber-200/80 dark:border-amber-800/40 flex flex-wrap items-center gap-2">
+              {labRaisedHands.map((h) => (
+                <div
+                  key={`alert-hand-${h.studentCode}`}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-600/60 text-amber-950 dark:text-amber-100 text-xs font-black shadow-xs"
+                >
+                  <Hand className="w-4 h-4 text-amber-600 dark:text-amber-400 animate-bounce shrink-0" />
+                  <span>✋ {h.studentName} رافع يده</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setLabRaisedHands((prev) => prev.filter((x) => x.studentCode.toUpperCase() !== h.studentCode.toUpperCase()));
+                      try {
+                        await fetch('/api/lab/trainer-inbox/action', {
+                          method: 'POST',
+                          headers: getStaffAuthHeaders(true),
+                          body: JSON.stringify({ action: 'ack_hand', studentCode: h.studentCode, studentName: h.studentName, reply: 'ماشي تمام — شفت طلبك 👍' })
+                        });
+                      } catch {
+                        trainerWsRef.current?.send('trainer:ack_hand', { studentCode: h.studentCode, studentName: h.studentName, reply: 'ماشي تمام — شفت طلبك 👍' });
+                      }
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
+                  >
+                    ماشي 👍
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLabInboxInitialTab('hands');
+                      setIsLabInboxOpen(true);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-900 dark:text-amber-200 text-[11px] font-black cursor-pointer"
+                  >
+                    التفاصيل
+                  </button>
+                </div>
+              ))}
+
+              {labStudentScreens.map((sc) => (
+                <button
+                  key={`alert-screen-${sc.studentCode}`}
+                  type="button"
+                  onClick={() => {
+                    setLabInboxInitialTab('screens');
+                    setIsLabInboxOpen(true);
+                  }}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 border border-emerald-300 dark:border-emerald-600/60 text-emerald-950 dark:text-emerald-100 text-xs font-black shadow-xs cursor-pointer"
+                >
+                  <MonitorUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
+                  <span>🖥️ شاشة {sc.studentName} متاحة للمشاهدة الآن</span>
+                </button>
+              ))}
+
+              {latestMsg && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLabInboxInitialTab('messages');
+                    setIsLabInboxOpen(true);
+                  }}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/70 dark:hover:bg-sky-900/70 border border-sky-300 dark:border-sky-600/60 text-sky-950 dark:text-sky-100 text-xs font-black shadow-xs cursor-pointer max-w-full"
+                >
+                  <MessageSquare className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span className="truncate max-w-[260px] sm:max-w-md">
+                    💬 {latestMsg.studentName}: {latestMsg.text}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-black shrink-0">
+                    رد ({recentStudentMsgs.length})
+                  </span>
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* ZERO-FIRESTORE LAN TRAINER INBOX MODAL (Raised Hands, Help Messages, Student Screens) */}
       <TrainerLabInboxDrawer
         isOpen={isLabInboxOpen}
+        initialTab={labInboxInitialTab}
         onClose={() => setIsLabInboxOpen(false)}
         raisedHands={labRaisedHands}
         messages={labStudentMessages}
         studentScreens={labStudentScreens}
         connectedStudents={liveConnectedStudents}
         trainerName={activeConductor.name}
-        onAckHand={(studentCode, studentName, reply) => {
-          trainerWsRef.current?.send('trainer:ack_hand', { studentCode, studentName, reply });
+        onAckHand={async (studentCode, studentName, reply) => {
+          setLabRaisedHands((prev) => prev.filter((h) => h.studentCode.toUpperCase() !== studentCode.toUpperCase()));
+          try {
+            const res = await fetch('/api/lab/trainer-inbox/action', {
+              method: 'POST',
+              headers: getStaffAuthHeaders(true),
+              body: JSON.stringify({ action: 'ack_hand', studentCode, studentName, reply })
+            });
+            const json = await res.json().catch(() => null);
+            if (res.ok && json?.replyEntry) {
+              setLabStudentMessages((prev) => [...prev.filter((m) => m.id !== json.replyEntry.id), json.replyEntry].slice(-60));
+            }
+          } catch {
+            trainerWsRef.current?.send('trainer:ack_hand', { studentCode, studentName, reply });
+          }
         }}
-        onReplyStudent={(studentCode, studentName, text) => {
-          trainerWsRef.current?.send('trainer:reply_student', { studentCode, studentName, text });
+        onReplyStudent={async (studentCode, studentName, text) => {
+          try {
+            const res = await fetch('/api/lab/trainer-inbox/action', {
+              method: 'POST',
+              headers: getStaffAuthHeaders(true),
+              body: JSON.stringify({ action: 'reply_student', studentCode, studentName, text })
+            });
+            const json = await res.json().catch(() => null);
+            if (res.ok && json?.replyEntry) {
+              setLabStudentMessages((prev) => [...prev.filter((m) => m.id !== json.replyEntry.id), json.replyEntry].slice(-60));
+            }
+          } catch {
+            trainerWsRef.current?.send('trainer:reply_student', { studentCode, studentName, text });
+          }
           showToast(`تم إرسال ردك إلى ${studentName}`, 'success');
         }}
-        onRequestStudentScreen={(studentCode) => {
+        onRequestStudentScreen={async (studentCode) => {
           trainerWsRef.current?.send('trainer:request_student_screen', {
             studentCode,
             trainerName: activeConductor.name
           });
-          showToast('تم إرسال طلب مشاهدة الشاشة لجهاز الطالب على الشبكة المحلية', 'info');
+          try {
+            await fetch('/api/lab/trainer-inbox/action', {
+              method: 'POST',
+              headers: getStaffAuthHeaders(true),
+              body: JSON.stringify({ action: 'request_screen', studentCode, trainerName: activeConductor.name })
+            });
+          } catch {}
+          showToast('تم إرسال طلب مشاهدة الشاشة لجهاز الطالب', 'info');
         }}
-        onClearInbox={() => {
-          trainerWsRef.current?.send('trainer:clear_lab_inbox', {});
+        onClearInbox={async () => {
+          setLabRaisedHands([]);
+          setLabStudentMessages([]);
+          setLabStudentScreens([]);
+          try {
+            await fetch('/api/lab/trainer-inbox/action', {
+              method: 'POST',
+              headers: getStaffAuthHeaders(true),
+              body: JSON.stringify({ action: 'clear_inbox' })
+            });
+          } catch {
+            trainerWsRef.current?.send('trainer:clear_lab_inbox', {});
+          }
         }}
       />
 
@@ -5306,6 +5498,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <LabPresentationStudio
             courseId={activeCourseForLab?.id || effectiveGroup?.courseId || effectiveGroup?.id || 'general'}
             courseName={activeCourseForLab?.name || activeCourseForLab?.title || effectiveGroup?.name || 'الدورة الحالية'}
+            groupId={effectiveGroup?.id || ''}
             groupName={effectiveGroup?.name || ''}
             gradeKey={gradeMeta.gradeKey !== 'general' ? gradeMeta.gradeKey : undefined}
             gradeLabel={gradeMeta.gradeKey !== 'general' ? gradeMeta.gradeLabel : undefined}
