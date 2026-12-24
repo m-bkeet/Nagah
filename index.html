@@ -203,13 +203,15 @@
         }
       }
 
-      // Automatic recovery from chunk/module cache mismatch
+      // Automatic recovery from chunk/module cache mismatch (production only, throttled to prevent reload loops)
       window.addEventListener('error', function (e) {
+        var host = window.location.hostname || '';
+        if (host.indexOf('ais-dev') !== -1 || host === 'localhost' || host === '127.0.0.1') return;
         var msg = e && e.message ? e.message.toLowerCase() : '';
-        if (msg.indexOf('fetch') !== -1 || msg.indexOf('dynamically imported module') !== -1 || msg.indexOf('chunk') !== -1 || msg.indexOf('import') !== -1) {
-          var hasReloaded = sessionStorage.getItem('nagah_chunk_reload');
-          if (!hasReloaded) {
-            sessionStorage.setItem('nagah_chunk_reload', 'true');
+        if (msg.indexOf('dynamically imported module') !== -1 || msg.indexOf('loading chunk') !== -1) {
+          var lastTs = Number(sessionStorage.getItem('nagah_chunk_reload_ts') || '0');
+          if (Date.now() - lastTs > 60000) {
+            sessionStorage.setItem('nagah_chunk_reload_ts', String(Date.now()));
             nagahForceReload();
           }
         }

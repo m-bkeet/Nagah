@@ -2,13 +2,30 @@
   "name": "nagah-training-center",
   "version": "1.0.0",
   "description": "Nagah Training Center Management Platform",
-  "main": "server.ts",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && cp dist/server.cjs server.cjs.tmp && mv -f server.cjs.tmp server.cjs && esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js",
     "start": "node server.cjs",
-    "lint": "vite build --mode development --outDir .vite-lint-tmp && rm -rf .vite-lint-tmp"
+    "lint": "vite build --mode development --outDir .vite-lint-tmp && rm -rf .vite-lint-tmp",
+    "electron:build": "npm run build && electron-builder"
+  },
+  "build": {
+    "appId": "com.nagah.platform",
+    "productName": "Nagah Platform",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "server.cjs",
+      "electron/**/*",
+      "public/**/*"
+    ],
+    "win": {
+      "target": ["nsis"]
+    }
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "0.0.2",
@@ -52,5 +69,9 @@
     "vite": "7.3.8",
     "write-excel-file": "4.1.10",
     "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }

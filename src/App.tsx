@@ -3,6 +3,11 @@ import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CenterProvider, useCenter } from './context/CenterContext';
 
+// Navigation & Layout Components
+import { Header } from './components/Header';
+import { Sidebar } from './components/Sidebar';
+import { MobileAppNavigation } from './components/MobileAppNavigation';
+
 // Global Overlays & Guards
 import { ToastContainer } from './components/ToastContainer';
 import { AudioAutoplayUnlockBanner } from './components/AudioAutoplayUnlockBanner';
@@ -10,41 +15,43 @@ import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalAccessGuard } from './components/PortalAccessGuard';
 
-// Resilient Lazy Import Helper with Auto-Retry and Failover for Dynamic Chunk Hash Changes
+// Resilient Lazy Import Helper with In-Place Retry (avoids reload storms that trigger Rate Exceeded)
 const lazyWithRetry = <T extends React.ComponentType<any>>(
   importFn: () => Promise<{ default: T }>
 ) =>
   lazy(async () => {
-    const pageHasBeenRefreshed = sessionStorage.getItem('retry_lazy_refresh');
     try {
       const component = await importFn();
       sessionStorage.removeItem('retry_lazy_refresh');
       return component;
-    } catch (error) {
-      console.warn('[LazyRetry] Dynamic module fetch failed:', error);
-      if (!pageHasBeenRefreshed) {
-        sessionStorage.setItem('retry_lazy_refresh', 'true');
-        window.location.reload();
-        return new Promise<{ default: T }>(() => {});
+    } catch (firstErr) {
+      await new Promise((r) => setTimeout(r, 600));
+      try {
+        const component = await importFn();
+        sessionStorage.removeItem('retry_lazy_refresh');
+        return component;
+      } catch (error) {
+        console.warn('[LazyRetry] Dynamic module fetch failed:', error);
+        const lastReload = Number(sessionStorage.getItem('retry_lazy_refresh_ts') || '0');
+        const isDevHost = typeof window !== 'undefined' && (window.location.hostname.includes('ais-dev') || window.location.hostname === 'localhost');
+        if (!isDevHost && Date.now() - lastReload > 60000) {
+          sessionStorage.setItem('retry_lazy_refresh_ts', String(Date.now()));
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+        throw error;
       }
-      sessionStorage.removeItem('retry_lazy_refresh');
-      throw error;
     }
   });
 
-// Code-Split Shell, Auth & Dashboard Views (keeps initial public homepage ultra-light)
-const Header = lazyWithRetry(() => import('./components/Header').then(m => ({ default: m.Header })));
-const Sidebar = lazyWithRetry(() => import('./components/Sidebar').then(m => ({ default: m.Sidebar })));
-const MobileAppNavigation = lazyWithRetry(() => import('./components/MobileAppNavigation').then(m => ({ default: m.MobileAppNavigation })));
+// Immediate Loading Critical Views & Lazy Global Overlays
+import { LoginView } from './views/LoginView';
+import { DashboardView } from './views/DashboardView';
 const PrintModal = lazyWithRetry(() => import('./components/PrintModal').then(m => ({ default: m.PrintModal })));
 const GlobalSearchModal = lazyWithRetry(() => import('./components/GlobalSearchModal').then(m => ({ default: m.GlobalSearchModal })));
 const AiAssistantsModal = lazyWithRetry(() => import('./components/AiAssistantsModal').then(m => ({ default: m.AiAssistantsModal })));
 const FloatingTeachingToolsOverlay = lazyWithRetry(() => import('./components/FloatingTeachingToolsOverlay').then(m => ({ default: m.FloatingTeachingToolsOverlay })));
-const LoginView = lazyWithRetry(() => import('./views/LoginView').then(m => ({ default: m.LoginView })));
-const DashboardView = lazyWithRetry(() => import('./views/DashboardView').then(m => ({ default: m.DashboardView })));
 const PublicExcellenceWall = lazyWithRetry(() => import('./components/PublicExcellenceWall').then(m => ({ default: m.PublicExcellenceWall })));
-
-// All views use the shared lazyWithRetry helper defined above.
 
 // Code-Split Dynamic Views (Lazy Loaded on demand to make initial bundle feather-light)
 const TrainersView = lazyWithRetry(() => import('./views/TrainersView').then(m => ({ default: m.TrainersView })));
@@ -471,11 +478,7 @@ const AppContent: React.FC = () => {
   }
 
   if (!isAuthenticated) {
-    return (
-      <Suspense fallback={<ViewLoadingFallback />}>
-        <LoginView />
-      </Suspense>
-    );
+    return <LoginView />;
   }
 
   // Render Active Tab View Directly & Safely
@@ -569,27 +572,23 @@ const AppContent: React.FC = () => {
       dir="rtl"
     >
       {/* Top Header - Locked & Stationary */}
-      <Suspense fallback={<div className="h-14 shrink-0 border-b border-slate-200 dark:border-slate-800" />}>
-        <Header 
-          toggleSidebar={() => setIsSidebarCollapsed(prev => !prev)} 
-          onNavigate={setActiveTab} 
-        />
-      </Suspense>
+      <Header 
+        toggleSidebar={() => setIsSidebarCollapsed(prev => !prev)} 
+        onNavigate={setActiveTab} 
+      />
 
       {/* Main Body with Sidebar and Content */}
       <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden relative bg-white dark:bg-[#080a14]">
         {/* Right Sidebar (in RTL) */}
-        <Suspense fallback={null}>
-          <Sidebar 
-            currentView={activeTab}
-            activeTab={activeTab}
-            onNavigate={setActiveTab}
-            onTabChange={setActiveTab}
-            isCollapsed={isSidebarCollapsed}
-            setIsCollapsed={setIsSidebarCollapsed}
-            onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-          />
-        </Suspense>
+        <Sidebar 
+          currentView={activeTab}
+          activeTab={activeTab}
+          onNavigate={setActiveTab}
+          onTabChange={setActiveTab}
+          isCollapsed={isSidebarCollapsed}
+          setIsCollapsed={setIsSidebarCollapsed}
+          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+        />
 
         {/* Dynamic Main View Area - Independent Touch & Momentum Scroll Container */}
         <main 
@@ -607,12 +606,10 @@ const AppContent: React.FC = () => {
       </div>
 
       {/* Mobile App Navigation (Bottom Bar on small screens) */}
-      <Suspense fallback={null}>
-        <MobileAppNavigation 
-          activeTab={activeTab} 
-          onTabChange={setActiveTab} 
-        />
-      </Suspense>
+      <MobileAppNavigation 
+        activeTab={activeTab} 
+        onTabChange={setActiveTab} 
+      />
 
       {/* Global Overlays, Modals, and Widgets */}
       <ToastContainer />
