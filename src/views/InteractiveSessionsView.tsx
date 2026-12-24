@@ -94,6 +94,7 @@ import { PRACTICAL_LABS_BY_GRADE, getPracticalLabsForGrade, resolvePracticalLabG
 import { detectCurriculumGradeKey } from '../utils/labCourseLibrary';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
+import { getSavedActiveGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
 import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
 import {
   buildA4CertificateStandaloneHtml,
@@ -227,8 +228,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (!isTrainerScoped && ctxTrainees && ctxTrainees.length > 0) setTrainees(ctxTrainees);
   }, [isTrainerScoped, ctxTrainees]);
 
-  // Selected Group for the session
-  const [selectedGroupId, setSelectedGroupId] = useState<string>('auto');
+  // Selected Group for the session (synced across views via localStorage)
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(() => getSavedActiveGroupId() || 'auto');
+  const [historyShowAllStudents, setHistoryShowAllStudents] = useState<boolean>(false);
+  const [manualShowAllStudents, setManualShowAllStudents] = useState<boolean>(false);
+  const [broadcastShowAllParticipants, setBroadcastShowAllParticipants] = useState<boolean>(false);
   const [filterMode, setFilterMode] = useState<'present' | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showRevisionPlanBar, setShowRevisionPlanBar] = useState<boolean>(true);
@@ -817,6 +821,24 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       setSelectedLabLessonId(list[0].lessonId);
     }
   }, [effectiveGroup?.id, effectiveGroup?.name, activeCourseForLab?.name, activeCourseForLab?.title]);
+
+  // Persist active group selection and smart-reset tab filters whenever switching groups
+  useEffect(() => {
+    saveActiveGroupId(selectedGroupId);
+  }, [selectedGroupId]);
+
+  useEffect(() => {
+    if (selectedGroupId === 'all_branch') {
+      setExamListScopeFilter('all');
+      setExamRosterScope('all_students');
+    } else if (effectiveGroup?.id) {
+      setExamListScopeFilter('matching');
+      setExamRosterScope('exam_group');
+      setHistoryShowAllStudents(false);
+      setManualShowAllStudents(false);
+      setBroadcastShowAllParticipants(false);
+    }
+  }, [selectedGroupId, effectiveGroup?.id]);
 
   const currentLabLessons = useMemo(
     () => getPracticalLabsForGrade(selectedLabGradeKey),
@@ -1753,7 +1775,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           platform: externalPlatform,
           url: defaultUrl,
           gamePin: pin,
-          mode: externalMode
+          mode: externalMode,
+          groupId: effectiveGroup?.id || '',
+          groupName: effectiveGroup?.name || ''
         })
       });
       const data = await res.json();
@@ -1943,7 +1967,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [selectedExamResults, setSelectedExamResults] = useState<RichExamResult[]>([]);
   const [isLoadingExamResults, setIsLoadingExamResults] = useState(false);
   const [examRosterFilter, setExamRosterFilter] = useState<'all' | 'graded' | 'pending' | 'in_progress' | 'online' | 'offline' | 'cheat'>('all');
-  const [examRosterScope, setExamRosterScope] = useState<'same_grade' | 'exam_group' | 'all_students'>('same_grade');
+  const [examRosterScope, setExamRosterScope] = useState<'same_grade' | 'exam_group' | 'all_students'>('exam_group');
   const [isSavedExamsDrawerOpen, setIsSavedExamsDrawerOpen] = useState<boolean>(false);
   const [showMoreExamActions, setShowMoreExamActions] = useState<boolean>(false);
   const [inlineDraftScores, setInlineDraftScores] = useState<
@@ -3660,28 +3684,69 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             </div>
 
             {/* Live Participants & Self-Reported Scores */}
-            {activeBroadcast && (
+            {activeBroadcast && (() => {
+              const allParticipants = Array.isArray(activeBroadcast.participants) ? activeBroadcast.participants : [];
+              const isGroupScopedBroadcast = Boolean(effectiveGroup && selectedGroupId !== 'all_branch');
+              const groupCodeSet = new Set(
+                currentGroupTrainees
+                  .map((t) => String(t.code || (t as any).studentCode || '').trim().toUpperCase())
+                  .filter(Boolean)
+              );
+              const guestCodeSet = new Set(
+                guestLabTrainees
+                  .map((t) => String(t.code || (t as any).studentCode || '').trim().toUpperCase())
+                  .filter(Boolean)
+              );
+              const visibleParticipants = (isGroupScopedBroadcast && !broadcastShowAllParticipants)
+                ? allParticipants.filter((p: any) => {
+                    const code = String(p.studentCode || '').trim().toUpperCase();
+                    return (code && (groupCodeSet.has(code) || guestCodeSet.has(code))) || p.groupId === effectiveGroup?.id;
+                  })
+                : allParticipants;
+              const belongsToOtherGroup = Boolean(
+                isGroupScopedBroadcast &&
+                activeBroadcast.groupId &&
+                String(activeBroadcast.groupId) !== String(effectiveGroup?.id)
+              );
+              return (
               <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100">
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100 flex-wrap">
                     <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                     <span>
-                      المشاركون المسجَّلون: {Array.isArray(activeBroadcast.participants) ? activeBroadcast.participants.length : 0}
+                      المشاركون المسجَّلون: {visibleParticipants.length}
+                      {isGroupScopedBroadcast && visibleParticipants.length !== allParticipants.length ? ` من ${allParticipants.length}` : ''}
                     </span>
                     {activeBroadcast.mode === 'assignment' && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
                         تكليف مفتوح 3 أيام
                       </span>
                     )}
+                    {belongsToOtherGroup && (
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-[10px] font-bold">
+                        مبثوث لمجموعة أخرى: {activeBroadcast.groupName || 'مجموعة أخرى'}
+                      </span>
+                    )}
                   </div>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    متزامن لحظياً مع النجاح بوك
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {isGroupScopedBroadcast && allParticipants.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setBroadcastShowAllParticipants((v) => !v)}
+                        className="text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer"
+                      >
+                        {broadcastShowAllParticipants ? 'طلاب هذه المجموعة فقط' : `عرض كل المشاركين (${allParticipants.length})`}
+                      </button>
+                    )}
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      متزامن لحظياً مع النجاح بوك
+                    </span>
+                  </div>
                 </div>
 
-                {Array.isArray(activeBroadcast.participants) && activeBroadcast.participants.length > 0 ? (
+                {visibleParticipants.length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {[...activeBroadcast.participants]
+                    {[...visibleParticipants]
                       .sort((a: any, b: any) => {
                         if (a.rank && b.rank) return Number(a.rank) - Number(b.rank);
                         if (a.rank) return -1;
@@ -3722,7 +3787,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   </p>
                 )}
               </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* SECTION B: LIVE PROJECTOR QUESTION COCKPIT */}
@@ -5001,7 +5067,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               
               {/* Student Selector Card */}
               <div className="bg-slate-50 dark:bg-slate-950/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-center gap-3 w-full md:w-auto">
+                <div className="flex items-center gap-2.5 flex-wrap w-full md:w-auto">
                   <label className="text-xs font-black text-slate-800 dark:text-slate-200 shrink-0">
                     اختر الطالب لفحص سجل أيامه:
                   </label>
@@ -5010,13 +5076,26 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     onChange={(e) => setSelectedHistoryStudentId(e.target.value)}
                     className="w-full md:w-72 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
                   >
-                    <option value="">-- اختر طالباً من القائمة --</option>
-                    {trainees.map(t => (
+                    <option value="">
+                      {effectiveGroup && !historyShowAllStudents
+                        ? `-- اختر من ${effectiveGroup.name} (${currentGroupTrainees.length}) --`
+                        : `-- اختر طالباً من القائمة (${trainees.length}) --`}
+                    </option>
+                    {((effectiveGroup && !historyShowAllStudents) ? currentGroupTrainees : trainees).map(t => (
                       <option key={t.id} value={t.id}>
                         {t.fullName || t.name} ({t.code || 'بدون كود'})
                       </option>
                     ))}
                   </select>
+                  {effectiveGroup && (
+                    <button
+                      type="button"
+                      onClick={() => setHistoryShowAllStudents((v) => !v)}
+                      className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
+                    >
+                      {historyShowAllStudents ? 'طلاب المجموعة فقط' : 'عرض كل طلاب المركز'}
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -5233,7 +5312,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         <div className="animate-fadeIn">
           <LectureRecapManager
             mode="trainer_admin"
-            currentGradeLevel={selectedGroupId !== 'auto' ? branchGroups.find(g => g.id === selectedGroupId)?.name : undefined}
+            currentGradeLevel={
+              effectiveGroup
+                ? `${effectiveGroup.name} ${activeCourseForLab?.name || activeCourseForLab?.title || ''}`.trim()
+                : undefined
+            }
+            effectiveGroupId={effectiveGroup?.id}
+            effectiveGroupName={effectiveGroup?.name}
+            effectiveCourseId={activeCourseForLab?.id || effectiveGroup?.courseId}
+            effectiveCourseName={activeCourseForLab?.name || activeCourseForLab?.title}
             scopedGroups={isTrainerScoped ? groups : undefined}
             scopedCourses={isTrainerScoped ? courses : undefined}
             defaultTrainerId={trainerScope?.trainer.id}
@@ -5248,6 +5335,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <AcademicCalendarAndExamsWidget
             courses={courses}
             groups={groups}
+            initialGroupId={effectiveGroup?.id}
             trainerId={trainerScope?.trainer.id}
             onOpenCurriculumPlan={() => setShowCurriculumPlanModal(true)}
           />
@@ -5388,8 +5476,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 {isLoadingExams && prioritizedExams.length === 0 ? (
                   <div className="py-10 text-center text-xs text-slate-500 font-bold">جاري تحميل الاختبارات...</div>
                 ) : prioritizedExams.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-slate-500 font-bold bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-4">
-                    لا توجد اختبارات مسجلة حتى الآن. أضف اختباراً ورقياً جديداً أو ارفع ملف PDF للبدء!
+                  <div className="py-10 text-center text-xs text-slate-500 font-bold bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                    <p>
+                      {examListScopeFilter === 'matching' && effectiveGroup
+                        ? `لا توجد اختبارات مرتبطة بمجموعة "${effectiveGroup.name}" حتى الآن.`
+                        : 'لا توجد اختبارات مسجلة حتى الآن. أضف اختباراً ورقياً جديداً أو ارفع ملف PDF للبدء!'}
+                    </p>
+                    {examListScopeFilter === 'matching' && examsList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setExamListScopeFilter('all')}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
+                      >
+                        عرض كل الاختبارات ({examsList.length})
+                      </button>
+                    )}
                   </div>
                 ) : (
                   prioritizedExams.map((ex) => {
@@ -7260,17 +7361,32 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
             <form onSubmit={handleSaveManualCheckin} className="space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  اختر المتدرب:
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    اختر المتدرب:
+                  </label>
+                  {effectiveGroup && (
+                    <button
+                      type="button"
+                      onClick={() => setManualShowAllStudents((v) => !v)}
+                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                    >
+                      {manualShowAllStudents ? `طلاب ${effectiveGroup.name} فقط` : 'إظهار طلاب من مجموعات أخرى'}
+                    </button>
+                  )}
+                </div>
                 <select
                   value={manualTraineeId}
                   onChange={(e) => setManualTraineeId(e.target.value)}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl p-2.5 text-xs font-black focus:outline-none focus:ring-2 focus:ring-amber-500"
                   required
                 >
-                  <option value="">-- اختر المتدرب --</option>
-                  {trainees.map(t => (
+                  <option value="">
+                    {effectiveGroup && !manualShowAllStudents
+                      ? `-- اختر من ${effectiveGroup.name} (${currentGroupTrainees.length}) --`
+                      : `-- اختر المتدرب (${trainees.length}) --`}
+                  </option>
+                  {((effectiveGroup && !manualShowAllStudents) ? currentGroupTrainees : trainees).map(t => (
                     <option key={t.id} value={t.id}>
                       {t.fullName || t.name} ({t.code || 'بدون كود'})
                     </option>
@@ -7402,6 +7518,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         onClose={() => setShowCurriculumPlanModal(false)}
         courses={courses}
         groups={groups}
+        initialCourseId={effectiveGroup?.courseId || activeCourseForLab?.id}
+        initialGroupId={effectiveGroup?.id}
       />
 
       {/* Smart Fortune Wheel Studio Modal */}

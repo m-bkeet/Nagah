@@ -26,6 +26,7 @@ import {
 import { Certificate, CertificateTemplate, Trainee, Course, Trainer } from '../types';
 import { CertificateTemplateBuilderModal } from '../components/CertificateTemplateBuilderModal';
 import { LectureExcellenceCertificateModal } from '../components/LectureExcellenceCertificateModal';
+import { getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
 import {
   resolveLightCertificateTheme,
   CERTIFICATE_LIGHT_THEMES,
@@ -75,12 +76,20 @@ export const CertificatesView: React.FC = () => {
   }, [ctxTrainers]);
   const [activeTab, setActiveTab] = useState<'certificates' | 'templates'>('certificates');
   const [certBranchFilter, setCertBranchFilter] = useState<string>('all');
+  const [certGroupFilter, setCertGroupFilter] = useState<string>(() => resolveConcreteGroupId(getSavedActiveGroupId()) || 'all');
+
+  useEffect(() => {
+    const list = ctxGroups || [];
+    if (certGroupFilter !== 'all' && list.length > 0 && !list.some((g: any) => g.id === certGroupFilter)) {
+      setCertGroupFilter('all');
+    }
+  }, [ctxGroups, certGroupFilter]);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isLectureModalOpen, setIsLectureModalOpen] = useState(false);
   const [isTop3ModalOpen, setIsTop3ModalOpen] = useState(false);
   const [top3CourseId, setTop3CourseId] = useState('');
-  const [top3GroupId, setTop3GroupId] = useState('');
+  const [top3GroupId, setTop3GroupId] = useState(() => resolveConcreteGroupId(getSavedActiveGroupId()) || '');
   const [top3AwardTitle, setTop3AwardTitle] = useState('أوائل المجموعة والتفوق الدراسي');
   const [top3Theme, setTop3Theme] = useState<CertificateThemeId>('royal_gold');
   const [isIssuingTop3, setIsIssuingTop3] = useState(false);
@@ -740,11 +749,25 @@ export const CertificatesView: React.FC = () => {
     return 'branch-1';
   };
 
+  const resolveCertGroupId = (c: Certificate): string => {
+    const direct = String((c as any).groupId || '').trim();
+    if (direct) return direct;
+    const tr = trainees.find(t => t.id === c.traineeId || (t.code && t.code === c.traineeCode));
+    if (tr?.groupId) return String(tr.groupId);
+    if ((tr as any)?.currentGroupId) return String((tr as any).currentGroupId);
+    if (tr?.id) {
+      const matchedGrp = (ctxGroups || []).find((g: any) => Array.isArray(g.traineeIds) && g.traineeIds.includes(tr.id));
+      if (matchedGrp?.id) return String(matchedGrp.id);
+    }
+    return '';
+  };
+
   const filtered = certificates.filter(
     (c) => {
       if (!c) return false;
       const branchId = resolveCertBranchId(c);
       const matchBranch = certBranchFilter === 'all' || branchId === certBranchFilter;
+      const matchGroup = certGroupFilter === 'all' || resolveCertGroupId(c) === certGroupFilter;
       const q = searchQuery.toLowerCase().trim();
       const matchQuery = !q ||
         String(c.traineeName || '').toLowerCase().includes(q) ||
@@ -753,7 +776,7 @@ export const CertificatesView: React.FC = () => {
         String(c.courseNameEn || '').toLowerCase().includes(q) ||
         String(c.certificateTitle || '').toLowerCase().includes(q) ||
         String(c.serialNumber || c.certificateNumber || '').toLowerCase().includes(q);
-      return matchBranch && matchQuery;
+      return matchBranch && matchGroup && matchQuery;
     }
   );
 
@@ -880,6 +903,25 @@ export const CertificatesView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value={certGroupFilter}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setCertGroupFilter(nextVal);
+                setTop3GroupId(nextVal === 'all' ? '' : nextVal);
+                saveActiveGroupId(nextVal === 'all' ? 'all_branch' : nextVal);
+              }}
+              className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+            >
+              <option value="all">جميع المجموعات</option>
+              {(ctxGroups || [])
+                .filter((g: any) => certBranchFilter === 'all' || g.branchId === certBranchFilter)
+                .map((g: any) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+            </select>
             <div className="relative flex-1 sm:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
               <input

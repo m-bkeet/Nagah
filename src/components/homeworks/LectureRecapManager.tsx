@@ -409,6 +409,10 @@ interface LectureRecapManagerProps {
   scopedCourses?: any[];
   defaultTrainerId?: string;
   defaultTrainerName?: string;
+  effectiveGroupId?: string;
+  effectiveGroupName?: string;
+  effectiveCourseId?: string;
+  effectiveCourseName?: string;
 }
 
 const getRecapAuthHeaders = (withJson = false): Record<string, string> => {
@@ -446,15 +450,31 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   scopedGroups,
   scopedCourses,
   defaultTrainerId,
-  defaultTrainerName
+  defaultTrainerName,
+  effectiveGroupId,
+  effectiveGroupName,
+  effectiveCourseId,
+  effectiveCourseName
 }) => {
   const [recaps, setRecaps] = useState<LectureRecap[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedRecapId, setSelectedRecapId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   
-  // Trainer Quick Tab Filter
+  // Trainer Quick Tab Filter & Smart Group Scope
   const [trainerGradeFilter, setTrainerGradeFilter] = useState<string>('all');
+  const hasEffectiveGroup = Boolean(effectiveGroupId || effectiveGroupName);
+  const [trainerRecapScope, setTrainerRecapScope] = useState<'group' | 'grade' | 'all'>(
+    hasEffectiveGroup ? 'group' : 'all'
+  );
+
+  useEffect(() => {
+    if (effectiveGroupId || effectiveGroupName) {
+      setTrainerRecapScope('group');
+    } else {
+      setTrainerRecapScope('all');
+    }
+  }, [effectiveGroupId, effectiveGroupName]);
 
   // Interactive Parent Checkboxes State
   const [parentCheckedTasks, setParentCheckedTasks] = useState<Record<string, boolean>>(() => {
@@ -699,15 +719,45 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     setIsCreatorOpen(true);
   };
 
-  // Open Creator for a new recap
+  // Helper to resolve best matching grade/subject option text for the active group
+  const resolveSmartGradeOption = (hint?: string): string => {
+    const s = String(hint || effectiveGroupName || effectiveCourseName || currentGradeLevel || '').toLowerCase();
+    if (!s) return GRADE_OPTIONS[0];
+    if (/سادس|grade\s*6|ict\s*6|g6\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('السادس')) || GRADE_OPTIONS[0];
+    if (/خامس|grade\s*5|ict\s*5|g5\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('الخامس')) || GRADE_OPTIONS[0];
+    if (/رابع|grade\s*4|ict\s*4|g4\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('الرابع')) || GRADE_OPTIONS[0];
+    if (/أول إعدادي|اول اعدادي|اولي اعدادي|prep\s*1|p1\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('الأول الإعدادي')) || GRADE_OPTIONS[0];
+    if (/ثاني إعدادي|تاني اعدادي|prep\s*2|p2\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('الثاني الإعدادي')) || GRADE_OPTIONS[0];
+    if (/ثالث إعدادي|تالته اعدادي|prep\s*3|p3\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('الثالث الإعدادي')) || GRADE_OPTIONS[0];
+    if (/بكالوريا|بكلوريا|ثاني ثانوي|تاني ثانوي|sec\s*2|s2\b/.test(s)) return GRADE_OPTIONS.find(o => o.includes('بكالوريا')) || GRADE_OPTIONS[0];
+    if (/بايثون|python/.test(s)) return GRADE_OPTIONS.find(o => o.includes('بايثون')) || GRADE_OPTIONS[0];
+    if (/روبوت|robot/.test(s)) return GRADE_OPTIONS.find(o => o.includes('الروبوتكس')) || GRADE_OPTIONS[0];
+    return currentGradeLevel || GRADE_OPTIONS[0];
+  };
+
+  // Open Creator for a new recap (auto-prefilled for active group)
   const handleOpenCreateModal = () => {
     setIsEditMode(false);
     setEditingRecapId(null);
-    const defaultGrade = currentGradeLevel || GRADE_OPTIONS[0];
+    const defaultGrade = resolveSmartGradeOption();
+    const matchedGroupObj = availableGroups.find((g: any) =>
+      (effectiveGroupId && String(g.id) === String(effectiveGroupId)) ||
+      (effectiveGroupName && String(g.name || '').trim() === String(effectiveGroupName).trim())
+    );
+    const targetGroupName = matchedGroupObj?.name || effectiveGroupName || GROUP_OPTIONS[0];
     setSelectedGrade(defaultGrade);
-    setSelectedGroup(GROUP_OPTIONS[0]);
+    setSelectedGroup(targetGroupName);
     setCustomGroupInput('');
-    setFormData(getGradeCurriculumTemplate(defaultGrade, GROUP_OPTIONS[0]));
+    const tmpl = getGradeCurriculumTemplate(defaultGrade, targetGroupName);
+    setSelectedSubject(tmpl.subject || SUBJECT_OPTIONS[0]);
+    setFormData({
+      ...tmpl,
+      gradeLevel: defaultGrade,
+      groupName: targetGroupName,
+      groupId: matchedGroupObj?.id || effectiveGroupId || undefined,
+      courseId: matchedGroupObj?.courseId || effectiveCourseId || undefined,
+      trainerName: defaultTrainerName || tmpl.trainerName || 'المهندس / المدرب المعتمد'
+    });
     setIsCreatorOpen(true);
   };
 
@@ -842,8 +892,48 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   };
 
   // Smart Matching Logic for Student / Parent / Trainer
+  const isRecapMatchingEffectiveGroup = (recap: LectureRecap) => {
+    if (!hasEffectiveGroup) return true;
+    const recapGroupId = String((recap as any).groupId || '').trim();
+    const targetId = String(effectiveGroupId || '').trim();
+    if (recapGroupId === 'all') return true;
+    if (targetId && recapGroupId && recapGroupId === targetId) return true;
+    const rgn = String(recap.groupName || '').trim().toLowerCase();
+    const targetName = String(effectiveGroupName || '').trim().toLowerCase();
+    if (targetName && rgn && (rgn === targetName || rgn.includes(targetName) || targetName.includes(rgn))) return true;
+    return false;
+  };
+
+  const isRecapMatchingEffectiveGrade = (recap: LectureRecap) => {
+    const hint = `${effectiveGroupName || ''} ${effectiveCourseName || ''} ${currentGradeLevel || ''}`.toLowerCase();
+    const haystack = `${recap.gradeLevel || ''} ${recap.groupName || ''} ${recap.subject || ''} ${(recap as any).courseName || ''}`.toLowerCase();
+    if (haystack.includes('جميع المجموعات') || String((recap as any).groupId || '') === 'all') return true;
+    const checks: RegExp[] = [
+      /سادس|grade\s*6|ict\s*6|g6\b/,
+      /خامس|grade\s*5|ict\s*5|g5\b/,
+      /رابع|grade\s*4|ict\s*4|g4\b/,
+      /أول إعدادي|اول اعدادي|اولي اعدادي|prep\s*1|p1\b/,
+      /ثاني إعدادي|تاني اعدادي|prep\s*2|p2\b/,
+      /ثالث إعدادي|تالته اعدادي|prep\s*3|p3\b/,
+      /بكالوريا|بكلوريا|ثاني ثانوي|تاني ثانوي|sec\s*2|s2\b/,
+      /بايثون|python/,
+      /روبوت|robot/
+    ];
+    for (const rx of checks) {
+      if (rx.test(hint)) return rx.test(haystack);
+    }
+    if (effectiveCourseId && String((recap as any).courseId || '') === String(effectiveCourseId)) return true;
+    return isRecapMatchingEffectiveGroup(recap);
+  };
+
   const isMatchingTarget = (recap: LectureRecap) => {
     if (mode === 'trainer_admin') {
+      if (hasEffectiveGroup && trainerRecapScope === 'group') {
+        return isRecapMatchingEffectiveGroup(recap);
+      }
+      if (hasEffectiveGroup && trainerRecapScope === 'grade') {
+        return isRecapMatchingEffectiveGrade(recap);
+      }
       if (trainerGradeFilter === 'all') return true;
       const tf = trainerGradeFilter.toLowerCase();
       const rg = (recap.gradeLevel || '').toLowerCase();
@@ -918,6 +1008,14 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     return recapGrade.includes(target) || (target.length > 3 && recapGrade.includes(target));
   };
 
+  const groupMatchCount = useMemo(
+    () => (hasEffectiveGroup ? recaps.filter(isRecapMatchingEffectiveGroup).length : recaps.length),
+    [recaps, hasEffectiveGroup, effectiveGroupId, effectiveGroupName]
+  );
+  const gradeMatchCount = useMemo(
+    () => (hasEffectiveGroup ? recaps.filter(isRecapMatchingEffectiveGrade).length : recaps.length),
+    [recaps, hasEffectiveGroup, effectiveGroupId, effectiveGroupName, effectiveCourseId, effectiveCourseName, currentGradeLevel]
+  );
   const visibleRecaps = recaps.filter(isMatchingTarget);
   const activeRecap = visibleRecaps.find(r => r.id === selectedRecapId) || visibleRecaps[0] || null;
 
@@ -1133,10 +1231,20 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
 
     setIsSaving(true);
     try {
+      const matchedGroupForSave = availableGroups.find((g: any) =>
+        String(g.name || '').trim() === String(finalGroupName).trim() ||
+        (effectiveGroupId && String(g.id) === String(effectiveGroupId))
+      );
       const payload = {
         ...formData,
         gradeLevel: selectedGrade,
         groupName: finalGroupName,
+        ...(matchedGroupForSave?.id || effectiveGroupId || (formData as any).groupId
+          ? { groupId: matchedGroupForSave?.id || (formData as any).groupId || effectiveGroupId }
+          : {}),
+        ...(matchedGroupForSave?.courseId || effectiveCourseId || (formData as any).courseId
+          ? { courseId: matchedGroupForSave?.courseId || (formData as any).courseId || effectiveCourseId }
+          : {}),
         subject: selectedSubject,
         branchId: selectedBranch,
         ...(defaultTrainerId ? { trainerId: defaultTrainerId } : {}),
@@ -1273,6 +1381,53 @@ ${getPublicBaseUrl()}/?view=student_portal
 
   return (
     <div className="space-y-6 text-slate-800" dir="rtl">
+      {/* SMART ACTIVE GROUP SCOPE BAR */}
+      {mode === 'trainer_admin' && hasEffectiveGroup && (
+        <div className="bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-black text-emerald-900 dark:text-emerald-200">
+            <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              مُصفّى تلقائياً لمجموعة: <span className="underline">{effectiveGroupName || effectiveGroupId}</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setTrainerRecapScope('group')}
+              className={`px-3 py-1 rounded-xl text-[11px] font-black cursor-pointer transition-all ${
+                trainerRecapScope === 'group'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-white text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+              }`}
+            >
+              المجموعة فقط ({groupMatchCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrainerRecapScope('grade')}
+              className={`px-3 py-1 rounded-xl text-[11px] font-black cursor-pointer transition-all ${
+                trainerRecapScope === 'grade'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              نفس الصف ({gradeMatchCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrainerRecapScope('all')}
+              className={`px-3 py-1 rounded-xl text-[11px] font-black cursor-pointer transition-all ${
+                trainerRecapScope === 'all'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              كل الملخصات ({recaps.length})
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* COMPREHENSIVE GRADE LEVEL CLASSIFICATION & NAVIGATION BAR (كل صف لوحده) */}
       <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1304,6 +1459,7 @@ ${getPublicBaseUrl()}/?view=student_portal
             <button
               key={tab.id}
               onClick={() => {
+                setTrainerRecapScope('all');
                 setTrainerGradeFilter(tab.id);
                 const firstOfGrade = recaps.find(r => {
                   if (tab.id === 'all') return true;
@@ -1314,7 +1470,7 @@ ${getPublicBaseUrl()}/?view=student_portal
                 if (firstOfGrade) setSelectedRecapId(firstOfGrade.id);
               }}
               className={`px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer border ${
-                trainerGradeFilter === tab.id
+                trainerRecapScope === 'all' && trainerGradeFilter === tab.id
                   ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-md font-black'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
               }`}
@@ -1418,6 +1574,50 @@ ${getPublicBaseUrl()}/?view=student_portal
           </div>
         </div>
       </div>
+
+      {/* EMPTY STATE WHEN GROUP HAS NO RECAPS YET */}
+      {visibleRecaps.length === 0 && !isCreatorOpen && (
+        <div className="bg-white border border-dashed border-amber-300 rounded-3xl p-6 text-center space-y-3 shadow-xs">
+          <BookOpen className="w-8 h-8 text-amber-500 mx-auto" />
+          <p className="text-sm font-black text-slate-900">
+            {hasEffectiveGroup && trainerRecapScope === 'group'
+              ? `لا توجد ملخصات منشورة لمجموعة "${effectiveGroupName || effectiveGroupId}" حتى الآن`
+              : 'لا توجد ملخصات مطابقة للتصفية الحالية'}
+          </p>
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            {mode === 'trainer_admin' && (
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer"
+              >
+                + إنشاء أول ملخص لهذه المجموعة
+              </button>
+            )}
+            {hasEffectiveGroup && trainerRecapScope === 'group' && gradeMatchCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setTrainerRecapScope('grade')}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
+              >
+                عرض ملخصات نفس الصف ({gradeMatchCount})
+              </button>
+            )}
+            {recaps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTrainerRecapScope('all');
+                  setTrainerGradeFilter('all');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs cursor-pointer"
+              >
+                عرض كل الملخصات ({recaps.length})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MULTIPLE RECAPS SELECTOR TABS (If there are multiple lectures for this grade/group) */}
       {visibleRecaps.length > 1 && (

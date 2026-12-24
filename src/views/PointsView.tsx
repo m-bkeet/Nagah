@@ -5,6 +5,7 @@ import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { SocialPublishingStudioModal } from '../components/SocialPublishingStudioModal';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
 import {
   Trophy,
   Award,
@@ -59,7 +60,13 @@ export const PointsView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   
   // Filters for leaderboard per group, timeframe (daily, weekly, monthly, all)
-  const [selectedGroupFilter, setSelectedGroupFilter] = useState('all');
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState(() => resolveConcreteGroupId(getSavedActiveGroupId()) || 'all');
+
+  useEffect(() => {
+    if (selectedGroupFilter !== 'all' && groups.length > 0 && !groups.some(g => g.id === selectedGroupFilter)) {
+      setSelectedGroupFilter('all');
+    }
+  }, [groups, selectedGroupFilter]);
   const [timeframeFilter, setTimeframeFilter] = useState<'all' | 'today' | 'weekly' | 'monthly'>('all');
   const [badgeCategoryFilter, setBadgeCategoryFilter] = useState<'all' | 'star' | 'hero' | 'project' | 'speed'>('all');
 
@@ -261,7 +268,10 @@ export const PointsView: React.FC = () => {
             <div className="relative">
               <select
                 value={selectedGroupFilter}
-                onChange={(e) => setSelectedGroupFilter(e.target.value)}
+                onChange={(e) => {
+                  setSelectedGroupFilter(e.target.value);
+                  saveActiveGroupId(e.target.value === 'all' ? 'all_branch' : e.target.value);
+                }}
                 className="appearance-none bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 hover:border-amber-500 dark:hover:border-amber-500/60 rounded-2xl pr-4 pl-9 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40 transition-all cursor-pointer shadow-xs"
               >
                 <option value="all">🌐 جميع المجموعات والجلسات</option>

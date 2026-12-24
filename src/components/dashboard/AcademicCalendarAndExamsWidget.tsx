@@ -13,6 +13,7 @@ import { useCenter } from '../../context/CenterContext';
 interface AcademicCalendarAndExamsWidgetProps {
   courses: Course[];
   groups: Group[];
+  initialGroupId?: string;
   onNavigate?: (view: string) => void;
   onOpenCurriculumPlan?: (courseId?: string, groupId?: string) => void;
   trainerId?: string;
@@ -21,6 +22,7 @@ interface AcademicCalendarAndExamsWidgetProps {
 export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWidgetProps> = ({
   courses,
   groups,
+  initialGroupId,
   onNavigate,
   onOpenCurriculumPlan,
   trainerId
@@ -54,10 +56,17 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
     });
   }, [trainerId]);
 
-  // Active Selected Group (defaults to first available group)
+  // Active Selected Group (defaults to initialGroupId if provided, else first available group)
   const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
+    if (initialGroupId && groups.some(g => g.id === initialGroupId)) return initialGroupId;
     return groups && groups.length > 0 ? groups[0].id : '';
   });
+
+  useEffect(() => {
+    if (initialGroupId && groups.some(g => g.id === initialGroupId)) {
+      setSelectedGroupId(initialGroupId);
+    }
+  }, [initialGroupId, groups]);
 
   // Track: 'languages' (Default: English primary) or 'arabic'
   const [curriculumTrack, setCurriculumTrack] = useState<'languages' | 'arabic'>('languages');

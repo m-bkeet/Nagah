@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>إعدادات تطبيق النجاح</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; padding: 20px; background: #0f172a; color: #f8fafc; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    p { font-size: 12px; color: #cbd5e1; margin: 0 0 10px; line-height: 1.5; }
+    label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 6px; color: #e2e8f0; }
+    input, select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 13px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { flex: 1; min-width: 120px; padding: 10px 12px; border: 0; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; }
+    .primary { background: #4f46e5; color: #fff; }
+    .success { background: #059669; color: #fff; }
+    .secondary { background: #334155; color: #e2e8f0; }
+    .url-box { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 8px 10px; font-family: monospace; font-size: 12px; direction: ltr; text-align: left; word-break: break-all; margin-bottom: 6px; color: #38bdf8; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #065f46; color: #d1fae5; }
+    .toast { font-size: 12px; color: #34d399; margin-top: 8px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>منصة النجاح - إعدادات التشغيل الهجين</h1>
+    <p>اختَر تشغيل المعمل محلياً على شبكة LAN (أسرع وبدون كوتة Firestore) أو التبديل لوضع Vercel عند الإدارة عن بُعد.</p>
+    <label for="mode">وضع التشغيل</label>
+    <select id="mode">
+      <option value="local">معمل محلي داخل السنتر (LAN + WebSocket)</option>
+      <option value="cloud">الوضع السحابي عن بُعد (Vercel)</option>
+    </select>
+
+    <label for="cloudUrl">رابط المنصة على Vercel (للإدارة عن بُعد)</label>
+    <input id="cloudUrl" type="url" placeholder="https://your-app.vercel.app" />
+
+    <label for="port">منفذ السيرفر المحلي (الافتراضي 3000)</label>
+    <input id="port" type="number" min="1024" max="65535" value="3000" />
+
+    <div class="row">
+      <button class="primary" id="saveBtn">حفظ وتطبيق الوضع</button>
+      <button class="secondary" id="updateBtn">التحقق من التحديثات</button>
+    </div>
+    <div class="toast" id="statusMsg"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13px;">روابط أجهزة الطلاب بالمعمل (LAN)</strong>
+      <span class="badge" id="serverBadge">جاري الفحص...</span>
+    </div>
+    <div id="studentUrls"></div>
+    <div class="row" style="margin-top:8px;">
+      <button class="success" id="copyBtn">نسخ أول رابط للطلاب</button>
+      <button class="secondary" id="restartBtn">إعادة تشغيل السيرفر</button>
+    </div>
+    <p style="margin-top:10px;font-size:11px;color:#94a3b8;" id="metaInfo"></p>
+  </div>
+
+  <script>
+    const api = window.nagahDesktop;
+    const modeEl = document.getElementById('mode');
+    const cloudUrlEl = document.getElementById('cloudUrl');
+    const portEl = document.getElementById('port');
+    const statusMsg = document.getElementById('statusMsg');
+    const studentUrlsEl = document.getElementById('studentUrls');
+    const serverBadge = document.getElementById('serverBadge');
+    const metaInfo = document.getElementById('metaInfo');
+    let firstStudentUrl = '';
+
+    async function refresh() {
+      const cfg = await api.getConfig();
+      const net = await api.getNetworkInfo();
+      modeEl.value = cfg.mode || 'local';
+      cloudUrlEl.value = cfg.cloudUrl || '';
+      portEl.value = cfg.port || 3000;
+      serverBadge.textContent = net.serverReady ? 'السيرفر المحلي يعمل ✓' : 'متوقف / سحابي';
+      serverBadge.style.background = net.serverReady ? '#065f46' : '#475569';
+      firstStudentUrl = (net.studentUrls && net.studentUrls[0]) || `http://127.0.0.1:${net.port}/?view=kiosk`;
+      const list = (net.studentUrls && net.studentUrls.length ? net.studentUrls : [firstStudentUrl]);
+      studentUrlsEl.innerHTML = list.map((u) => `<div class="url-box">${u}</div>`).join('');
+      metaInfo.textContent = `الإصدار: ${net.version} | مجلد البيانات المحلية: ${net.dataDir}`;
+    }
+
+    document.getElementById('saveBtn').onclick = async () => {
+      const mode = modeEl.value;
+      const cloudUrl = cloudUrlEl.value.trim();
+      const port = Number(portEl.value) || 3000;
+      await api.saveConfig({ mode, cloudUrl, port });
+      statusMsg.textContent = 'تم الحفظ وجاري تطبيق الوضع...';
+      await api.switchMode(mode);
+      statusMsg.textContent = 'تم التبديل بنجاح ✓';
+      setTimeout(refresh, 800);
+    };
+
+    document.getElementById('copyBtn').onclick = async () => {
+      await api.copyText(firstStudentUrl);
+      statusMsg.textContent = 'تم نسخ رابط الطلاب إلى الحافظة ✓';
+    };
+
+    document.getElementById('restartBtn').onclick = async () => {
+      statusMsg.textContent = 'جاري إعادة تشغيل السيرفر المحلي...';
+      const res = await api.restartLocalServer();
+      statusMsg.textContent = res.ok ? 'تم التشغيل بنجاح ✓' : (res.error || 'تعذر التشغيل');
+      refresh();
+    };
+
+    document.getElementById('updateBtn').onclick = () => api.checkForUpdates();
+
+    refresh();
+  </script>
+</body>
+</html>

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
 import {
   FileCheck2,
   Plus,
@@ -153,7 +154,13 @@ export const ExamsView: React.FC = () => {
   const [courseFilter, setCourseFilter] = useState('all');
   const [examListSearch, setExamListSearch] = useState('');
   const [examListCourseFilter, setExamListCourseFilter] = useState('all');
-  const [examListGroupFilter, setExamListGroupFilter] = useState('all');
+  const [examListGroupFilter, setExamListGroupFilter] = useState(() => resolveConcreteGroupId(getSavedActiveGroupId()) || 'all');
+
+  useEffect(() => {
+    if (examListGroupFilter !== 'all' && groups.length > 0 && !groups.some(g => g.id === examListGroupFilter)) {
+      setExamListGroupFilter('all');
+    }
+  }, [groups, examListGroupFilter]);
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [unitFilter, setUnitFilter] = useState<string>('all');
   const [lessonFilter, setLessonFilter] = useState<string>('all');
@@ -1229,7 +1236,10 @@ export const ExamsView: React.FC = () => {
 
             <select
               value={examListGroupFilter}
-              onChange={e => setExamListGroupFilter(e.target.value)}
+              onChange={e => {
+                setExamListGroupFilter(e.target.value);
+                saveActiveGroupId(e.target.value === 'all' ? 'all_branch' : e.target.value);
+              }}
               className="w-full sm:w-auto px-2.5 sm:px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200"
             >
               <option value="all">جميع المجموعات</option>

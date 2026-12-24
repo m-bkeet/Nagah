@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   X, BookOpen, Calendar, Clock, Sparkles, Printer, Download, CheckCircle2, 
   HelpCircle, RefreshCw, FileText, ChevronRight, Layers, Award, Laptop, Users
@@ -28,6 +28,26 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<string>('أكتوبر 2026');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const grp = initialGroupId ? groups.find(g => g.id === initialGroupId) : undefined;
+    const crsId = initialCourseId || grp?.courseId;
+    const crs = crsId ? courses.find(c => c.id === crsId) : undefined;
+    const text = `${grp?.name || ''} ${crs?.name || ''} ${(crs as any)?.title || ''} ${(crs as any)?.grade || ''}`.toLowerCase();
+    if (!text.trim()) return;
+    let nextKey = '';
+    if (/سادس|grade\s*6|ict\s*6|g6\b/.test(text)) nextKey = 'grade6';
+    else if (/خامس|grade\s*5|ict\s*5|g5\b/.test(text)) nextKey = 'grade5';
+    else if (/رابع|grade\s*4|ict\s*4|g4\b/.test(text)) nextKey = 'grade4';
+    else if (/أول إعدادي|اول اعدادي|اولي اعدادي|prep\s*1|p1\b/.test(text)) nextKey = 'prep1';
+    else if (/ثاني إعدادي|تاني اعدادي|prep\s*2|p2\b/.test(text)) nextKey = 'prep2';
+    else if (/ثالث إعدادي|تالته اعدادي|prep\s*3|p3\b/.test(text)) nextKey = 'prep3';
+    else if (/بكالوريا|بكلوريا|ثاني ثانوي|تاني ثانوي|sec\s*2|s2\b/.test(text)) nextKey = 'sec2';
+    if (nextKey && MOE_CURRICULA[nextKey]) {
+      setSelectedGradeKey(nextKey);
+    }
+  }, [isOpen, initialGroupId, initialCourseId, groups, courses]);
 
   const currentGradeData: GradeCurriculum | undefined = MOE_CURRICULA[selectedGradeKey] || MOE_CURRICULA.grade4;
   const term1Units = currentGradeData?.terms?.term1?.units || [];

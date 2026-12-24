@@ -1,0 +1,68 @@
+name: Build Nagah Desktop App (Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Build web frontend & Express server
+        run: npm run build
+
+      - name: Prepare isolated server runtime for Windows
+        shell: pwsh
+        run: |
+          $runtime = "desktop/server-runtime"
+          Remove-Item -Recurse -Force $runtime -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+          Copy-Item -Recurse -Force "dist" "$runtime/dist"
+          Copy-Item -Force "server.cjs" "$runtime/server.cjs"
+          Copy-Item -Force "package.json" "$runtime/package.json"
+          if (Test-Path "package-lock.json") { Copy-Item -Force "package-lock.json" "$runtime/package-lock.json" }
+          if (Test-Path "firebase-applet-config.json") { Copy-Item -Force "firebase-applet-config.json" "$runtime/firebase-applet-config.json" }
+          if (Test-Path "public") { Copy-Item -Recurse -Force "public" "$runtime/public" }
+          Push-Location $runtime
+          npm ci --omit=dev
+          Pop-Location
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Build Windows installer (.exe) and publish release on tag
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            npx electron-builder --win nsis --publish always
+          } else {
+            npx electron-builder --win nsis --publish never
+          }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nagah-Lab-Windows-Installer
+          path: desktop/release/*.exe
+          retention-days: 14

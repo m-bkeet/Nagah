@@ -1,0 +1,68 @@
+{
+  "name": "nagah-lab-desktop",
+  "version": "1.0.0",
+  "description": "تطبيق سطح المكتب الهجين لمنصة النجاح (معمل محلي LAN + وضع سحابي Vercel + تحديث تلقائي من GitHub)",
+  "main": "main.cjs",
+  "author": "Nagah Training Center",
+  "license": "PRIVATE",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis",
+    "dist:win:publish": "electron-builder --win nsis --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^35.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nagah.trainingcenter.desktop",
+    "productName": "Nagah Lab Desktop",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "settings.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "server-runtime",
+        "to": "server-runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Nagah-Lab-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "منصة النجاح - المعمل"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
