@@ -271,10 +271,69 @@ export function isStaffUser(req: AuthenticatedRequest): boolean {
   return Boolean(req.user && STAFF_ROLES.includes(req.user.role));
 }
 
+export interface SubstituteAssignmentRecord {
+  id: string;
+  substituteTrainerId: string;
+  substituteTrainerName?: string;
+  originalTrainerId?: string;
+  originalTrainerName?: string;
+  groupIds: string[];
+  scope: 'single_session' | 'full_day' | 'date_range';
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  sessionTitle?: string;
+  notes?: string;
+  allowGradingAndPoints?: boolean;
+  allowReopenLater?: boolean;
+  status: 'active' | 'revoked' | 'completed';
+  expiresAt?: string; // optional YYYY-MM-DD
+  createdByName?: string;
+  createdAt: string;
+}
+
+let substituteAssignmentsLookup: (() => SubstituteAssignmentRecord[]) | null = null;
+
+export function registerSubstituteLookup(fn: () => SubstituteAssignmentRecord[]) {
+  substituteAssignmentsLookup = fn;
+}
+
+export function isSubstituteAssignmentCurrentlyActive(a: SubstituteAssignmentRecord, todayStr?: string): boolean {
+  if (!a || a.status !== 'active') return false;
+  const today = todayStr || new Date().toISOString().slice(0, 10);
+  if (a.startDate && today < a.startDate) return false;
+  if (a.expiresAt && today > a.expiresAt) return false;
+  if (a.endDate && today > a.endDate) {
+    return a.allowReopenLater !== false;
+  }
+  return true;
+}
+
+export function getActiveSubstituteAssignmentsForTrainer(trainerId: string): SubstituteAssignmentRecord[] {
+  if (!trainerId || !substituteAssignmentsLookup) return [];
+  const all = substituteAssignmentsLookup() || [];
+  const today = new Date().toISOString().slice(0, 10);
+  return all.filter(
+    (a) => a && a.substituteTrainerId === trainerId && isSubstituteAssignmentCurrentlyActive(a, today)
+  );
+}
+
+export function getActiveSubstituteGroupIdsForTrainer(trainerId: string): Set<string> {
+  const ids = new Set<string>();
+  for (const a of getActiveSubstituteAssignmentsForTrainer(trainerId)) {
+    if (Array.isArray(a.groupIds)) {
+      for (const gid of a.groupIds) {
+        if (gid) ids.add(String(gid));
+      }
+    }
+  }
+  return ids;
+}
+
 export function isGroupOwnedByTrainer(trainerId: string, group: any, courses?: any[]): boolean {
   if (!trainerId || !group) return false;
   if (group.trainerId === trainerId) return true;
   if (Array.isArray(group.trainerIds) && group.trainerIds.includes(trainerId)) return true;
+  if (group.id && getActiveSubstituteGroupIdsForTrainer(trainerId).has(String(group.id))) return true;
   if (Array.isArray(courses)) {
     const course = courses.find(c => c.id === group.courseId);
     if (course && course.trainerId === trainerId) return true;
@@ -285,14 +344,16 @@ export function isGroupOwnedByTrainer(trainerId: string, group: any, courses?: a
 export function isTraineeOwnedByTrainer(trainerId: string, trainee: any, groups?: any[]): boolean {
   if (!trainerId || !trainee) return false;
   if (trainee.trainerId === trainerId) return true;
+  const subGroupIds = getActiveSubstituteGroupIdsForTrainer(trainerId);
   const trainerGroupIds = new Set(
     (groups || [])
-      .filter(g => g.trainerId === trainerId || (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainerId)))
+      .filter(g => g.trainerId === trainerId || (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainerId)) || (g.id && subGroupIds.has(String(g.id))))
       .map(g => g.id)
   );
+  for (const gid of subGroupIds) trainerGroupIds.add(gid);
   if (trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
   if (Array.isArray(trainee.groupIds) && trainee.groupIds.some((gid: string) => trainerGroupIds.has(gid))) return true;
-  // Reject explicit single-trainer assignment outside shared trainer groups
+  // Reject explicit single-trainer assignment outside shared/substitute trainer groups
   if (trainee.trainerId && trainee.trainerId !== trainerId) return false;
   return false;
 }

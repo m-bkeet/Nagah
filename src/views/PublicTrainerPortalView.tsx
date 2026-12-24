@@ -69,6 +69,8 @@ import { RevisionBookletStudioModal } from '../components/curriculum/RevisionBoo
 import { NagahCupLeaderboardPanel } from '../components/kahoot/NagahCupLeaderboardPanel';
 import { SmartGroupDispatchModal } from '../components/homeworks/SmartGroupDispatchModal';
 import { NightBeforeExamPlanner } from '../components/schedule/NightBeforeExamPlanner';
+import { SubstituteTrainerModal } from '../components/SubstituteTrainerModal';
+import { UserPlus } from 'lucide-react';
 
 interface PublicTrainerPortalViewProps {
   onBack?: () => void;
@@ -76,7 +78,22 @@ interface PublicTrainerPortalViewProps {
 }
 
 export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = ({ onBack, standalone = false }) => {
-  const [trainer, setTrainer] = useState<Trainer | null>(null);
+  const [trainer, setTrainer] = useState<Trainer | null>(() => {
+    try {
+      if (typeof window === 'undefined') return null;
+      const hasTok = Boolean(
+        sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token')
+      );
+      if (!hasTok) return null;
+      const cached = localStorage.getItem('nagah_trainer_profile_cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.id) return parsed;
+      }
+    } catch {}
+    return null;
+  });
   const [phoneOrCodeInput, setPhoneOrCodeInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
@@ -99,6 +116,9 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [portalSettings, setPortalSettings] = useState<any>({});
   const [settlements, setSettlements] = useState<any[]>([]);
   const [portalMessages, setPortalMessages] = useState<any[]>([]);
+  const [substituteGroupMeta, setSubstituteGroupMeta] = useState<Record<string, any>>({});
+  const [allTrainersCatalog, setAllTrainersCatalog] = useState<any[]>([]);
+  const [isSubstituteModalOpen, setIsSubstituteModalOpen] = useState(false);
   const isCollector = trainer?.portalRole === 'collector' || String(trainer?.code || '').toUpperCase().startsWith('ACC');
   const [activeTrainerChatTraineeId, setActiveTrainerChatTraineeId] = useState<string | null>(null);
   const [trainerReplyInput, setTrainerReplyInput] = useState<string>('');
@@ -131,7 +151,12 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   >('interactive_sessions');
   const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState<boolean>(() => {
     try {
-      return typeof window !== 'undefined' && sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true';
+      if (typeof window === 'undefined') return false;
+      return (
+        sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true' ||
+        localStorage.getItem('nagah_trainer_passcode_unlocked') === 'true' ||
+        Boolean(sessionStorage.getItem('nagah_trainer_portal_token') || localStorage.getItem('nagah_trainer_portal_token'))
+      );
     } catch {
       return false;
     }
@@ -590,6 +615,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         if (data.settings) setPortalSettings(data.settings);
         setSettlements(data.settlements || []);
         setPortalMessages(data.portalMessages || []);
+        setSubstituteGroupMeta(data.substituteGroupMeta || {});
+        setAllTrainersCatalog(data.allTrainersCatalog || data.trainers || []);
         fetchTrainerNotifications(overrideToken);
 
         if (data.trainer.portalRole === 'collector' || String(data.trainer.code || '').toUpperCase().startsWith('ACC')) {
@@ -598,15 +625,27 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         }
 
         localStorage.setItem('nagah_active_trainer_id', data.trainer.id);
+        localStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        localStorage.setItem('nagah_last_portal', 'trainer');
+        try {
+          localStorage.setItem('nagah_trainer_profile_cache', JSON.stringify(data.trainer));
+        } catch {}
+        setIsPasscodeUnlocked(true);
 
         if (data.groups && data.groups.length > 0) {
           setSelectedGroupId((prev) => prev || data.groups[0].id);
         }
       } else {
         localStorage.removeItem('nagah_active_trainer_id');
+        localStorage.removeItem('nagah_trainer_profile_cache');
         if (res.status === 401 || res.status === 403) {
           localStorage.removeItem('nagah_trainer_portal_token');
           sessionStorage.removeItem('nagah_trainer_portal_token');
+          if (localStorage.getItem('nagah_last_portal') === 'trainer') {
+            localStorage.removeItem('nagah_last_portal');
+          }
+          setTrainer(null);
         }
         setLoginError(data.error || 'تعذر تحميل بيانات المدرب، يرجى تسجيل الدخول');
       }
@@ -885,8 +924,12 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       } catch {}
     }
     localStorage.removeItem('nagah_active_trainer_id');
+    localStorage.removeItem('nagah_trainer_profile_cache');
     localStorage.removeItem('nagah_trainer_portal_token');
     sessionStorage.removeItem('nagah_trainer_portal_token');
+    if (localStorage.getItem('nagah_last_portal') === 'trainer') {
+      localStorage.removeItem('nagah_last_portal');
+    }
     setTrainer(null);
     setPhoneOrCodeInput('');
   };
@@ -1667,23 +1710,70 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             )}
 
             {activeTab === 'groups' && trainer && (
-              <TrainerGroupsManager
-                trainer={trainer}
-                groups={groups}
-                courses={courses}
-                trainees={trainees}
-                payments={isCollector ? allBranchPayments : collectedPayments}
-                collectorMode={isCollector}
-                onShowToast={showToast}
-                onRefreshData={handleRefreshCurrentTrainer}
-                onOpenStudentProfile={(st) => setProfileModalTrainee(st)}
-                onOpenAddStudent={handleOpenAddStudentModal}
-                onOpenAddGroup={() => setIsAddGroupModalOpen(true)}
-                onCollectSubscription={(st) => {
-                  setCollectModalTrainee(st);
-                  setCollectModalOpen(true);
-                }}
-              />
+              <div className="space-y-3">
+                {!isCollector && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-l from-indigo-50 via-white to-emerald-50/70 dark:from-indigo-950/35 dark:via-slate-900 dark:to-emerald-950/20 border border-indigo-200/70 dark:border-indigo-800/50 rounded-2xl p-3">
+                    <div className="text-xs">
+                      <div className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <UserPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        <span>نظام المدرب الاحتياطي (البديل)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                        حوّل محاضرة محددة أو يوماً كاملاً لمدرب آخر مسجل على المنصة بكامل صلاحيات الحضور والدرجات والواجبات.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsSubstituteModalOpen(true)}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>تكليف مدرب احتياطي</span>
+                    </button>
+                  </div>
+                )}
+
+                {Object.keys(substituteGroupMeta).length > 0 && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-700/50 space-y-2">
+                    <div className="text-xs font-black text-amber-900 dark:text-amber-200">
+                      مجموعات مسندة إليك بصفة مدرب احتياطي (كامل الصلاحيات):
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(substituteGroupMeta).map(([gid, meta]: [string, any]) => {
+                        const grp = groups.find(g => g.id === gid);
+                        return (
+                          <div key={gid} className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-700/40 text-[11px]">
+                            <span className="font-black text-slate-900 dark:text-white">{grp?.name || gid}</span>
+                            <span className="mr-1.5 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[9.5px] font-black">
+                              {meta.isFollowUpGrading ? 'متابعة درجات' : 'نشط'}
+                            </span>
+                            {meta.sessionTitle && <span className="text-slate-600 dark:text-slate-300 mr-1.5">• {meta.sessionTitle}</span>}
+                            {meta.notes && <div className="text-[10px] text-amber-800 dark:text-amber-300 mt-0.5">{meta.notes}</div>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <TrainerGroupsManager
+                  trainer={trainer}
+                  groups={groups}
+                  courses={courses}
+                  trainees={trainees}
+                  payments={isCollector ? allBranchPayments : collectedPayments}
+                  collectorMode={isCollector}
+                  onShowToast={showToast}
+                  onRefreshData={handleRefreshCurrentTrainer}
+                  onOpenStudentProfile={(st) => setProfileModalTrainee(st)}
+                  onOpenAddStudent={handleOpenAddStudentModal}
+                  onOpenAddGroup={() => setIsAddGroupModalOpen(true)}
+                  onCollectSubscription={(st) => {
+                    setCollectModalTrainee(st);
+                    setCollectModalOpen(true);
+                  }}
+                />
+              </div>
             )}
 
             {/* TAB 1: ATTENDANCE RECORDING */}
@@ -3297,6 +3387,21 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           initialSelectedGroupIds={selectedGroupId ? [selectedGroupId] : groups.map(g => g.id)}
           centerName={portalSettings?.centerName}
           onShowToast={showToast}
+        />
+      )}
+
+      {trainer && !isCollector && (
+        <SubstituteTrainerModal
+          isOpen={isSubstituteModalOpen}
+          onClose={() => setIsSubstituteModalOpen(false)}
+          trainers={allTrainersCatalog}
+          groups={groups.filter(g => !substituteGroupMeta[g.id])}
+          mode="trainer"
+          actingTrainerId={trainer.id}
+          actingTrainerName={trainer.name}
+          customAuthHeaders={getTrainerAuthHeaders(true)}
+          onShowToast={showToast}
+          onChanged={() => loadTrainerData(trainer.id)}
         />
       )}
 

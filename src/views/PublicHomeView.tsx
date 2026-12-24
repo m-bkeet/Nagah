@@ -2,33 +2,21 @@ import React, { useState } from 'react';
 import { 
   GraduationCap, 
   Users, 
-  Download, 
-  UserPlus, 
   HelpCircle, 
   ArrowRight, 
-  BookOpen, 
-  Smartphone, 
-  Sparkles, 
   X, 
-  Send, 
   CheckCircle2, 
   Share2,
   Laptop,
-  User,
   LogIn,
-  Monitor,
-  ShieldCheck,
-  Copy,
   Search
 } from 'lucide-react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { useCenter } from '../context/CenterContext';
-import { useTheme } from '../context/ThemeContext';
 import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
 import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
-import { getLiveLabServerUrl, getPublicKioskUrl, isNonLiveLabHost } from '../utils/urlHelper';
 import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 
 interface PublicHomeViewProps {
@@ -37,7 +25,6 @@ interface PublicHomeViewProps {
 
 export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) => {
   const { settings, showToast } = useCenter();
-  const { isDark } = useTheme();
 
   const [logoTaps, setLogoTaps] = useState<number>(0);
   const [showLoginModal, setShowLoginModal] = useState<boolean>(false);
@@ -154,13 +141,17 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified && data?.target === 'admin') {
         sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
+        localStorage.setItem('nagah_admin_trusted_device', 'true');
         setShowSecretGateModal(false);
         setSecretPin('');
-        onNavigate('login');
+        const tok = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token');
+        const hasSignedAdmin = Boolean(tok && tok.startsWith('nagah_v1.') && tok.split('.').length === 3);
+        onNavigate(hasSignedAdmin ? 'dashboard' : 'login');
         return;
       }
       if (res.ok && data?.verified && data?.target === 'trainer_portal') {
         sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        localStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
         setShowSecretGateModal(false);
         setSecretPin('');
         onNavigate('trainer_portal');
@@ -168,6 +159,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       }
       if (res.ok && data?.verified && data?.target === 'lab') {
         sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        localStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
         setShowSecretGateModal(false);
         setSecretPin('');
         onNavigate('kiosk');
@@ -200,10 +192,25 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const homeSecretTapsRequired = Math.max(3, Math.min(15, Number(settings?.homeSecretTapCount || 5)));
+
+  const handleOpenTrainerPortal = () => {
+    const unlocked =
+      sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true' ||
+      localStorage.getItem('nagah_trainer_passcode_unlocked') === 'true' ||
+      Boolean(sessionStorage.getItem('nagah_trainer_portal_token') || localStorage.getItem('nagah_trainer_portal_token'));
+    if (unlocked) {
+      onNavigate('trainer_portal');
+    } else {
+      setShowTrainerPasscodeModal(true);
+    }
+  };
+
   const handleLogoTap = () => {
+    if (showSecretGateModal) return;
     if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
     const next = logoTaps + 1;
-    if (next >= 5) {
+    if (next >= homeSecretTapsRequired) {
       setLogoTaps(0);
       openUnifiedSecretGate();
     } else {
@@ -214,14 +221,13 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
     }
   };
 
-  const hostInfo = isNonLiveLabHost();
   const displayBrandName = String(settings?.centerName || 'النجاح للتدريب والاستشارات')
     .replace(/^مركز\s+/, '')
     .trim() || 'النجاح للتدريب والاستشارات';
 
   return (
     <div
-      className="min-h-[100dvh] w-full text-slate-900 dark:text-slate-100 flex flex-col justify-between overflow-x-hidden overflow-y-auto transition-colors duration-300 font-sans relative"
+      className="fixed inset-0 h-[100dvh] max-h-[100dvh] w-full text-slate-900 dark:text-slate-100 flex flex-col overflow-hidden transition-colors duration-300 font-sans"
       dir="rtl"
     >
       {/* Full-Page Soft Artistic Celebration Wallpaper (Light + Dark Adaptive) */}
@@ -238,18 +244,18 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         <div className="absolute inset-0 bg-gradient-to-b from-amber-50/80 via-white/84 to-sky-50/88 dark:from-slate-950/84 dark:via-slate-950/88 dark:to-indigo-950/90" />
       </div>
 
-      {/* 1. Header: Full-Width Edge-Aligned RTL Bar (Logo Right · Share + Search + Theme Center · Login Left) */}
-      <header className="shrink-0 sticky top-0 bg-white/92 dark:bg-slate-900/90 border-b border-amber-200/70 dark:border-slate-800 backdrop-blur-md px-2.5 sm:px-4 lg:px-6 py-2 shadow-xs z-30 safe-top relative">
-        <div className="max-w-[1440px] w-full mx-auto flex flex-col gap-2">
+      {/* 1. FIXED Top Header + Fixed Quick Portals Bar (Never scrolls away) */}
+      <header className="shrink-0 bg-white/95 dark:bg-slate-900/95 border-b border-amber-200/70 dark:border-slate-800 backdrop-blur-md px-2.5 sm:px-4 lg:px-6 pt-2 pb-1.5 shadow-xs z-40 safe-top">
+        <div className="max-w-[1440px] w-full mx-auto flex flex-col gap-1.5">
           <div className="w-full flex items-center justify-between gap-2 sm:gap-4">
             {/* Far Right (RTL Start): Logo + Brand Name + Nagah Book (keeps 5-tap hidden gate) */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
               <div
                 onClick={handleLogoTap}
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white dark:bg-slate-950 p-1 border shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-all ${
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white p-0.5 border-2 shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-all overflow-hidden ${
                   logoTaps > 0
                     ? 'border-amber-500 ring-2 ring-amber-400/50 scale-105'
-                    : 'border-amber-400/60'
+                    : 'border-amber-400/80'
                 }`}
                 role="button"
                 tabIndex={0}
@@ -257,9 +263,9 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 aria-label={displayBrandName}
               >
                 <img
-                  src="/logo.png"
+                  src="/icon-192.png?v=3"
                   alt={displayBrandName}
-                  className="w-full h-full object-contain"
+                  className="w-full h-full object-cover rounded-full"
                 />
               </div>
               <div className="min-w-0">
@@ -347,7 +353,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
               onChange={(e) => setWallSearchQuery(e.target.value)}
               placeholder="ابحث في النجاح بوك (منشورات، شهادات، أبطال)..."
               aria-label="البحث في النجاح بوك"
-              className="w-full h-9 pr-9 pl-8 rounded-xl bg-slate-100/95 focus:bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 focus:border-amber-400 text-xs font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none"
+              className="w-full h-8 pr-9 pl-8 rounded-xl bg-slate-100/95 focus:bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 focus:border-amber-400 text-xs font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none"
             />
             {wallSearchQuery && (
               <button
@@ -363,32 +369,34 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         </div>
       </header>
 
-      {/* 2. Main Body: Clean, Compact Nagah Book Portal */}
-      <main className="relative z-10 max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6 py-2.5 sm:py-3.5 flex-1 flex flex-col w-full">
-        <PublicExcellenceWall
-          fullWidth
-          onShowToast={showToast}
-          currentUser={null}
-          onOpenLoginModal={() => setShowLoginModal(true)}
-          externalSearchQuery={wallSearchQuery}
-          onClearExternalSearch={() => setWallSearchQuery('')}
-        />
-      </main>
+      {/* 2. Scrollable Body: Nagah Book scrolls cleanly underneath the fixed top header & portals strip */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar relative z-10 flex flex-col">
+        <main className="max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6 py-2.5 sm:py-3.5 flex-1 flex flex-col w-full">
+          <PublicExcellenceWall
+            fullWidth
+            onShowToast={showToast}
+            currentUser={null}
+            onOpenLoginModal={() => setShowLoginModal(true)}
+            externalSearchQuery={wallSearchQuery}
+            onClearExternalSearch={() => setWallSearchQuery('')}
+          />
+        </main>
 
-      {/* 3. Footer: Simple & Clean */}
-      <footer className="relative z-10 shrink-0 max-w-[1440px] mx-auto w-full px-4 py-2.5 text-center text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-between border-t border-amber-200/60 dark:border-slate-800/80">
-        <button
-          type="button"
-          onClick={() => {
-            setSubmittedIssueSuccess(false);
-            setShowIssueModal(true);
-          }}
-          className="no-3d text-amber-700 dark:text-amber-400 hover:underline font-bold cursor-pointer"
-        >
-          مساعدة ودعم فني
-        </button>
-        <span className="font-semibold">© {new Date().getFullYear()} {displayBrandName}</span>
-      </footer>
+        {/* 3. Footer: Simple & Clean */}
+        <footer className="shrink-0 max-w-[1440px] mx-auto w-full px-4 py-2.5 text-center text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-between border-t border-amber-200/60 dark:border-slate-800/80">
+          <button
+            type="button"
+            onClick={() => {
+              setSubmittedIssueSuccess(false);
+              setShowIssueModal(true);
+            }}
+            className="no-3d text-amber-700 dark:text-amber-400 hover:underline font-bold cursor-pointer"
+          >
+            مساعدة ودعم فني
+          </button>
+          <span className="font-semibold">© {new Date().getFullYear()} {displayBrandName}</span>
+        </footer>
+      </div>
 
       {/* Login & Portals Chooser Modal */}
       {showLoginModal && (
@@ -475,7 +483,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 type="button"
                 onClick={() => {
                   setShowLoginModal(false);
-                  setShowTrainerPasscodeModal(true);
+                  handleOpenTrainerPortal();
                 }}
                 className="w-full p-2.5 rounded-2xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-750 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white flex items-center justify-between text-xs font-bold transition-all cursor-pointer"
               >

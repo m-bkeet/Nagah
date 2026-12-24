@@ -215,14 +215,34 @@ const AppContent: React.FC = () => {
     }
     if (searchParams.get('projector') === 'true') return { tab: 'dashboard', taskId };
 
-    // If no specific view or admin path is specified on the public URL, default unauthenticated users to public home portal hub
+    // If no specific view or path is specified on the root URL, auto-resume the user's saved authenticated portal
     if (!view && (!pathname || pathname === '')) {
-      const hasAdminToken = typeof window !== 'undefined' 
-        ? Boolean(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'))
-        : false;
-      if (!hasAdminToken) {
-        return { tab: 'public_home', taskId };
+      if (typeof window !== 'undefined') {
+        const isSignedTok = (t: string | null) => Boolean(t && t.startsWith('nagah_v1.') && t.split('.').length === 3);
+        const hasAdminToken = isSignedTok(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'));
+        const hasTrainerToken = Boolean(
+          (sessionStorage.getItem('nagah_trainer_portal_token') || localStorage.getItem('nagah_trainer_portal_token')) &&
+          localStorage.getItem('nagah_active_trainer_id')
+        );
+        const hasStudentToken = Boolean(
+          sessionStorage.getItem('nagah_student_portal_token') || localStorage.getItem('nagah_student_portal_token')
+        );
+        const hasParentToken = Boolean(
+          sessionStorage.getItem('nagah_parent_portal_token') || localStorage.getItem('nagah_parent_portal_token')
+        );
+        const lastPortal = localStorage.getItem('nagah_last_portal');
+
+        if (lastPortal === 'admin' && hasAdminToken) return { tab: 'dashboard', taskId };
+        if (lastPortal === 'trainer' && hasTrainerToken) return { tab: 'trainer_portal', taskId };
+        if (lastPortal === 'student' && hasStudentToken) return { tab: 'student_portal', taskId };
+        if (lastPortal === 'parent' && hasParentToken) return { tab: 'parent_portal', taskId };
+
+        if (hasAdminToken) return { tab: 'dashboard', taskId };
+        if (hasTrainerToken) return { tab: 'trainer_portal', taskId };
+        if (hasStudentToken) return { tab: 'student_portal', taskId };
+        if (hasParentToken) return { tab: 'parent_portal', taskId };
       }
+      return { tab: 'public_home', taskId };
     }
 
     return { tab: 'dashboard', taskId };
@@ -362,10 +382,10 @@ const AppContent: React.FC = () => {
       case 'lab':
       case 'lab_kiosk':
       case 'student_kiosk':
-        return <StudentKioskView onBack={() => setActiveTab('public_home')} />;
+        return <StudentKioskView />;
       case 'interactive_sessions':
-        if (!isAuthenticated && typeof window !== 'undefined' && sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true') {
-          return <StudentKioskView onBack={() => setActiveTab('public_home')} />;
+        if (!isAuthenticated && typeof window !== 'undefined' && (sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true' || localStorage.getItem('nagah_trainer_passcode_unlocked') === 'true')) {
+          return <StudentKioskView />;
         }
         return null;
       case 'nagahhoot':

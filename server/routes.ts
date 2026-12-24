@@ -1217,6 +1217,7 @@ apiRouter.get('/settings', (req: AuthenticatedRequest, res: Response) => {
     if (!isAdminUser) {
       delete rawSettings.adminPasscode;
       delete rawSettings.trainerPasscode;
+      delete rawSettings.labPasscode;
       delete rawSettings.vercelApiToken;
       delete rawSettings.serviceAccountJson;
     }
@@ -1829,39 +1830,68 @@ apiRouter.get('/download/installer-bat', (req: Request, res: Response) => {
 chcp 65001 >nul
 title Nagah M-S Setup & Launcher
 echo ========================================================
-echo          Nagah M-S - مركز النجاح للتدريب
+echo          Nagah - مركز النجاح للتدريب والاستشارات
 echo            جاري تثبيت وتجهيز التطبيق...
 echo ========================================================
 echo.
 
-set "APP_NAME=Nagah M-S"
+set "APP_NAME=النجاح للتدريب والاستشارات"
 set "APP_URL=${appUrl}"
+set "BASE_URL=${protocol}://${safeHost}"
 set "DESKTOP_DIR=%USERPROFILE%\\Desktop"
 set "STARTMENU_DIR=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs"
+set "APP_DATA_DIR=%LOCALAPPDATA%\\NagahPlatform"
+set "ICON_FILE=%APP_DATA_DIR%\\nagah.ico"
+set "PROFILE_DIR=%APP_DATA_DIR%\\Profile"
+set "BROWSER_EXE="
 
-echo [1/3] إنشاء اختصار سطح المكتب...
-powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah M-S.lnk'); $s.TargetPath = 'msedge.exe'; $s.Arguments = '--app=%APP_URL%'; $s.Description = 'نظام إدارة مركز النجاح للتدريب - Nagah M-S'; $s.Save()"
+if not exist "%APP_DATA_DIR%" mkdir "%APP_DATA_DIR%" >nul 2>&1
+if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
+if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"
 
-if not exist "%DESKTOP_DIR%\\Nagah M-S.lnk" (
-    powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah M-S.lnk'); $s.TargetPath = 'chrome.exe'; $s.Arguments = '--app=%APP_URL%'; $s.Save()"
+echo [1/3] تحميل أيقونة شعار النجاح الدائرية...
+powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri '%BASE_URL%/api/lab/icon.ico' -OutFile '%ICON_FILE%' -TimeoutSec 8 } catch {}" >nul 2>&1
+
+echo [2/3] إنشاء اختصار سطح المكتب وقائمة ابدأ بشعار النجاح...
+if defined BROWSER_EXE (
+  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; foreach ($p in @('%DESKTOP_DIR%\\النجاح للتدريب والاستشارات.lnk', '%STARTMENU_DIR%\\النجاح للتدريب والاستشارات.lnk')) { $s = $ws.CreateShortcut($p); $s.TargetPath = '%BROWSER_EXE%'; $s.Arguments = '--user-data-dir=\"%PROFILE_DIR%\" --app=%APP_URL% --start-maximized'; $s.Description = 'منصة النجاح للتدريب والاستشارات'; if (Test-Path '%ICON_FILE%') { $s.IconLocation = '%ICON_FILE%,0' }; $s.Save() }" >nul 2>&1
+  echo [3/3] تشغيل المنصة في نافذة مستقلة...
+  start "" "%BROWSER_EXE%" --user-data-dir="%PROFILE_DIR%" --app="%APP_URL%" --start-maximized
+) else (
+  start "" "%APP_URL%"
 )
-
-echo [2/3] إضافة لقائمة ابدأ...
-powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%STARTMENU_DIR%\\Nagah M-S.lnk'); $s.TargetPath = 'msedge.exe'; $s.Arguments = '--app=%APP_URL%'; $s.Save()"
-
-echo [3/3] تشغيل التطبيق في نافذة مستقلة...
-start msedge.exe --app="${appUrl}" || start chrome.exe --app="${appUrl}" || start "" "${appUrl}"
 
 echo.
 echo ========================================================
-echo  تم التثبيت بنجاح! تم إنشاء اختصار Nagah M-S على سطح المكتب.
+echo  تم التثبيت بنجاح! اضغط كليك يمين على اختصار النجاح ثم Pin to taskbar.
 echo ========================================================
-timeout /t 4
+timeout /t 3 >nul
 `;
 
   res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="Install-Nagah-MS.bat"');
   res.send(bat);
+});
+
+// Direct Download: Circular Multi-Size Nagah Logo ICO for Windows Shortcuts & Taskbar
+apiRouter.get('/lab/icon.ico', (_req: Request, res: Response) => {
+  const candidates = [
+    path.join(process.cwd(), 'public', 'nagah-logo-circle.ico'),
+    path.join(process.cwd(), 'public', 'favicon.ico'),
+    path.join(process.cwd(), 'dist', 'nagah-logo-circle.ico'),
+    path.join(process.cwd(), 'dist', 'favicon.ico')
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      res.setHeader('Content-Type', 'image/x-icon');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.sendFile(p);
+    }
+  }
+  return res.status(404).end();
 });
 
 // Direct Download: Desktop URL Shortcut
@@ -1871,52 +1901,101 @@ apiRouter.get('/download/shortcut-url', (req: Request, res: Response) => {
   const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
   const appUrl = `${protocol}://${safeHost}`;
 
-  const urlContent = `[InternetShortcut]\nURL=${appUrl}\nIconIndex=0\nIconFile=${appUrl}/favicon.ico\n`;
+  const urlContent = `[InternetShortcut]\nURL=${appUrl}\nIconIndex=0\nIconFile=${appUrl}/api/lab/icon.ico\n`;
   res.setHeader('Content-Type', 'application/internet-shortcut; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="Nagah-MS.url"');
   res.send(urlContent);
 });
 
-// Direct Download: Lightweight Student Lab PC Connector (.bat)
+// Direct Download: Lightweight Student Lab PC Connector (.bat) — Builds native NagahLab.exe with Circular Nagah Icon (Zero chrome.exe popup + Permanent Taskbar Pin)
 apiRouter.get('/download/lab-student-bat', (req: Request, res: Response) => {
   const rawHost = String(req.get('host') || '').trim();
   const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
   const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-  let kioskUrl = `${protocol}://${safeHost}/?view=kiosk`;
+  let kioskUrl = `${protocol}://${safeHost}/lab`;
 
   const customUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
   if (/^https?:\/\/[a-zA-Z0-9._:/?=&%-]+$/.test(customUrl)) {
     kioskUrl = customUrl;
   }
+  let baseUrl = `${protocol}://${safeHost}`;
+  try {
+    const parsed = new URL(kioskUrl);
+    baseUrl = parsed.origin;
+  } catch {}
 
-  const bat = `@echo off
-chcp 65001 >nul 2>&1
-title Nagah Lab - Student PC Connector
-set "KIOSK_URL=${kioskUrl}"
-set "DESKTOP_DIR=%USERPROFILE%\\Desktop"
-set "BROWSER_EXE="
-
-if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"
-if not defined BROWSER_EXE if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
-if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"
-if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
-if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"
-
-echo ========================================================
-echo      Nagah Training Center - Lab Student Connector
-echo      Target: %KIOSK_URL%
-echo ========================================================
-echo.
-
-if defined BROWSER_EXE (
-  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah-Lab-Student.lnk'); $s.TargetPath = '%BROWSER_EXE%'; $s.Arguments = '--app=%KIOSK_URL% --start-maximized'; $s.Description = 'Nagah Lab Student Kiosk'; $s.Save()" >nul 2>&1
-  start "" "%BROWSER_EXE%" --app="%KIOSK_URL%" --start-maximized
-) else (
-  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah-Lab-Student.url'); $s.TargetPath = '%KIOSK_URL%'; $s.Save()" >nul 2>&1
-  start "" "%KIOSK_URL%"
-)
-exit /b 0
-`;
+  const bat = [
+    '@echo off',
+    'title Nagah Lab Student Connector Setup',
+    'echo ======================================================',
+    'echo   Nagah Lab - Installing Student Connector...',
+    'echo ======================================================',
+    `set "KIOSK_URL=${kioskUrl}"`,
+    `set "BASE_URL=${baseUrl}"`,
+    'set "LAB_DATA_DIR=%LOCALAPPDATA%\\NagahLab"',
+    'set "ICON_FILE=%LAB_DATA_DIR%\\nagah-lab.ico"',
+    'set "PROFILE_DIR=%LAB_DATA_DIR%\\Profile"',
+    'set "CONFIG_FILE=%LAB_DATA_DIR%\\launch.txt"',
+    'set "LAUNCHER_EXE=%LAB_DATA_DIR%\\NagahLab.exe"',
+    'set "LAUNCHER_CS=%LAB_DATA_DIR%\\NagahLab.cs"',
+    'set "BROWSER_EXE="',
+    'set "CSC_EXE="',
+    'if not exist "%LAB_DATA_DIR%" mkdir "%LAB_DATA_DIR%" >nul 2>&1',
+    'if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"',
+    'if not defined BROWSER_EXE if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"',
+    'if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"',
+    'echo [1/4] Downloading circular Nagah icon...',
+    'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; foreach ($u in @(\'/api/lab/icon.ico\', \'/nagah-logo-circle.ico\')) { try { Invoke-WebRequest -UseBasicParsing -Uri ($env:BASE_URL + $u) -OutFile $env:ICON_FILE -TimeoutSec 8; $b = [IO.File]::ReadAllBytes($env:ICON_FILE); if ($b.Length -gt 500 -and $b[0] -eq 0 -and $b[1] -eq 0 -and $b[2] -eq 1 -and $b[3] -eq 0) { exit 0 } else { Remove-Item -Force $env:ICON_FILE -ErrorAction SilentlyContinue } } catch { Remove-Item -Force $env:ICON_FILE -ErrorAction SilentlyContinue } }" >nul 2>&1',
+    'if not defined BROWSER_EXE goto :FALLBACK_URL',
+    'powershell -NoProfile -Command "[IO.File]::WriteAllLines($env:CONFIG_FILE, @($env:BROWSER_EXE, $env:KIOSK_URL, $env:PROFILE_DIR), (New-Object System.Text.UTF8Encoding($false)))" >nul 2>&1',
+    'if exist "%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe" set "CSC_EXE=%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"',
+    'if not defined CSC_EXE if exist "%WINDIR%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe" set "CSC_EXE=%WINDIR%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"',
+    'if not defined CSC_EXE goto :SHORTCUT_BROWSER',
+    'echo [2/4] Building standalone NagahLab.exe launcher...',
+    '> "%LAUNCHER_CS%" echo using System;',
+    '>> "%LAUNCHER_CS%" echo using System.IO;',
+    '>> "%LAUNCHER_CS%" echo using System.Diagnostics;',
+    '>> "%LAUNCHER_CS%" echo class NagahLabLauncher {',
+    '>> "%LAUNCHER_CS%" echo   [STAThread] static void Main() {',
+    '>> "%LAUNCHER_CS%" echo     string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NagahLab");',
+    '>> "%LAUNCHER_CS%" echo     string cfg = Path.Combine(dir, "launch.txt");',
+    '>> "%LAUNCHER_CS%" echo     if (!File.Exists(cfg)) return;',
+    '>> "%LAUNCHER_CS%" echo     string[] lines = File.ReadAllLines(cfg);',
+    '>> "%LAUNCHER_CS%" echo     if (lines.Length ^< 3) return;',
+    '>> "%LAUNCHER_CS%" echo     string b = lines[0].Trim().TrimStart((char)0xFEFF);',
+    '>> "%LAUNCHER_CS%" echo     string u = lines[1].Trim().TrimStart((char)0xFEFF);',
+    '>> "%LAUNCHER_CS%" echo     string d = lines[2].Trim().TrimStart((char)0xFEFF);',
+    '>> "%LAUNCHER_CS%" echo     var p = new ProcessStartInfo(b, "--user-data-dir=\\"" + d + "\\" --app=\\"" + u + "\\" --start-maximized");',
+    '>> "%LAUNCHER_CS%" echo     p.UseShellExecute = false;',
+    '>> "%LAUNCHER_CS%" echo     Process.Start(p);',
+    '>> "%LAUNCHER_CS%" echo   }',
+    '>> "%LAUNCHER_CS%" echo }',
+    'del /f /q "%LAUNCHER_EXE%" >nul 2>&1',
+    'if exist "%ICON_FILE%" "%CSC_EXE%" /nologo /target:winexe /win32icon:"%ICON_FILE%" /out:"%LAUNCHER_EXE%" "%LAUNCHER_CS%" >nul 2>&1',
+    'if not exist "%LAUNCHER_EXE%" "%CSC_EXE%" /nologo /target:winexe /out:"%LAUNCHER_EXE%" "%LAUNCHER_CS%" >nul 2>&1',
+    'if not exist "%LAUNCHER_EXE%" goto :SHORTCUT_BROWSER',
+    'echo [3/4] Creating Desktop and Start Menu shortcuts...',
+    'powershell -NoProfile -Command "$name = (-join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))) + \'.lnk\'; $ws = New-Object -ComObject WScript.Shell; foreach ($d in @([Environment]::GetFolderPath(\'Desktop\'), [Environment]::GetFolderPath(\'Programs\'))) { $s = $ws.CreateShortcut((Join-Path $d $name)); $s.TargetPath = $env:LAUNCHER_EXE; $s.WorkingDirectory = $env:LAB_DATA_DIR; $s.Description = \'Nagah Lab\'; if (Test-Path $env:ICON_FILE) { $s.IconLocation = ($env:ICON_FILE + \',0\') }; $s.Save() }" >nul 2>&1',
+    'echo [4/4] Launching Nagah Lab...',
+    'start "" "%LAUNCHER_EXE%"',
+    'timeout /t 2 >nul 2>&1',
+    'exit /b 0',
+    ':SHORTCUT_BROWSER',
+    'echo [3/4] Creating browser shortcut...',
+    'powershell -NoProfile -Command "$name = (-join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))) + \'.lnk\'; $ws = New-Object -ComObject WScript.Shell; foreach ($d in @([Environment]::GetFolderPath(\'Desktop\'), [Environment]::GetFolderPath(\'Programs\'))) { $s = $ws.CreateShortcut((Join-Path $d $name)); $s.TargetPath = $env:BROWSER_EXE; $s.Arguments = (\'--user-data-dir=\"\' + $env:PROFILE_DIR + \'\" --app=\"\' + $env:KIOSK_URL + \'\" --start-maximized\'); $s.Description = \'Nagah Lab\'; if (Test-Path $env:ICON_FILE) { $s.IconLocation = ($env:ICON_FILE + \',0\') }; $s.Save() }" >nul 2>&1',
+    'echo [4/4] Launching Nagah Lab...',
+    'start "" "%BROWSER_EXE%" --user-data-dir="%PROFILE_DIR%" --app="%KIOSK_URL%" --start-maximized',
+    'timeout /t 2 >nul 2>&1',
+    'exit /b 0',
+    ':FALLBACK_URL',
+    'echo Opening Nagah Lab in default browser...',
+    'powershell -NoProfile -Command "$name = (-join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))) + \'.url\'; $ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath(\'Desktop\')) $name)); $s.TargetPath = $env:KIOSK_URL; $s.Save()" >nul 2>&1',
+    'start "" "%KIOSK_URL%"',
+    'timeout /t 2 >nul 2>&1',
+    'exit /b 0'
+  ].join('\r\n');
 
   res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="Nagah-Lab-Student.bat"');
@@ -2097,9 +2176,10 @@ apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res:
   return res.json({ success: true, verified: true });
 });
 
-// Unified hidden dual-PIN resolver:
-//   2026 (or ADMIN_PASSCODE)   -> Admin login portal
-//   1234 (or TRAINER_PASSCODE) -> Interactive Lab host
+// Unified hidden multi-PIN resolver:
+//   2026 (or adminPasscode)   -> Admin portal
+//   1234 (or trainerPasscode) -> Trainer portal
+//   7777 (or labPasscode)     -> Student Lab (/lab)
 apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, (req: Request, res: Response) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== 'string') {
@@ -2119,10 +2199,14 @@ apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, (req: Request,
   const input = normalizeDigits(passcode);
   const settingsObj = db.getData().settings || {};
   const adminPin = normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
-  const labPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
+  const trainerPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
+  const labPin = normalizeDigits(String(settingsObj.labPasscode || process.env.LAB_PASSCODE || '7777'));
 
   if (safeEq(input, adminPin)) {
     return res.json({ success: true, verified: true, target: 'admin' });
+  }
+  if (safeEq(input, trainerPin)) {
+    return res.json({ success: true, verified: true, target: 'trainer_portal' });
   }
   if (safeEq(input, labPin)) {
     return res.json({ success: true, verified: true, target: 'lab' });
@@ -2142,10 +2226,16 @@ apiRouter.post('/auth/verify-trainer-passcode', passcodeRateLimiter, (req: Reque
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
   const normalizedInput = normalizeDigits(passcode);
-  const expectedPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
+  const settingsObj = db.getData().settings || {};
+  const candidates = [
+    normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || '1234')),
+    normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || '2026'))
+  ].filter(Boolean);
   const inputBuf = Buffer.from(normalizedInput);
-  const expectedBuf = Buffer.from(expectedPin);
-  const isMatch = inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
+  const isMatch = candidates.some((expectedPin) => {
+    const expectedBuf = Buffer.from(expectedPin);
+    return inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
+  });
   if (!isMatch) {
     return res.status(401).json({ success: false, error: 'الرقم السري لبوابة المدرب غير صحيح!' });
   }
@@ -14356,13 +14446,17 @@ let labCloudLastResetAt = 0;
 let labCloudLocalExternalClearedAt = 0;
 let labCloudLocalQuestionClearedAt = 0;
 const labLeftStudentsCache = new Map<string, number>();
+const labRecentLoginAtCache = new Map<string, number>();
 
 function isStudentLeftOrResetLocal(codeUpper: string, refTimestampMs: number): boolean {
   if (!refTimestampMs) return false;
-  if (labCloudLastResetAt > 0 && refTimestampMs < labCloudLastResetAt) return true;
+  const recentLoginAt = codeUpper ? (labRecentLoginAtCache.get(codeUpper) || 0) : 0;
+  // Server-authoritative login timestamp defeats client PC clock skew completely
+  const effectiveRefMs = Math.max(refTimestampMs, recentLoginAt);
+  if (labCloudLastResetAt > 0 && effectiveRefMs < labCloudLastResetAt) return true;
   if (codeUpper) {
     const leftAt = labLeftStudentsCache.get(codeUpper) || 0;
-    if (leftAt > 0 && refTimestampMs < leftAt) return true;
+    if (leftAt > 0 && effectiveRefMs < leftAt) return true;
   }
   return false;
 }
@@ -14382,7 +14476,8 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
       for (const [k, v] of Object.entries(cloud.leftStudents)) {
         const cu = String(k).trim().toUpperCase();
         const ts = Number(v || 0);
-        if (cu && ts > (labLeftStudentsCache.get(cu) || 0)) {
+        const recentLogin = cu ? (labRecentLoginAtCache.get(cu) || 0) : 0;
+        if (cu && ts > recentLogin && ts > (labLeftStudentsCache.get(cu) || 0)) {
           labLeftStudentsCache.set(cu, ts);
         }
       }
@@ -14516,6 +14611,13 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
 
     if (cloud.nagahHoot) {
       importNagahHootSnapshot(cloud.nagahHoot);
+    } else if (cloud.nagahHootUpdatedAt) {
+      importNagahHootSnapshot({
+        isActive: false,
+        roomId: '',
+        stage: 'lobby',
+        updatedAt: Number(cloud.nagahHootUpdatedAt)
+      });
     }
 
     if (cloud.labStatus && typeof cloud.labStatus === 'object') {
@@ -14726,6 +14828,7 @@ apiRouter.post('/agent/leave', async (req: Request, res: Response) => {
   });
   leftCodes.forEach((c) => {
     recentPulseStudents.delete(c);
+    labRecentLoginAtCache.delete(c);
     labLeftStudentsCache.set(c, leaveTs);
   });
   if (changed) {
@@ -14784,6 +14887,7 @@ apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), async (
     d.lastHeartbeat = new Date(0).toISOString();
   });
   recentPulseStudents.clear();
+  labRecentLoginAtCache.clear();
   clearLabConnectedStudents(requestedBranchId || undefined);
   db.saveLocalOnly().catch(() => {});
   if (shouldSyncLabToCloud()) {
@@ -16495,7 +16599,8 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     if (!Array.isArray(db.getData().devices)) {
       db.getData().devices = [];
     }
-    const nowIso = new Date().toISOString();
+    const loginTs = Date.now();
+    const nowIso = new Date(loginTs).toISOString();
     const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
     const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
 
@@ -16513,6 +16618,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     const traineeCodeUpper = String(trainee.code || '').trim().toUpperCase();
     if (traineeCodeUpper) {
       labLeftStudentsCache.delete(traineeCodeUpper);
+      labRecentLoginAtCache.set(traineeCodeUpper, loginTs);
     }
 
     let registeredDevice: any = db.getData().devices.find(
@@ -16632,6 +16738,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     res.json({
       success: true,
       token: labToken,
+      serverLoggedInAt: loginTs,
       message: attendanceMessage,
       attendanceResult: {
         status: attendanceResultStatus,
@@ -17353,9 +17460,23 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
   let sessionNotice: RolloverEvaluationResult | null = null;
   let needsImmediateCloudWrite = false;
 
-  // Respect explicit leave or trainer reset if issued AFTER this student client's login timestamp
-  if (qStudentCode && clientLoggedInAt > 0 && isStudentLeftOrResetLocal(qStudentCode, clientLoggedInAt)) {
-    sessionExpired = true;
+  // Respect explicit leave or trainer reset ONLY if issued AFTER the student's server-authoritative login timestamp
+  if (qStudentCode && clientLoggedInAt > 0) {
+    const existingDevices = Array.isArray(db.getData().devices) ? db.getData().devices : [];
+    const activeDevForStudent = existingDevices.find(
+      (d: any) =>
+        d &&
+        d.currentTraineeId &&
+        d.currentTraineeCode &&
+        String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
+    );
+    const serverDevLoginMs = activeDevForStudent?.loggedInAt
+      ? new Date(activeDevForStudent.loggedInAt).getTime()
+      : 0;
+    const effectiveLoginMs = Math.max(clientLoggedInAt, serverDevLoginMs || 0);
+    if (isStudentLeftOrResetLocal(qStudentCode, effectiveLoginMs)) {
+      sessionExpired = true;
+    }
   }
 
   if (qStudentCode && !sessionExpired) {
@@ -21383,8 +21504,19 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
         state: getNagahHootStateForRole('trainer')
       });
     }
+    if (event === 'nagahhoot:close') {
+      broadcastLabEvent('nagahhoot:state', {
+        isActive: false,
+        roomId: '',
+        stage: 'lobby',
+        updatedAt: Date.now()
+      });
+    }
     if (shouldSyncLabToCloud()) {
-      const nhSnap = exportNagahHootSnapshot();
+      const nhSnap =
+        event === 'nagahhoot:close'
+          ? { isActive: false, roomId: '', stage: 'lobby', updatedAt: Date.now() }
+          : exportNagahHootSnapshot();
       await patchLabCloudState((state) => {
         state.nagahHoot = nhSnap;
         state.nagahHootUpdatedAt = Date.now();

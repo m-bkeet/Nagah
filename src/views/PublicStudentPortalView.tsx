@@ -251,6 +251,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     localStorage.removeItem('student_session_code');
     localStorage.removeItem('student_session_password');
     sessionStorage.removeItem('nagah_student_tab_session');
+    if (localStorage.getItem('nagah_last_portal') === 'student') {
+      localStorage.removeItem('nagah_last_portal');
+    }
     setLatestSessionSummary(null);
     try {
       resilientOfflineService.saveToCache('student', null);
@@ -1301,8 +1304,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     return digits;
   };
 
-  const handleStudentLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStudentLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!studentCodeInput.trim()) {
       setLoginError('يرجى كتابة كود الطالب أو رقم الهاتف في الخانة الأولى.');
       return;
@@ -1367,6 +1370,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
         localStorage.setItem('student_session_code', rawInput);
         localStorage.removeItem('student_session_password');
+        localStorage.setItem('nagah_last_portal', 'student');
 
         if (data.mustChangePassword) {
           setMustChangePasswordOpen(true);
@@ -1374,6 +1378,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           setActiveMessageModal(data.portalMessages[0]);
         }
 
+        setStudentCodeInput('');
+        setStudentPasswordInput('');
         setIsLoggedIn(true);
         setIsLoggingIn(false);
         return;
@@ -2147,7 +2153,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
-            <form onSubmit={handleStudentLogin} className="space-y-4">
+            <div role="presentation" className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   كود الطالب (أو رقم الهاتف) *
@@ -2156,14 +2162,24 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <User className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
                   <input
                     type="text"
-                    name="nagah_student_code_entry"
+                    name="nagah_entry_field_a"
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="characters"
                     spellCheck={false}
-                    required
+                    aria-autocomplete="none"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     value={studentCodeInput}
                     onChange={(e) => setStudentCodeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleStudentLogin();
+                      }
+                    }}
                     placeholder="اكتب كود الطالب الخاص بك (مثال: A01)..."
                     className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-2xl pr-9 pl-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
                   />
@@ -2180,14 +2196,28 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div className="relative">
                   <Lock className="w-4 h-4 text-amber-500 absolute right-3 top-3" />
                   <input
-                    type={showLoginPassword ? 'text' : 'password'}
-                    name="nagah_student_secret_entry"
-                    autoComplete="new-password"
+                    type="text"
+                    name="nagah_entry_field_b"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-autocomplete="none"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     value={studentPasswordInput}
                     onChange={(e) => setStudentPasswordInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleStudentLogin();
+                      }
+                    }}
                     placeholder="أدخل رقم الهاتف المسجل بالمركز أو كلمة المرور..."
-                    required
-                    className="w-full bg-white dark:bg-slate-950 border border-amber-500/70 ring-2 ring-amber-500/10 rounded-2xl pr-9 pl-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
+                    className={`w-full bg-white dark:bg-slate-950 border border-amber-500/70 ring-2 ring-amber-500/10 rounded-2xl pr-9 pl-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs ${
+                      showLoginPassword ? '' : '[-webkit-text-security:disc]'
+                    }`}
                   />
                   <button
                     type="button"
@@ -2227,9 +2257,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
 
               <button
-                type="submit"
+                type="button"
+                onClick={() => handleStudentLogin()}
                 disabled={isLoggingIn}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-sm shadow-lg shadow-amber-500/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-sm shadow-lg shadow-amber-500/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isLoggingIn ? (
                   <>
@@ -2243,7 +2274,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   </>
                 )}
               </button>
-            </form>
+            </div>
 
             {/* Quick Portal Switcher & Support Links */}
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">

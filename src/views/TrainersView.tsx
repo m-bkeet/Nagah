@@ -37,13 +37,15 @@ import {
   Send,
   Lock,
   Key,
-  RefreshCw
+  RefreshCw,
+  UserPlus
 } from 'lucide-react';
 import { Trainer, Course, Branch, LabScheduleSlot } from '../types';
 import { formatTimeAMPM, timeToMinutes } from '../utils/timeFormat';
 import { ShareTrainerRegistrationModal } from '../components/ShareTrainerRegistrationModal';
 import { TrainerPortalModal } from '../components/TrainerPortalModal';
 import { TrainerAttestationsManagerModal } from '../components/TrainerAttestationsManagerModal';
+import { SubstituteTrainerModal } from '../components/SubstituteTrainerModal';
 import { getPublicTrainerPortalUrl } from '../utils/urlHelper';
 
 export const TrainersView: React.FC = () => {
@@ -62,6 +64,8 @@ export const TrainersView: React.FC = () => {
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isTrainerPortalModalOpen, setIsTrainerPortalModalOpen] = useState(false);
   const [isAttestationsModalOpen, setIsAttestationsModalOpen] = useState(false);
+  const [isSubstituteModalOpen, setIsSubstituteModalOpen] = useState(false);
+  const [substituteGroupsList, setSubstituteGroupsList] = useState<any[]>([]);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isSettlementModalOpen, setIsSettlementModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -634,6 +638,23 @@ export const TrainersView: React.FC = () => {
             >
               <GraduationCap className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">بوابة المدرب</span>
+            </button>
+
+            <button
+              onClick={async () => {
+                setIsSubstituteModalOpen(true);
+                try {
+                  const res = await api.getGroups();
+                  setSubstituteGroupsList(Array.isArray(res) ? res : []);
+                } catch {
+                  setSubstituteGroupsList([]);
+                }
+              }}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
+              title="تكليف مدرب احتياطي لمحاضرة أو يوم كامل أو عدة مجموعات بكامل الصلاحيات ورصد الدرجات"
+            >
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">مدرب احتياطي</span>
             </button>
 
             <button
@@ -1793,6 +1814,14 @@ export const TrainersView: React.FC = () => {
         trainer={activeTrainer}
         allTrainers={trainers}
         branches={branches}
+        onShowToast={showToast}
+      />
+      <SubstituteTrainerModal
+        isOpen={isSubstituteModalOpen}
+        onClose={() => setIsSubstituteModalOpen(false)}
+        trainers={trainers}
+        groups={substituteGroupsList}
+        mode="admin"
         onShowToast={showToast}
       />
 

@@ -192,6 +192,12 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       : Number(roomState?.timerSeconds ?? 20)
     : internalTimer;
 
+  useEffect(() => {
+    if (isExternalManaged && externalState && externalState.isActive === false) {
+      onClose?.();
+    }
+  }, [isExternalManaged, externalState, onClose]);
+
   const [avatar, setAvatar] = useState<string>(() => {
     try {
       return (

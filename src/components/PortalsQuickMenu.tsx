@@ -43,17 +43,40 @@ interface PortalItem {
 }
 
 export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onClose }) => {
-  const { showToast, settings } = useCenter();
+  const { showToast, settings, serverIp } = useCenter();
   const menuRef = useRef<HTMLDivElement>(null);
-  const [domainMode, setDomainMode] = useState<'platform' | 'vercel'>('vercel');
+
+  const isPrivateLanIp = (ip?: string) =>
+    Boolean(ip && /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip.trim()));
+
+  const isLocalHostSession =
+    typeof window !== 'undefined' &&
+    (/^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(window.location.hostname || '') ||
+      Boolean((window as any).nagahDesktop));
+
+  const [domainMode, setDomainMode] = useState<'platform' | 'vercel'>(() =>
+    isLocalHostSession ? 'platform' : 'vercel'
+  );
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const [platformOrigin, setPlatformOrigin] = useState<string>(() => {
+  const resolveLanOrigin = (): string => {
     if (typeof window !== 'undefined') {
+      const port = window.location.port || '3000';
+      if (isPrivateLanIp(serverIp)) {
+        return `http://${serverIp.trim()}:${port}`;
+      }
+      if (isPrivateLanIp(window.location.hostname)) {
+        return window.location.origin.replace(/\/+$/, '');
+      }
+      if (/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+        return window.location.origin.replace(/\/+$/, '');
+      }
       return getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL;
     }
     return LIVE_LAB_SERVER_URL;
-  });
+  };
+
+  const [platformOrigin, setPlatformOrigin] = useState<string>(() => resolveLanOrigin());
 
   const [vercelDomain, setVercelDomain] = useState<string>(() => {
     const settingsDomain =
@@ -71,7 +94,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      setPlatformOrigin(getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL);
+      setPlatformOrigin(resolveLanOrigin());
       const saved = localStorage.getItem('nagah_custom_vercel_url')?.trim();
       if (saved && saved.includes('nagah-ms.vercel.app')) {
         localStorage.removeItem('nagah_custom_vercel_url');
@@ -84,7 +107,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         setVercelDomain(getVercelBaseUrl());
       }
     }
-  }, [settings?.customDomain]);
+  }, [settings?.customDomain, serverIp]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -259,15 +282,88 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     await copyText(text, 'all-links', 'تم نسخ دليل جميع الروابط بالكامل بنجاح!');
   };
 
-  const handleDownloadLabBat = () => {
-    const kioskUrl = `${getBaseForMode(domainMode)}/?view=kiosk`;
+  const standaloneLanLabBase = (isPrivateLanIp(serverIp)
+    ? `http://${serverIp.trim()}:${typeof window !== 'undefined' && window.location.port ? window.location.port : '3000'}`
+    : platformOrigin
+  ).replace(/\/$/, '');
+  const standaloneLanLabUrl = `${standaloneLanLabBase}/lab`;
+
+  const handleDownloadLabBat = (forceLan = true) => {
+    const baseUrl = (forceLan && (isLocalHostSession || isPrivateLanIp(serverIp))
+      ? standaloneLanLabBase
+      : getBaseForMode(domainMode)
+    ).replace(/\/$/, '');
+    const kioskUrl = `${baseUrl}/lab`;
     const batContent = [
       '@echo off',
-      'title Nagah Lab - Student PC Connector',
+      'title Nagah Lab Student Connector Setup',
+      'echo ======================================================',
+      'echo   Nagah Lab - Installing Student Connector...',
+      'echo ======================================================',
       `set "KIOSK_URL=${kioskUrl}"`,
-      'set "DESKTOP_DIR=%USERPROFILE%\\Desktop"',
-      'powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut(\'%DESKTOP_DIR%\\Nagah-Lab-Student.lnk\'); $s.TargetPath = \'msedge.exe\'; $s.Arguments = \'--app=%KIOSK_URL% --start-maximized\'; $s.Description = \'Nagah Lab Student Kiosk\'; $s.Save()" >nul 2>&1',
-      'start "" chrome.exe --app="%KIOSK_URL%" --start-maximized 2>nul || start "" msedge.exe --app="%KIOSK_URL%" --start-maximized 2>nul || start "" "%KIOSK_URL%"',
+      `set "BASE_URL=${baseUrl}"`,
+      'set "LAB_DATA_DIR=%LOCALAPPDATA%\\NagahLab"',
+      'set "ICON_FILE=%LAB_DATA_DIR%\\nagah-lab.ico"',
+      'set "PROFILE_DIR=%LAB_DATA_DIR%\\Profile"',
+      'set "CONFIG_FILE=%LAB_DATA_DIR%\\launch.txt"',
+      'set "LAUNCHER_EXE=%LAB_DATA_DIR%\\NagahLab.exe"',
+      'set "LAUNCHER_CS=%LAB_DATA_DIR%\\NagahLab.cs"',
+      'set "BROWSER_EXE="',
+      'set "CSC_EXE="',
+      'if not exist "%LAB_DATA_DIR%" mkdir "%LAB_DATA_DIR%" >nul 2>&1',
+      'if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"',
+      'if not defined BROWSER_EXE if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"',
+      'if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
+      'if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
+      'if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"',
+      'echo [1/4] Downloading circular Nagah icon...',
+      'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; foreach ($u in @(\'/api/lab/icon.ico\', \'/nagah-logo-circle.ico\')) { try { Invoke-WebRequest -UseBasicParsing -Uri ($env:BASE_URL + $u) -OutFile $env:ICON_FILE -TimeoutSec 8; $b = [IO.File]::ReadAllBytes($env:ICON_FILE); if ($b.Length -gt 500 -and $b[0] -eq 0 -and $b[1] -eq 0 -and $b[2] -eq 1 -and $b[3] -eq 0) { exit 0 } else { Remove-Item -Force $env:ICON_FILE -ErrorAction SilentlyContinue } } catch { Remove-Item -Force $env:ICON_FILE -ErrorAction SilentlyContinue } }" >nul 2>&1',
+      'if not defined BROWSER_EXE goto :FALLBACK_URL',
+      'powershell -NoProfile -Command "[IO.File]::WriteAllLines($env:CONFIG_FILE, @($env:BROWSER_EXE, $env:KIOSK_URL, $env:PROFILE_DIR), (New-Object System.Text.UTF8Encoding($false)))" >nul 2>&1',
+      'if exist "%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe" set "CSC_EXE=%WINDIR%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"',
+      'if not defined CSC_EXE if exist "%WINDIR%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe" set "CSC_EXE=%WINDIR%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"',
+      'if not defined CSC_EXE goto :SHORTCUT_BROWSER',
+      'echo [2/4] Building standalone NagahLab.exe launcher...',
+      '> "%LAUNCHER_CS%" echo using System;',
+      '>> "%LAUNCHER_CS%" echo using System.IO;',
+      '>> "%LAUNCHER_CS%" echo using System.Diagnostics;',
+      '>> "%LAUNCHER_CS%" echo class NagahLabLauncher {',
+      '>> "%LAUNCHER_CS%" echo   [STAThread] static void Main() {',
+      '>> "%LAUNCHER_CS%" echo     string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NagahLab");',
+      '>> "%LAUNCHER_CS%" echo     string cfg = Path.Combine(dir, "launch.txt");',
+      '>> "%LAUNCHER_CS%" echo     if (!File.Exists(cfg)) return;',
+      '>> "%LAUNCHER_CS%" echo     string[] lines = File.ReadAllLines(cfg);',
+      '>> "%LAUNCHER_CS%" echo     if (lines.Length ^< 3) return;',
+      '>> "%LAUNCHER_CS%" echo     string b = lines[0].Trim().TrimStart((char)0xFEFF);',
+      '>> "%LAUNCHER_CS%" echo     string u = lines[1].Trim().TrimStart((char)0xFEFF);',
+      '>> "%LAUNCHER_CS%" echo     string d = lines[2].Trim().TrimStart((char)0xFEFF);',
+      '>> "%LAUNCHER_CS%" echo     var p = new ProcessStartInfo(b, "--user-data-dir=\\"" + d + "\\" --app=\\"" + u + "\\" --start-maximized");',
+      '>> "%LAUNCHER_CS%" echo     p.UseShellExecute = false;',
+      '>> "%LAUNCHER_CS%" echo     Process.Start(p);',
+      '>> "%LAUNCHER_CS%" echo   }',
+      '>> "%LAUNCHER_CS%" echo }',
+      'del /f /q "%LAUNCHER_EXE%" >nul 2>&1',
+      'if exist "%ICON_FILE%" "%CSC_EXE%" /nologo /target:winexe /win32icon:"%ICON_FILE%" /out:"%LAUNCHER_EXE%" "%LAUNCHER_CS%" >nul 2>&1',
+      'if not exist "%LAUNCHER_EXE%" "%CSC_EXE%" /nologo /target:winexe /out:"%LAUNCHER_EXE%" "%LAUNCHER_CS%" >nul 2>&1',
+      'if not exist "%LAUNCHER_EXE%" goto :SHORTCUT_BROWSER',
+      'echo [3/4] Creating Desktop and Start Menu shortcuts...',
+      'powershell -NoProfile -Command "$name = (-join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))) + \'.lnk\'; $ws = New-Object -ComObject WScript.Shell; foreach ($d in @([Environment]::GetFolderPath(\'Desktop\'), [Environment]::GetFolderPath(\'Programs\'))) { $s = $ws.CreateShortcut((Join-Path $d $name)); $s.TargetPath = $env:LAUNCHER_EXE; $s.WorkingDirectory = $env:LAB_DATA_DIR; $s.Description = \'Nagah Lab\'; if (Test-Path $env:ICON_FILE) { $s.IconLocation = ($env:ICON_FILE + \',0\') }; $s.Save() }" >nul 2>&1',
+      'echo [4/4] Launching Nagah Lab...',
+      'start "" "%LAUNCHER_EXE%"',
+      'timeout /t 2 >nul 2>&1',
+      'exit /b 0',
+      ':SHORTCUT_BROWSER',
+      'echo [3/4] Creating browser shortcut...',
+      'powershell -NoProfile -Command "$name = (-join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))) + \'.lnk\'; $ws = New-Object -ComObject WScript.Shell; foreach ($d in @([Environment]::GetFolderPath(\'Desktop\'), [Environment]::GetFolderPath(\'Programs\'))) { $s = $ws.CreateShortcut((Join-Path $d $name)); $s.TargetPath = $env:BROWSER_EXE; $s.Arguments = (\'--user-data-dir=\"\' + $env:PROFILE_DIR + \'\" --app=\"\' + $env:KIOSK_URL + \'\" --start-maximized\'); $s.Description = \'Nagah Lab\'; if (Test-Path $env:ICON_FILE) { $s.IconLocation = ($env:ICON_FILE + \',0\') }; $s.Save() }" >nul 2>&1',
+      'echo [4/4] Launching Nagah Lab...',
+      'start "" "%BROWSER_EXE%" --user-data-dir="%PROFILE_DIR%" --app="%KIOSK_URL%" --start-maximized',
+      'timeout /t 2 >nul 2>&1',
+      'exit /b 0',
+      ':FALLBACK_URL',
+      'echo Opening Nagah Lab in default browser...',
+      'powershell -NoProfile -Command "$name = (-join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))) + \'.url\'; $ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath(\'Desktop\')) $name)); $s.TargetPath = $env:KIOSK_URL; $s.Save()" >nul 2>&1',
+      'start "" "%KIOSK_URL%"',
+      'timeout /t 2 >nul 2>&1',
       'exit /b 0'
     ].join('\r\n');
 
@@ -281,7 +377,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
-      showToast('تم تنزيل ملف ربط أجهزة المعمل (Nagah-Lab-Student.bat) بنجاح — انسخه على أجهزة الطلاب وشغّله بنقرتين!', 'success');
+      showToast('تم تنزيل ملف تثبيت معمل النجاح — شغّله ثم اضغط كليك يمين على اختصار «معمل النجاح» بسطح المكتب ← Pin to taskbar لتثبيته بأيقونة النجاح الدائرية!', 'success');
     } catch {
       window.open(`/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`, '_blank');
     }
@@ -319,8 +415,55 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         </button>
       </div>
 
+      {/* Dedicated Standalone LAN Lab Portal Card — 100% Local Network (LAN) & Independently Installable */}
+      <div className="px-3 pt-2.5 pb-2 bg-gradient-to-l from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 border-b border-emerald-200/80 dark:border-emerald-800/50 shrink-0 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-7 h-7 rounded-full shadow-xs shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[11.5px] font-black text-emerald-900 dark:text-emerald-200 truncate">
+                بوابة معمل النجاح المستقلة (LAN محلي)
+              </div>
+              <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 truncate" dir="ltr">
+                {standaloneLanLabUrl}
+              </div>
+            </div>
+          </div>
+          <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black shrink-0">
+            LAN
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => copyText(standaloneLanLabUrl, 'lan-lab-url', 'تم نسخ رابط بوابة المعمل المحلية (LAN) — افتحه على متصفح أجهزة الطلاب وثبّته كتطبيق مستقل!')}
+            className="py-1.5 px-2 rounded-lg bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-700 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
+          >
+            {copiedId === 'lan-lab-url' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+            <span>{copiedId === 'lan-lab-url' ? 'تم النسخ' : 'نسخ LAN'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.open(standaloneLanLabUrl, '_blank', 'noopener,noreferrer')}
+            className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>فتح للتثبيت</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDownloadLabBat(true)}
+            className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
+            title="تنزيل ملف تثبيت معمل النجاح على أجهزة الطلاب بربط LAN وأيقونة النجاح الدائرية"
+          >
+            <Download className="w-3 h-3" />
+            <span>ملف التثبيت</span>
+          </button>
+        </div>
+      </div>
+
       {/* Domain Switcher */}
-      <div className="px-3 pt-2.5 pb-2 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
+      <div className="px-3 pt-2 pb-2 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
         <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
           <button
             type="button"
@@ -332,7 +475,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>الرابط المباشر</span>
+            <span>الشبكة المحلية (LAN)</span>
           </button>
 
           <button
@@ -345,7 +488,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>رابط فيرسل (Vercel)</span>
+            <span>رابط فيرسل (أونلاين)</span>
           </button>
         </div>
       </div>
@@ -436,12 +579,12 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 shrink-0 space-y-1.5">
         <button
           type="button"
-          onClick={handleDownloadLabBat}
+          onClick={() => handleDownloadLabBat(true)}
           className="w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-sm"
-          title="نزّل الملف الصغير وضعه على أجهزة الطلاب لفتح المعمل مباشرة بضغطة واحدة"
+          title="نزّل الملف الصغير وضعه على أجهزة الطلاب لفتح المعمل عبر الشبكة المحلية LAN بأيقونة النجاح الدائرية"
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
-          <span>تنزيل ملف ربط أجهزة المعمل (Nagah-Lab-Student.bat)</span>
+          <span>تنزيل ملف تثبيت معمل LAN للطلاب (Nagah-Lab-Student.bat)</span>
         </button>
 
         <button

@@ -707,16 +707,17 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   };
 
   const handleCancelAndCloseRoom = async () => {
-    const ok = await sendHostCommand('nagahhoot:close');
-    if (ok) {
-      kahootAudio.stopLobbyMusic();
-      setRoomActiveOnServer(false);
-      setHostStage('lobby');
-      setJoinedPlayers([]);
-      setResponsesCount(0);
-      prevStageRef.current = 'lobby';
-      onShowToast('تم إلغاء وإغلاق المسابقة على جميع أجهزة الطلاب بنجاح', 'info');
-    }
+    try {
+      wsConnRef.current?.send('nagahhoot:close', { branchId: sessionContext?.branchId || 'global' });
+    } catch {}
+    await sendHostCommand('nagahhoot:close');
+    kahootAudio.stopLobbyMusic();
+    setRoomActiveOnServer(false);
+    setHostStage('lobby');
+    setJoinedPlayers([]);
+    setResponsesCount(0);
+    prevStageRef.current = 'lobby';
+    onShowToast('تم إلغاء وإغلاق المسابقة على جميع أجهزة الطلاب بنجاح', 'info');
   };
 
   const handlePullConnectedStudents = async () => {

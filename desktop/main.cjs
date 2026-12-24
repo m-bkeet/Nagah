@@ -18,12 +18,19 @@ const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-conf
 const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
 
 function getAppIconPath() {
-  const candidates = [
-    path.join(__dirname, 'icon.png'),
-    path.join(__dirname, 'icon.ico'),
-    path.join(__dirname, '..', 'public', 'icon-512.png'),
-    path.join(__dirname, '..', 'public', 'logo.png')
-  ];
+  const candidates = process.platform === 'win32'
+    ? [
+        path.join(__dirname, 'icon.ico'),
+        path.join(__dirname, 'icon.png'),
+        path.join(__dirname, '..', 'public', 'nagah-logo-circle.ico'),
+        path.join(__dirname, '..', 'public', 'icon-512.png')
+      ]
+    : [
+        path.join(__dirname, 'icon.png'),
+        path.join(__dirname, 'icon.ico'),
+        path.join(__dirname, '..', 'public', 'icon-512.png'),
+        path.join(__dirname, '..', 'public', 'logo.png')
+      ];
   for (const p of candidates) {
     if (fs.existsSync(p)) return p;
   }
@@ -74,24 +81,29 @@ function readConfig() {
     const file = CONFIG_FILE();
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const rawMode = parsed.mode;
+      const validMode = rawMode === 'cloud' || rawMode === 'local' || rawMode === 'hybrid' ? rawMode : 'hybrid';
       return {
-        mode: 'local', // 'local' (LAN server) | 'cloud' (Vercel remote)
         defaultView: 'admin', // 'admin' (full platform) | 'trainer_portal' | 'kiosk'
         port: DEFAULT_PORT,
         autoCheckUpdates: true,
+        settingsPin: '2026',
         ...parsed,
-        cloudUrl: (parsed.cloudUrl && String(parsed.cloudUrl).trim()) || DEFAULT_CLOUD_URL
+        mode: validMode, // 'hybrid' (LAN + Cloud sync) | 'local' (LAN only) | 'cloud' (Vercel remote)
+        cloudUrl: (parsed.cloudUrl && String(parsed.cloudUrl).trim()) || DEFAULT_CLOUD_URL,
+        settingsPin: parsed.settingsPin && String(parsed.settingsPin).trim() ? String(parsed.settingsPin).trim() : '2026'
       };
     }
   } catch {
     // ignore corrupt config
   }
   return {
-    mode: 'local',
+    mode: 'hybrid',
     defaultView: 'admin',
     port: DEFAULT_PORT,
     cloudUrl: DEFAULT_CLOUD_URL,
-    autoCheckUpdates: true
+    autoCheckUpdates: true,
+    settingsPin: '2026'
   };
 }
 
@@ -131,7 +143,7 @@ function getRuntimeDir() {
 
 function checkHealth(port) {
   return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/api/health`, { timeout: 1500 }, (res) => {
+    const req = http.get(`http://127.0.0.1:${port}/api/health`, { timeout: 2000 }, (res) => {
       res.resume();
       resolve(res.statusCode >= 200 && res.statusCode < 500);
     });
@@ -143,12 +155,12 @@ function checkHealth(port) {
   });
 }
 
-async function waitForServer(port, timeoutMs = 20000) {
+async function waitForServer(port, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    if (!serverProcess) return false;
     if (await checkHealth(port)) return true;
-    await new Promise((r) => setTimeout(r, 350));
+    if (!serverProcess) return false;
+    await new Promise((r) => setTimeout(r, 400));
   }
   return false;
 }
@@ -165,15 +177,21 @@ function stopLocalServer() {
   serverReady = false;
 }
 
+let startLocalServerPromise = null;
+
 async function startLocalServer(port) {
   if (await checkHealth(port)) {
     serverReady = true;
     return { ok: true, reused: true };
   }
-  const runtimeDir = getRuntimeDir();
-  if (!runtimeDir) {
-    return { ok: false, error: 'لم يتم العثور على ملفات السيرفر المحلي (server.cjs).' };
+  if (startLocalServerPromise) {
+    return startLocalServerPromise;
   }
+  startLocalServerPromise = (async () => {
+    const runtimeDir = getRuntimeDir();
+    if (!runtimeDir) {
+      return { ok: false, error: 'لم يتم العثور على ملفات السيرفر المحلي (server.cjs).' };
+    }
 
   stopLocalServer();
   const dataPath = DATA_DIR();
@@ -197,6 +215,7 @@ async function startLocalServer(port) {
   }
 
   lastServerError = '';
+  const activeCfg = readConfig();
   serverProcess = spawn(process.execPath, [path.join(runtimeDir, 'server.cjs')], {
     cwd: runtimeDir,
     env: {
@@ -205,7 +224,9 @@ async function startLocalServer(port) {
       NODE_ENV: 'production',
       PORT: String(port),
       DEFAULT_APP_PORT: String(port),
-      NAGAH_LOCAL_DATA_DIR: dataPath
+      NAGAH_LOCAL_DATA_DIR: dataPath,
+      NAGAH_HYBRID_SYNC: activeCfg.mode === 'local' ? '0' : '1',
+      NAGAH_CLOUD_URL: normalizeUrl(activeCfg.cloudUrl || DEFAULT_CLOUD_URL)
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -222,16 +243,20 @@ async function startLocalServer(port) {
     serverProcess = null;
   });
 
-  const ok = await waitForServer(port);
-  serverReady = ok;
-  return ok
-    ? { ok: true }
-    : {
-        ok: false,
-        error: lastServerError
-          ? `تعذر تشغيل السيرفر المحلي: ${lastServerError}`
-          : 'انتهى وقت انتظار تشغيل السيرفر المحلي.'
-      };
+    const ok = await waitForServer(port, 60000);
+    serverReady = ok;
+    return ok
+      ? { ok: true }
+      : {
+          ok: false,
+          error: lastServerError
+            ? `تعذر تشغيل السيرفر المحلي: ${lastServerError}`
+            : 'السيرفر المحلي يستغرق وقتاً أطول من المعتاد للتشغيل.'
+        };
+  })().finally(() => {
+    startLocalServerPromise = null;
+  });
+  return startLocalServerPromise;
 }
 
 function normalizeUrl(raw) {
@@ -244,7 +269,7 @@ function normalizeUrl(raw) {
 function buildViewUrl(baseUrl, defaultView) {
   const clean = baseUrl.replace(/\/$/, '');
   if (defaultView === 'trainer_portal') return `${clean}/?view=trainer_portal`;
-  if (defaultView === 'kiosk') return `${clean}/?view=kiosk`;
+  if (defaultView === 'kiosk') return `${clean}/lab`;
   return `${clean}/`;
 }
 
@@ -252,36 +277,66 @@ async function navigateToActiveMode() {
   if (!mainWindow) return;
   const cfg = readConfig();
   const cloudTarget = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL);
+  const port = cfg.port || DEFAULT_PORT;
 
   if (cfg.mode === 'cloud') {
+    // Also ensure local LAN server starts silently in the background so lab PCs on http://<LAN_IP>:3000/lab never hit ERR_CONNECTION_REFUSED
+    startLocalServer(port).catch(() => {});
     showSplashScreen('جاري الاتصال بالمنصة السحابية (Vercel)...');
     await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
     return;
   }
 
-  showSplashScreen('جاري تشغيل السيرفر المحلي داخل السنتر...');
-  const res = await startLocalServer(cfg.port || DEFAULT_PORT);
-  if (res.ok) {
-    await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${cfg.port || DEFAULT_PORT}`, cfg.defaultView));
-  } else {
-    const choice = await dialog.showMessageBox(mainWindow, {
-      type: 'warning',
-      title: 'تعذر تشغيل السيرفر المحلي',
-      message: res.error || 'تعذر بدء تشغيل السيرفر المحلي على هذا الجهاز.',
-      detail: `يمكنك فتح المنصة فوراً عبر السحابة (${cloudTarget}) أو فتح الإعدادات.`,
-      buttons: ['فتح المنصة عبر السحابة الآن', 'فتح الإعدادات', 'إعادة المحاولة'],
-      defaultId: 0
-    });
-    if (choice.response === 0) {
-      writeConfig({ mode: 'cloud', cloudUrl: cloudTarget });
-      buildAppMenu();
-      await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
-    } else if (choice.response === 1) {
-      openSettingsWindow();
-    } else {
-      await navigateToActiveMode();
-    }
+  // If the local server is already healthy, navigate immediately without flicker or splash
+  if (await checkHealth(port)) {
+    serverReady = true;
+    await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView));
+    return;
   }
+
+  const isHybrid = cfg.mode !== 'local';
+  showSplashScreen(
+    isHybrid
+      ? 'جاري تشغيل الوضع المزدوج (سيرفر المعمل المحلي LAN + المزامنة السحابية)...'
+      : 'جاري تشغيل السيرفر المحلي (LAN) داخل السنتر...'
+  );
+  const res = await startLocalServer(port);
+  if (res.ok || (await checkHealth(port))) {
+    serverReady = true;
+    await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView));
+    return;
+  }
+
+  // Never show an intrusive OS timeout popup dialog — render a clean inline retry view that auto-connects when ready
+  const logoUri = getLogoDataUri();
+  const safeErr = String(res.error || 'جاري إعادة محاولة تشغيل السيرفر المحلي...').replace(/[<>]/g, '');
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+  body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center; font-family:"Segoe UI",Tahoma,sans-serif; background:radial-gradient(circle at top,#1e293b,#0b1120 70%); color:#f8fafc; }
+  .card { text-align:center; padding:32px 38px; border-radius:24px; background:rgba(15,23,42,0.92); border:1px solid rgba(245,158,11,0.4); box-shadow:0 24px 60px rgba(0,0,0,0.45); max-width:440px; }
+  .logo { width:92px; height:92px; border-radius:50%; background:#fff; padding:4px; border:3px solid #f59e0b; margin:0 auto 14px; display:block; }
+  h1 { margin:0 0 8px; font-size:18px; font-weight:800; color:#fef3c7; }
+  p { margin:0 0 18px; font-size:12.5px; color:#cbd5e1; line-height:1.6; }
+  .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  button { border:none; border-radius:12px; padding:10px 18px; font-family:inherit; font-weight:700; font-size:13px; cursor:pointer; }
+  .p { background:#f59e0b; color:#0f172a; }
+  .s { background:rgba(255,255,255,0.12); color:#fff; }
+</style></head><body><div class="card">
+  ${logoUri ? `<img class="logo" src="${logoUri}" alt="النجاح">` : ''}
+  <h1>جاري تجهيز السيرفر المحلي (LAN)...</h1>
+  <p>${safeErr}</p>
+  <div class="btns">
+    <button class="p" onclick="window.nagahDesktop?.switchMode('hybrid')">إعادة المحاولة الآن</button>
+    <button class="s" onclick="window.nagahDesktop?.switchMode('cloud')">فتح الوضع السحابي مؤقتاً</button>
+  </div>
+</div><script>
+  setInterval(function(){
+    fetch('http://127.0.0.1:${port}/api/health').then(function(r){
+      if(r.ok) window.location.href = '${buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView)}';
+    }).catch(function(){});
+  }, 2000);
+</script></body></html>`;
+  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
 }
 
 function openSettingsWindow() {
@@ -291,9 +346,9 @@ function openSettingsWindow() {
   }
   settingsWindow = new BrowserWindow({
     width: 560,
-    height: 620,
+    height: 680,
     resizable: false,
-    title: 'النجاح للتدريب والاستشارات - إعدادات التطبيق',
+    title: 'النجاح للتدريب والاستشارات - إعدادات التطبيق (محمية)',
     icon: getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -315,9 +370,7 @@ function buildAppMenu() {
 
 function injectAutoHideHoverBar() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const cfg = readConfig();
   const logoUri = getLogoDataUri();
-  const modeLabel = cfg.mode === 'cloud' ? 'Cloud' : 'LAN';
 
   const script = `
   (function() {
@@ -334,36 +387,35 @@ function injectAutoHideHoverBar() {
     bar.style.cssText = [
       'position:fixed',
       'top:0',
-      'left:50%',
-      'transform:translate(-50%, -115%)',
+      'left:16px',
+      'transform:translateY(-115%)',
       'opacity:0',
       'transition:transform 220ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease',
       'z-index:2147483647',
       'display:flex',
       'align-items:center',
-      'gap:6px',
-      'padding:5px 10px',
-      'border-radius:0 0 16px 16px',
-      'background:rgba(15, 23, 42, 0.72)',
-      'backdrop-filter:blur(14px)',
-      '-webkit-backdrop-filter:blur(14px)',
+      'gap:5px',
+      'padding:4px 8px',
+      'border-radius:0 0 12px 12px',
+      'background:rgba(15, 23, 42, 0.78)',
+      'backdrop-filter:blur(12px)',
+      '-webkit-backdrop-filter:blur(12px)',
       'border:1px solid rgba(255,255,255,0.16)',
       'border-top:none',
-      'box-shadow:0 10px 30px rgba(0,0,0,0.28)',
+      'box-shadow:0 8px 24px rgba(0,0,0,0.28)',
       'color:#f8fafc',
       'font-family:"Segoe UI",Tahoma,sans-serif',
-      'font-size:11.5px',
+      'font-size:11px',
       'font-weight:700',
       'user-select:none',
       'pointer-events:auto'
     ].join(';');
 
-    const btnStyle = 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.1);color:#f8fafc;border-radius:9px;padding:4px 9px;cursor:pointer;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;transition:background 150ms;-webkit-app-region:no-drag;';
-    const winBtnStyle = 'border:none;background:rgba(255,255,255,0.12);color:#f8fafc;width:26px;height:24px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:background 150ms;-webkit-app-region:no-drag;';
+    const winBtnStyle = 'border:none;background:rgba(255,255,255,0.12);color:#f8fafc;width:26px;height:24px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:background 150ms;-webkit-app-region:no-drag;';
 
     const brand = document.createElement('div');
-    brand.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:0 6px;-webkit-app-region:drag;cursor:grab;';
-    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:18px;height:18px;border-radius:50%;background:#fff;padding:1px;object-fit:contain;" />` : '')} + '<span style="color:#fde68a;font-size:11.5px;">النجاح</span>';
+    brand.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:0 5px;-webkit-app-region:drag;cursor:grab;';
+    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:17px;height:17px;border-radius:50%;background:#fff;padding:1px;object-fit:contain;" />` : '')} + '<span style="color:#fde68a;font-size:11px;">النجاح</span>';
     bar.appendChild(brand);
 
     const makeBtn = (label, title, onClick, extraCss) => {
@@ -371,36 +423,30 @@ function injectAutoHideHoverBar() {
       b.type = 'button';
       b.textContent = label;
       b.title = title;
-      b.style.cssText = (extraCss || btnStyle);
-      b.onmouseenter = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? '#e11d48' : 'rgba(255,255,255,0.22)'; };
-      b.onmouseleave = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? 'rgba(225,29,72,0.82)' : 'rgba(255,255,255,0.12)'; };
+      b.style.cssText = (extraCss || winBtnStyle);
+      b.onmouseenter = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? '#e11d48' : 'rgba(255,255,255,0.24)'; };
+      b.onmouseleave = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? 'rgba(225,29,72,0.84)' : 'rgba(255,255,255,0.12)'; };
       b.onclick = (e) => { e.stopPropagation(); onClick(); };
       return b;
     };
 
-    bar.appendChild(makeBtn('⚙️ الإعدادات (' + ${JSON.stringify(modeLabel)} + ')', 'إعدادات التشغيل والربط (محلي / Vercel / البوابة)', () => window.nagahDesktop.openSettings()));
-    bar.appendChild(makeBtn('🖥️ رابط المعمل', 'نسخ رابط أجهزة الطلاب بالمعمل', () => window.nagahDesktop.copyLabUrl()));
-    bar.appendChild(makeBtn('🔄 تحديث', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow()));
-    bar.appendChild(makeBtn('⬇️ التحديثات', 'التحقق من وجود تحديثات من GitHub', () => window.nagahDesktop.checkForUpdates()));
-
-    const divider = document.createElement('span');
-    divider.style.cssText = 'width:1px;height:16px;background:rgba(255,255,255,0.22);margin:0 2px;';
-    bar.appendChild(divider);
-
+    // Settings, mode, portal/permissions & update controls are intentionally hidden from this bar
+    // Admin shortcut: Ctrl + Shift + Alt + S
+    bar.appendChild(makeBtn('🔄', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow(), winBtnStyle));
     bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), winBtnStyle));
     bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), winBtnStyle));
-    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), winBtnStyle + 'background:rgba(225,29,72,0.82);'));
+    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), winBtnStyle + 'background:rgba(225,29,72,0.84);'));
 
     let hideTimer = null;
     const show = () => {
       if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-      bar.style.transform = 'translate(-50%, 0)';
+      bar.style.transform = 'translateY(0)';
       bar.style.opacity = '1';
     };
     const scheduleHide = () => {
       if (hideTimer) clearTimeout(hideTimer);
       hideTimer = setTimeout(() => {
-        bar.style.transform = 'translate(-50%, -115%)';
+        bar.style.transform = 'translateY(-115%)';
         bar.style.opacity = '0';
       }, 420);
     };
@@ -411,7 +457,7 @@ function injectAutoHideHoverBar() {
     bar.addEventListener('mouseleave', scheduleHide);
 
     document.addEventListener('mousemove', (e) => {
-      if (e.clientY <= 4) show();
+      if (e.clientY <= 4 && e.clientX <= 220) show();
     }, { passive: true });
 
     document.documentElement.appendChild(host);
@@ -492,11 +538,28 @@ async function triggerUpdateCheck(manual = false) {
 }
 
 function registerIpc() {
-  ipcMain.handle('nagah:get-config', () => readConfig());
+  ipcMain.handle('nagah:get-config', () => {
+    const cfg = readConfig();
+    return { ...cfg, hasPin: Boolean(cfg.settingsPin), settingsPin: undefined };
+  });
+  ipcMain.handle('nagah:verify-pin', (_e, pin) => {
+    const normalizeDigits = (v) =>
+      String(v || '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .trim();
+    const cfg = readConfig();
+    const expected = normalizeDigits(cfg.settingsPin || '2026');
+    return normalizeDigits(pin) === expected;
+  });
   ipcMain.handle('nagah:save-config', (_e, patch) => {
-    const updated = writeConfig(patch || {});
+    const safePatch = { ...(patch || {}) };
+    if (typeof safePatch.settingsPin === 'string' && safePatch.settingsPin.trim() === '__KEEP__') {
+      delete safePatch.settingsPin;
+    }
+    const updated = writeConfig(safePatch);
     buildAppMenu();
-    return updated;
+    return { ...updated, hasPin: Boolean(updated.settingsPin), settingsPin: undefined };
   });
   ipcMain.handle('nagah:get-network-info', () => {
     const cfg = readConfig();
@@ -507,24 +570,25 @@ function registerIpc() {
       serverReady,
       lanIps,
       localUrl: `http://127.0.0.1:${port}/`,
-      studentUrls: lanIps.map((ip) => `http://${ip}:${port}/?view=kiosk`),
+      studentUrls: lanIps.map((ip) => `http://${ip}:${port}/lab`),
       trainerUrls: lanIps.map((ip) => `http://${ip}:${port}/`),
       version: app.getVersion(),
       dataDir: DATA_DIR()
     };
   });
   ipcMain.handle('nagah:switch-mode', async (_e, mode) => {
-    writeConfig({ mode: mode === 'cloud' ? 'cloud' : 'local' });
+    const nextMode = mode === 'cloud' ? 'cloud' : mode === 'local' ? 'local' : 'hybrid';
+    writeConfig({ mode: nextMode });
     buildAppMenu();
     await navigateToActiveMode();
-    return { ok: true };
+    return { ok: true, mode: nextMode };
   });
   ipcMain.handle('nagah:restart-local-server', async () => {
     stopLocalServer();
     const cfg = readConfig();
     const res = await startLocalServer(cfg.port || DEFAULT_PORT);
-    if (res.ok && cfg.mode === 'local' && mainWindow) {
-      await mainWindow.loadURL(`http://127.0.0.1:${cfg.port || DEFAULT_PORT}/`);
+    if (res.ok && cfg.mode !== 'cloud' && mainWindow) {
+      await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${cfg.port || DEFAULT_PORT}`, cfg.defaultView));
     }
     return res;
   });
@@ -541,9 +605,10 @@ function registerIpc() {
   ipcMain.handle('nagah:open-student-kiosk', () => {
     const cfg = readConfig();
     const port = cfg.port || DEFAULT_PORT;
+    const lanIps = getLanIps();
     const url = cfg.mode === 'cloud' && cfg.cloudUrl
-      ? `${normalizeUrl(cfg.cloudUrl).replace(/\/$/, '')}/?view=kiosk`
-      : `http://127.0.0.1:${port}/?view=kiosk`;
+      ? `${normalizeUrl(cfg.cloudUrl).replace(/\/$/, '')}/lab`
+      : `http://${lanIps[0] || '127.0.0.1'}:${port}/lab`;
     shell.openExternal(url);
     return true;
   });
@@ -556,16 +621,9 @@ function registerIpc() {
     const cfg = readConfig();
     const lanIps = getLanIps();
     const kioskUrl = cfg.mode === 'cloud'
-      ? `${normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL).replace(/\/$/, '')}/?view=kiosk`
-      : `http://${lanIps[0] || '127.0.0.1'}:${cfg.port || DEFAULT_PORT}/?view=kiosk`;
+      ? `${normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL).replace(/\/$/, '')}/lab`
+      : `http://${lanIps[0] || '127.0.0.1'}:${cfg.port || DEFAULT_PORT}/lab`;
     clipboard.writeText(kioskUrl);
-    if (mainWindow) {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'تم نسخ رابط أجهزة المعمل',
-        message: `افتح هذا الرابط على متصفح أجهزة الطلاب:\n${kioskUrl}`
-      });
-    }
     return kioskUrl;
   });
   ipcMain.handle('nagah:open-settings', () => {
@@ -628,7 +686,7 @@ function createMainWindow() {
     if (input.type === 'keyDown') {
       if (input.key === 'F11') {
         mainWindow.setFullScreen(!mainWindow.isFullScreen());
-      } else if ((input.control || input.meta) && input.key === ',') {
+      } else if ((input.control || input.meta) && input.shift && input.alt && input.key.toLowerCase() === 's') {
         openSettingsWindow();
       } else if ((input.control || input.meta) && input.key.toLowerCase() === 'r') {
         mainWindow.webContents.reload();
@@ -646,6 +704,10 @@ function createMainWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+}
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.nagah.app');
 }
 
 app.whenReady().then(async () => {

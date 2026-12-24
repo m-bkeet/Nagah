@@ -3,17 +3,18 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v19-auto-refresh';
+const CACHE_NAME = 'nagah-pwa-v20-auto-refresh';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
-  '/manifest.json',
+  '/manifest.json?v=3',
+  '/manifest-kiosk.json?v=3',
   '/logo.png',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/icon-maskable-192.png',
-  '/icon-maskable-512.png',
-  '/favicon.ico'
+  '/icon-192.png?v=3',
+  '/icon-512.png?v=3',
+  '/icon-maskable-192.png?v=3',
+  '/icon-maskable-512.png?v=3',
+  '/favicon.ico?v=3'
 ];
 
 function isPreviewOrigin() {

@@ -42,6 +42,9 @@ export const TrainerPasscodeModal: React.FC<TrainerPasscodeModalProps> = ({
 
       if (res?.verified) {
         sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        try {
+          localStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        } catch {}
         showToast('تم التحقق بنجاح! مرحباً بك في بوابة المدرب 🔓', 'success');
         setPasscode('');
         onSuccess();

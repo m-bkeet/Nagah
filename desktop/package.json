@@ -1,6 +1,6 @@
 {
   "name": "nagah",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Nagah - منصة النجاح بالكامل (المدير + بوابة المدربين + وضع المعمل المحلي LAN والسحابي Vercel)",
   "main": "main.cjs",
   "author": "Nagah Training Center",
@@ -15,12 +15,14 @@
   },
   "devDependencies": {
     "electron": "^35.2.1",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "rcedit": "^4.0.1"
   },
   "build": {
     "appId": "com.nagah.app",
     "productName": "Nagah",
     "asar": true,
+    "afterPack": "./afterPack.cjs",
     "directories": {
       "output": "release"
     },

@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookOpen,
   Copy,
@@ -7,17 +8,25 @@ import {
   FileDown,
   X,
   ShieldCheck,
-  ExternalLink
+  ExternalLink,
+  KeyRound,
+  Edit3,
+  Save,
+  Plus,
+  Trash2,
+  RefreshCw
 } from 'lucide-react';
 import {
   GuideRole,
   PlatformLiveSnapshot,
+  CustomGuideItem,
   PLATFORM_GUIDE_VERSION,
   buildPlatformGuideCatalog,
   buildPrintableGuideHtml,
   printGuideAsPdf,
   downloadGuideHtmlFile
 } from '../utils/platformGuideCatalog';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 
 interface PlatformGuideModalProps {
   isOpen: boolean;
@@ -25,6 +34,8 @@ interface PlatformGuideModalProps {
   initialRole?: GuideRole;
   allowedRoles?: GuideRole[];
   liveSnapshot?: Partial<PlatformLiveSnapshot>;
+  canEditAdminGuide?: boolean;
+  onSavedSettings?: () => void;
 }
 
 const DEFAULT_ALLOWED_ROLES: GuideRole[] = ['student', 'parent', 'trainer', 'collector', 'catalog'];
@@ -34,29 +45,74 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
   onClose,
   initialRole = 'student',
   allowedRoles = DEFAULT_ALLOWED_ROLES,
-  liveSnapshot
+  liveSnapshot,
+  canEditAdminGuide = false,
+  onSavedSettings
 }) => {
   const effectiveRoles = allowedRoles.length > 0 ? allowedRoles : DEFAULT_ALLOWED_ROLES;
   const [selectedRole, setSelectedRole] = useState<GuideRole>(
     effectiveRoles.includes(initialRole) ? initialRole : effectiveRoles[0]
   );
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedCodeIdx, setCopiedCodeIdx] = useState<number | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [includeSecretsInPdf, setIncludeSecretsInPdf] = useState<boolean>(true);
+
+  // Admin inline editor state
+  const [isEditingGuide, setIsEditingGuide] = useState(false);
+  const [isSavingGuide, setIsSavingGuide] = useState(false);
+  const [editAdminPasscode, setEditAdminPasscode] = useState('2026');
+  const [editTrainerPasscode, setEditTrainerPasscode] = useState('1234');
+  const [editLabPasscode, setEditLabPasscode] = useState('7777');
+  const [editHomeTapCount, setEditHomeTapCount] = useState(5);
+  const [editLabTapCount, setEditLabTapCount] = useState(7);
+  const [editCustomTitle, setEditCustomTitle] = useState('');
+  const [editCustomNotes, setEditCustomNotes] = useState('');
+  const [editCustomItems, setEditCustomItems] = useState<CustomGuideItem[]>([]);
+  const [localOverrides, setLocalOverrides] = useState<Partial<PlatformLiveSnapshot> | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setSelectedRole(effectiveRoles.includes(initialRole) ? initialRole : effectiveRoles[0]);
       setStatusNotice(null);
       setCopiedUrl(false);
+      setIsEditingGuide(false);
+      setLocalOverrides(null);
+      setEditAdminPasscode(liveSnapshot?.adminPasscode || '2026');
+      setEditTrainerPasscode(liveSnapshot?.trainerPasscode || '1234');
+      setEditLabPasscode(liveSnapshot?.labPasscode || '7777');
+      setEditHomeTapCount(Math.max(3, Math.min(15, Number(liveSnapshot?.homeSecretTapCount || 5))));
+      setEditLabTapCount(Math.max(3, Math.min(15, Number(liveSnapshot?.labSetupTapCount || 7))));
+      setEditCustomTitle(liveSnapshot?.customGuideTitle || '');
+      setEditCustomNotes(liveSnapshot?.customGuideNotes || '');
+      setEditCustomItems(Array.isArray(liveSnapshot?.customGuideItems) ? liveSnapshot.customGuideItems : []);
     }
   }, [isOpen, initialRole, effectiveRoles.join(',')]);
 
-  const catalog = useMemo(() => buildPlatformGuideCatalog(liveSnapshot), [liveSnapshot]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  const effectiveSnapshot = useMemo<Partial<PlatformLiveSnapshot>>(
+    () => ({
+      ...(liveSnapshot || {}),
+      ...(localOverrides || {}),
+      includeAdminSecrets: Boolean(canEditAdminGuide || liveSnapshot?.includeAdminSecrets)
+    }),
+    [liveSnapshot, localOverrides, canEditAdminGuide]
+  );
+
+  const catalog = useMemo(() => buildPlatformGuideCatalog(effectiveSnapshot), [effectiveSnapshot]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const activeBook = catalog.books[selectedRole];
-  const { snapshot, generatedDateLabel } = catalog;
+  const { snapshot, generatedDateLabel, adminSecrets } = catalog;
 
   const handleCopyPortalLink = async () => {
     try {
@@ -68,8 +124,20 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
     }
   };
 
+  const handleCopySecretCode = async (code: string, idx: number) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCodeIdx(idx);
+      setTimeout(() => setCopiedCodeIdx(null), 1600);
+    } catch {}
+  };
+
   const handleExportPdf = (roleToExport: GuideRole) => {
-    const html = buildPrintableGuideHtml(roleToExport, liveSnapshot, true);
+    const exportSnap: Partial<PlatformLiveSnapshot> = {
+      ...effectiveSnapshot,
+      includeAdminSecrets: roleToExport === 'catalog' && Boolean(canEditAdminGuide || liveSnapshot?.includeAdminSecrets) && includeSecretsInPdf
+    };
+    const html = buildPrintableGuideHtml(roleToExport, exportSnap, true);
     const ok = printGuideAsPdf(html);
     if (ok) {
       setStatusNotice('تم تجهيز نسخة PDF للطباعة والحفظ على جهازك (اختر حفظ بصيغة PDF من نافذة الطباعة).');
@@ -80,7 +148,11 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
   };
 
   const handleDownloadOfflineHtml = (roleToExport: GuideRole) => {
-    const html = buildPrintableGuideHtml(roleToExport, liveSnapshot, true);
+    const exportSnap: Partial<PlatformLiveSnapshot> = {
+      ...effectiveSnapshot,
+      includeAdminSecrets: roleToExport === 'catalog' && Boolean(canEditAdminGuide || liveSnapshot?.includeAdminSecrets) && includeSecretsInPdf
+    };
+    const html = buildPrintableGuideHtml(roleToExport, exportSnap, true);
     const filename =
       roleToExport === 'catalog'
         ? `كتالوج_المنصة_الشامل_${PLATFORM_GUIDE_VERSION}.html`
@@ -89,9 +161,73 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
     setStatusNotice('تم تحميل ملف الكتيب للفتح أو المشاركة بدون إنترنت.');
   };
 
-  return (
+  const handleAddCustomItem = () => {
+    setEditCustomItems((prev) => [
+      ...prev,
+      { id: `guide-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, title: '', code: '', detail: '' }
+    ]);
+  };
+
+  const handleUpdateCustomItem = (id: string, field: 'title' | 'code' | 'detail', value: string) => {
+    setEditCustomItems((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: value } : it)));
+  };
+
+  const handleRemoveCustomItem = (id: string) => {
+    setEditCustomItems((prev) => prev.filter((it) => it.id !== id));
+  };
+
+  const handleSaveAdminGuide = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanAdminPin = editAdminPasscode.trim() || '2026';
+    const cleanTrainerPin = editTrainerPasscode.trim() || '1234';
+    const cleanLabPin = editLabPasscode.trim() || '7777';
+    const cleanHomeTaps = Math.max(3, Math.min(15, Number(editHomeTapCount) || 5));
+    const cleanLabTaps = Math.max(3, Math.min(15, Number(editLabTapCount) || 7));
+    const cleanItems = editCustomItems
+      .map((it) => ({
+        id: it.id,
+        title: it.title.trim(),
+        code: (it.code || '').trim(),
+        detail: it.detail.trim()
+      }))
+      .filter((it) => it.title || it.detail);
+
+    setIsSavingGuide(true);
+    try {
+      const payload = {
+        adminPasscode: cleanAdminPin,
+        trainerPasscode: cleanTrainerPin,
+        labPasscode: cleanLabPin,
+        homeSecretTapCount: cleanHomeTaps,
+        labSetupTapCount: cleanLabTaps,
+        customGuideTitle: editCustomTitle.trim(),
+        customGuideNotes: editCustomNotes.trim(),
+        customGuideItems: cleanItems
+      };
+      const resp = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify(payload)
+      });
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => null);
+        setStatusNotice(errJson?.error || 'تعذر حفظ التعديلات، تأكد من صلاحيات الإدارة.');
+        return;
+      }
+      setLocalOverrides(payload);
+      setIsEditingGuide(false);
+      setStatusNotice('تم حفظ تعديلات الدليل والأكواد السرية وتطبيقها فوراً على المنصة والمعمل ✓');
+      onSavedSettings?.();
+    } catch {
+      setStatusNotice('تعذر الاتصال بالسيرفر لحفظ التعديلات.');
+    } finally {
+      setIsSavingGuide(false);
+    }
+  };
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[240] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm"
       dir="rtl"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -119,14 +255,15 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+            className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-black flex items-center gap-1 transition-colors cursor-pointer shrink-0"
             aria-label="إغلاق الدليل"
           >
             <X className="w-4 h-4" />
+            <span>إغلاق</span>
           </button>
         </div>
 
-        {/* Role Selector Tabs + PDF Export Actions */}
+        {/* Role Selector Tabs + Admin Edit + PDF Export Actions */}
         <div className="px-4 sm:px-6 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white dark:bg-slate-900">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
             {effectiveRoles.map((roleKey) => {
@@ -138,6 +275,7 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
                   type="button"
                   onClick={() => {
                     setSelectedRole(roleKey);
+                    setIsEditingGuide(false);
                     setStatusNotice(null);
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -152,14 +290,32 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {canEditAdminGuide && selectedRole === 'catalog' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingGuide((v) => !v);
+                  setStatusNotice(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                  isEditingGuide
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>{isEditingGuide ? 'العودة للعرض' : 'تعديل الدليل والأكواد'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => handleDownloadOfflineHtml(selectedRole)}
               className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileDown className="w-3.5 h-3.5" />
-              <span>حفظ ملف HTML</span>
+              <span>HTML</span>
             </button>
 
             <button
@@ -169,7 +325,7 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
             >
               <Printer className="w-3.5 h-3.5" />
               <span>
-                {selectedRole === 'catalog' ? 'تصدير الكتالوج الشامل PDF' : 'تحميل هذا الكتيب PDF'}
+                {selectedRole === 'catalog' ? 'تصدير الكتالوج PDF' : 'تحميل الكتيب PDF'}
               </span>
             </button>
           </div>
@@ -180,6 +336,273 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
           {statusNotice && (
             <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
               {statusNotice}
+            </div>
+          )}
+
+          {/* Admin Inline Editor for Secret Codes, Tap Counts & Custom Guide */}
+          {canEditAdminGuide && selectedRole === 'catalog' && isEditingGuide && (
+            <form
+              onSubmit={handleSaveAdminGuide}
+              className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
+                    <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <span>تخصيص الأكواد السرية والمفاتيح ومحتوى الدليل</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                    أي تعديل هنا يُحفظ مباشرة في إعدادات المنصة ويُطبّق فوراً على البوابة السرية والمعمل والدليل المطبوع.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-black text-amber-800 dark:text-amber-300 mb-1">
+                    شفرة الإدارة الموحدة (والمعمل/الكمبيوتر)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={editAdminPasscode}
+                    onChange={(e) => setEditAdminPasscode(e.target.value)}
+                    placeholder="2026"
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-600/50 px-3 py-2 text-xs font-mono font-black text-center text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black text-indigo-800 dark:text-indigo-300 mb-1">
+                    الرقم السري لبوابة المدربين (ثابت للمدربين)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={editTrainerPasscode}
+                    onChange={(e) => setEditTrainerPasscode(e.target.value)}
+                    placeholder="1234"
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-600/50 px-3 py-2 text-xs font-mono font-black text-center text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black text-sky-800 dark:text-sky-300 mb-1">
+                    رمز فتح المعمل السري (من الرئيسية)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={editLabPasscode}
+                    onChange={(e) => setEditLabPasscode(e.target.value)}
+                    placeholder="7777"
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-600/50 px-3 py-2 text-xs font-mono font-black text-center text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    عدد النقرات السرية على شعار الصفحة الرئيسية (افتراضي 5)
+                  </label>
+                  <input
+                    type="number"
+                    min={3}
+                    max={15}
+                    value={editHomeTapCount}
+                    onChange={(e) => setEditHomeTapCount(Number(e.target.value))}
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    عدد النقرات السرية على شعار المعمل للتثبيت (افتراضي 7)
+                  </label>
+                  <input
+                    type="number"
+                    min={3}
+                    max={15}
+                    value={editLabTapCount}
+                    onChange={(e) => setEditLabTapCount(Number(e.target.value))}
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-indigo-200/70 dark:border-indigo-800/50">
+                <label className="block text-xs font-black text-slate-800 dark:text-slate-200">
+                  تخصيص قسم إضافي في الدليل (يظهر هنا وفي PDF):
+                </label>
+                <input
+                  type="text"
+                  value={editCustomTitle}
+                  onChange={(e) => setEditCustomTitle(e.target.value)}
+                  placeholder="عنوان القسم المخصص (مثال: تعليمات التشغيل الداخلية للسنتر)"
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                />
+                <textarea
+                  rows={3}
+                  value={editCustomNotes}
+                  onChange={(e) => setEditCustomNotes(e.target.value)}
+                  placeholder="اكتب أي تعليمات، قواعد، أو ملاحظات خاصة بك لتظهر في الدليل..."
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-800 dark:text-slate-200">
+                    بنود أو أكواد مخصصة إضافية ({editCustomItems.length}):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddCustomItem}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة بند</span>
+                  </button>
+                </div>
+                {editCustomItems.map((ci) => (
+                  <div
+                    key={ci.id}
+                    className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                  >
+                    <input
+                      type="text"
+                      value={ci.title}
+                      onChange={(e) => handleUpdateCustomItem(ci.id, 'title', e.target.value)}
+                      placeholder="عنوان البند"
+                      className="sm:col-span-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={ci.code || ''}
+                      onChange={(e) => handleUpdateCustomItem(ci.id, 'code', e.target.value)}
+                      placeholder="الكود / الرقم"
+                      className="sm:col-span-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={ci.detail}
+                      onChange={(e) => handleUpdateCustomItem(ci.id, 'detail', e.target.value)}
+                      placeholder="الشرح والتفاصيل"
+                      className="sm:col-span-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCustomItem(ci.id)}
+                      className="sm:col-span-1 p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center cursor-pointer"
+                      title="حذف البند"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingGuide(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingGuide}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  {isSavingGuide ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>حفظ وتطبيق التعديلات</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Admin-Only Secret Codes & Shortcuts Table */}
+          {selectedRole === 'catalog' && adminSecrets.length > 0 && (
+            <div className="rounded-2xl border-2 border-amber-300/90 dark:border-amber-600/50 bg-gradient-to-br from-amber-50/90 via-white to-indigo-50/40 dark:from-amber-950/25 dark:via-slate-900 dark:to-indigo-950/20 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                      الأكواد السرية، النقرات، واختصارات التحكم (خاص بالإدارة)
+                    </h4>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      لا يظهر هذا القسم للطلاب أو أولياء الأمور أو الجمهور — ويمكنك تعديل أي كود أو عدد نقرات من زر «تعديل الدليل والأكواد».
+                    </p>
+                  </div>
+                </div>
+                {canEditAdminGuide && (
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeSecretsInPdf}
+                      onChange={(e) => setIncludeSecretsInPdf(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-amber-500"
+                    />
+                    <span>تضمين الأكواد في PDF</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {adminSecrets.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-amber-200/80 dark:border-slate-700 bg-white dark:bg-slate-950/70 p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-900 dark:text-white">{item.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopySecretCode(item.code, idx)}
+                        className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 font-mono text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                        dir="ltr"
+                        title="نسخ الكود"
+                      >
+                        <span>{item.code}</span>
+                        {copiedCodeIdx === idx ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 opacity-70" />}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">{item.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Admin Custom Guide Notes & Items */}
+          {selectedRole === 'catalog' && (snapshot.customGuideNotes || snapshot.customGuideItems.length > 0) && (
+            <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-2.5">
+              <h4 className="text-sm font-black text-indigo-950 dark:text-indigo-200">
+                {snapshot.customGuideTitle || 'تعليمات وملاحظات إضافية من الإدارة'}
+              </h4>
+              {snapshot.customGuideNotes && (
+                <p className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                  {snapshot.customGuideNotes}
+                </p>
+              )}
+              {snapshot.customGuideItems.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {snapshot.customGuideItems.map((ci) => (
+                    <div key={ci.id} className="rounded-xl border border-indigo-200/70 dark:border-slate-700 bg-white dark:bg-slate-900 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-slate-900 dark:text-white">{ci.title}</span>
+                        {ci.code && (
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 font-mono text-[11px] font-bold" dir="ltr">
+                            {ci.code}
+                          </span>
+                        )}
+                      </div>
+                      {ci.detail && <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">{ci.detail}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -328,6 +751,7 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

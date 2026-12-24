@@ -262,6 +262,157 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [showCelebration, setShowCelebration] = useState(false);
   const [isEmbeddedGameOpen, setIsEmbeddedGameOpen] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState<string>('');
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+  const [isStandaloneApp, setIsStandaloneApp] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      Boolean((window.navigator as any)?.standalone) ||
+      Boolean((window as any)?.nagahDesktop)
+    );
+  });
+  const [showInstallHintModal, setShowInstallHintModal] = useState<boolean>(false);
+  const [labSetupUnlocked, setLabSetupUnlocked] = useState<boolean>(false);
+  const [labSetupPin, setLabSetupPin] = useState<string>('');
+  const [labSetupPinErr, setLabSetupPinErr] = useState<string>('');
+  const [labSetupBusy, setLabSetupBusy] = useState<boolean>(false);
+  const [labUrlCopied, setLabUrlCopied] = useState<boolean>(false);
+  const [showPwaGuideTip, setShowPwaGuideTip] = useState<boolean>(false);
+  const [labSetupTapCount, setLabSetupTapCount] = useState<number>(7);
+  const logoTapCountRef = useRef<number>(0);
+  const logoTapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    // Ensure manifest points to standalone معمل النجاح PWA
+    try {
+      const manifestEl = document.querySelector('link[rel="manifest"]');
+      if (manifestEl && !String(manifestEl.getAttribute('href') || '').includes('manifest-kiosk.json')) {
+        manifestEl.setAttribute('href', '/manifest-kiosk.json?v=3');
+      }
+      document.title = 'معمل النجاح — النجاح للتدريب والاستشارات';
+    } catch {}
+    // Fetch configurable secret tap count from public settings (default 7)
+    fetch('/api/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        const n = Number(s?.labSetupTapCount);
+        if (Number.isFinite(n) && n >= 3 && n <= 15) {
+          setLabSetupTapCount(Math.round(n));
+        }
+      })
+      .catch(() => {});
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    const onAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setIsStandaloneApp(true);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+      if (logoTapTimerRef.current) window.clearTimeout(logoTapTimerRef.current);
+    };
+  }, []);
+
+  const handleLabLogoSecretTap = () => {
+    if (showInstallHintModal) return;
+    logoTapCountRef.current += 1;
+    if (logoTapTimerRef.current) window.clearTimeout(logoTapTimerRef.current);
+    if (logoTapCountRef.current >= labSetupTapCount) {
+      logoTapCountRef.current = 0;
+      setLabSetupUnlocked(false);
+      setLabSetupPin('');
+      setLabSetupPinErr('');
+      setShowPwaGuideTip(false);
+      setShowInstallHintModal(true);
+      return;
+    }
+    logoTapTimerRef.current = window.setTimeout(() => {
+      logoTapCountRef.current = 0;
+    }, 3500);
+  };
+
+  const handleVerifyLabSetupPin = async () => {
+    const raw = labSetupPin.trim();
+    if (!raw) {
+      setLabSetupPinErr('أدخل الرقم السري');
+      return;
+    }
+    setLabSetupBusy(true);
+    setLabSetupPinErr('');
+    try {
+      const resp = await fetch('/api/auth/verify-passcode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: raw })
+      });
+      if (resp.ok) {
+        setLabSetupUnlocked(true);
+        setLabSetupPin('');
+      } else {
+        const data = await resp.json().catch(() => ({}));
+        setLabSetupPinErr(data?.error || 'الرقم السري غير صحيح');
+      }
+    } catch {
+      setLabSetupPinErr('تعذر الاتصال بالسيرفر للتحقق من الشفرة السرية، حاول مرة أخرى');
+    } finally {
+      setLabSetupBusy(false);
+    }
+  };
+
+  const handleInstallLabPwa = async () => {
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          setDeferredInstallPrompt(null);
+          setIsStandaloneApp(true);
+          setShowInstallHintModal(false);
+        }
+        return;
+      } catch {}
+    }
+    setShowPwaGuideTip(true);
+  };
+
+  const handleDownloadLabUrlShortcut = () => {
+    const origin = window.location.origin.replace(/\/+$/, '');
+    const labUrl = `${origin}/lab`;
+    const urlContent = `[InternetShortcut]\r\nURL=${labUrl}\r\nIconIndex=0\r\nIconFile=${origin}/api/lab/icon.ico\r\n`;
+    const blob = new Blob([urlContent], { type: 'application/internet-shortcut;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = 'Nagah-Lab.url';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(blobUrl);
+  };
+
+  const handleCopyLabDirectUrl = async () => {
+    const labUrl = `${window.location.origin.replace(/\/+$/, '')}/lab`;
+    try {
+      await navigator.clipboard.writeText(labUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = labUrl;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setLabUrlCopied(true);
+    window.setTimeout(() => setLabUrlCopied(false), 2000);
+  };
 
   // Kahoot & ClassPoint codes + Live Broadcasts (including NagahExam)
   const [kahootPin, setKahootPin] = useState('');
@@ -318,7 +469,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   const applyNagahHootState = useCallback((nhData: any) => {
     if (!nhData || !nhData.isActive) {
-      setNagahHootState(nhData || null);
+      setNagahHootState(null);
+      setNagahHootTimer(null);
       setIsNagahHootOpen(false);
       nagahHootDismissedRoomRef.current = '';
       setNagahHootDismissedRoomId('');
@@ -408,12 +560,31 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [kioskConnectionStatus, setKioskConnectionStatus] = useState<'online' | 'reconnecting'>('online');
   const pulseInFlightRef = useRef<boolean>(false);
   const clientLoggedInAtRef = useRef<number>(0);
+  const loginGenerationRef = useRef<number>(0);
+  const inputFieldNonceRef = useRef<string>(Math.random().toString(36).slice(2, 8));
   const lastHandledActivityKeyRef = useRef<string>('');
   const ackedActivityRef = useRef<{ id: string; version: number }>({ id: '', version: 0 });
   const ackedQuestionIdRef = useRef<string>('');
   const ackedHootRoomIdRef = useRef<string>('');
   const pendingImmediateAckRef = useRef<boolean>(false);
   const fetchKioskPulseRef = useRef<(code?: string) => void>(() => {});
+
+  const clearKioskStudentStorage = useCallback(() => {
+    try {
+      localStorage.removeItem('nagah_student_portal_token');
+      localStorage.removeItem('student_session_code');
+      localStorage.removeItem('student_session_password');
+      sessionStorage.removeItem('nagah_student_portal_token');
+    } catch {}
+    setStudentCodeInput('');
+  }, []);
+
+  // Never keep previous student credentials cached on a shared lab PC
+  useEffect(() => {
+    if (!currentTrainee) {
+      clearKioskStudentStorage();
+    }
+  }, [currentTrainee, clearKioskStudentStorage]);
 
   activeTraineeIdRef.current = String(currentTrainee?.id || '');
   activeLabExamIdRef.current = activeLabExamId;
@@ -632,6 +803,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const fetchKioskPulse = useCallback(async (studentCodeForSync?: string) => {
     if (pulseInFlightRef.current) return;
     pulseInFlightRef.current = true;
+    const pulseGen = loginGenerationRef.current;
     try {
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
       const codeKey = studentCodeForSync || currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
@@ -697,6 +869,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       }
 
       if (json.sessionExpired) {
+        // Ignore stale pulse responses started before the current login completed
+        if (pulseGen !== loginGenerationRef.current) {
+          return;
+        }
         // NEVER shut down or wipe the exam while a student is actively solving an assessment
         if (isClientInActiveAssessment()) {
           applyServerSessionNotice({
@@ -709,6 +885,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           ackedActivityRef.current = { id: '', version: 0 };
           ackedQuestionIdRef.current = '';
           ackedHootRoomIdRef.current = '';
+          clearKioskStudentStorage();
           setCurrentTrainee(null);
           setActiveQuestion(null);
           setSubmittedAnswer(null);
@@ -1059,6 +1236,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               );
             }
           } catch {}
+          clearKioskStudentStorage();
           setActiveLabExamId(null);
           setActiveCeremony(null);
           setActiveQuestion(null);
@@ -1234,8 +1412,33 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     fetchKioskPulse(activeStudentCode);
   }, [activeLabExamId, activeStudentCode, fetchKioskPulse]);
 
+  // Failover watchdog while NagahHoot is open/active: ensures immediate student exit even if a WS close frame was missed
+  useEffect(() => {
+    if (!isNagahHootOpen && !nagahHootState?.isActive) return;
+    let cancelled = false;
+    const verifyActive = async () => {
+      try {
+        const res = await fetch('/api/lab/nagahhoot/state?role=student');
+        if (!res.ok || cancelled) return;
+        const json = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (!json?.state || !json.state.isActive) {
+          applyNagahHootState(null);
+        } else {
+          applyNagahHootState(json.state);
+        }
+      } catch {}
+    };
+    const id = window.setInterval(verifyActive, 3500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [isNagahHootOpen, nagahHootState?.isActive, applyNagahHootState]);
+
   const handleRefreshStats = useCallback(async () => {
     if (!activeStudentCode) return;
+    const refreshGen = loginGenerationRef.current;
     try {
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
       const inExamFlag = activeLabExamIdRef.current ? '1' : '0';
@@ -1244,6 +1447,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         `/api/agent/student-refresh?code=${encodeURIComponent(activeStudentCode)}${devId ? `&deviceId=${encodeURIComponent(devId)}` : ''}&inExam=${inExamFlag}${examQuery}`
       );
       const refJson = await refRes.json();
+      if (refreshGen !== loginGenerationRef.current) return;
       if ('sessionNotice' in refJson) {
         applyServerSessionNotice(refJson.sessionNotice);
       }
@@ -1255,6 +1459,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           });
           return;
         }
+        clearKioskStudentStorage();
         setCurrentTrainee(null);
         setAttendanceFeedback(null);
         setCheckInTime('');
@@ -1342,13 +1547,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     };
   }, [currentTrainee?.id, activeStudentCode, handleRefreshStats]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     const code = studentCodeInput
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
-    if (!code) return;
+    if (!code || isLoggingIn) return;
     setIsLoggingIn(true);
     setLoginError('');
 
@@ -1379,19 +1584,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         return;
       }
 
-      clientLoggedInAtRef.current = Date.now();
+      loginGenerationRef.current += 1;
+      // Always anchor to server clock so student PC clock skew never triggers false sessionExpired kickouts
+      clientLoggedInAtRef.current = Number(data.serverLoggedInAt || Date.now());
       lastHandledActivityKeyRef.current = '';
       ackedActivityRef.current = { id: '', version: 0 };
       ackedQuestionIdRef.current = '';
       ackedHootRoomIdRef.current = '';
       setKioskConnectionStatus('online');
+      setStudentCodeInput('');
       setCurrentTrainee(data.trainee);
-      if (data.token) {
-        try {
+      // NEVER persist student credentials into localStorage on shared lab PCs — sessionStorage only while logged in
+      try {
+        localStorage.removeItem('nagah_student_portal_token');
+        localStorage.removeItem('student_session_code');
+        localStorage.removeItem('student_session_password');
+        if (data.token) {
           sessionStorage.setItem('nagah_student_portal_token', data.token);
-          localStorage.setItem('nagah_student_portal_token', data.token);
-        } catch {}
-      }
+        }
+      } catch {}
       const stamped = formatNowTime();
       setCheckInTime(stamped);
       try {
@@ -1531,11 +1742,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         traineeId: currentTrainee?.id || undefined
       })
     }).catch(() => {});
+    loginGenerationRef.current += 1;
     clientLoggedInAtRef.current = 0;
     lastHandledActivityKeyRef.current = '';
     ackedActivityRef.current = { id: '', version: 0 };
     ackedQuestionIdRef.current = '';
     ackedHootRoomIdRef.current = '';
+    clearKioskStudentStorage();
     setCurrentTrainee(null);
     setActiveQuestion(null);
     setSubmittedAnswer(null);
@@ -1632,31 +1845,22 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   if (!currentTrainee) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
-        <header className="w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
           <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
             <div className="flex items-center gap-3 min-w-0">
-              {onBack && (
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-                  title="الرجوع للصفحة الرئيسية"
-                >
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline">الرئيسية</span>
-                </button>
-              )}
               <img
-                src="/icon-192.png?v=2"
+                src="/icon-192.png?v=3"
                 alt="النجاح للتدريب والاستشارات"
-                className="w-9 h-9 rounded-lg object-cover shrink-0"
+                onClick={handleLabLogoSecretTap}
+                className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none"
+                draggable={false}
               />
               <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
-                النجاح للتدريب والاستشارات
+                معمل النجاح — النجاح للتدريب والاستشارات
               </span>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <span className="hidden md:inline text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {wsConnected ? 'متصل بالمعمل لحظياً' : 'بوابة أجهزة المعمل'}
               </span>
               <ThemeQuickSwitcher />
@@ -1667,9 +1871,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         <main className="flex-1 flex items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-slate-50 to-sky-50/40 dark:from-slate-950 dark:to-slate-950">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 text-center">
             <div className="space-y-2">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
-                <Monitor className="w-7 h-7" />
-              </div>
+              <img
+                src="/icon-192.png?v=3"
+                alt="النجاح للتدريب والاستشارات"
+                onClick={handleLabLogoSecretTap}
+                className="w-16 h-16 mx-auto rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none"
+                draggable={false}
+              />
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
                 تسجيل حضور المعمل
               </h1>
@@ -1678,18 +1886,29 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               </p>
             </div>
 
-            <form onSubmit={handleLogin} className="space-y-4">
+            <div role="presentation" className="space-y-4">
               <input
                 type="text"
-                name="nagah_kiosk_student_code"
+                name={`kiosk_entry_${inputFieldNonceRef.current}`}
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"
                 spellCheck={false}
+                aria-autocomplete="none"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 autoFocus
                 placeholder="مثال: C055"
                 value={studentCodeInput}
                 onChange={(e) => setStudentCodeInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleLogin();
+                  }
+                }}
                 className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 text-slate-900 dark:text-white rounded-2xl px-4 py-3.5 text-center font-black text-xl tracking-wider tabular-nums placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none transition-colors"
               />
 
@@ -1700,15 +1919,146 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               )}
 
               <button
-                type="submit"
+                type="button"
+                onClick={() => handleLogin()}
                 disabled={isLoggingIn || !studentCodeInput.trim()}
                 className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3.5 px-6 rounded-2xl transition-colors disabled:opacity-50 text-sm sm:text-base cursor-pointer shadow-xs"
               >
                 {isLoggingIn ? 'جاري التحقق...' : 'دخول المعمل'}
               </button>
-            </form>
+            </div>
           </div>
         </main>
+
+        {showInstallHintModal && (
+          <div
+            className="fixed inset-0 z-[100] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setShowInstallHintModal(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4 shadow-2xl text-right"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-9 h-9 rounded-full shadow-xs" />
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                      {labSetupUnlocked ? 'إعدادات تثبيت واختصار معمل النجاح' : 'قائمة المدير السرية — المعمل'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {labSetupUnlocked ? 'اختر طريقة التثبيت المناسبة لهذا الجهاز' : 'أدخل شفرة المنصة السرية للمتابعة'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInstallHintModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {!labSetupUnlocked ? (
+                <div role="presentation" className="space-y-3 pt-1">
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      autoFocus
+                      value={labSetupPin}
+                      onChange={(e) => setLabSetupPin(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleVerifyLabSetupPin();
+                        }
+                      }}
+                      placeholder="••••"
+                      className="w-full pr-9 pl-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-center font-black text-lg tracking-[0.4em] text-slate-900 dark:text-white [-webkit-text-security:disc] focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  {labSetupPinErr && (
+                    <p className="text-xs font-bold text-rose-600 dark:text-rose-400 text-center">{labSetupPinErr}</p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={labSetupBusy}
+                    onClick={handleVerifyLabSetupPin}
+                    className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-60"
+                  >
+                    {labSetupBusy ? 'جاري التحقق...' : 'فتح خيارات التثبيت'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+                  <button
+                    type="button"
+                    onClick={handleInstallLabPwa}
+                    className="w-full p-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
+                  >
+                    <Download className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <div>
+                      <div className="font-black text-amber-900 dark:text-amber-300">
+                        {isStandaloneApp ? 'المعمل مثبّت بالفعل كتطبيق' : 'تثبيت كتطبيق / صفحة رئيسية (PWA)'}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                        يضيف أيقونة النجاح الدائرية كبرنامج مستقل من المتصفح
+                      </div>
+                    </div>
+                  </button>
+
+                  {showPwaGuideTip && (
+                    <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] leading-relaxed">
+                      من المتصفح (Edge / Chrome): اضغط القائمة (⋯) ← <strong>التطبيقات (Apps)</strong> ← <strong>تثبيت معمل النجاح كتطبيق</strong>.
+                    </div>
+                  )}
+
+                  <a
+                    href={`/api/download/lab-student-bat?url=${encodeURIComponent(`${window.location.origin}/lab`)}`}
+                    download="Nagah-Lab-Student.bat"
+                    className="w-full p-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 flex items-center gap-3 text-right transition-colors"
+                  >
+                    <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <div>
+                      <div className="font-black text-sky-900 dark:text-sky-300">تنزيل ملف تثبيت المعمل (Windows .bat)</div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                        ينشئ مشغّل مستقل واختصار سطح المكتب وقائمة ابدأ بأيقونة النجاح
+                      </div>
+                    </div>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadLabUrlShortcut}
+                    className="w-full p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
+                  >
+                    <Link2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <div className="font-black text-emerald-900 dark:text-emerald-300">تثبيت اختصار رابط على سطح المكتب (.url)</div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                        ينزّل اختصاراً مباشراً لبوابة المعمل بأيقونة النجاح الدائرية
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyLabDirectUrl}
+                    className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    {labUrlCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    <span>{labUrlCopied ? 'تم نسخ رابط المعمل!' : `نسخ الرابط: ${window.location.origin}/lab`}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 text-center text-xs text-slate-500 dark:text-slate-400">
           النجاح للتدريب والاستشارات
@@ -2085,25 +2435,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         <div className="w-full max-w-[1600px] mx-auto px-2.5 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-3">
           {/* Student identity */}
           <div className="flex items-center gap-2 min-w-0">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-                title="الرجوع للصفحة الرئيسية"
-              >
-                <ArrowRight className="w-4 h-4 shrink-0" />
-                <span className="hidden xl:inline">الرئيسية</span>
-              </button>
-            )}
-            <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+            <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden ring-2 ring-amber-400/70">
               <span>{studentName[0] || 'ط'}</span>
               {studentPhoto && (
                 <img
                   src={studentPhoto}
                   alt={studentName}
                   onError={handleTraineePhotoError}
-                  className="absolute inset-0 w-full h-full object-cover"
+                  className="absolute inset-0 w-full h-full object-cover rounded-full"
                 />
               )}
             </div>
@@ -2204,7 +2543,115 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 pt-[4.25rem] pb-4 space-y-4">
+      {/* Fixed Live Trainer Broadcast Notification Dock (stays pinned right under the fixed top bar while student scrolls) */}
+      {(() => {
+        const hasNagahHootDock = Boolean(nagahHootState?.isActive && !isNagahHootOpen);
+        const hasExtActivityDock = Boolean(activeExternalActivity);
+        const hasQuestionDock = Boolean(activeQuestion && !activeQuestion.closed);
+        const hasFileDock = Boolean(pushedFile || sharedFilesHistory.length > 0);
+        const hasLinkDock = Boolean(pushedUrl?.url || sharedLinksHistory.length > 0);
+        const hasAnyDock = hasNagahHootDock || hasExtActivityDock || hasQuestionDock || hasFileDock || hasLinkDock;
+        if (!hasAnyDock) return null;
+        const latestFile = pushedFile || sharedFilesHistory[0] || null;
+        const latestLink = (pushedUrl?.url ? pushedUrl : sharedLinksHistory[0]) || null;
+        return (
+          <div className="fixed top-14 inset-x-0 z-40 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-amber-400/40 text-white shadow-md">
+            <div className="w-full max-w-[1600px] mx-auto px-2.5 sm:px-5 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-300 shrink-0 whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                بث مباشر من المدرب:
+              </span>
+
+              {hasNagahHootDock && (
+                <button
+                  type="button"
+                  onClick={() => setIsNagahHootOpen(true)}
+                  className="px-3 py-1 rounded-lg bg-gradient-to-l from-fuchsia-600 to-indigo-600 hover:brightness-110 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                >
+                  <span>⚡</span>
+                  <span>{nagahHootState?.title || 'نجاح هوت'}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">ادخل الآن</span>
+                </button>
+              )}
+
+              {hasExtActivityDock && activeExternalActivity && (
+                activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (
+                  <button
+                    type="button"
+                    onClick={() => activeExternalActivity.examId && openLabExam(activeExternalActivity.examId)}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <span>📝</span>
+                    <span>{activeExternalActivity.title || 'اختبار إلكتروني'}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">ابدأ</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleJoinExternalActivity(activeExternalActivity);
+                      setIsEmbeddedGameOpen(true);
+                    }}
+                    className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <span>🎮</span>
+                    <span>{activeExternalActivity.title || activeExternalActivity.platform || 'نشاط تفاعلي'}</span>
+                    {activeExternalActivity.gamePin && <span className="font-mono">({activeExternalActivity.gamePin})</span>}
+                  </button>
+                )
+              )}
+
+              {hasQuestionDock && (
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Zap className="w-3 h-3 fill-amber-300 text-amber-300" />
+                  <span>سؤال مباشر مفتوح — جاوب الآن</span>
+                </button>
+              )}
+
+              {latestFile && (
+                <button
+                  type="button"
+                  onClick={() => openFileItem(latestFile)}
+                  className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <FileText className="w-3.5 h-3.5 text-sky-300" />
+                  <span className="max-w-[160px] truncate">{latestFile.fileName || 'ملف مرسل'}</span>
+                </button>
+              )}
+
+              {latestLink?.url && (
+                <a
+                  href={latestLink.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span className="max-w-[150px] truncate">{latestLink.title || 'رابط تعليمي'}</span>
+                </a>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      <main
+        className={`flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 pb-4 space-y-3 ${
+          (nagahHootState?.isActive && !isNagahHootOpen) ||
+          activeExternalActivity ||
+          (activeQuestion && !activeQuestion.closed) ||
+          pushedFile ||
+          pushedUrl?.url ||
+          sharedFilesHistory.length > 0 ||
+          sharedLinksHistory.length > 0
+            ? 'pt-[6.75rem]'
+            : 'pt-[4rem]'
+        }`}
+      >
         {trainerReplyToast && (
           <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-md flex items-center justify-between gap-2 text-xs sm:text-sm font-black">
             <span>{trainerReplyToast}</span>
@@ -2725,20 +3172,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           </section>
         )}
 
-        {/* النجاح بوك — Directly BELOW the lab tools on the SAME page */}
-        <section aria-label="النجاح بوك" className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">النجاح بوك</h2>
-          </div>
+        {/* النجاح بوك — Podium + Rankings directly under fixed header (compact Kiosk layout without green cover banner) */}
+        <section aria-label="النجاح بوك" className="space-y-2">
           {wallToast && (
-            <div className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
+            <div className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
               {wallToast}
             </div>
           )}
           <PublicExcellenceWall
             mode="student"
             fullWidth
+            kioskCompactMode
             refreshSignal={wallRefreshSignal}
             currentUser={{
               role: 'student',

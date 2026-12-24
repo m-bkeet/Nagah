@@ -22,9 +22,20 @@
   </style>
 </head>
 <body>
+  <div class="card" id="pinGate" style="display:none;text-align:center;padding:30px 20px;">
+    <h1>🔒 الإعدادات محمية برمز سري</h1>
+    <p>أدخل رمز المدير للوصول إلى إعدادات الصلاحية ووضع التشغيل.</p>
+    <input id="pinAttempt" type="password" placeholder="أدخل الرمز السري" style="text-align:center;font-size:16px;letter-spacing:4px;" />
+    <div class="row">
+      <button class="primary" id="unlockBtn">فتح الإعدادات</button>
+    </div>
+    <div class="toast" id="pinErr" style="color:#fb7185;"></div>
+  </div>
+
+  <div id="settingsBody">
   <div class="card">
-    <h1>Nagah</h1>
-    <p>نفس التطبيق يعمل للمدير (المنصة كاملة) وللمدربين (بوابة المدربين فقط)، ويمكن ربطه بوضع محلي LAN أو سحابي Vercel.</p>
+    <h1>النجاح للتدريب والاستشارات</h1>
+    <p>اختر <strong>الوضع المزدوج</strong> لتشغيل المعمل محلياً للطلاب على شبكة السنتر (LAN بدون استهلاك كوتة) مع مزامنة تلقائية مع السحابة وVercel للواجبات وأولياء الأمور عن بُعد.</p>
 
     <label for="defaultView">بوابة الفتح الافتراضية على هذا الجهاز</label>
     <select id="defaultView">
@@ -35,18 +46,23 @@
 
     <label for="mode">وضع التشغيل</label>
     <select id="mode">
-      <option value="local">LAN (محلي داخل المعمل)</option>
-      <option value="cloud">Cloud (سحابي عبر الإنترنت)</option>
+      <option value="hybrid">⚡ الوضع المزدوج (محلي LAN للمعمل + مزامنة سحابية Cloud معاً — موصى به)</option>
+      <option value="local">LAN فقط (محلي داخل المعمل بدون إنترنت)</option>
+      <option value="cloud">Cloud فقط (فتح رابط Vercel السحابي مباشرة)</option>
     </select>
 
-    <label for="cloudUrl">رابط المنصة على Vercel (للإدارة عن بُعد ومزامنة المدربين)</label>
-    <input id="cloudUrl" type="url" placeholder="https://your-app.vercel.app" />
+    <label for="cloudUrl">رابط المنصة على Vercel (للمزامنة والوصول عن بُعد)</label>
+    <input id="cloudUrl" type="url" placeholder="https://ngah.vercel.app" />
 
     <label for="port">منفذ السيرفر المحلي (الافتراضي 3000)</label>
     <input id="port" type="number" min="1024" max="65535" value="3000" />
 
+    <label for="settingsPin">رمز حماية هذه النافذة (اختياري — اتركه فارغاً للإبقاء على الرمز الحالي)</label>
+    <input id="settingsPin" type="password" placeholder="مثال: 2026 — الاختصار المخفي: Ctrl + Shift + Alt + S" />
+
     <div class="row">
       <button class="primary" id="saveBtn">حفظ وتطبيق</button>
+      <button class="secondary" id="openCloudBtn">فتح Vercel السحابي</button>
       <button class="secondary" id="updateBtn">التحقق من التحديثات</button>
     </div>
     <div class="toast" id="statusMsg"></div>
@@ -54,40 +70,79 @@
 
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <strong style="font-size:13px;">روابط أجهزة الطلاب بالمعمل (متصفح بدون تثبيت)</strong>
+      <strong style="font-size:13px;">روابط أجهزة الطلاب بالمعمل (LAN — صفر استهلاك كوتة)</strong>
       <span class="badge" id="serverBadge">جاري الفحص...</span>
     </div>
-    <p>لا تحتاج تثبيت التطبيق على أجهزة الطلاب؛ افتح الرابط التالي في Chrome أو Edge على كل جهاز طالب واعمل له اختصار على سطح المكتب.</p>
+    <p>أجهزة الطلاب بالمعمل تتصل بهذا الرابط المحلي مباشرة عبر شبكة الراوتر بدون إنترنت وبدون استهلاك كوتة Vercel.</p>
     <div id="studentUrls"></div>
     <div class="row" style="margin-top:8px;">
-      <button class="success" id="copyBtn">نسخ أول رابط للطلاب</button>
+      <button class="success" id="copyBtn">نسخ رابط المعمل للطلاب</button>
       <button class="secondary" id="restartBtn">إعادة تشغيل السيرفر</button>
     </div>
     <p style="margin-top:10px;font-size:11px;color:#94a3b8;" id="metaInfo"></p>
   </div>
+  </div>
 
   <script>
     const api = window.nagahDesktop;
+    const pinGate = document.getElementById('pinGate');
+    const settingsBody = document.getElementById('settingsBody');
+    const pinAttemptEl = document.getElementById('pinAttempt');
+    const pinErrEl = document.getElementById('pinErr');
     const defaultViewEl = document.getElementById('defaultView');
     const modeEl = document.getElementById('mode');
     const cloudUrlEl = document.getElementById('cloudUrl');
     const portEl = document.getElementById('port');
+    const settingsPinEl = document.getElementById('settingsPin');
     const statusMsg = document.getElementById('statusMsg');
     const studentUrlsEl = document.getElementById('studentUrls');
     const serverBadge = document.getElementById('serverBadge');
     const metaInfo = document.getElementById('metaInfo');
     let firstStudentUrl = '';
+    let hasPinSet = false;
 
-    async function refresh() {
+    async function tryUnlock() {
+      const ok = await api.verifyPin(pinAttemptEl.value);
+      if (ok) {
+        pinGate.style.display = 'none';
+        settingsBody.style.display = 'block';
+        pinErrEl.textContent = '';
+      } else {
+        pinErrEl.textContent = 'الرمز غير صحيح، حاول مرة أخرى.';
+      }
+    }
+    document.getElementById('unlockBtn').onclick = tryUnlock;
+    pinAttemptEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+
+    async function refresh(checkLock = false) {
       const cfg = await api.getConfig();
       const net = await api.getNetworkInfo();
+      hasPinSet = Boolean(cfg.hasPin);
+      if (checkLock && hasPinSet) {
+        pinGate.style.display = 'block';
+        settingsBody.style.display = 'none';
+      } else if (checkLock) {
+        pinGate.style.display = 'none';
+        settingsBody.style.display = 'block';
+      }
       defaultViewEl.value = cfg.defaultView || 'admin';
-      modeEl.value = cfg.mode || 'local';
-      cloudUrlEl.value = cfg.cloudUrl || '';
+      modeEl.value = cfg.mode || 'hybrid';
+      cloudUrlEl.value = cfg.cloudUrl || 'https://ngah.vercel.app';
       portEl.value = cfg.port || 3000;
-      serverBadge.textContent = net.serverReady ? 'السيرفر المحلي يعمل ✓' : 'متوقف / سحابي';
-      serverBadge.style.background = net.serverReady ? '#065f46' : '#475569';
-      firstStudentUrl = (net.studentUrls && net.studentUrls[0]) || `http://127.0.0.1:${net.port}/?view=kiosk`;
+      settingsPinEl.value = '';
+      settingsPinEl.placeholder = hasPinSet
+        ? 'تم تعيين رمز حماية (أدخل رمزاً جديداً للتغيير)'
+        : 'مثال: 2026 — الاختصار المخفي: Ctrl + Shift + Alt + S';
+      if (net.serverReady) {
+        serverBadge.textContent = (cfg.mode || 'hybrid') === 'hybrid'
+          ? '⚡ مزدوج: المحلي + السحابة يعملان ✓'
+          : 'السيرفر المحلي (LAN) يعمل ✓';
+        serverBadge.style.background = '#065f46';
+      } else {
+        serverBadge.textContent = cfg.mode === 'cloud' ? 'سحابي (جاري تجهيز المحلي...)' : 'جاري التشغيل...';
+        serverBadge.style.background = '#475569';
+      }
+      firstStudentUrl = (net.studentUrls && net.studentUrls[0]) || `http://127.0.0.1:${net.port}/lab`;
       const list = (net.studentUrls && net.studentUrls.length ? net.studentUrls : [firstStudentUrl]);
       studentUrlsEl.innerHTML = list.map((u) => `<div class="url-box">${u}</div>`).join('');
       metaInfo.textContent = `الإصدار: ${net.version} | مجلد البيانات المحلية: ${net.dataDir}`;
@@ -96,30 +151,38 @@
     document.getElementById('saveBtn').onclick = async () => {
       const defaultView = defaultViewEl.value;
       const mode = modeEl.value;
-      const cloudUrl = cloudUrlEl.value.trim();
+      const cloudUrl = cloudUrlEl.value.trim() || 'https://ngah.vercel.app';
       const port = Number(portEl.value) || 3000;
-      await api.saveConfig({ defaultView, mode, cloudUrl, port });
+      const newPin = settingsPinEl.value.trim();
+      const payload = { defaultView, mode, cloudUrl, port };
+      if (newPin) payload.settingsPin = newPin;
+      await api.saveConfig(payload);
       statusMsg.textContent = 'تم الحفظ وجاري تطبيق الإعدادات...';
       await api.switchMode(mode);
-      statusMsg.textContent = 'تم التبديل بنجاح ✓';
-      setTimeout(refresh, 800);
+      statusMsg.textContent = 'تم الحفظ والتبديل بنجاح ✓';
+      setTimeout(() => refresh(false), 800);
+    };
+
+    document.getElementById('openCloudBtn').onclick = async () => {
+      const target = cloudUrlEl.value.trim() || 'https://ngah.vercel.app';
+      await api.openExternal(target);
     };
 
     document.getElementById('copyBtn').onclick = async () => {
       await api.copyText(firstStudentUrl);
-      statusMsg.textContent = 'تم نسخ رابط الطلاب إلى الحافظة ✓';
+      statusMsg.textContent = 'تم نسخ رابط المعمل (LAN) إلى الحافظة ✓';
     };
 
     document.getElementById('restartBtn').onclick = async () => {
       statusMsg.textContent = 'جاري إعادة تشغيل السيرفر المحلي...';
       const res = await api.restartLocalServer();
       statusMsg.textContent = res.ok ? 'تم التشغيل بنجاح ✓' : (res.error || 'تعذر التشغيل');
-      refresh();
+      refresh(false);
     };
 
     document.getElementById('updateBtn').onclick = () => api.checkForUpdates();
 
-    refresh();
+    refresh(true);
   </script>
 </body>
 </html>

@@ -226,6 +226,7 @@ interface PublicExcellenceWallProps {
   refreshSignal?: number;
   externalSearchQuery?: string;
   onClearExternalSearch?: () => void;
+  kioskCompactMode?: boolean;
 }
 
 const COVER_THEMES: Record<string, { label: string; gradient: string; accent: string; ring: string; button: string }> = {
@@ -482,7 +483,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   fullWidth = false,
   refreshSignal = 0,
   externalSearchQuery = '',
-  onClearExternalSearch
+  onClearExternalSearch,
+  kioskCompactMode = false
 }) => {
   const [posts, setPosts] = useState<WallPost[]>([]);
   const [champions, setChampions] = useState<WallChampion[]>([]);
@@ -890,7 +892,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       if (j?.token) {
         try {
           sessionStorage.setItem('nagah_student_portal_token', j.token);
-          localStorage.setItem('nagah_student_portal_token', j.token);
+          if (!kioskCompactMode) {
+            localStorage.setItem('nagah_student_portal_token', j.token);
+          }
         } catch {}
         return j.token;
       }
@@ -2106,13 +2110,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           {/* Brand Logo & Title inside the page frame */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="relative shrink-0">
-              <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-slate-900 p-1 border-2 border-amber-300/90 shadow-md overflow-hidden flex items-center justify-center`}>
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white dark:bg-slate-900 p-1 border-2 border-amber-300/90 shadow-md overflow-hidden flex items-center justify-center">
                 {profileAvatar ? (
                   <img
                     src={profileAvatar}
                     alt={profileTitle}
                     onError={handleLogoError}
-                    className={`w-full h-full ${mode === 'admin' || mode === 'public' ? 'object-contain' : 'object-cover rounded-xl'}`}
+                    className="w-full h-full object-cover rounded-full"
                   />
                 ) : (
                   <span className="text-lg font-black text-amber-600">{profileTitle.charAt(0)}</span>
@@ -2195,15 +2199,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     </section>
   );
 
-  /* Compact Balanced Podium + اعرف ترتيبك Row Directly Beneath the Brand Strip */
+  /* Compact Balanced Podium + اعرف ترتيبك Row Directly Beneath the Brand Strip (or at top in Kiosk mode) */
   const joyfulCelebrationShowcase = (
     <section className="space-y-3 mb-3.5">
-      {unifiedBrandStrip}
+      {!kioskCompactMode && unifiedBrandStrip}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
         {/* Compact Cute Olympic Podium */}
         <div className="lg:col-span-8 rounded-2xl border border-amber-200/85 dark:border-amber-500/25 bg-gradient-to-b from-white/92 via-amber-50/65 to-orange-50/55 dark:from-slate-900/90 dark:via-slate-900/85 dark:to-amber-950/28 backdrop-blur-md px-3 sm:px-4 pt-2.5 pb-0 shadow-sm overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
             <div className="flex items-center gap-1.5">
               <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-xs">
                 <Trophy className="w-3.5 h-3.5" />
@@ -2211,11 +2215,47 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
                 منصة التتويج
               </h3>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100/90 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-black">
+                <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
+                الأوائل
+              </span>
             </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100/90 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-black">
-              <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
-              الأوائل
-            </span>
+
+            {kioskCompactMode && (
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={triggerConfetti}
+                  className="no-3d px-2.5 py-1 rounded-lg bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-slate-950 border border-amber-500/70 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                >
+                  <PartyPopper className="w-3 h-3" />
+                  <span>احتفال</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleShareUrl(getWallShareUrl(), 'تم نسخ رابط النجاح بوك للمشاركة')}
+                  className="no-3d px-2.5 py-1 rounded-lg bg-emerald-100/95 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 text-emerald-900 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-500/40 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                >
+                  <Share2 className="w-3 h-3" />
+                  <span>مشاركة</span>
+                </button>
+                {canCustomize && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftTheme(wallSettings.coverTheme);
+                      setDraftTagline(wallSettings.tagline || '');
+                      setDraftCoverImg(wallSettings.coverImage || '');
+                      setShowCustomizeModal(true);
+                    }}
+                    className="no-3d px-2.5 py-1 rounded-lg bg-violet-100/95 hover:bg-violet-200 dark:bg-violet-500/20 dark:hover:bg-violet-500/30 text-violet-900 dark:text-violet-200 border border-violet-300/80 dark:border-violet-500/40 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                  >
+                    <Palette className="w-3 h-3" />
+                    <span>تخصيص</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {orderedPodiumChampions.length > 0 ? (

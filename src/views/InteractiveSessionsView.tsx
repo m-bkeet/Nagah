@@ -251,6 +251,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
   // Date and Persistence for Attendance
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  useEffect(() => {
+    const onSelectDate = (ev: Event) => {
+      const nextDate = (ev as CustomEvent)?.detail?.date;
+      if (typeof nextDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+        setSelectedDate(nextDate);
+      }
+    };
+    window.addEventListener('nagah_select_date', onSelectDate);
+    return () => window.removeEventListener('nagah_select_date', onSelectDate);
+  }, []);
   const [isSavingAttendance, setIsSavingAttendance] = useState<boolean>(false);
   const [attendanceDetails, setAttendanceDetails] = useState<Record<string, { status: AttendanceStatus; notes: string; time?: string; createdAt?: string }>>({});
   

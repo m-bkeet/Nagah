@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Hand,
   MessageSquare,
@@ -99,6 +100,15 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
     };
   }, []);
+
+  useEffect(() => {
+    if (!isHelpOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsHelpOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isHelpOpen]);
 
   const captureFrameFromVideo = (video: HTMLVideoElement, maxW = 960, quality = 0.65): string => {
     const w = video.videoWidth || 1280;
@@ -348,9 +358,9 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
         </button>
       </div>
 
-      {/* Trainer Screen Share Request Banner */}
-      {screenShareRequestedBy && !isSharingScreen && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[180] w-[92vw] max-w-md bg-white dark:bg-slate-900 border-2 border-emerald-400 rounded-2xl shadow-2xl p-4 flex flex-col gap-3" dir="rtl">
+      {/* Trainer Screen Share Request Banner (portaled to body so header backdrop-blur never clips it) */}
+      {screenShareRequestedBy && !isSharingScreen && typeof document !== 'undefined' && createPortal(
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[260] w-[92vw] max-w-md bg-white dark:bg-slate-900 border-2 border-emerald-400 rounded-2xl shadow-2xl p-4 flex flex-col gap-3" dir="rtl">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
               <MonitorUp className="w-5 h-5" />
@@ -385,36 +395,48 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
               لاحقاً
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Subtle Floating Toast */}
-      {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-[180] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-xl flex items-center gap-2" dir="rtl">
+      {toastMsg && typeof document !== 'undefined' && createPortal(
+        <div className="fixed bottom-5 right-5 z-[270] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-xl flex items-center gap-2" dir="rtl">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Student Help & Screenshot Modal */}
-      {isHelpOpen && (
-        <div className="fixed inset-0 z-[190] bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-sky-50/70 dark:bg-slate-900">
+      {/* Student Help & Screenshot Modal (portaled to body with clear Close X + Escape + backdrop click) */}
+      {isHelpOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[280] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          dir="rtl"
+          onClick={() => setIsHelpOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[84dvh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-sky-50/80 dark:bg-slate-900 shrink-0">
               <div className="flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-sky-600" />
+                <MessageSquare className="w-4 h-4 text-sky-600 shrink-0" />
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">تواصل مع المدرب (شبكة محلية)</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsHelpOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="إغلاق"
+                title="إغلاق"
+                className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 text-xs font-black flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
+                <span>إغلاق</span>
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto space-y-3 flex-1">
+            <div className="p-4 overflow-y-auto space-y-3 flex-1 min-h-0">
               {latestTrainerReply && (
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/40 text-xs text-emerald-900 dark:text-emerald-200 font-bold">
                   رد المدرب: {latestTrainerReply.text}
@@ -513,7 +535,8 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
               </form>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

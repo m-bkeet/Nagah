@@ -193,6 +193,19 @@ app.use(express.urlencoded({ extended: true, limit: "100mb" }));
 // Public Dynamic OpenGraph Social Preview Images & /share/* routes (must be accessible to WhatsApp/Facebook crawlers without auth)
 registerOgPreviewRoutes(app);
 
+// Instant non-blocking Health Check Endpoint (MUST run before /api hydration middleware so local LAN & Electron detect startup in <50ms even offline)
+app.get("/api/health", (_req, res) => {
+  sendResponse(res, true, {
+    service: "Nagah Core Backend",
+    status: "healthy",
+    database: "active",
+    hydrated: db.isHydrated(),
+    aiProvider: aiClient ? "Google Gemini Active" : "Configured (API Key Required)",
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || "development",
+  });
+});
+
 // Ensure /api responses are never stale-cached and avoid wasteful hydration on local-only endpoints
 // Also enable lightweight ETag / 304 fingerprint sync so returning devices download 0 bytes when data is unchanged
 app.set("etag", "weak");
@@ -217,9 +230,13 @@ app.use("/api", async (req, res, next) => {
     urlPath.startsWith('/public/trainees/') ||
     urlPath.startsWith('/student/messages/');
 
-  if (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute)) {
+  if (!urlPath.startsWith('/health') && (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute))) {
     const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';
-    await db.ensureHydrated(isFresh).catch(() => {});
+    const maxWaitMs = isLocalOnlyRoute ? 1500 : 4500;
+    await Promise.race([
+      db.ensureHydrated(isFresh).catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, maxWaitMs))
+    ]);
   }
   next();
 });
@@ -287,17 +304,7 @@ function sendResponse(res: express.Response, success: boolean, data: any = null,
   });
 }
 
-// Health Check Endpoint
-app.get("/api/health", (req, res) => {
-  sendResponse(res, true, {
-    service: "Nagah Cloud Run Backend",
-    status: "healthy",
-    database: "active",
-    aiProvider: aiClient ? "Google Gemini Active" : "Configured (API Key Required)",
-    timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV || "development",
-  });
-});
+// (Health check is registered above /api hydration middleware for instant <50ms readiness)
 
 // AI Gateway (Model Router via Google Gemini SDK)
 app.post("/api/ai/generate", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
@@ -556,6 +563,8 @@ async function startServer() {
 
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Nagah Core Production Server + Lab WebSocket running on port ${PORT}`);
+    // Kick off non-blocking background hydration so initial LAN/health responses are instant
+    db.ensureHydrated(false).catch(() => {});
   });
 }
 

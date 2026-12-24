@@ -22,25 +22,25 @@
   ],
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "/icon-192.png?v=3",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon-512.png",
+      "src": "/icon-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon-maskable-192.png",
+      "src": "/icon-maskable-192.png?v=3",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icon-maskable-512.png",
+      "src": "/icon-maskable-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -48,18 +48,25 @@
   ],
   "shortcuts": [
     {
+      "name": "معمل النجاح",
+      "short_name": "المعمل",
+      "description": "بوابة أجهزة معمل الحاسب والطلاب",
+      "url": "/?view=kiosk",
+      "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
       "name": "بوابة المتدرب",
       "short_name": "الطالب",
       "description": "متابعة الحصص والدرجات والواجبات",
       "url": "/?view=student_portal",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "بوابة ولي الأمر",
       "short_name": "ولي الأمر",
       "description": "متابعة تقارير حضور ومستوى الأبناء",
       "url": "/?view=parent_portal",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "prefer_related_applications": false

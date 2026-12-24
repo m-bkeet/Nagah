@@ -1019,6 +1019,12 @@ export interface CenterSettings {
   taxNumber?: string;
   adminPasscode?: string;
   trainerPasscode?: string;
+  labPasscode?: string;
+  labSetupTapCount?: number;
+  homeSecretTapCount?: number;
+  customGuideTitle?: string;
+  customGuideNotes?: string;
+  customGuideItems?: Array<{ id: string; title: string; code?: string; detail: string }>;
   pointRules?: PointRule[];
   rolePermissions?: RolePermissionConfig[];
 }

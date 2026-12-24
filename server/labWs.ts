@@ -1258,6 +1258,7 @@ export function importNagahHootSnapshot(snap: any): boolean {
 
   if (!snap.isActive) {
     if (nagahHootRoom.isActive || remoteUpdated > localUpdated) {
+      const wasActive = nagahHootRoom.isActive;
       clearNagahHootTimers();
       nagahHootRoom.isActive = false;
       nagahHootRoom.stage = 'lobby';
@@ -1266,7 +1267,10 @@ export function importNagahHootSnapshot(snap: any): boolean {
       nagahHootRoom.answeredThisQuestion = {};
       nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
       nagahHootRoom.stageStartedAt = 0;
-      nagahHootRoom.updatedAt = remoteUpdated;
+      nagahHootRoom.updatedAt = remoteUpdated || Date.now();
+      if (wasActive) {
+        broadcastNagahHootState();
+      }
       return true;
     }
     return false;

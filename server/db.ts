@@ -123,7 +123,11 @@ const isServerless = Boolean(
   process.cwd().startsWith('/var/task') ||
   process.cwd() === '/'
 );
-const ACTUAL_DATA_DIR = isServerless ? path.join(os.tmpdir(), 'nagah_data') : path.join(process.cwd(), 'data');
+const ACTUAL_DATA_DIR = process.env.NAGAH_LOCAL_DATA_DIR
+  ? path.resolve(process.env.NAGAH_LOCAL_DATA_DIR)
+  : isServerless
+  ? path.join(os.tmpdir(), 'nagah_data')
+  : path.join(process.cwd(), 'data');
 const BACKUPS_DIR = path.join(ACTUAL_DATA_DIR, 'backups');
 const DB_FILE = path.join(ACTUAL_DATA_DIR, 'database.json');
 const BACKUP_FILE = path.join(ACTUAL_DATA_DIR, 'database.backup.json');

@@ -23,6 +23,9 @@ import {
   signSessionToken,
   isTraineeOwnedByTrainer,
   isGroupOwnedByTrainer,
+  registerSubstituteLookup,
+  getActiveSubstituteAssignmentsForTrainer,
+  SubstituteAssignmentRecord,
   requirePortalOrStaff,
   sanitizeTraineeDTO,
   AuthenticatedRequest
@@ -115,6 +118,19 @@ function requireTrainerAcademic(req: AuthenticatedRequest, res: Response, next: 
 
 export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): express.Router {
   const router = express.Router();
+  const getSubstituteList = (): SubstituteAssignmentRecord[] => {
+    const settingsObj = db.getData().settings as any;
+    return Array.isArray(settingsObj?.substituteAssignments) ? settingsObj.substituteAssignments : [];
+  };
+  const saveSubstituteList = async (nextList: SubstituteAssignmentRecord[]) => {
+    const data = db.getData();
+    if (!data.settings) (data as any).settings = {};
+    (data.settings as any).substituteAssignments = nextList;
+    await db.saveLocalOnly().catch(() => {});
+    await db.markCollectionsDirty(['settings'], true).catch(() => {});
+  };
+  registerSubstituteLookup(getSubstituteList);
+
   const {
     portalAuthRateLimiter,
     stripTrainerSecrets,
@@ -469,6 +485,36 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
 
       const trainerSettlements = allSettlements.filter((s: any) => s.trainerId === trainer.id);
 
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const activeIncomingSubs = getActiveSubstituteAssignmentsForTrainer(trainer.id);
+      const substituteGroupMeta: Record<string, any> = {};
+      for (const a of activeIncomingSubs) {
+        const isFollowUpGrading = Boolean(a.endDate && todayStr > a.endDate && a.allowReopenLater !== false);
+        for (const gid of (a.groupIds || [])) {
+          substituteGroupMeta[gid] = {
+            assignmentId: a.id,
+            scope: a.scope,
+            startDate: a.startDate,
+            endDate: a.endDate,
+            sessionTitle: a.sessionTitle || '',
+            notes: a.notes || '',
+            originalTrainerName: a.originalTrainerName || 'الإدارة / المدرب الأساسي',
+            allowReopenLater: a.allowReopenLater !== false,
+            isFollowUpGrading
+          };
+        }
+      }
+      const allSubs = getSubstituteList();
+      const outgoingSubstitutes = allSubs.filter(
+        (a) => a.originalTrainerId === trainer.id || a.substituteTrainerId === trainer.id
+      );
+      const allTrainersCatalog = allTrainers.map((t: any) => ({
+        id: t.id,
+        name: t.name || t.fullName || 'مدرب',
+        specialty: t.specialty || t.specialization || '',
+        phone: t.phone || ''
+      }));
+
       res.json({
         success: true,
         trainer: { ...safeTrainer, portalRole: 'trainer', mustChangePassword: !safeTrainer.hasPassword },
@@ -490,7 +536,10 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         settings: safeSettings,
         allCoursesCatalog,
         allPrograms,
-        allCenterGroupsCount: allGroups.length
+        allCenterGroupsCount: allGroups.length,
+        substituteGroupMeta,
+        outgoingSubstitutes,
+        allTrainersCatalog
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -1703,6 +1752,210 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         });
 
         res.json({ success: true, message: newMsg });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  // ==========================================
+  // Substitute / Backup Trainer Assignments (مدرب احتياطي / بديل)
+  // Full academic permissions for 1 session, full day, or date range + optional follow-up grading access
+  // ==========================================
+  router.get(
+    '/trainer-portal/substitute-assignments',
+    requirePortalOrStaff('trainer'),
+    (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const list = getSubstituteList();
+        const role = req.user?.role || '';
+        const isStaff = ['super_admin', 'admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist'].includes(role);
+        const requestedTrainerId = isStaff
+          ? String(req.query.trainerId || '').trim()
+          : String(req.user?.trainerId || '').trim();
+        const filtered = isStaff && !requestedTrainerId
+          ? list
+          : list.filter(
+              (a) => a.substituteTrainerId === requestedTrainerId || a.originalTrainerId === requestedTrainerId
+            );
+        res.json({ success: true, assignments: filtered });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  router.post(
+    '/trainer-portal/substitute-assignments',
+    requirePortalOrStaff('trainer'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const {
+          substituteTrainerId,
+          originalTrainerId,
+          groupIds,
+          scope,
+          startDate,
+          endDate,
+          sessionTitle,
+          notes,
+          allowReopenLater,
+          expiresAt
+        } = req.body || {};
+
+        if (!substituteTrainerId || !Array.isArray(groupIds) || groupIds.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'يرجى اختيار المدرب الاحتياطي وتحديد مجموعة واحدة على الأقل'
+          });
+        }
+
+        const role = req.user?.role || '';
+        const isStaff = ['super_admin', 'admin', 'branch_manager', 'admin_staff'].includes(role);
+        const actingTrainerId = req.user?.trainerId || '';
+        const data = db.getData();
+        const allGroups = data.groups || [];
+        const allTrainers = data.trainers || [];
+
+        const cleanGroupIds = Array.from(new Set(groupIds.map((g: any) => String(g).trim()).filter(Boolean)));
+        if (!isStaff) {
+          // A regular trainer may only delegate groups they own
+          const unauthorized = cleanGroupIds.some((gid) => {
+            const grp = allGroups.find((g: any) => g.id === gid);
+            return !grp || !isGroupOwnedByTrainer(actingTrainerId, grp, data.courses);
+          });
+          if (unauthorized) {
+            return res.status(403).json({
+              success: false,
+              error: 'يمكنك فقط تكليف مدرب بديل للمجموعات المسندة إليك'
+            });
+          }
+        }
+
+        const subTrainer = allTrainers.find((t: any) => t.id === substituteTrainerId);
+        if (!subTrainer) {
+          return res.status(404).json({ success: false, error: 'المدرب البديل غير موجود' });
+        }
+        const resolvedOriginalId = String(originalTrainerId || (!isStaff ? actingTrainerId : '') || '').trim();
+        const origTrainer = resolvedOriginalId
+          ? allTrainers.find((t: any) => t.id === resolvedOriginalId)
+          : null;
+
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || '')) ? String(startDate) : todayStr;
+        const safeEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || '')) ? String(endDate) : safeStart;
+        const safeScope = scope === 'full_day' || scope === 'date_range' ? scope : 'single_session';
+
+        const newAssignment: SubstituteAssignmentRecord = {
+          id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          substituteTrainerId: subTrainer.id,
+          substituteTrainerName: subTrainer.name || subTrainer.fullName || 'مدرب',
+          originalTrainerId: resolvedOriginalId || undefined,
+          originalTrainerName: origTrainer?.name || origTrainer?.fullName || (isStaff ? 'إدارة المركز' : undefined),
+          groupIds: cleanGroupIds,
+          scope: safeScope,
+          startDate: safeStart,
+          endDate: safeEnd >= safeStart ? safeEnd : safeStart,
+          sessionTitle: String(sessionTitle || '').trim().slice(0, 160),
+          notes: String(notes || '').trim().slice(0, 500),
+          allowGradingAndPoints: true,
+          allowReopenLater: allowReopenLater !== false,
+          status: 'active',
+          expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt || '')) ? String(expiresAt) : undefined,
+          createdByName: req.user?.name || origTrainer?.name || 'الإدارة',
+          createdAt: new Date().toISOString()
+        };
+
+        const current = getSubstituteList();
+        const nextList = [newAssignment, ...current].slice(0, 300);
+        await saveSubstituteList(nextList);
+
+        // Notify the substitute trainer in portal messages / notifications
+        try {
+          const groupNames = cleanGroupIds
+            .map((gid) => allGroups.find((g: any) => g.id === gid)?.name || gid)
+            .slice(0, 4)
+            .join('، ');
+          if (!data.notifications) data.notifications = [];
+          const notif = {
+            id: `notif_sub_${Date.now()}`,
+            type: 'system',
+            title: `🔄 تكليف احتياطي جديد: ${newAssignment.substituteTrainerName}`,
+            message: `تم تكليفه بتغطية (${groupNames}) من ${newAssignment.startDate}${newAssignment.endDate !== newAssignment.startDate ? ` إلى ${newAssignment.endDate}` : ''}${newAssignment.sessionTitle ? ` — ${newAssignment.sessionTitle}` : ''}`,
+            linkView: 'trainers',
+            createdAt: new Date().toISOString(),
+            read: false,
+            isRead: false
+          };
+          data.notifications.unshift(notif);
+          syncNotificationDeltaToFirestore({ notification: notif }).catch(() => false);
+          broadcastLabEvent('notif:updated', { notification: notif });
+        } catch {}
+
+        res.json({ success: true, assignment: newAssignment });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  router.patch(
+    '/trainer-portal/substitute-assignments/:id',
+    requirePortalOrStaff('trainer'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const { id } = req.params;
+        const list = getSubstituteList();
+        const idx = list.findIndex((a) => a.id === id);
+        if (idx === -1) {
+          return res.status(404).json({ success: false, error: 'التكليف غير موجود' });
+        }
+        const existing = list[idx];
+        const role = req.user?.role || '';
+        const isStaff = ['super_admin', 'admin', 'branch_manager', 'admin_staff'].includes(role);
+        if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
+          return res.status(403).json({ success: false, error: 'ليس لديك صلاحية تعديل هذا التكليف' });
+        }
+
+        const { status, allowReopenLater, endDate, expiresAt, notes, sessionTitle } = req.body || {};
+        const updated: SubstituteAssignmentRecord = {
+          ...existing,
+          status: status === 'revoked' || status === 'completed' || status === 'active' ? status : existing.status,
+          allowReopenLater: typeof allowReopenLater === 'boolean' ? allowReopenLater : existing.allowReopenLater,
+          endDate: /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || '')) ? String(endDate) : existing.endDate,
+          expiresAt: expiresAt === '' ? undefined : (/^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt || '')) ? String(expiresAt) : existing.expiresAt),
+          notes: typeof notes === 'string' ? notes.trim().slice(0, 500) : existing.notes,
+          sessionTitle: typeof sessionTitle === 'string' ? sessionTitle.trim().slice(0, 160) : existing.sessionTitle
+        };
+        const nextList = [...list];
+        nextList[idx] = updated;
+        await saveSubstituteList(nextList);
+        res.json({ success: true, assignment: updated });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  router.delete(
+    '/trainer-portal/substitute-assignments/:id',
+    requirePortalOrStaff('trainer'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const { id } = req.params;
+        const list = getSubstituteList();
+        const existing = list.find((a) => a.id === id);
+        if (!existing) {
+          return res.status(404).json({ success: false, error: 'التكليف غير موجود' });
+        }
+        const role = req.user?.role || '';
+        const isStaff = ['super_admin', 'admin', 'branch_manager', 'admin_staff'].includes(role);
+        if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
+          return res.status(403).json({ success: false, error: 'ليس لديك صلاحية حذف هذا التكليف' });
+        }
+        const nextList = list.filter((a) => a.id !== id);
+        await saveSubstituteList(nextList);
+        res.json({ success: true });
       } catch (err: any) {
         res.status(500).json({ success: false, error: err.message });
       }

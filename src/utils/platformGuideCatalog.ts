@@ -3,6 +3,19 @@ import { getPublicBaseUrl } from './urlHelper';
 
 export type GuideRole = 'student' | 'parent' | 'trainer' | 'collector' | 'catalog';
 
+export interface CustomGuideItem {
+  id: string;
+  title: string;
+  code?: string;
+  detail: string;
+}
+
+export interface AdminSecretShortcutItem {
+  label: string;
+  code: string;
+  detail: string;
+}
+
 export interface PlatformLiveSnapshot {
   centerName: string;
   centerSubtitle: string;
@@ -19,6 +32,15 @@ export interface PlatformLiveSnapshot {
   courseNames?: string[];
   baseUrl?: string;
   logoUrl?: string;
+  adminPasscode?: string;
+  trainerPasscode?: string;
+  labPasscode?: string;
+  labSetupTapCount?: number;
+  homeSecretTapCount?: number;
+  customGuideTitle?: string;
+  customGuideNotes?: string;
+  customGuideItems?: CustomGuideItem[];
+  includeAdminSecrets?: boolean;
 }
 
 export interface GuideSectionStep {
@@ -78,7 +100,16 @@ export function resolveGuideSnapshot(partial?: Partial<PlatformLiveSnapshot>): R
     branchNames: partial?.branchNames || [],
     courseNames: partial?.courseNames || [],
     baseUrl: origin,
-    logoUrl: absoluteLogo
+    logoUrl: absoluteLogo,
+    adminPasscode: partial?.adminPasscode || '2026',
+    trainerPasscode: partial?.trainerPasscode || '1234',
+    labPasscode: partial?.labPasscode || '7777',
+    labSetupTapCount: Math.max(3, Math.min(15, Number(partial?.labSetupTapCount || 7))),
+    homeSecretTapCount: Math.max(3, Math.min(15, Number(partial?.homeSecretTapCount || 5))),
+    customGuideTitle: partial?.customGuideTitle || '',
+    customGuideNotes: partial?.customGuideNotes || '',
+    customGuideItems: Array.isArray(partial?.customGuideItems) ? partial!.customGuideItems! : [],
+    includeAdminSecrets: Boolean(partial?.includeAdminSecrets)
   };
 }
 
@@ -87,6 +118,7 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
   generatedDateLabel: string;
   books: Record<GuideRole, RoleGuideBook>;
   portalLinks: Array<{ label: string; url: string; note: string }>;
+  adminSecrets: AdminSecretShortcutItem[];
 } {
   const snap = resolveGuideSnapshot(partial);
   const base = snap.baseUrl.replace(/\/$/, '');
@@ -96,12 +128,65 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
     day: 'numeric'
   });
 
+  const adminSecrets: AdminSecretShortcutItem[] = snap.includeAdminSecrets
+    ? [
+        {
+          label: 'الشفرة السرية الموحدة للإدارة والمعمل',
+          code: snap.adminPasscode,
+          detail:
+            'تُستخدم لفتح لوحة الإدارة من البوابة السرية، وفك قفل قائمة تثبيت المعمل داخل (/lab)، وفتح إعدادات تطبيق سطح المكتب (Electron)، وتعمل أيضاً كبديل لبوابة المدرب.'
+        },
+        {
+          label: 'الرقم السري لبوابة المدربين والمحصلين',
+          code: snap.trainerPasscode,
+          detail:
+            'الرقم الثابت المعتمد للمدربين (TR/DR/ENG/MR) والمحصلين (ACC) لفتح بوابة المدرب من نافذة تسجيل الدخول أو من البوابة السرية على الشعار.'
+        },
+        {
+          label: 'رمز فتح معمل النجاح مباشرة',
+          code: snap.labPasscode,
+          detail:
+            'عند كتابته في نافذة «رمز التشفير» بالصفحة الرئيسية يفتح معمل النجاح (/lab) مباشرة دون إظهار المعمل للجمهور الخارجي.'
+        },
+        {
+          label: 'البوابة السرية في الصفحة الرئيسية (النجاح بوك)',
+          code: `${snap.homeSecretTapCount} نقرات على الشعار أو Ctrl + Shift + A`,
+          detail:
+            `اضغط ${snap.homeSecretTapCount} مرات متتالية على شعار النجاح في الصفحة الرئيسية (أو Ctrl+Shift+A / Ctrl+Shift+L) لفتح نافذة رمز التشفير: (${snap.adminPasscode}) للإدارة • (${snap.trainerPasscode}) للمدرب • (${snap.labPasscode}) للمعمل.`
+        },
+        {
+          label: 'قائمة تثبيت المعمل السرية داخل (/lab)',
+          code: `${snap.labSetupTapCount} نقرات على شعار المعمل + ${snap.adminPasscode}`,
+          detail:
+            `اضغط ${snap.labSetupTapCount} مرات متتالية على شعار النجاح في شاشة دخول المعمل (/lab) ثم أدخل الشفرة (${snap.adminPasscode}) لاختيار: تثبيت كتطبيق PWA، تحميل ملف التثبيت (.bat)، اختصار (.url)، أو نسخ رابط المعمل.`
+        },
+        {
+          label: 'إعدادات تطبيق سطح المكتب (Windows Electron)',
+          code: `Ctrl + Shift + Alt + S + ${snap.adminPasscode}`,
+          detail:
+            'يفتح نافذة إعدادات التطبيق المخفية (الوضع المزدوج LAN + Cloud، الوضع المحلي، أو السحابي) بدون أي أزرار صلاحيات ظاهرة في الشريط العلوي.'
+        },
+        {
+          label: 'التحكم السريع بزر حالة المعمل (في الشريط العلوي)',
+          code: 'ضغطة: لوحة البوابات | ضغطتان: فتح/غلق المعمل | ضغطة طويلة: فتح الكل',
+          detail:
+            'يتحكم في إغلاق أو فتح المعمل والبوابات الخارجية وصلاحيات النشر والواجبات والاختبارات بلمسة سريعة.'
+        },
+        {
+          label: 'حفظ الجلسة والدخول التلقائي لجميع البوابات',
+          code: 'دخول مباشر بدون تكرار التسجيل',
+          detail:
+            'الإدارة، المدرب، الطالب، وولي الأمر يدخلون تلقائياً لبوابتهم المحفوظة عند فتح التطبيق أو المتصفح؛ وللتبديل لبوابة أخرى يُستخدم زر «الرئيسية». أما المعمل (/lab) فتم إزالة زر «الرئيسية» منه ولا يحفظ بيانات الطلاب لحماية الأجهزة.'
+        }
+      ]
+    : [];
+
   const portalLinks = [
-    { label: 'الصفحة الرئيسية للجمهور', url: `${base}/`, note: 'نقطة الدخول الموحدة لجميع البوابات' },
+    { label: 'الصفحة الرئيسية للجمهور', url: `${base}/`, note: 'نقطة الدخول الموحدة (النجاح بوك + زر تسجيل الدخول)' },
     { label: 'بوابة المتدرب الذكية', url: `${base}/?view=student_portal`, note: 'دخول الطالب بالكود وكلمة المرور أو الهاتف' },
     { label: 'بوابة ولي الأمر', url: `${base}/?view=parent_portal`, note: 'متابعة الأبناء والمدفوعات والحضور' },
     { label: 'بوابة المدرب والمحصل المالي', url: `${base}/?view=trainer_portal`, note: 'دخول المدربين (TR/DR/ENG/MR) والمحصلين (ACC)' },
-    { label: 'شاشات أجهزة المعمل', url: `${base}/?view=kiosk`, note: 'ربط أجهزة الحاسب داخل المعمل بالجلسة النشطة' },
+    { label: 'بوابة معمل النجاح المستقلة', url: `${base}/lab`, note: 'مخصصة لأجهزة المعمل (تثبيت مستقل + نجاح هوت مدمج داخل المعمل)' },
     { label: 'استمارة تسجيل متدرب جديد', url: `${base}/?view=register`, note: 'تسجيل ذاتي مباشر للطلاب الجدد' },
     { label: 'لوحة تحكم الإدارة', url: `${base}/?view=login`, note: 'إدارة المركز والطلاب والمالية والمدربين' }
   ];
@@ -261,6 +346,12 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
           title: 'تحصيل اشتراكات الطلاب وإصدار الوصل',
           detail:
             'من تبويب "التحصيل والمالية" أو من نافذة المجموعة: اختر الطالب، حدد الشهر أو الشهور المسددة (نقداً أو فودافون كاش أو إنستاباي)، وسجل التحصيل ليصدر إيصال PDF رسمي قابل للإرسال فوراً، مع تقرير بالتحصيل اليومي والشهري الخاص بك.'
+        },
+        {
+          code: '06',
+          title: 'نظام المدرب الاحتياطي (البديل)',
+          detail:
+            'من تبويب «المجموعات» اضغط «تكليف مدرب احتياطي» لاختيار أي مدرب مسجل بالمنصة لتغطية محاضرة محددة أو يوم كامل (يُحدد مجموعات اليوم تلقائياً) أو عدة أيام، مع منحه كامل صلاحيات الجروب (الحضور، النقاط، الدرجات، الواجبات، المعمل) وخيار إبقاء الجروب مفتوحاً بعد الحصة لرصد الدرجات.'
         }
       ],
       capabilities: [
@@ -383,6 +474,12 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
           title: 'التحكم الذكي في المعمل والبوابات الخارجية',
           detail:
             'من زر حالة المعمل في الشريط العلوي: ضغطة واحدة تفتح لوحة إغلاق البوابات الخارجية والصلاحيات (النشر، الواجبات، رفع الملفات، التسجيل، الاختبارات) مع سجل محاولات الدخول؛ ضغطتان متتاليتان تقفلان أو تفتحان المعمل فقط؛ وضغطة طويلة (ثانية) تفتح الكل فوراً. عند الإغلاق يتحول الزر للأحمر مع شريط تنبيه علوي رفيع لا يحجب الشاشة.'
+        },
+        {
+          code: '08',
+          title: 'نظام المدرب الاحتياطي (البديل) وكامل الصلاحيات',
+          detail:
+            'من شاشة «المدربين» (زر مدرب احتياطي) أو من داخل بوابة المدرب (تبويب المجموعات): يمكن إسناد محاضرة أو يوم كامل أو عدة مجموعات لأي مدرب مسجل مع ملاحظات وتعليمات، وبكامل الصلاحيات الأكاديمية وخيار العودة لاحقاً لرصد الدرجات، مع تمديد يوم أو إنهاء فوري بنقرة واحدة.'
         }
       ],
       capabilities: [
@@ -411,7 +508,8 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
     snapshot: snap,
     generatedDateLabel,
     books,
-    portalLinks
+    portalLinks,
+    adminSecrets
   };
 }
 
@@ -421,7 +519,7 @@ export function buildPrintableGuideHtml(
   includeAllRolesInCatalog = true
 ): string {
   const catalog = buildPlatformGuideCatalog(partial);
-  const { snapshot, generatedDateLabel, books, portalLinks } = catalog;
+  const { snapshot, generatedDateLabel, books, portalLinks, adminSecrets } = catalog;
   const targetBooks: RoleGuideBook[] =
     role === 'catalog' && includeAllRolesInCatalog
       ? [books.catalog, books.trainer, books.collector, books.parent, books.student]
@@ -510,9 +608,84 @@ export function buildPrintableGuideHtml(
     )
     .join('');
 
+  const secretsTableHtml =
+    role === 'catalog' && adminSecrets.length > 0
+      ? `
+      <section class="book-section page-break">
+        <div class="section-header">
+          <div>
+            <div class="section-tag">سري — مخصص للإدارة العليا فقط</div>
+            <h2>الأكواد السرية، الاختصارات، وإعدادات التحكم</h2>
+            <p class="section-sub">مرجع الأرقام السرية وعدد النقرات والاختصارات المعتمدة لتشغيل المنصة والمعمل وتطبيق سطح المكتب</p>
+          </div>
+        </div>
+        <table class="steps-table">
+          <thead>
+            <tr>
+              <th style="width: 210px;">البند</th>
+              <th style="width: 170px;">الكود / الاختصار</th>
+              <th>الشرح وطريقة الاستخدام</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${adminSecrets
+              .map(
+                (s) => `
+              <tr>
+                <td class="step-title">${escapeHtml(s.label)}</td>
+                <td class="step-num" dir="ltr">${escapeHtml(s.code)}</td>
+                <td>${escapeHtml(s.detail)}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </section>
+    `
+      : '';
+
+  const customGuideHtml =
+    role === 'catalog' && (snapshot.customGuideNotes || snapshot.customGuideItems.length > 0)
+      ? `
+      <section class="book-section">
+        <h3>${escapeHtml(snapshot.customGuideTitle || 'تعليمات وملاحظات إضافية من الإدارة')}</h3>
+        ${snapshot.customGuideNotes ? `<div class="rule-banner">${escapeHtml(snapshot.customGuideNotes).replace(/\n/g, '<br/>')}</div>` : ''}
+        ${
+          snapshot.customGuideItems.length > 0
+            ? `<table class="steps-table">
+                <thead>
+                  <tr>
+                    <th style="width: 200px;">البند</th>
+                    <th style="width: 140px;">الكود / القيمة</th>
+                    <th>التفاصيل</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${snapshot.customGuideItems
+                    .map(
+                      (ci) => `
+                    <tr>
+                      <td class="step-title">${escapeHtml(ci.title)}</td>
+                      <td class="step-num" dir="ltr">${escapeHtml(ci.code || '—')}</td>
+                      <td>${escapeHtml(ci.detail)}</td>
+                    </tr>
+                  `
+                    )
+                    .join('')}
+                </tbody>
+              </table>`
+            : ''
+        }
+      </section>
+    `
+      : '';
+
   const linksTableHtml =
     role === 'catalog'
       ? `
+      ${secretsTableHtml}
+      ${customGuideHtml}
       <section class="book-section page-break">
         <div class="section-header">
           <div>

@@ -503,6 +503,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           sessionStorage.setItem('nagah_parent_portal_token', data.token);
           localStorage.setItem('nagah_parent_portal_token', data.token);
         }
+        localStorage.setItem('nagah_last_portal', 'parent');
         populateParentData(data);
         resilientOfflineService.saveToCache('parent', data);
         setIsOfflineFallback(false);
@@ -578,6 +579,9 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     localStorage.removeItem('nagah_parent_portal_token');
     sessionStorage.removeItem('nagah_parent_portal_token');
     sessionStorage.removeItem('nagah_parent_tab_session');
+    if (localStorage.getItem('nagah_last_portal') === 'parent') {
+      localStorage.removeItem('nagah_last_portal');
+    }
     try {
       resilientOfflineService.saveToCache('parent', null);
     } catch (e) {}

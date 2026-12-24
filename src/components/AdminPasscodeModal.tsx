@@ -22,7 +22,7 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
   const { showToast } = useCenter();
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
-  const [trustDevice, setTrustDevice] = useState(false);
+  const [trustDevice, setTrustDevice] = useState(true);
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 

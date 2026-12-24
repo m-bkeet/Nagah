@@ -50,7 +50,11 @@ import {
   Layers,
   MapPin,
   Landmark,
-  Crown
+  Crown,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Users
 } from 'lucide-react';
 import { UserRole } from '../types';
 
@@ -61,7 +65,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => {
   const { user, logout, switchDemoUser } = useAuth();
-  const { branches, courses, trainers, trainees, activeBranchId, setActiveBranchId, settings, notifications, unreadNotifsCount, markNotificationsRead, markNotificationRead, clearAllNotifications, deleteNotification, refreshNotifications, setIsSearchOpen, serverIp, showToast, isAiModalOpen, setIsAiModalOpen, aiModalTab, setAiModalTab, openAiModal, isTrainerLabActive, labAttendanceCount, toggleTrainerLabSession, setShowDateStatsModal } = useCenter();
+  const { branches, courses, groups, trainers, trainees, activeBranchId, setActiveBranchId, settings, notifications, unreadNotifsCount, markNotificationsRead, markNotificationRead, clearAllNotifications, deleteNotification, refreshNotifications, refreshAll, setIsSearchOpen, serverIp, showToast, isAiModalOpen, setIsAiModalOpen, aiModalTab, setAiModalTab, openAiModal, isTrainerLabActive, labAttendanceCount, toggleTrainerLabSession, selectedDate, setSelectedDate, setShowDateStatsModal } = useCenter();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
@@ -74,6 +78,13 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [isPortalControlOpen, setIsPortalControlOpen] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [calendarMonthDate, setCalendarMonthDate] = useState<Date>(() => {
+    const parsed = selectedDate ? new Date(`${selectedDate}T12:00:00`) : new Date();
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  });
+  const [calendarDayAttendance, setCalendarDayAttendance] = useState<any[]>([]);
+  const [isLoadingCalendarDay, setIsLoadingCalendarDay] = useState(false);
 
   useEffect(() => {
     if (!showBranchMenu) return;
@@ -375,7 +386,17 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     }
   };
 
+  const [compactDateLabel, setCompactDateLabel] = useState('');
+  const [compactClockLabel, setCompactClockLabel] = useState('');
   const [hijriDate, setHijriDate] = useState('');
+
+  const todayIso = React.useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, [compactDateLabel]);
 
   useEffect(() => {
     const updateTime = () => {
@@ -383,9 +404,21 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
       setCurrentTime(
         now.toLocaleString('ar-EG', {
           weekday: 'short',
-          year: 'numeric',
           month: 'short',
           day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        })
+      );
+      setCompactDateLabel(
+        now.toLocaleDateString('ar-EG', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short'
+        })
+      );
+      setCompactClockLabel(
+        now.toLocaleTimeString('ar-EG', {
           hour: '2-digit',
           minute: '2-digit'
         })
@@ -393,7 +426,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
       try {
         const hijri = new Intl.DateTimeFormat('ar-SA-u-ca-islamic', {
           day: 'numeric',
-          month: 'long',
+          month: 'short',
           year: 'numeric'
         }).format(now);
         setHijriDate(hijri);
@@ -405,6 +438,73 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     const interval = setInterval(updateTime, 30000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!showCalendarModal) return;
+    let cancelled = false;
+    const loadDay = async () => {
+      setIsLoadingCalendarDay(true);
+      try {
+        const rows = await api.getAttendance({
+          date: selectedDate || todayIso,
+          branchId: activeBranchId !== 'all' ? activeBranchId : undefined
+        });
+        if (!cancelled) {
+          setCalendarDayAttendance(Array.isArray(rows) ? rows : []);
+        }
+      } catch {
+        if (!cancelled) setCalendarDayAttendance([]);
+      } finally {
+        if (!cancelled) setIsLoadingCalendarDay(false);
+      }
+    };
+    loadDay();
+    return () => {
+      cancelled = true;
+    };
+  }, [showCalendarModal, selectedDate, activeBranchId, todayIso]);
+
+  const calendarDayGroups = React.useMemo(() => {
+    const targetIso = selectedDate || todayIso;
+    const d = new Date(`${targetIso}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return [];
+    const arDayMap: Record<number, string[]> = {
+      0: ['الأحد', 'الاحد', 'أحد', 'احد', 'sunday', 'sun'],
+      1: ['الاثنين', 'الإثنين', 'اثنين', 'إثنين', 'monday', 'mon'],
+      2: ['الثلاثاء', 'ثلاثاء', 'tuesday', 'tue'],
+      3: ['الأربعاء', 'الاربعاء', 'أربعاء', 'اربعاء', 'wednesday', 'wed'],
+      4: ['الخميس', 'خميس', 'thursday', 'thu'],
+      5: ['الجمعة', 'جمعة', 'friday', 'fri'],
+      6: ['السبت', 'سبت', 'saturday', 'sat']
+    };
+    const tokens = arDayMap[d.getDay()] || [];
+    return (groups || []).filter((g: any) => {
+      if (activeBranchId !== 'all' && g.branchId && g.branchId !== activeBranchId) return false;
+      const daysArr: string[] = Array.isArray(g.days)
+        ? g.days
+        : typeof g.scheduleDays === 'string'
+        ? g.scheduleDays.split(/[,،\-\s]+/)
+        : typeof g.schedule === 'string'
+        ? [g.schedule]
+        : [];
+      const joined = `${daysArr.join(' ')} ${g.schedule || ''} ${g.daysText || ''}`.toLowerCase();
+      return tokens.some((tk) => joined.includes(tk.toLowerCase()));
+    });
+  }, [groups, selectedDate, todayIso, activeBranchId]);
+
+  const activeCalendarLabel = React.useMemo(() => {
+    const targetIso = selectedDate || todayIso;
+    const d = new Date(`${targetIso}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return targetIso;
+    return d.toLocaleDateString('ar-EG', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+  }, [selectedDate, todayIso]);
+
+  const isViewingDifferentDay = Boolean(selectedDate && todayIso && selectedDate !== todayIso);
 
   const roleLabels: Record<UserRole, string> = {
     super_admin: 'مدير عام المركز',
@@ -448,37 +548,37 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
 
   return (
     <div className="shrink-0 w-full sticky top-0 z-50 no-print">
-    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 px-2.5 sm:px-4 min-h-[56px] py-1.5 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center gap-2 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
-      {/* RIGHT ZONE (RTL Start): Sidebar Menu + Center Brand + Bell-Sized Lab Control Button */}
-      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0 lg:justify-self-start">
+    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 px-2 sm:px-3 min-h-[48px] py-1 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center gap-1.5 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
+      {/* RIGHT ZONE (RTL Start): Sidebar Menu + Center Brand + Compact Lab Control Button */}
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 lg:justify-self-start">
         <button
           onClick={toggleSidebar}
-          className="w-9 h-9 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 hover:bg-amber-50/80 dark:bg-slate-800/70 dark:hover:bg-slate-800"
+          className="w-8 h-8 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 hover:bg-amber-50/80 dark:bg-slate-800/70 dark:hover:bg-slate-800"
           title="إظهار / إخفاء القائمة الجانبية"
           aria-label="القائمة الجانبية"
         >
-          <Menu className="w-4.5 h-4.5" />
+          <Menu className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-2 cursor-pointer min-w-0" onClick={() => onNavigate?.('dashboard')}>
-          <div className="w-9 h-9 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
+        <div className="flex items-center gap-1.5 cursor-pointer min-w-0" onClick={() => onNavigate?.('dashboard')}>
+          <div className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
             {!headerLogoFailed ? (
               <img
                 src={headerLogoSrc}
                 alt={String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
                 referrerPolicy="no-referrer"
-                className="w-full h-full rounded-full object-contain"
+                className="w-full h-full rounded-full object-cover"
                 onError={handleHeaderLogoError}
               />
             ) : (
-              <span className="text-sm font-black text-amber-600 dark:text-amber-400">ن</span>
+              <span className="text-xs font-black text-amber-600 dark:text-amber-400">ن</span>
             )}
           </div>
           <div className="min-w-0">
-            <h1 className="font-extrabold text-[13px] sm:text-sm md:text-[15px] text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight max-w-[135px] sm:max-w-[185px] xl:max-w-[220px]">
+            <h1 className="font-extrabold text-[11.5px] sm:text-xs xl:text-[13px] text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight max-w-[110px] sm:max-w-[140px] xl:max-w-[185px]">
               {String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
             </h1>
-            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate" dir="ltr">
+            <p className="text-[9px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate max-w-[130px]" dir="ltr">
               {settings?.licenseNumber
                 ? `ترخيص: ${settings.licenseNumber}`
                 : (settings?.taxNumber
@@ -492,7 +592,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </div>
         </div>
 
-        {/* Master Lab & Lab Notifications Button — Sized Identically to Notifications Bell (w-9 h-9) */}
+        {/* Master Lab & Lab Notifications Button — Compact w-8 h-8 */}
         <button
           type="button"
           onPointerDown={handleLabBtnPointerDown}
@@ -500,7 +600,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           onPointerLeave={handleLabBtnPointerUp}
           onClick={handleLabBtnClick}
           onDoubleClick={handleLabBtnDoubleClick}
-          className={`relative w-9 h-9 rounded-xl border transition-all flex items-center justify-center shrink-0 cursor-pointer ${
+          className={`relative w-8 h-8 rounded-lg border transition-all flex items-center justify-center shrink-0 cursor-pointer ${
             anyLocked
               ? 'bg-gradient-to-br from-rose-50 to-rose-100/90 hover:from-rose-100 hover:to-rose-200/80 text-rose-700 border-rose-400 ring-2 ring-rose-500/25 shadow-[0_2px_8px_rgba(244,63,94,0.22)] animate-pulse dark:from-rose-500/25 dark:to-rose-600/20 dark:text-rose-200 dark:border-rose-500'
               : 'bg-gradient-to-br from-emerald-50 to-teal-100/80 hover:from-emerald-100 hover:to-teal-200/80 text-emerald-700 border-emerald-300/90 shadow-[0_2px_8px_rgba(16,185,129,0.18)] dark:from-emerald-500/20 dark:to-teal-600/20 dark:hover:from-emerald-500/30 dark:hover:to-teal-600/30 dark:text-emerald-300 dark:border-emerald-500/50'
@@ -508,14 +608,14 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           title={`التحكم بالمعمل وإشعارات المعمل:\n• ضغطة واحدة: فتح لوحة قفل البوابات والصلاحيات\n• ضغطتين متتاليتين: قفل/فتح المعمل فقط\n• ضغطة مطوّلة (ثانية): فتح الكل فوراً\nالحالة الآن: ${anyLocked ? `إغلاق جزئي/كلي (${[...closedSummary.closedPortals, ...closedSummary.closedPermissions].join('، ')})` : 'الكل مفتوح'} • الأجهزة المتصلة: ${labAttendanceCount}${blockedCount > 0 ? ` • محاولات مرفوضة: ${blockedCount}` : ''}`}
           aria-label="التحكم بالمعمل وإشعارات المعمل"
         >
-          <Monitor className="w-4.5 h-4.5" />
+          <Monitor className="w-3.5 h-3.5" />
           <span
-            className={`absolute bottom-1 left-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+            className={`absolute bottom-0.5 left-0.5 w-1.5 h-1.5 rounded-full ring-1 ring-white dark:ring-slate-900 ${
               anyLocked ? 'bg-rose-500' : 'bg-emerald-500'
             }`}
           />
           <span
-            className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white font-mono font-black text-[9.5px] flex items-center justify-center leading-none shadow ring-2 ring-white dark:ring-slate-900 ${
+            className={`absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full text-white font-mono font-black text-[9px] flex items-center justify-center leading-none shadow ring-1 ring-white dark:ring-slate-900 ${
               anyLocked && blockedCount > 0
                 ? 'bg-rose-600'
                 : labAttendanceCount > 0
@@ -530,22 +630,22 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         </button>
       </div>
 
-      {/* CENTER ZONE: Exact Dead-Center Symmetry (4 Uniform Icons + Centered Date/Clock + 4 Uniform Icons) */}
-      <div className="hidden md:flex items-center justify-center gap-1.5 xl:gap-2 lg:justify-self-center shrink-0">
-        {/* RIGHT OF CLOCK: 4 Identical w-9 h-9 Square Icons */}
+      {/* CENTER ZONE: Compact Laptop-Friendly Symmetry (4 Uniform w-8 Icons + Clickable Calendar Date/Clock + 4 Uniform w-8 Icons) */}
+      <div className="hidden md:flex items-center justify-center gap-1 xl:gap-1.5 lg:justify-self-center shrink-0">
+        {/* RIGHT OF CLOCK: 4 Identical w-8 h-8 Compact Icons */}
         {/* 1. Smart Color-Coded Branch Icon Switcher */}
         <div className="relative shrink-0" ref={branchMenuRef}>
           <button
             type="button"
             id="header-branch-select"
             onClick={() => setShowBranchMenu((prev) => !prev)}
-            className={`relative w-9 h-9 rounded-xl border transition-all flex items-center justify-center cursor-pointer shadow-2xs ${activeBranchMeta.btnCls} ${showBranchMenu ? 'ring-2 ring-amber-400/50' : ''}`}
+            className={`relative w-8 h-8 rounded-lg border transition-all flex items-center justify-center cursor-pointer shadow-2xs ${activeBranchMeta.btnCls} ${showBranchMenu ? 'ring-2 ring-amber-400/50' : ''}`}
             title={`الفرع النشط: ${activeBranchMeta.label} — اضغط للتبديل بين الفروع`}
             aria-label={`الفرع النشط: ${activeBranchMeta.label}`}
           >
-            <ActiveBranchIcon className="w-4 h-4" />
-            <span className={`absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shadow-xs ring-1 ring-white dark:ring-slate-900 ${activeBranchMeta.dotCls}`}>
-              <ChevronDown className="w-2.5 h-2.5" />
+            <ActiveBranchIcon className="w-3.5 h-3.5" />
+            <span className={`absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full flex items-center justify-center text-white shadow-xs ring-1 ring-white dark:ring-slate-900 ${activeBranchMeta.dotCls}`}>
+              <ChevronDown className="w-2 h-2" />
             </span>
           </button>
 
@@ -596,11 +696,11 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <button
           type="button"
           onClick={() => onNavigate?.('nagah_book')}
-          className="w-9 h-9 rounded-xl border bg-emerald-50/90 hover:bg-emerald-100 text-emerald-700 border-emerald-200/90 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800/80 flex items-center justify-center transition-all cursor-pointer shadow-2xs shrink-0"
+          className="w-8 h-8 rounded-lg border bg-emerald-50/90 hover:bg-emerald-100 text-emerald-700 border-emerald-200/90 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800/80 flex items-center justify-center transition-all cursor-pointer shadow-2xs shrink-0"
           title="النجاح بوك"
           aria-label="النجاح بوك"
         >
-          <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+          <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
         </button>
 
         {/* 3. Portals & Lab Connector Hub */}
@@ -608,7 +708,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <button
             type="button"
             onClick={() => setShowPortalsMenu((prev) => !prev)}
-            className={`w-9 h-9 rounded-xl border transition-all flex items-center justify-center shadow-2xs cursor-pointer ${
+            className={`w-8 h-8 rounded-lg border transition-all flex items-center justify-center shadow-2xs cursor-pointer ${
               showPortalsMenu
                 ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                 : 'bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 border-indigo-200/90 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:text-indigo-300 dark:border-indigo-800/80'
@@ -616,7 +716,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             title="روابط وبوابات المركز وملف ربط المعمل"
             aria-label="روابط وبوابات المركز"
           >
-            <Layers className="w-4 h-4" />
+            <Layers className="w-3.5 h-3.5" />
           </button>
 
           <PortalsQuickMenu
@@ -629,34 +729,47 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <button
           type="button"
           onClick={() => setIsSearchOpen(true)}
-          className="w-9 h-9 rounded-xl border border-sky-200/90 dark:border-slate-700/80 bg-sky-50/80 hover:bg-sky-100/90 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-sky-700 dark:text-amber-400 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+          className="w-8 h-8 rounded-lg border border-sky-200/90 dark:border-slate-700/80 bg-sky-50/80 hover:bg-sky-100/90 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-sky-700 dark:text-amber-400 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
           title="بحث سريع (Ctrl + K)"
           aria-label="بحث سريع"
         >
-          <Search className="w-4 h-4" />
+          <Search className="w-3.5 h-3.5" />
         </button>
 
-        {/* EXACT CENTER ANCHOR: Live Hijri & Gregorian Date / Clock */}
+        {/* EXACT CENTER ANCHOR: Compact Clickable Date/Clock + Calendar Picker (نتيجة) */}
         <button
           type="button"
-          onClick={() => setShowDateStatsModal(true)}
-          className="flex items-center gap-2 h-9 px-3.5 rounded-xl bg-gradient-to-b from-amber-50/70 via-white to-slate-100/90 hover:from-amber-50 hover:to-amber-100/70 dark:from-slate-800/95 dark:to-slate-900/95 dark:hover:border-amber-500/70 border border-amber-300/70 hover:border-amber-400 dark:border-amber-500/35 text-xs text-slate-800 dark:text-slate-200 shadow-xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
-          title="التاريخ والوقت وإحصائيات اليوم"
+          onClick={() => {
+            const parsed = selectedDate ? new Date(`${selectedDate}T12:00:00`) : new Date();
+            if (!Number.isNaN(parsed.getTime())) setCalendarMonthDate(parsed);
+            setShowCalendarModal((prev) => !prev);
+          }}
+          className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] shadow-xs transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+            isViewingDifferentDay || showCalendarModal
+              ? 'bg-amber-500/15 hover:bg-amber-500/20 border-amber-500 text-amber-900 dark:text-amber-200 ring-1 ring-amber-400/40'
+              : 'bg-gradient-to-b from-amber-50/70 via-white to-slate-100/90 hover:from-amber-50 hover:to-amber-100/70 dark:from-slate-800/95 dark:to-slate-900/95 dark:hover:border-amber-500/70 border-amber-300/70 hover:border-amber-400 dark:border-amber-500/35 text-slate-800 dark:text-slate-200'
+          }`}
+          title="اضغط لفتح النتيجة واختيار أي يوم لعرض جدوله وأعماله"
         >
-          <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+          <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
           <div className="flex flex-col text-right leading-none">
-            <span className="font-black text-[11.5px] font-mono tabular-nums text-slate-900 dark:text-slate-100 leading-none">
-              {currentTime}
+            <span className="font-black text-[10.5px] font-mono tabular-nums text-slate-900 dark:text-slate-100 leading-none">
+              {isViewingDifferentDay
+                ? new Date(`${selectedDate}T12:00:00`).toLocaleDateString('ar-EG', { weekday: 'short', day: 'numeric', month: 'short' })
+                : compactDateLabel || currentTime}
+              <span className="mx-1 opacity-40">•</span>
+              <span className="text-amber-700 dark:text-amber-400">{compactClockLabel}</span>
             </span>
             {hijriDate && (
-              <span className="text-[9.5px] text-amber-700 dark:text-amber-400 font-bold mt-0.5 leading-none">
-                {hijriDate}
+              <span className="text-[8.5px] text-slate-500 dark:text-slate-400 font-bold mt-0.5 leading-none hidden xl:block">
+                {isViewingDifferentDay ? `عرض يوم: ${selectedDate}` : hijriDate}
               </span>
             )}
           </div>
+          <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
         </button>
 
-        {/* LEFT OF CLOCK: 4 Identical w-9 h-9 Square Icons */}
+        {/* LEFT OF CLOCK: 4 Identical w-8 h-8 Compact Icons */}
         {/* 1. AI Assistant */}
         <button
           type="button"
@@ -664,42 +777,42 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             setAiModalTab('manager');
             setIsAiModalOpen(true);
           }}
-          className="w-9 h-9 rounded-xl border border-violet-200/90 dark:border-violet-800/70 bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/50 text-violet-700 dark:text-amber-400 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+          className="w-8 h-8 rounded-lg border border-violet-200/90 dark:border-violet-800/70 bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/50 text-violet-700 dark:text-amber-400 transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
           title="المساعد الذكي"
           aria-label="المساعد الذكي"
         >
-          <Sparkles className="w-4 h-4" />
+          <Sparkles className="w-3.5 h-3.5" />
         </button>
 
         {/* 2. Global Theme Switcher */}
-        <ThemeQuickSwitcher className="!w-9 !h-9 !rounded-xl" />
+        <ThemeQuickSwitcher className="!w-8 !h-8 !rounded-lg" />
 
         {/* 3. Platform Guide & Catalog */}
         <button
           type="button"
           onClick={() => setIsGuideModalOpen(true)}
-          className="w-9 h-9 rounded-xl border border-cyan-200/90 dark:border-slate-700/80 bg-cyan-50/80 hover:bg-cyan-100/90 text-cyan-800 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 dark:text-slate-100 flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-2xs"
+          className="w-8 h-8 rounded-lg border border-cyan-200/90 dark:border-slate-700/80 bg-cyan-50/80 hover:bg-cyan-100/90 text-cyan-800 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 dark:text-slate-100 flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-2xs"
           title="الدليل والكتالوج"
           aria-label="الدليل والكتالوج"
         >
-          <BookOpen className="w-4 h-4 text-cyan-700 dark:text-amber-400" />
+          <BookOpen className="w-3.5 h-3.5 text-cyan-700 dark:text-amber-400" />
         </button>
 
         {/* 4. Cloud & Quota Monitor */}
         <button
           type="button"
           onClick={() => setIsQuotaModalOpen(true)}
-          className="w-9 h-9 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/90 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
+          className="w-8 h-8 rounded-lg border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/90 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
           title="مراقب الكوتا والسحابة"
           aria-label="مراقب الكوتا والسحابة"
         >
-          <Cloud className="w-4 h-4" />
+          <Cloud className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* LEFT ZONE (RTL End): PWA Install + Colored Notifications Bell + User Account Menu */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:justify-self-end">
-        <div className="hidden xl:flex shrink-0">
+      {/* LEFT ZONE (RTL End): PWA Install + Compact Notifications Bell + User Account Menu */}
+      <div className="flex items-center gap-1.5 shrink-0 lg:justify-self-end">
+        <div className="hidden 2xl:flex shrink-0">
           <PwaInstallPrompt />
         </div>
 
@@ -707,14 +820,25 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <button
           type="button"
           onClick={() => setIsSearchOpen(true)}
-          className="flex md:hidden w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors items-center justify-center shrink-0 cursor-pointer"
+          className="flex md:hidden w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors items-center justify-center shrink-0 cursor-pointer"
           title="بحث (Ctrl + K)"
           aria-label="بحث"
         >
-          <Search className="w-4 h-4" />
+          <Search className="w-3.5 h-3.5" />
         </button>
 
-        {/* Colored Notifications Bell Button — Positioned Next to User Account & Matched Size to Lab Button (w-9 h-9) */}
+        {/* Mobile-only Calendar button */}
+        <button
+          type="button"
+          onClick={() => setShowCalendarModal((prev) => !prev)}
+          className="flex md:hidden w-8 h-8 rounded-lg border border-amber-300/80 bg-amber-50 dark:bg-slate-800 text-amber-700 dark:text-amber-400 items-center justify-center shrink-0 cursor-pointer"
+          title="النتيجة والتاريخ"
+          aria-label="النتيجة والتاريخ"
+        >
+          <Calendar className="w-3.5 h-3.5" />
+        </button>
+
+        {/* Colored Notifications Bell Button — Compact w-8 h-8 */}
         <div className="relative" ref={notifMenuRef}>
           <button
             type="button"
@@ -724,7 +848,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
               setConfirmClearNotifs(false);
               if (next) refreshNotifications(true);
             }}
-            className={`w-9 h-9 relative transition-all cursor-pointer rounded-xl border flex items-center justify-center shrink-0 ${
+            className={`w-8 h-8 relative transition-all cursor-pointer rounded-lg border flex items-center justify-center shrink-0 ${
               showNotifMenu
                 ? 'bg-amber-500 text-white border-amber-600 shadow-md shadow-amber-500/30'
                 : 'bg-gradient-to-br from-amber-50 via-amber-100/90 to-orange-100/80 hover:from-amber-100 hover:to-orange-200/80 text-amber-700 border-amber-300/90 shadow-[0_2px_8px_rgba(245,158,11,0.2)] dark:from-amber-500/20 dark:via-amber-600/20 dark:to-orange-500/20 dark:hover:from-amber-500/30 dark:hover:to-orange-500/30 dark:text-amber-300 dark:border-amber-500/50 dark:shadow-[0_0_12px_rgba(245,158,11,0.18)]'
@@ -732,9 +856,9 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             title="الإشعارات والتنبيهات"
             aria-label="الإشعارات والتنبيهات"
           >
-            <Bell className={`w-4.5 h-4.5 ${unreadNotifsCount > 0 && !showNotifMenu ? 'text-amber-600 dark:text-amber-300' : ''}`} />
+            <Bell className={`w-3.5 h-3.5 ${unreadNotifsCount > 0 && !showNotifMenu ? 'text-amber-600 dark:text-amber-300' : ''}`} />
             {unreadNotifsCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white font-mono font-black text-[9.5px] rounded-full flex items-center justify-center leading-none shadow ring-2 ring-white dark:ring-slate-900">
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white font-mono font-black text-[9px] rounded-full flex items-center justify-center leading-none shadow ring-1 ring-white dark:ring-slate-900">
                 {unreadNotifsCount > 99 ? '99+' : unreadNotifsCount}
               </span>
             )}
@@ -1002,16 +1126,16 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         >
           <button
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-1.5 sm:gap-2 p-1 sm:p-1.5 sm:pr-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 transition-all text-slate-800 dark:text-slate-200 shadow-xs"
+            className="flex items-center gap-1.5 h-8 px-1.5 sm:pr-2 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 transition-all text-slate-800 dark:text-slate-200 shadow-xs cursor-pointer"
             aria-label="قائمة الحساب والأدوات"
           >
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-gradient-to-br from-amber-500/20 to-amber-600/20 dark:from-amber-500/30 dark:to-amber-700/30 border-2 border-amber-500/80 text-amber-700 dark:text-amber-300 shadow-xs flex items-center justify-center font-black text-xs backdrop-blur-md">
+            <div className="w-6 h-6 rounded-md bg-gradient-to-br from-amber-500/20 to-amber-600/20 dark:from-amber-500/30 dark:to-amber-700/30 border border-amber-500/80 text-amber-700 dark:text-amber-300 shadow-xs flex items-center justify-center font-black text-[11px] shrink-0">
               {user?.fullName?.charAt(0) || 'م'}
             </div>
-            <div className="text-right hidden sm:block">
-              <div className="text-xs font-bold leading-tight text-slate-800 dark:text-slate-200">{user?.fullName || 'مدير النظام'}</div>
+            <div className="text-right hidden sm:block max-w-[80px] xl:max-w-[115px]">
+              <div className="text-[11px] font-bold leading-tight text-slate-800 dark:text-slate-200 truncate">{user?.fullName || 'مدير النظام'}</div>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 hidden sm:block" />
+            <ChevronDown className="w-3 h-3 text-slate-500 dark:text-slate-400 hidden sm:block shrink-0" />
           </button>
 
           {showUserMenu && (
@@ -1128,13 +1252,25 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                 </button>
               </div>
 
-              <div className="pt-1.5">
+              <div className="pt-1.5 space-y-1">
+                {onNavigate && (
+                  <button
+                    onClick={() => {
+                      onNavigate('public_home');
+                      setShowUserMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2 py-1.5 px-2 rounded-lg text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>الرئيسية (تبديل البوابات)</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     logout();
                     setShowUserMenu(false);
                   }}
-                  className="w-full flex items-center gap-2 py-1.5 px-2 rounded-lg text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                  className="w-full flex items-center gap-2 py-1.5 px-2 rounded-lg text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>تسجيل الخروج</span>
@@ -1180,6 +1316,11 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             ? ['student', 'parent']
             : ['catalog', 'trainer', 'collector', 'parent', 'student']
         }
+        canEditAdminGuide={user?.role === 'super_admin' || user?.role === 'admin'}
+        onSavedSettings={() => {
+          refreshAll().catch(() => {});
+          showToast('تم حفظ تحديثات الدليل والأكواد السرية بنجاح ✅', 'success');
+        }}
         liveSnapshot={{
           centerName: settings?.centerName,
           centerSubtitle: settings?.centerSubtitle,
@@ -1196,7 +1337,16 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           collectorsCount: (trainers || []).filter(
             (t) => t.portalRole === 'collector' || String(t.code || '').toUpperCase().startsWith('ACC')
           ).length,
-          traineesCount: trainees?.length || 0
+          traineesCount: trainees?.length || 0,
+          adminPasscode: settings?.adminPasscode,
+          trainerPasscode: settings?.trainerPasscode,
+          labPasscode: settings?.labPasscode,
+          labSetupTapCount: settings?.labSetupTapCount,
+          homeSecretTapCount: settings?.homeSecretTapCount,
+          customGuideTitle: settings?.customGuideTitle,
+          customGuideNotes: settings?.customGuideNotes,
+          customGuideItems: settings?.customGuideItems,
+          includeAdminSecrets: user?.role === 'super_admin' || user?.role === 'admin'
         }}
       />
         {/* Portal & Permissions Control Modal */}
@@ -1209,6 +1359,214 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             }}
             showToast={showToast}
           />,
+          document.body
+        )}
+
+        {/* Interactive Calendar Date Picker (نتيجة الأيام وعرض أعمال اليوم المختار) */}
+        {showCalendarModal && typeof document !== 'undefined' && ReactDOM.createPortal(
+          <div
+            dir="rtl"
+            className="fixed inset-0 z-[1000] bg-slate-950/45 backdrop-blur-xs flex items-start justify-center pt-14 px-3 pb-4 overflow-y-auto"
+            onClick={() => setShowCalendarModal(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Calendar Top Header */}
+              <div className="px-4 py-3 bg-gradient-to-l from-amber-500/15 via-amber-50 to-white dark:from-amber-500/20 dark:via-slate-900 dark:to-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+                    <Calendar className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-black text-slate-900 dark:text-white truncate">نتيجة الأيام واستعراض الأعمال</h3>
+                    <p className="text-[10px] font-bold text-amber-700 dark:text-amber-400 truncate">
+                      {hijriDate || activeCalendarLabel}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(todayIso);
+                      setCalendarMonthDate(new Date());
+                      window.dispatchEvent(new CustomEvent('nagah_select_date', { detail: { date: todayIso } }));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black cursor-pointer"
+                  >
+                    اليوم
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCalendarModal(false)}
+                    className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
+                    aria-label="إغلاق النتيجة"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Month Switcher + 7-Day Grid */}
+              <div className="p-3.5 space-y-2.5">
+                {(() => {
+                  const year = calendarMonthDate.getFullYear();
+                  const month = calendarMonthDate.getMonth();
+                  const monthTitle = calendarMonthDate.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+                  const firstDay = new Date(year, month, 1);
+                  const daysInMonth = new Date(year, month + 1, 0).getDate();
+                  // Week starts Saturday (6 -> 0, 0 -> 1, ..., 5 -> 6)
+                  const startOffset = (firstDay.getDay() + 1) % 7;
+                  const cells: Array<{ day: number; iso: string } | null> = [];
+                  for (let i = 0; i < startOffset; i++) cells.push(null);
+                  for (let d = 1; d <= daysInMonth; d++) {
+                    const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                    cells.push({ day: d, iso });
+                  }
+                  const weekDays = ['سبت', 'أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة'];
+                  return (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => setCalendarMonthDate(new Date(year, month - 1, 1))}
+                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                          title="الشهر السابق"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <span className="text-xs font-black text-slate-900 dark:text-white">{monthTitle}</span>
+                        <button
+                          type="button"
+                          onClick={() => setCalendarMonthDate(new Date(year, month + 1, 1))}
+                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                          title="الشهر التالي"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-1 text-center">
+                        {weekDays.map((wd) => (
+                          <div key={wd} className="text-[10px] font-bold text-slate-400 py-1">
+                            {wd}
+                          </div>
+                        ))}
+                        {cells.map((cell, idx) => {
+                          if (!cell) return <div key={`empty-${idx}`} />;
+                          const isSelected = (selectedDate || todayIso) === cell.iso;
+                          const isToday = todayIso === cell.iso;
+                          return (
+                            <button
+                              key={cell.iso}
+                              type="button"
+                              onClick={() => {
+                                setSelectedDate(cell.iso);
+                                window.dispatchEvent(new CustomEvent('nagah_select_date', { detail: { date: cell.iso } }));
+                              }}
+                              className={`h-8 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center ${
+                                isSelected
+                                  ? 'bg-amber-500 text-slate-950 font-black shadow-sm'
+                                  : isToday
+                                  ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 ring-1 ring-amber-400'
+                                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {cell.day}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
+
+                {/* Selected Day Summary */}
+                <div className="mt-2 pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-slate-800 dark:text-slate-200 truncate">
+                      📅 {activeCalendarLabel}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-slate-500 shrink-0">
+                      {selectedDate || todayIso}
+                    </span>
+                  </div>
+
+                  {/* Quick Counters for Selected Day */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 p-2 text-center">
+                      <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        {isLoadingCalendarDay ? '...' : calendarDayAttendance.filter((a: any) => a.status === 'present' || a.status === 'late').length}
+                      </div>
+                      <div className="text-[10px] font-bold text-emerald-600/90 dark:text-emerald-400">حضور مسجّل</div>
+                    </div>
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60 p-2 text-center">
+                      <div className="text-sm font-black text-rose-700 dark:text-rose-300 tabular-nums">
+                        {isLoadingCalendarDay ? '...' : calendarDayAttendance.filter((a: any) => a.status === 'absent').length}
+                      </div>
+                      <div className="text-[10px] font-bold text-rose-600/90 dark:text-rose-400">غياب</div>
+                    </div>
+                    <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 p-2 text-center">
+                      <div className="text-sm font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        {calendarDayGroups.length}
+                      </div>
+                      <div className="text-[10px] font-bold text-indigo-600/90 dark:text-indigo-400">مجموعات اليوم</div>
+                    </div>
+                  </div>
+
+                  {/* Scheduled Groups on Picked Day */}
+                  {calendarDayGroups.length > 0 && (
+                    <div className="max-h-28 overflow-y-auto space-y-1 pr-0.5">
+                      {calendarDayGroups.slice(0, 6).map((g: any) => (
+                        <div
+                          key={g.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 text-[11px]"
+                        >
+                          <span className="font-bold text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
+                            <Users className="w-3 h-3 text-indigo-500 shrink-0" />
+                            {g.name}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                            {g.startTime || g.time || ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Quick Jump Actions */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCalendarModal(false);
+                        onNavigate?.('dashboard');
+                        setShowDateStatsModal(true);
+                      }}
+                      className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black transition-all cursor-pointer"
+                    >
+                      عرض إحصائيات هذا اليوم
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCalendarModal(false);
+                        onNavigate?.('interactive_sessions');
+                        window.setTimeout(() => {
+                          window.dispatchEvent(new CustomEvent('nagah_select_date', { detail: { date: selectedDate || todayIso } }));
+                        }, 80);
+                      }}
+                      className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-[11px] font-black transition-all cursor-pointer"
+                    >
+                      فتح المعمل / الحضور
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>,
           document.body
         )}
     </header>

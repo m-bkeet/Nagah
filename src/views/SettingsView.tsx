@@ -1514,6 +1514,54 @@ export const SettingsView: React.FC = () => {
                       />
                     </div>
 
+                    <div>
+                      <label className="block text-sky-600 dark:text-sky-400 font-bold mb-1 flex items-center gap-1">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>الرمز السري لفتح معمل النجاح (من البوابة السرية) 💻🔐</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="7777"
+                        value={settings.labPasscode || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSettings({ ...settings, labPasscode: val });
+                        }}
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-sky-300 dark:border-sky-500/40 rounded-xl px-3 py-2 text-sky-800 dark:text-sky-300 font-mono font-bold focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-xs">
+                          نقرات شعار الرئيسية السرية
+                        </label>
+                        <input
+                          type="number"
+                          min={3}
+                          max={15}
+                          placeholder="5"
+                          value={settings.homeSecretTapCount ?? 5}
+                          onChange={(e) => setSettings({ ...settings, homeSecretTapCount: Number(e.target.value) || 5 })}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold focus:border-purple-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1 text-xs">
+                          نقرات شعار المعمل للتثبيت
+                        </label>
+                        <input
+                          type="number"
+                          min={3}
+                          max={15}
+                          placeholder="7"
+                          value={settings.labSetupTapCount ?? 7}
+                          onChange={(e) => setSettings({ ...settings, labSetupTapCount: Number(e.target.value) || 7 })}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold focus:border-purple-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
                     <div className="col-span-1 md:col-span-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4">
                       <div>
                         <label className="block text-slate-800 dark:text-slate-100 font-bold mb-1 flex items-center gap-2">

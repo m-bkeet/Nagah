@@ -20,8 +20,9 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const STORAGE_KEY_USER = 'success_v7_user';
 const STORAGE_KEY_TOKEN = 'success_v7_token';
-const STORAGE_KEY_ALWAYS_ASK_LOGIN = 'nagah_always_ask_login';
+const STORAGE_KEY_ALWAYS_ASK_LOGIN = 'nagah_always_ask_login_v2';
 const STORAGE_KEY_SAVED_USERNAME = 'nagah_saved_username';
+const STORAGE_KEY_LAST_PORTAL = 'nagah_last_portal';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -29,7 +30,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
   const [alwaysRequireLogin, setAlwaysRequireLoginState] = useState<boolean>(() => {
     const saved = localStorage.getItem(STORAGE_KEY_ALWAYS_ASK_LOGIN);
-    return saved === null ? true : saved === 'true'; // Default to true for security and easy role rotation
+    return saved === 'true'; // Default to false so installed app/browser remembers admin login automatically
   });
 
   const setAlwaysRequireLogin = (require: boolean) => {
@@ -160,6 +161,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.user));
           localStorage.setItem(STORAGE_KEY_TOKEN, res.token);
           localStorage.setItem(STORAGE_KEY_SAVED_USERNAME, username);
+          localStorage.setItem('nagah_admin_trusted_device', 'true');
+          localStorage.setItem(STORAGE_KEY_LAST_PORTAL, 'admin');
+          sessionStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.user));
+          sessionStorage.setItem(STORAGE_KEY_TOKEN, res.token);
         } else {
           sessionStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.user));
           sessionStorage.setItem(STORAGE_KEY_TOKEN, res.token);
@@ -192,6 +197,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem(STORAGE_KEY_TOKEN);
     sessionStorage.removeItem(STORAGE_KEY_USER);
     sessionStorage.removeItem(STORAGE_KEY_TOKEN);
+    if (localStorage.getItem(STORAGE_KEY_LAST_PORTAL) === 'admin') {
+      localStorage.removeItem(STORAGE_KEY_LAST_PORTAL);
+    }
   };
 
   const canAccess = (allowedRoles: UserRole[]): boolean => {
