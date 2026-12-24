@@ -37,7 +37,7 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
   title,
   subtitle,
   pointsBadge,
-  durationMs = 3800,
+  durationMs = 5000,
   onComplete
 }) => {
   const [balloons, setBalloons] = useState<BalloonItem[]>([]);
@@ -67,7 +67,7 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
 
     setBalloons(items);
 
-    const safeDuration = Math.max(1500, Math.min(8000, Number(durationMs) || 3800));
+    const safeDuration = Math.max(3500, Math.min(10000, Number(durationMs) || 5000));
     const timer = window.setTimeout(() => {
       setBalloons([]);
       onCompleteRef.current?.();
@@ -149,9 +149,10 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
               dismissNow();
             }}
             aria-label="إغلاق"
-            className="absolute top-3 left-3 w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+            title="إغلاق"
+            className="absolute top-3 left-3 w-9 h-9 rounded-full bg-white/15 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition-colors border border-white/25"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
           <div className="text-4xl mb-2 animate-bounce">🎉 🏆 🎈</div>
           {pointsBadge && (
@@ -161,7 +162,15 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
           )}
           {title && <h3 className="text-xl font-black text-white">{title}</h3>}
           {subtitle && <p className="text-xs text-amber-200 mt-1 font-bold">{subtitle}</p>}
-          <p className="text-[10px] text-slate-400 mt-3 font-bold">اضغط في أي مكان للإغلاق فوراً</p>
+          <div className="w-full h-1 bg-white/15 rounded-full overflow-hidden mt-3">
+            <motion.div
+              initial={{ width: '100%' }}
+              animate={{ width: '0%' }}
+              transition={{ duration: Math.max(3.5, Math.min(10, (Number(durationMs) || 5000) / 1000)), ease: 'linear' }}
+              className="h-full bg-amber-400"
+            />
+          </div>
+          <p className="text-[11px] text-slate-300 mt-2 font-bold">يُغلق تلقائياً أو اضغط × للإغلاق فوراً</p>
         </motion.div>
       )}
     </div>

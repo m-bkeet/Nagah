@@ -162,12 +162,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [isQuickRecapOpen, setIsQuickRecapOpen] = useState(false);
   const [showCurriculumPlanModal, setShowCurriculumPlanModal] = useState(false);
   const [isNagahHootModalOpen, setIsNagahHootModalOpen] = useState(false);
-
-  useEffect(() => {
-    if (openNagahHootSignal && openNagahHootSignal > 0) {
-      setIsNagahHootModalOpen(true);
-    }
-  }, [openNagahHootSignal]);
+  const [nagahHootInitialBook, setNagahHootInitialBook] = useState<{ id: string; fileName: string; fileUrl?: string } | null>(null);
 
   // Main Active Tab
   const [activeTab, setActiveTab] = useState<'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams'>(initialTab);
@@ -229,8 +224,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (!isTrainerScoped && ctxTrainees && ctxTrainees.length > 0) setTrainees(ctxTrainees);
   }, [isTrainerScoped, ctxTrainees]);
 
-  // Selected Group for the session (synced across views via localStorage)
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(() => getSavedActiveGroupId() || 'auto');
+  // Selected Group for the session — auto-matches today's current class time by default
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
+    try {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const overrideDay = localStorage.getItem('nagah_active_group_override_day_v1');
+      if (overrideDay === todayKey) {
+        return getSavedActiveGroupId() || 'auto';
+      }
+    } catch {}
+    return 'auto';
+  });
+  const [scheduleClockTick, setScheduleClockTick] = useState<number>(() => Date.now());
   const [historyShowAllStudents, setHistoryShowAllStudents] = useState<boolean>(false);
   const [manualShowAllStudents, setManualShowAllStudents] = useState<boolean>(false);
   const [broadcastShowAllParticipants, setBroadcastShowAllParticipants] = useState<boolean>(false);
@@ -510,6 +515,69 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     };
   }, [isTrainerScoped]);
 
+  const closeNagahHootSilently = useCallback(() => {
+    try {
+      fetch('/api/lab/nagahhoot/host', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({ event: 'nagahhoot:close', branchId: activeBranchId || 'global' }),
+        keepalive: true
+      }).catch(() => {});
+    } catch {}
+  }, [activeBranchId, getStaffAuthHeaders]);
+
+  const handleOpenNagahHoot = useCallback((initialBook?: { id: string; fileName: string; fileUrl?: string } | null) => {
+    // Auto-close any active quick question so switching activities never overlaps
+    if (activeQuickQuestion) {
+      fetch('/api/lab/quick-question/clear', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(false),
+        keepalive: true
+      }).catch(() => {});
+      setActiveQuickQuestion(null);
+    }
+    setNagahHootInitialBook(initialBook || null);
+    setIsNagahHootModalOpen(true);
+  }, [activeQuickQuestion, getStaffAuthHeaders]);
+
+  const isNagahHootOpenRef = useRef(false);
+  useEffect(() => {
+    isNagahHootOpenRef.current = isNagahHootModalOpen;
+  }, [isNagahHootModalOpen]);
+
+  // Guaranteed auto-close on Escape, tab/page exit, or leaving InteractiveSessionsView
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isNagahHootOpenRef.current) {
+        closeNagahHootSilently();
+        setNagahHootInitialBook(null);
+        setIsNagahHootModalOpen(false);
+      }
+    };
+    const onPageExit = () => {
+      if (isNagahHootOpenRef.current) {
+        closeNagahHootSilently();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pagehide', onPageExit);
+    window.addEventListener('beforeunload', onPageExit);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pagehide', onPageExit);
+      window.removeEventListener('beforeunload', onPageExit);
+      if (isNagahHootOpenRef.current) {
+        closeNagahHootSilently();
+      }
+    };
+  }, [closeNagahHootSilently]);
+
+  useEffect(() => {
+    if (openNagahHootSignal && openNagahHootSignal > 0) {
+      handleOpenNagahHoot(null);
+    }
+  }, [openNagahHootSignal]);
+
   // Poll current active Question & External Activity from Server (skip re-renders when unchanged)
   const fetchActiveLabState = useCallback(async () => {
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -767,10 +835,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     return groups.filter(g => g.branchId === activeBranchId);
   }, [isTrainerScoped, groups, activeBranchId]);
 
+  // Keep schedule matching synced live with the clock (ticks every minute)
+  useEffect(() => {
+    const id = window.setInterval(() => setScheduleClockTick(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Smart schedule match for current day & time
   const scheduleMatch = useMemo(
-    () => findScheduledGroupForNow(groups, labSchedules, isTrainerScoped ? 'all' : activeBranchId),
-    [groups, labSchedules, activeBranchId, isTrainerScoped]
+    () => findScheduledGroupForNow(groups, labSchedules, isTrainerScoped ? 'all' : activeBranchId, new Date(scheduleClockTick)),
+    [groups, labSchedules, activeBranchId, isTrainerScoped, scheduleClockTick]
   );
 
   // Current active group
@@ -903,8 +977,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
   // Persist active group selection and smart-reset tab filters whenever switching groups
   useEffect(() => {
-    saveActiveGroupId(selectedGroupId);
-  }, [selectedGroupId]);
+    if (selectedGroupId === 'auto' && scheduleMatch.group?.id) {
+      saveActiveGroupId(scheduleMatch.group.id);
+    } else {
+      saveActiveGroupId(selectedGroupId);
+    }
+  }, [selectedGroupId, scheduleMatch.group?.id]);
 
   useEffect(() => {
     if (selectedGroupId === 'all_branch') {
@@ -2637,6 +2715,38 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         : [];
 
       const usePractice = practiceModeBroadcast || Boolean(examToBroadcast.policy?.practiceMode);
+      // Attach a sanitized examSnapshot (no answer keys) so students can always open the exam even across cold instances
+      let examSnapshot: any = undefined;
+      try {
+        const fetchedQs = await api.getExamQuestions(examToBroadcast.id).catch(() => []);
+        const sanitizedQs = Array.isArray(fetchedQs)
+          ? fetchedQs.slice(0, 60).map((q: any, idx: number) => ({
+              id: q?.id || `q-${idx + 1}`,
+              questionType: q?.questionType || 'mcq',
+              questionText: String(q?.questionText || '').slice(0, 1500),
+              options: Array.isArray(q?.options) ? q.options.slice(0, 10) : [],
+              marks: Number(q?.marks) || 10
+            }))
+          : [];
+        examSnapshot = {
+          exam: {
+            id: examToBroadcast.id,
+            title: examToBroadcast.title,
+            courseId: examToBroadcast.courseId,
+            groupId: targetGroupId || undefined,
+            durationMinutes: examToBroadcast.durationMinutes || 30,
+            totalMarks: examToBroadcast.totalMarks || 100,
+            passingMarks: examToBroadcast.passingMarks || 55,
+            instructions: examToBroadcast.instructions,
+            language: (examToBroadcast as any).language,
+            strict15: Boolean((examToBroadcast as any).strict15),
+            paperStyle: (examToBroadcast as any).paperStyle,
+            wordBank: (examToBroadcast as any).wordBank,
+            policy: examToBroadcast.policy
+          },
+          questions: sanitizedQs
+        };
+      } catch {}
       const res = await fetch('/api/lab/active-activity/broadcast', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
@@ -2650,7 +2760,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           practiceMode: usePractice,
           targetStudentIds: isMakeup ? pendingTraineeIds : undefined,
           shuffleQuestions: examToBroadcast.policy?.shuffleQuestions !== false,
-          shuffleOptions: examToBroadcast.policy?.shuffleOptions !== false
+          shuffleOptions: examToBroadcast.policy?.shuffleOptions !== false,
+          examSnapshot
         })
       });
       const data = await res.json();
@@ -3337,32 +3448,82 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           </button>
         </div>
 
-        {/* Group Selector + Direct Color-Coded Tool Icons (NO Dropdown!) */}
+        {/* Group Selector + Auto-Sync Time Indicator + Direct Tool Icons */}
         <div className="flex items-center gap-1.5 justify-between md:justify-end flex-1 min-w-0">
-          <select
-            value={selectedGroupId}
-            onChange={(e) => setSelectedGroupId(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-0 flex-1 md:flex-initial max-w-[190px] xl:max-w-[230px] truncate"
-            title="اختر المجموعة النشطة"
-          >
-            <option value="auto">
-              تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}
-            </option>
-            {isTrainerScoped ? (
-              <option value="all_branch">كل طلابك ({trainees.length})</option>
-            ) : (
-              <option value="all_branch">كل طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
-            )}
-            {branchGroups.map(g => {
-              const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
-              const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
-              return (
-                <option key={g.id} value={g.id}>
-                  {g.name}{crsName ? ` (${crsName})` : ''} [{count}]
-                </option>
-              );
-            })}
-          </select>
+          <div className="flex items-center gap-1.5 flex-1 md:flex-initial min-w-0">
+            <select
+              value={selectedGroupId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedGroupId(next);
+                try {
+                  if (next === 'auto') {
+                    localStorage.removeItem('nagah_active_group_override_day_v1');
+                  } else {
+                    localStorage.setItem('nagah_active_group_override_day_v1', new Date().toISOString().slice(0, 10));
+                  }
+                } catch {}
+              }}
+              className="bg-slate-50 dark:bg-slate-950 border border-indigo-200/80 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-0 flex-1 md:flex-initial max-w-[190px] xl:max-w-[235px] truncate"
+              title={
+                scheduleMatch.matchedTimeRange
+                  ? `الموعد الحالي: ${scheduleMatch.matchedTimeRange}`
+                  : 'اختر المجموعة النشطة'
+              }
+            >
+              <option value="auto">
+                🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}
+              </option>
+              {isTrainerScoped ? (
+                <option value="all_branch">كل طلابك ({trainees.length})</option>
+              ) : (
+                <option value="all_branch">كل طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
+              )}
+              {branchGroups.map(g => {
+                const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
+                const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
+                const isNow = scheduleMatch.reason === 'live_now' && scheduleMatch.group?.id === g.id;
+                return (
+                  <option key={g.id} value={g.id}>
+                    {isNow ? '● الآن: ' : ''}{g.name}{crsName ? ` (${crsName})` : ''} [{count}]
+                  </option>
+                );
+              })}
+            </select>
+
+            {selectedGroupId === 'auto' && scheduleMatch.group ? (
+              <span
+                title={
+                  scheduleMatch.matchedTimeRange
+                    ? `تم التحديد تلقائياً حسب موعد الحصة (${scheduleMatch.matchedTimeRange})`
+                    : 'مضبوط تلقائياً على الصف النشط'
+                }
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap shrink-0 ${
+                  scheduleMatch.reason === 'live_now'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700/60'
+                    : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${scheduleMatch.reason === 'live_now' ? 'bg-emerald-500 animate-pulse' : 'bg-sky-500'}`} />
+                <span>{scheduleMatch.reason === 'live_now' ? 'تلقائي الآن' : 'تلقائي'}</span>
+              </span>
+            ) : selectedGroupId !== 'auto' && scheduleMatch.group ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGroupId('auto');
+                  try {
+                    localStorage.removeItem('nagah_active_group_override_day_v1');
+                  } catch {}
+                }}
+                title={`الرجوع تلقائياً إلى: ${scheduleMatch.group.name}${scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}`}
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black border bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 dark:text-indigo-300 dark:border-indigo-700/60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <Clock className="w-3 h-3" />
+                <span>تلقائي</span>
+              </button>
+            ) : null}
+          </div>
 
           {/* Direct Color-Coded 3D Daily Tool Icon Buttons with Tooltips (Single Clean Row) */}
           <div className="flex items-center gap-1.5 shrink-0">
@@ -3394,6 +3555,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 </button>
               );
             })()}
+
+            <button
+              type="button"
+              onClick={() => handleOpenNagahHoot(null)}
+              title="فتح نجاح هوت بسرعة (يتغلق تلقائياً عند الخروج)"
+              className="px-2 py-1.5 sm:px-2.5 rounded-xl bg-gradient-to-b from-violet-600 to-indigo-700 hover:from-violet-500 hover:to-indigo-600 text-white border border-violet-500 border-b-[3px] border-b-indigo-900 hover:-translate-y-[1px] active:translate-y-[1px] text-xs font-black flex items-center gap-1 cursor-pointer transition-all shadow-[0_3px_10px_rgba(99,102,241,0.35)] whitespace-nowrap shrink-0"
+            >
+              <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+              <span className="hidden sm:inline">نجاح هوت</span>
+            </button>
 
             <button
               type="button"
@@ -3740,7 +3911,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
                 type="button"
-                onClick={() => setIsNagahHootModalOpen(true)}
+                onClick={() => handleOpenNagahHoot(null)}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 <Zap className="w-3.5 h-3.5 text-amber-300" />
@@ -4252,10 +4423,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
       {/* 4. TAB 2: LIVE ROSTER & ATTENDANCE COCKPIT */}
       {activeTab === 'roster' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-4 animate-fadeIn">
+        <div className="bg-white dark:bg-slate-900 border border-indigo-100/90 dark:border-slate-800 rounded-3xl p-3 sm:p-4 shadow-sm space-y-3.5 animate-fadeIn">
           
           {/* Unified Single-Box Responsive Header, Sub-Tabs & Session Controls */}
-          <div className="bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 sm:p-2.5 lg:px-3 lg:py-2 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
+          <div className="bg-gradient-to-l from-indigo-50/70 via-white to-emerald-50/50 dark:from-slate-950/90 dark:via-slate-950/70 dark:to-indigo-950/30 border border-indigo-100 dark:border-slate-800 rounded-2xl p-2 sm:p-2.5 lg:px-3 lg:py-2.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2 shadow-2xs">
             {/* Primary Row: Sub-Tabs + Date Picker + Layout Toggle */}
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
               {/* Compact Icon + Title (Desktop Only) */}
@@ -4352,10 +4523,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <button
                     type="button"
                     onClick={handleMarkAllPresent}
-                    className="px-2.5 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1.5 bg-emerald-50/90 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/55 text-emerald-800 dark:text-emerald-200 border border-emerald-200/90 dark:border-emerald-700/60 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     title="تحديد جميع متدربي المجموعة كحاضرين"
                   >
-                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span className="hidden 2xl:inline">تحديد الكل حاضر</span>
                     <span className="2xl:hidden">الكل حاضر</span>
                   </button>
@@ -4363,16 +4534,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <button
                     type="button"
                     onClick={handlePrintAttendanceSheet}
-                    className="px-2.5 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1.5 bg-indigo-50/90 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/55 text-indigo-800 dark:text-indigo-200 border border-indigo-200/90 dark:border-indigo-700/60 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     title="طباعة كشف الحضور الرسمي"
                   >
-                    <Printer className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                     <span className="hidden 2xl:inline">طباعة الكشف</span>
                     <span className="2xl:hidden">طباعة</span>
                   </button>
 
                   <label
-                    className="inline-flex items-center justify-center gap-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-1.5 text-[11px] sm:text-xs whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 rounded-xl px-2 py-1.5 text-[11px] sm:text-xs whitespace-nowrap"
                     title="الدرجة النهائية للتقييم داخل الجلسة"
                   >
                     <span className="font-bold text-slate-500 dark:text-slate-400">من:</span>
@@ -4569,34 +4740,39 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               )}
 
               {/* Metrics & Filter Bar */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-2 flex-wrap text-xs">
-                  <span className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg font-bold text-slate-700 dark:text-slate-300">
-                    إجمالي الطلاب: <strong className="text-slate-900 dark:text-white font-black">{attendanceStats.total}</strong>
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-gradient-to-l from-slate-50/90 via-white to-slate-50/90 dark:from-slate-950 dark:via-slate-950/90 dark:to-slate-950 p-2.5 sm:p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 flex-wrap text-xs">
+                  <span className="px-2.5 py-1.5 bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/50 rounded-xl font-bold text-indigo-800 dark:text-indigo-200 flex items-center justify-between gap-1.5">
+                    <span>الإجمالي</span>
+                    <strong className="text-indigo-950 dark:text-white font-black tabular-nums">{attendanceStats.total}</strong>
                   </span>
-                  <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 rounded-lg font-bold text-emerald-800 dark:text-emerald-300">
-                    حاضر: <strong className="font-black">{attendanceStats.present}</strong>
+                  <span className="px-2.5 py-1.5 bg-emerald-50/85 dark:bg-emerald-950/40 border border-emerald-200/90 dark:border-emerald-700/60 rounded-xl font-bold text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-1.5">
+                    <span>حاضر</span>
+                    <strong className="font-black tabular-nums">{attendanceStats.present}</strong>
                   </span>
-                  <span className="px-2.5 py-1 bg-amber-50 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 rounded-lg font-bold text-amber-800 dark:text-amber-300">
-                    متأخر: <strong className="font-black">{attendanceStats.late}</strong>
+                  <span className="px-2.5 py-1.5 bg-amber-50/85 dark:bg-amber-950/40 border border-amber-200/90 dark:border-amber-700/60 rounded-xl font-bold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-1.5">
+                    <span>متأخر</span>
+                    <strong className="font-black tabular-nums">{attendanceStats.late}</strong>
                   </span>
-                  <span className="px-2.5 py-1 bg-rose-50 dark:bg-rose-500/20 border border-rose-200 dark:border-rose-500/30 rounded-lg font-bold text-rose-800 dark:text-rose-300">
-                    غائب: <strong className="font-black">{attendanceStats.absent}</strong>
+                  <span className="px-2.5 py-1.5 bg-rose-50/85 dark:bg-rose-950/40 border border-rose-200/90 dark:border-rose-700/60 rounded-xl font-bold text-rose-800 dark:text-rose-200 flex items-center justify-between gap-1.5">
+                    <span>غائب</span>
+                    <strong className="font-black tabular-nums">{attendanceStats.absent}</strong>
                   </span>
-                  <span className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-bold text-slate-700 dark:text-slate-300">
-                    مستأذن: <strong className="font-black">{attendanceStats.excused}</strong>
+                  <span className="col-span-2 sm:col-span-1 px-2.5 py-1.5 bg-sky-50/85 dark:bg-sky-950/40 border border-sky-200/90 dark:border-sky-700/60 rounded-xl font-bold text-sky-800 dark:text-sky-200 flex items-center justify-between gap-1.5">
+                    <span>مستأذن</span>
+                    <strong className="font-black tabular-nums">{attendanceStats.excused}</strong>
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-1.5 bg-white/90 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
                     <button
                       type="button"
                       onClick={() => setFilterMode('all')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                         filterMode === 'all'
-                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-600/25'
+                          : 'bg-indigo-50/75 hover:bg-indigo-100/90 text-indigo-700 dark:bg-indigo-950/35 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/50'
                       }`}
                     >
                       الكل ({attendanceStats.total})
@@ -4604,10 +4780,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <button
                       type="button"
                       onClick={() => setFilterMode('present')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                         filterMode === 'present'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-600/25'
+                          : 'bg-emerald-50/75 hover:bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/35 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/50'
                       }`}
                     >
                       الحاضرون فقط ({presentCount})
@@ -4631,7 +4807,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div className="p-3 rounded-2xl bg-gradient-to-l from-amber-50/90 via-white to-indigo-50/80 dark:from-slate-900 dark:via-slate-950 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-500/30 shadow-xs space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 text-slate-950 text-xs font-black shadow-xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 text-white text-xs font-black shadow-xs">
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>منح نقاط جماعي</span>
                     </span>
@@ -4641,10 +4817,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           key={preset}
                           type="button"
                           onClick={() => setBulkAwardPointsInput(preset)}
-                          className={`px-2 py-1 rounded-lg text-xs font-black border transition-all cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-lg text-xs font-black border transition-all active:scale-95 cursor-pointer ${
                             bulkAwardPointsInput === preset
-                              ? 'bg-amber-600 text-white border-amber-500 shadow-xs'
-                              : 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/40 hover:bg-amber-50'
+                              ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/25 ring-2 ring-amber-300/45'
+                              : 'bg-amber-50/85 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/40'
                           }`}
                         >
                           +{preset}
@@ -4849,10 +5025,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   <button
                                     type="button"
                                     onClick={() => handleStatusChange(trainee.id, 'present')}
-                                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all active:scale-95 ${
                                       currentStatus === 'present'
-                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                                        : 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-700/50'
                                     }`}
                                   >
                                     ✓ حاضر
@@ -4860,10 +5036,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   <button
                                     type="button"
                                     onClick={() => handleStatusChange(trainee.id, 'late')}
-                                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all active:scale-95 ${
                                       currentStatus === 'late'
-                                        ? 'bg-amber-500 text-slate-950 shadow-sm'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                        ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500 shadow-sm shadow-amber-500/25 ring-2 ring-amber-300/50'
+                                        : 'bg-amber-50/90 hover:bg-amber-100 dark:bg-amber-950/35 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/50'
                                     }`}
                                   >
                                     ⏱ متأخر
@@ -4871,10 +5047,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   <button
                                     type="button"
                                     onClick={() => handleStatusChange(trainee.id, 'absent')}
-                                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all active:scale-95 ${
                                       currentStatus === 'absent'
-                                        ? 'bg-rose-600 text-white shadow-sm'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                        ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-sm shadow-rose-600/25 ring-2 ring-rose-400/40'
+                                        : 'bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-950/35 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200/90 dark:border-rose-700/50'
                                     }`}
                                   >
                                     ✗ غائب
@@ -4882,10 +5058,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   <button
                                     type="button"
                                     onClick={() => handleStatusChange(trainee.id, 'excused')}
-                                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all active:scale-95 ${
                                       currentStatus === 'excused'
-                                        ? 'bg-blue-600 text-white shadow-sm'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                        ? 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600 shadow-sm shadow-sky-600/25 ring-2 ring-sky-400/40'
+                                        : 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-950/35 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-700/50'
                                     }`}
                                   >
                                     مستأذن
@@ -5076,14 +5252,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                               حالة الحضور:
                             </div>
-                            <div className="grid grid-cols-4 gap-1">
+                            <div className="grid grid-cols-4 gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => handleStatusChange(trainee.id, 'present')}
-                                className={`py-1.5 px-1 text-[11px] font-black rounded-lg transition-all cursor-pointer text-center ${
+                                className={`py-1.5 px-1 text-[11px] font-black rounded-xl border transition-all active:scale-95 cursor-pointer text-center ${
                                   currentStatus === 'present'
-                                    ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-500 font-black'
-                                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                                    : 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-700/50 shadow-2xs'
                                 }`}
                               >
                                 ✓ حاضر
@@ -5091,10 +5267,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <button
                                 type="button"
                                 onClick={() => handleStatusChange(trainee.id, 'late')}
-                                className={`py-1.5 px-1 text-[11px] font-black rounded-lg transition-all cursor-pointer text-center ${
+                                className={`py-1.5 px-1 text-[11px] font-black rounded-xl border transition-all active:scale-95 cursor-pointer text-center ${
                                   currentStatus === 'late'
-                                    ? 'bg-amber-500 text-slate-950 shadow-sm ring-1 ring-amber-400 font-black'
-                                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500 shadow-sm shadow-amber-500/25 ring-2 ring-amber-300/50'
+                                    : 'bg-amber-50/90 hover:bg-amber-100 dark:bg-amber-950/35 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/50 shadow-2xs'
                                 }`}
                               >
                                 ⏱ متأخر
@@ -5102,10 +5278,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <button
                                 type="button"
                                 onClick={() => handleStatusChange(trainee.id, 'absent')}
-                                className={`py-1.5 px-1 text-[11px] font-black rounded-lg transition-all cursor-pointer text-center ${
+                                className={`py-1.5 px-1 text-[11px] font-black rounded-xl border transition-all active:scale-95 cursor-pointer text-center ${
                                   currentStatus === 'absent'
-                                    ? 'bg-rose-600 text-white shadow-sm ring-1 ring-rose-500 font-black'
-                                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                    ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-sm shadow-rose-600/25 ring-2 ring-rose-400/40'
+                                    : 'bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-950/35 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200/90 dark:border-rose-700/50 shadow-2xs'
                                 }`}
                               >
                                 ✗ غائب
@@ -5113,10 +5289,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <button
                                 type="button"
                                 onClick={() => handleStatusChange(trainee.id, 'excused')}
-                                className={`py-1.5 px-1 text-[11px] font-black rounded-lg transition-all cursor-pointer text-center ${
+                                className={`py-1.5 px-1 text-[11px] font-black rounded-xl border transition-all active:scale-95 cursor-pointer text-center ${
                                   currentStatus === 'excused'
-                                    ? 'bg-blue-600 text-white shadow-sm ring-1 ring-blue-500 font-black'
-                                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                    ? 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600 shadow-sm shadow-sky-600/25 ring-2 ring-sky-400/40'
+                                    : 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-950/35 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-700/50 shadow-2xs'
                                 }`}
                               >
                                 مستأذن
@@ -5174,7 +5350,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <button
                                   type="button"
                                   onClick={() => handleAwardPoints(trainee, 1, 'إجابة متميزة')}
-                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs font-black transition-all active:scale-90 cursor-pointer"
+                                  className="px-2 py-1 bg-sky-50 hover:bg-sky-500 hover:text-white active:bg-sky-600 active:text-white dark:bg-sky-950/40 dark:hover:bg-sky-600 text-sky-700 dark:text-sky-300 border border-sky-200/90 dark:border-sky-700/50 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
                                   title="منح +1 نقطة"
                                 >
                                   +1 ⭐
@@ -5182,7 +5358,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <button
                                   type="button"
                                   onClick={() => handleAwardPoints(trainee, 5, 'مشاركة وتفاعل متميز بالحصة')}
-                                  className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-black shadow-sm transition-all active:scale-90 cursor-pointer border border-indigo-500"
+                                  className="px-2 py-1 bg-indigo-50 hover:bg-indigo-600 hover:text-white active:bg-indigo-700 active:text-white dark:bg-indigo-950/40 dark:hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 border border-indigo-200/90 dark:border-indigo-700/50 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
                                   title="منح +5 نقاط"
                                 >
                                   +5 🌟
@@ -5190,7 +5366,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <button
                                   type="button"
                                   onClick={() => handleAwardPoints(trainee, 10, 'إبداع وتفوق استثنائي')}
-                                  className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-black shadow-sm transition-all active:scale-90 cursor-pointer border border-purple-500"
+                                  className="px-2 py-1 bg-violet-50 hover:bg-violet-600 hover:text-white active:bg-violet-700 active:text-white dark:bg-violet-950/40 dark:hover:bg-violet-600 text-violet-700 dark:text-violet-300 border border-violet-200/90 dark:border-violet-700/50 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
                                   title="منح +10 نقاط"
                                 >
                                   +10 🏆
@@ -5198,7 +5374,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <button
                                   type="button"
                                   onClick={() => handleAwardPoints(trainee, -2, 'تنبيه انضباط')}
-                                  className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-[10px] font-bold transition-all active:scale-90 cursor-pointer"
+                                  className="px-2 py-1 bg-rose-50 hover:bg-rose-600 hover:text-white active:bg-rose-700 active:text-white dark:bg-rose-950/40 dark:hover:bg-rose-600 text-rose-700 dark:text-rose-300 border border-rose-200/90 dark:border-rose-700/50 rounded-xl text-[10px] font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
                                   title="خصم 2 نقطة"
                                 >
                                   -2
@@ -5208,7 +5384,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                             {/* Direct Inline Quick Points Input + Reason Modal + Lecture Excellence Certificate */}
                             <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                              <div className="flex items-center gap-1 bg-amber-50/70 dark:bg-slate-900 border border-amber-300/80 dark:border-amber-600/40 rounded-lg p-0.5">
+                              <div className="flex items-center gap-1 bg-emerald-50/60 dark:bg-slate-900 border border-emerald-200/90 dark:border-emerald-700/40 rounded-xl p-0.5">
                                 <input
                                   type="number"
                                   placeholder="نقاط..."
@@ -5220,13 +5396,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       handleInlineQuickAward(trainee);
                                     }
                                   }}
-                                  className="w-14 bg-white dark:bg-slate-950 rounded-md px-1.5 py-0.5 text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
+                                  className="w-14 bg-white dark:bg-slate-950 rounded-lg px-1.5 py-0.5 text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
                                   title="أدخل رقم النقاط واضغط منح فوراً"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => handleInlineQuickAward(trainee)}
-                                  className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-[11px] font-black cursor-pointer transition-all active:scale-95"
+                                  className="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-600 hover:text-white active:bg-emerald-700 active:text-white dark:bg-emerald-900/50 dark:hover:bg-emerald-600 text-emerald-800 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-600/50 rounded-lg text-[11px] font-black cursor-pointer transition-all active:scale-95"
                                 >
                                   +منح ✓
                                 </button>
@@ -5236,7 +5412,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <button
                                   type="button"
                                   onClick={() => openCustomPointsModal(trainee)}
-                                  className="px-2 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 rounded-lg text-[11px] font-black transition-all active:scale-90 cursor-pointer"
+                                  className="px-2.5 py-1 bg-amber-50 hover:bg-amber-500 hover:text-white active:bg-amber-600 active:text-white dark:bg-amber-950/35 dark:hover:bg-amber-600 text-amber-800 dark:text-amber-300 border border-amber-200/90 dark:border-amber-600/40 rounded-xl text-[11px] font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
                                   title="منح نقاط مخصصة مع جملة تشجيعية أو سبب"
                                 >
                                   مخصص ✏️
@@ -5244,7 +5420,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenStudentLectureCert(trainee)}
-                                  className="px-2 py-1 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-slate-950 rounded-lg text-[11px] font-black shadow-xs transition-all active:scale-90 cursor-pointer flex items-center gap-1 border border-amber-500/50"
+                                  className="px-2.5 py-1 bg-gradient-to-l from-amber-100 via-yellow-50 to-amber-100 hover:from-amber-500 hover:via-amber-500 hover:to-yellow-500 hover:text-white active:from-amber-600 active:to-amber-600 active:text-white dark:from-amber-950/50 dark:via-yellow-950/30 dark:to-amber-950/50 dark:text-amber-200 dark:hover:text-white text-amber-900 rounded-xl text-[11px] font-black shadow-2xs transition-all active:scale-95 cursor-pointer flex items-center gap-1 border border-amber-300/90 dark:border-amber-600/50"
                                   title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
                                 >
                                   <Award className="w-3 h-3" />
@@ -5528,6 +5704,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             wheelResetSignal={labResetSignal}
             onAwardPointsToStudent={(student, pts, reason) => handleAwardPoints(student, pts, reason)}
             onOpenFullWheel={() => setIsFortuneWheelOpen(true)}
+            onGenerateQuestionsFromFile={(file) => handleOpenNagahHoot(file)}
             onShowToast={showToast}
           />
         </div>
@@ -7717,10 +7894,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <button
                     type="button"
                     onClick={() => setManualStatus('present')}
-                    className={`py-2 text-xs font-black rounded-xl border transition-all cursor-pointer ${
+                    className={`py-2 text-xs font-black rounded-xl border transition-all active:scale-95 cursor-pointer ${
                       manualStatus === 'present'
-                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                        : 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-700/50'
                     }`}
                   >
                     ✓ حاضر
@@ -7728,10 +7905,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <button
                     type="button"
                     onClick={() => setManualStatus('late')}
-                    className={`py-2 text-xs font-black rounded-xl border transition-all cursor-pointer ${
+                    className={`py-2 text-xs font-black rounded-xl border transition-all active:scale-95 cursor-pointer ${
                       manualStatus === 'late'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500 shadow-sm shadow-amber-500/25 ring-2 ring-amber-300/50'
+                        : 'bg-amber-50/90 hover:bg-amber-100 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/50'
                     }`}
                   >
                     ⏱ متأخر
@@ -7739,10 +7916,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <button
                     type="button"
                     onClick={() => setManualStatus('excused')}
-                    className={`py-2 text-xs font-black rounded-xl border transition-all cursor-pointer ${
+                    className={`py-2 text-xs font-black rounded-xl border transition-all active:scale-95 cursor-pointer ${
                       manualStatus === 'excused'
-                        ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                        ? 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600 shadow-sm shadow-sky-600/25 ring-2 ring-sky-400/40'
+                        : 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-950/35 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-700/50'
                     }`}
                   >
                     مستأذن
@@ -8007,8 +8184,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         const detectedGrade = detectCurriculumGradeKey(ctxText);
         const isArabicTrack = /-a\b|عربي|منهج\s*عربي|arabic/i.test(ctxText);
         return (
-          <div className="fixed inset-0 z-[95] bg-slate-950/95 backdrop-blur-sm overflow-y-auto p-3 sm:p-6">
-            <div className="max-w-6xl mx-auto">
+          <div
+            className="fixed inset-0 z-[95] bg-slate-950/88 backdrop-blur-sm h-[100dvh] overflow-hidden p-1.5 sm:p-3 flex items-center justify-center"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                closeNagahHootSilently();
+                setNagahHootInitialBook(null);
+                setIsNagahHootModalOpen(false);
+              }
+            }}
+          >
+            <div
+              className="w-full max-w-6xl h-[calc(100dvh-12px)] sm:h-[calc(100dvh-28px)] max-h-[820px] overflow-hidden flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
               <KahootStudio
                 trainerName={scopedTrainer?.name || user?.name || 'المحاضر المشرف'}
                 groups={groups}
@@ -8040,7 +8229,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     console.warn('NagahHoot award points fallback:', err);
                   }
                 }}
-                onClose={() => setIsNagahHootModalOpen(false)}
+                initialBookFile={nagahHootInitialBook}
+                onClose={() => {
+                  closeNagahHootSilently();
+                  setNagahHootInitialBook(null);
+                  setIsNagahHootModalOpen(false);
+                }}
               />
             </div>
           </div>

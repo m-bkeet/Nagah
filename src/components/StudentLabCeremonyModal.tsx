@@ -58,8 +58,11 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
   onClose
 }) => {
   const lastPlayedKeyRef = useRef<string>('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [showFullPodiumOverride, setShowFullPodiumOverride] = useState(false);
   const [applauseCount, setApplauseCount] = useState(0);
+  const [autoCloseLeft, setAutoCloseLeft] = useState<number | null>(null);
 
   const top3 = Array.isArray(ceremony.top3) ? ceremony.top3 : [];
   const champion = top3[0] || null;
@@ -108,6 +111,36 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
       setShowFullPodiumOverride(false);
     }
   }, [myRevealedRank]);
+
+  // Auto-close after 10 seconds once podium reveal finishes (plus Escape key anytime)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const shouldAutoClose = currentStep >= 3 || Boolean(ceremony.isFinished);
+    if (!shouldAutoClose) {
+      setAutoCloseLeft(null);
+      return;
+    }
+    setAutoCloseLeft(10);
+    const interval = window.setInterval(() => {
+      setAutoCloseLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          window.clearInterval(interval);
+          onCloseRef.current();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [currentStep, ceremony.isFinished, ceremony.timestamp, applauseCount]);
 
   // Trigger rank-specific audio & confetti celebration whenever step or rank changes
   useEffect(() => {
@@ -301,14 +334,22 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="fixed top-4 left-4 z-20 p-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white cursor-pointer transition-colors"
-          title="إغلاق"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="fixed top-4 left-4 z-20 flex items-center gap-2">
+          {autoCloseLeft !== null && autoCloseLeft > 0 && (
+            <span className="px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md text-xs font-bold text-amber-200 tabular-nums">
+              إغلاق خلال {autoCloseLeft}ث
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="p-2.5 rounded-xl bg-white/15 hover:bg-rose-500 backdrop-blur-md text-white cursor-pointer transition-colors border border-white/25"
+            title="إغلاق"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
         <div className="relative z-10 w-full max-w-xl text-center space-y-5 my-auto py-4">
           {/* Top Personalized Rank Ribbon */}
@@ -420,14 +461,22 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
       </div>
 
       <div className="relative w-full max-w-3xl bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 border-2 border-amber-400/70 rounded-3xl shadow-[0_24px_80px_rgba(245,158,11,0.3)] p-4 sm:p-6 text-white space-y-5 my-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 left-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer z-10"
-          title="إغلاق"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
+          {autoCloseLeft !== null && autoCloseLeft > 0 && (
+            <span className="px-2.5 py-1 rounded-xl bg-black/50 text-[11px] font-bold text-amber-200 tabular-nums">
+              إغلاق خلال {autoCloseLeft}ث
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="p-2 rounded-xl bg-white/15 hover:bg-rose-500 text-white transition-all cursor-pointer border border-white/25"
+            title="إغلاق"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
         {/* Top Header */}
         <div className="text-center space-y-1.5">

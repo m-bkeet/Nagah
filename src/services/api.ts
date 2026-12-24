@@ -988,7 +988,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data)
     }),
-  getPublicExam: (examId: string) => request<{ success: boolean; exam: any; questions: any[] }>(`/public/exams/${examId}`),
+  getPublicExam: (examId: string) => request<{ success: boolean; exam: any; questions: any[] }>(`/public/exams/${encodeURIComponent(examId)}`),
   lookupPublicTrainee: (code: string) => request<{ found: boolean; trainee?: any }>(`/public/trainees/lookup?code=${encodeURIComponent(code)}`),
   checkPublicExamQuestion: (
     examId: string,
@@ -1003,7 +1003,7 @@ export const api = {
       feedback?: string;
       marksEarned: number;
       marksTotal: number;
-    }>(`/public/exams/${examId}/check-question`, {
+    }>(`/public/exams/${encodeURIComponent(examId)}/check-question`, {
       method: 'POST',
       body: JSON.stringify(data)
     }),
@@ -1027,7 +1027,7 @@ export const api = {
       answerReview: any[];
       traineeName: string;
       traineeCode: string;
-    }>(`/public/exams/${examId}/preview-grade`, {
+    }>(`/public/exams/${encodeURIComponent(examId)}/preview-grade`, {
       method: 'POST',
       body: JSON.stringify(data)
     }),
@@ -1056,7 +1056,7 @@ export const api = {
       answerReview: any[];
       traineeName: string;
       traineeCode: string;
-    }>(`/public/exams/${examId}/submit`, {
+    }>(`/public/exams/${encodeURIComponent(examId)}/submit`, {
       method: 'POST',
       body: JSON.stringify(data)
     }),

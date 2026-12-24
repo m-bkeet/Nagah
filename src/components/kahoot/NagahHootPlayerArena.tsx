@@ -180,9 +180,37 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 }) => {
   const isExternalManaged = Boolean(onSendEvent);
   const wsRef = useRef<LabWsConnection | null>(null);
+  const lastAppliedNhRef = useRef<{ roomId: string; updatedAt: number }>({ roomId: '', updatedAt: 0 });
   const [internalConnected, setInternalConnected] = useState(false);
   const [internalState, setInternalState] = useState<any>(null);
   const [internalTimer, setInternalTimer] = useState<number>(20);
+
+  const applyInternalState = (next: any) => {
+    if (!next || typeof next !== 'object') return;
+    const nextRoomId = String(next.roomId || '');
+    const nextUpdatedAt = Number(next.updatedAt || 0);
+    if (
+      next.isActive &&
+      nextRoomId &&
+      nextRoomId === lastAppliedNhRef.current.roomId &&
+      nextUpdatedAt > 0 &&
+      nextUpdatedAt < lastAppliedNhRef.current.updatedAt
+    ) {
+      return;
+    }
+    if (next.isActive) {
+      lastAppliedNhRef.current = {
+        roomId: nextRoomId || lastAppliedNhRef.current.roomId,
+        updatedAt: Math.max(nextUpdatedAt, lastAppliedNhRef.current.updatedAt)
+      };
+    } else if (nextUpdatedAt === 0 || nextUpdatedAt >= lastAppliedNhRef.current.updatedAt) {
+      lastAppliedNhRef.current = { roomId: '', updatedAt: nextUpdatedAt };
+    }
+    setInternalState(next);
+    if (typeof next?.timerSeconds === 'number') {
+      setInternalTimer(next.timerSeconds);
+    }
+  };
 
   const roomState = isExternalManaged ? externalState : internalState;
   const connected = isExternalManaged ? Boolean(externalConnected) : internalConnected;
@@ -246,7 +274,9 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const lastFeedbackQRef = useRef<string>('');
+  const lastQuestionKeyRef = useRef<string>('');
   const stableGuestIdRef = useRef<string>('');
+  const stageRef = useRef<string>('lobby');
 
   if (!stableGuestIdRef.current) {
     try {
@@ -282,7 +312,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const sendEvent = (event: string, data?: any) => {
     if (onSendEvent) return onSendEvent(event, data);
     const sentWs = wsRef.current ? wsRef.current.send(event, data) : false;
-    if (event === 'nagahhoot:join' || event === 'nagahhoot:answer') {
+    if (!sentWs && (event === 'nagahhoot:join' || event === 'nagahhoot:answer')) {
       const endpoint = event === 'nagahhoot:join' ? '/api/lab/nagahhoot/join' : '/api/lab/nagahhoot/answer';
       fetch(endpoint, {
         method: 'POST',
@@ -292,8 +322,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         .then((r) => r.json())
         .then((json) => {
           if (json?.success && json?.state) {
-            setInternalState(json.state);
-            if (typeof json.state?.timerSeconds === 'number') setInternalTimer(json.state.timerSeconds);
+            applyInternalState(json.state);
           }
         })
         .catch(() => {});
@@ -309,10 +338,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       .then((r) => r.json())
       .then((json) => {
         if (!cancelled && json?.success && json?.state) {
-          setInternalState(json.state);
-          if (typeof json.state?.timerSeconds === 'number') {
-            setInternalTimer(json.state.timerSeconds);
-          }
+          applyInternalState(json.state);
         }
       })
       .catch(() => {});
@@ -325,16 +351,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       onStatusChange: setInternalConnected,
       onEvent: (event, data) => {
         if (event === 'lab:init' && data?.nagahhootState) {
-          setInternalState(data.nagahhootState);
-          if (typeof data.nagahhootState?.timerSeconds === 'number') {
-            setInternalTimer(data.nagahhootState.timerSeconds);
-          }
+          applyInternalState(data.nagahhootState);
         } else if (event === 'nagahhoot:state') {
-          setInternalState(data);
-          if (typeof data?.timerSeconds === 'number') {
-            setInternalTimer(data.timerSeconds);
-          }
+          applyInternalState(data);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
+          if (data.stage && data.stage !== stageRef.current) return;
           setInternalTimer(data.timerSeconds);
         } else if (event === 'nagahhoot:laser') {
           setLaserPos(data?.pos || null);
@@ -357,20 +378,18 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         .then((r) => r.json())
         .then((json) => {
           if (json?.success && json?.state) {
-            setInternalState(json.state);
-            if (typeof json.state?.timerSeconds === 'number') {
-              setInternalTimer(json.state.timerSeconds);
-            }
+            applyInternalState(json.state);
           }
         })
         .catch(() => {});
-    }, 3000);
+    }, 3500);
     return () => clearInterval(timer);
   }, [isExternalManaged, internalConnected]);
 
   const currentQIndex = Number(roomState?.currentQuestionIndex ?? 0);
   const currentQ = roomState?.currentQuestion || null;
   const stage: string = roomState?.stage || 'lobby';
+  stageRef.current = stage;
   const assistLevel: 'training' | 'exam_open' | 'exam_strict' = roomState?.assistLevel || 'exam_open';
 
   const myPlayerRecord = useMemo(() => {
@@ -420,24 +439,31 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   }, [roomState?.isActive, roomState?.roomId, hasConfirmedJoin, myPlayerRecord?.id]);
 
   useEffect(() => {
-    if (stage === 'read_question' || stage === 'read_options') {
+    const qKey = `${roomState?.roomId || ''}:${currentQIndex}`;
+    const isNewQuestion = Boolean(roomState?.roomId) && lastQuestionKeyRef.current !== qKey;
+
+    if (isNewQuestion) {
+      lastQuestionKeyRef.current = qKey;
       setSelectedOption(null);
       setTextAnswerInput('');
       setMatchingSelection({});
       setHasSubmittedComplex(false);
-      if (Array.isArray(currentQ?.orderPool)) {
-        setOrderingItems([...currentQ.orderPool]);
-      } else {
-        setOrderingItems([]);
-      }
+      setOrderingItems(Array.isArray(currentQ?.orderPool) ? [...currentQ.orderPool] : []);
       setShowTranslation(assistLevel === 'training');
     } else if (stage === 'question') {
-      setSelectedOption(myPlayerRecord?.lastAnswerIndex ?? null);
+      const answeredIds: string[] = Array.isArray(roomState?.answeredPlayerIds) ? roomState.answeredPlayerIds : [];
+      const serverRecordedMe =
+        Boolean(myPlayerRecord?.id && answeredIds.includes(myPlayerRecord.id)) ||
+        Boolean(myPlayerId && answeredIds.includes(myPlayerId));
+      if (serverRecordedMe && typeof myPlayerRecord?.lastAnswerIndex === 'number') {
+        setSelectedOption((prev) => (prev !== null ? prev : myPlayerRecord.lastAnswerIndex));
+      }
       if (Array.isArray(currentQ?.orderPool) && orderingItems.length === 0) {
         setOrderingItems([...currentQ.orderPool]);
       }
-      setShowTranslation(assistLevel === 'training');
-    } else if (stage === 'reveal_answer') {
+    }
+
+    if (stage === 'reveal_answer') {
       setLaserPos(null);
       const key = `${roomState?.roomId}-${currentQIndex}`;
       if (lastFeedbackQRef.current !== key) {
@@ -452,7 +478,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         lastFeedbackQRef.current = key;
         playerAudio.playFanfare();
       }
-    } else {
+    } else if (stage !== 'read_question' && stage !== 'read_options' && stage !== 'question') {
       setLaserPos(null);
     }
   }, [stage, currentQIndex, roomState?.roomId, assistLevel]);
@@ -533,7 +559,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   };
 
   const handleAnswer = (optIdx: number) => {
-    if (stage !== 'question' || selectedOption !== null) return;
+    if (stage !== 'question' || selectedOption === optIdx) return;
     setSelectedOption(optIdx);
     playerAudio.playClick();
     if (!myPlayerRecord) {
@@ -557,7 +583,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   };
 
   const handleSubmitComplexAnswer = (payload: { textAnswer?: string; pairs?: Record<string, string>; order?: string[] }) => {
-    if (stage !== 'question' || hasSubmittedComplex || selectedOption !== null) return;
+    if (stage !== 'question') return;
     setHasSubmittedComplex(true);
     setSelectedOption(0);
     playerAudio.playClick();
@@ -636,8 +662,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     <div
       dir="rtl"
       className={`${
-        standalone ? 'relative min-h-screen w-full' : 'fixed inset-0 z-[160] overflow-y-auto'
-      } bg-slate-950 text-white flex flex-col overflow-x-hidden`}
+        standalone ? 'relative h-[100dvh] w-full' : 'fixed inset-0 z-[160] h-[100dvh]'
+      } bg-slate-950 text-white flex flex-col overflow-hidden`}
     >
       {/* Joyful Studio Backdrop Artwork */}
       <img
@@ -674,34 +700,34 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         </div>
       )}
 
-      {/* Top HUD Bar */}
-      <div className="relative z-20 px-4 py-3 bg-slate-950/75 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3 sticky top-0">
-        <div className="flex items-center gap-3 min-w-0">
-          {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-11 h-11 text-2xl', true)}
+      {/* Top HUD Bar — ultra-compact single-screen fit */}
+      <div className="relative z-20 px-2.5 py-1 sm:px-3 sm:py-1.5 bg-slate-950/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-7 h-7 text-sm', true)}
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-black text-sm truncate">
+            <div className="flex items-center gap-1">
+              <span className="font-black text-[11px] sm:text-xs truncate">
                 {myPlayerRecord?.nickname || nickname || presetStudent?.realName || 'بطل النجاح'}
               </span>
               {connected ? (
-                <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Wifi className="w-3 h-3 text-emerald-400 shrink-0" />
               ) : (
-                <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <WifiOff className="w-3 h-3 text-amber-400 shrink-0" />
               )}
             </div>
-            <div className="text-[11px] text-indigo-200 font-bold flex items-center gap-1.5 tabular-nums">
-              <span className="font-mono text-amber-300">{myPlayerRecord?.score ?? 0} نقطة</span>
+            <div className="text-[10px] text-indigo-200 font-bold flex items-center gap-1 tabular-nums leading-tight">
+              <span className="font-mono text-amber-300">{myPlayerRecord?.score ?? 0}ن</span>
               {myRank && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-300">المركز #{myRank}</span>
+                  <span className="text-emerald-300">#{myRank}</span>
                 </>
               )}
               {(myPlayerRecord?.streak ?? 0) > 1 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-orange-300 inline-flex items-center gap-0.5">
-                    <Flame className="w-3 h-3" />x{myPlayerRecord.streak}
+                    <Flame className="w-2.5 h-2.5" />x{myPlayerRecord.streak}
                   </span>
                 </>
               )}
@@ -709,32 +735,32 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setShowAvatarPicker((v) => !v)}
-            className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
             title="خزانة الشخصيات والإكسسوارات"
           >
-            <Palette className="w-3.5 h-3.5" />
+            <Palette className="w-3 h-3" />
             <span className="hidden sm:inline">شخصيتي</span>
           </button>
           <button
             type="button"
             onClick={() => setIsMuted((m) => !m)}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer"
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
             title={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}
           >
-            {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+            {isMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
           </button>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-600 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-rose-600 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title="تصغير والعودة للمعمل"
             >
-              <Minimize2 className="w-3.5 h-3.5" />
+              <Minimize2 className="w-3 h-3" />
               <span className="hidden sm:inline">تصغير</span>
             </button>
           )}
@@ -839,38 +865,38 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         </div>
       )}
 
-      {/* Main Arena Content */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-4 sm:p-6 max-w-4xl w-full mx-auto">
+      {/* Main Arena Content — compact zero-scroll balanced fit */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-1.5 sm:p-2 max-w-4xl w-full mx-auto">
         {/* Waiting Room */}
         {!roomState?.isActive && (
-          <div className="text-center space-y-6 max-w-lg w-full bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-3xl p-8 shadow-2xl">
+          <div className="text-center space-y-2.5 max-w-sm w-full bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl p-4 shadow-2xl">
             <img
               src="/assets/nagahhoot/mascot_emblem.jpg"
               alt="نجاح هوت"
               referrerPolicy="no-referrer"
-              className="w-24 h-24 mx-auto rounded-3xl object-cover shadow-2xl ring-2 ring-amber-300/60"
+              className="w-16 h-16 mx-auto rounded-2xl object-cover shadow-xl ring-2 ring-amber-300/60"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = 'none';
               }}
             />
-            <div className="space-y-2">
-              <h1 className="text-3xl font-black text-white">استوديو نجاح هوت للأبطال</h1>
-              <p className="text-sm text-indigo-100 leading-relaxed">
+            <div className="space-y-1">
+              <h1 className="text-xl font-black text-white">استوديو نجاح هوت للأبطال</h1>
+              <p className="text-xs text-indigo-100 leading-relaxed">
                 {connected
-                  ? 'أنت جاهز داخل القاعة! بمجرد أن يبدأ المدرب المسابقة ستظهر هنا فوراً بدون كود أو رقم سري.'
+                  ? 'أنت جاهز! بمجرد أن يبدأ المدرب المسابقة ستظهر هنا فوراً بدون كود.'
                   : 'جاري الاتصال بسيرفر المعمل...'}
               </p>
             </div>
 
-            <div className="flex flex-col items-center gap-3 pt-1">
-              {renderAvatarCircle(avatar, hat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-20 h-20 text-5xl', true)}
+            <div className="flex flex-col items-center gap-2 pt-0.5">
+              {renderAvatarCircle(avatar, hat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-14 h-14 text-3xl', true)}
               <button
                 type="button"
                 onClick={() => setShowAvatarPicker(true)}
-                className="px-5 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                className="px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] inline-flex items-center gap-1.5 cursor-pointer shadow"
               >
-                <Palette className="w-4 h-4" />
-                <span>تجهيز شخصيتي وإكسسواراتي الآن</span>
+                <Palette className="w-3.5 h-3.5" />
+                <span>تجهيز شخصيتي</span>
               </button>
             </div>
 
@@ -880,7 +906,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 onClick={() => {
                   window.location.href = `${window.location.origin}/?view=kiosk`;
                 }}
-                className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer"
+                className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 cursor-pointer"
               >
                 العودة لشاشة المعمل
               </button>
@@ -892,17 +918,17 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         {roomState?.isActive && !hasConfirmedJoin && (
           <form
             onSubmit={handleJoinSubmit}
-            className="w-full max-w-md bg-slate-950/85 backdrop-blur-md border border-amber-300/40 rounded-3xl p-6 shadow-2xl space-y-5 text-center"
+            className="w-full max-w-md bg-slate-950/85 backdrop-blur-md border border-amber-300/40 rounded-2xl p-4 shadow-2xl space-y-3 text-center"
           >
-            <div className="flex justify-center">
-              {renderAvatarCircle(avatar, hat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-20 h-20 text-5xl', true)}
-            </div>
-            <div>
-              <h2 className="text-2xl font-black text-white">{roomState.title || 'تحدي نجاح هوت'}</h2>
-              <p className="text-xs text-indigo-200 mt-1">اختر اسمك وشخصيتك وادخل مباشرة — لا يوجد كود</p>
+            <div className="flex items-center justify-center gap-2.5">
+              {renderAvatarCircle(avatar, hat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-12 h-12 text-2xl', true)}
+              <div className="text-right">
+                <h2 className="text-base font-black text-white">{roomState.title || 'تحدي نجاح هوت'}</h2>
+                <p className="text-[11px] text-indigo-200">اختر اسمك وشخصيتك وادخل مباشرة</p>
+              </div>
             </div>
 
-            <div className="space-y-3 text-right">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-right">
               <input
                 type="text"
                 required
@@ -910,26 +936,26 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder="اسمك في المسابقة..."
                 autoComplete="off"
-                className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-3 text-sm font-bold text-white outline-none"
+                className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-3 py-2 text-xs font-bold text-white outline-none"
               />
               <input
                 type="text"
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value.toUpperCase())}
-                placeholder="كود الطالب (اختياري لحساب النقاط)"
+                placeholder="كود الطالب (اختياري)"
                 autoComplete="off"
-                className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-2.5 text-sm font-mono text-white outline-none"
+                className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none"
               />
             </div>
 
-            <div className="grid grid-cols-8 gap-2">
+            <div className="grid grid-cols-8 gap-1">
               {NAGAHHOOT_AVATARS.map((a) => (
                 <button
                   key={a.emoji}
                   type="button"
                   onClick={() => handlePickAvatar(a.emoji)}
-                  className={`aspect-square rounded-full bg-gradient-to-br ${a.bg} text-lg flex items-center justify-center cursor-pointer transition-transform ${
-                    avatar === a.emoji ? 'ring-2 ring-amber-300 scale-110' : 'opacity-75 hover:opacity-100'
+                  className={`aspect-square rounded-full bg-gradient-to-br ${a.bg} text-sm flex items-center justify-center cursor-pointer transition-transform ${
+                    avatar === a.emoji ? 'ring-2 ring-amber-300 scale-105' : 'opacity-75 hover:opacity-100'
                   }`}
                 >
                   {a.emoji}
@@ -937,13 +963,13 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            <div className="flex items-center justify-center gap-1 flex-wrap">
               {NAGAHHOOT_HATS.map((h) => (
                 <button
                   key={h || 'none'}
                   type="button"
                   onClick={() => handlePickHat(h)}
-                  className={`px-2 py-1 rounded-lg text-sm cursor-pointer border ${
+                  className={`px-1.5 py-0.5 rounded-md text-xs cursor-pointer border ${
                     hat === h ? 'bg-amber-400 text-slate-950 border-amber-200' : 'bg-slate-800 border-slate-700'
                   }`}
                 >
@@ -954,42 +980,38 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 text-slate-950 font-black text-base flex items-center justify-center gap-2 shadow-xl cursor-pointer transition-all"
+              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 border-b-3 border-emerald-800 active:border-b-0 active:translate-y-0.5 text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 shadow-lg cursor-pointer transition-all"
             >
-              <Play className="w-5 h-5 fill-current" />
+              <Play className="w-4 h-4 fill-current" />
               <span>دخول المسابقة الآن</span>
             </button>
           </form>
         )}
 
-        {/* Active Game — LOBBY */}
+        {/* Active Game — LOBBY (Side-by-side split on laptop/desktop, ultra-compact on mobile) */}
         {roomState?.isActive && hasConfirmedJoin && stage === 'lobby' && (
-          <div className="w-full max-w-2xl text-center space-y-6">
-            <div className="bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-3xl p-6 sm:p-8 space-y-4 shadow-2xl">
-              <div className="flex justify-center">
-                {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-24 h-24 text-5xl', true)}
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs font-black text-emerald-300">تم انضمامك بنجاح للمسابقة</p>
-                <h2 className="text-2xl sm:text-3xl font-black text-white">{roomState.title}</h2>
-                <p className="text-sm text-indigo-100">
-                  اختر شخصيتك وإكسسوارك الآن بينما يجهز المدرب الانطلاق!
-                </p>
+          <div className="w-full max-w-3xl flex flex-col lg:flex-row gap-2 items-stretch">
+            <div className="flex-1 min-w-0 bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl p-2.5 sm:p-3 space-y-2 shadow-xl text-center">
+              <div className="flex items-center justify-center gap-2">
+                {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-10 h-10 text-xl', true)}
+                <div className="text-right">
+                  <p className="text-[10px] font-black text-emerald-300">تم انضمامك للمسابقة</p>
+                  <h2 className="text-sm sm:text-base font-black text-white leading-tight">{roomState.title}</h2>
+                </div>
               </div>
 
-              {/* Inline Immediate Character & Hat Picker in Lobby */}
-              <div className="bg-slate-900/75 border border-amber-400/30 rounded-2xl p-3.5 space-y-3">
-                <div className="text-[11px] font-black text-amber-300">اختر شخصيتك مباشرة:</div>
-                <div className="grid grid-cols-8 gap-2">
+              {/* Compact Character & Hat Picker */}
+              <div className="bg-slate-900/75 border border-amber-400/25 rounded-xl p-1.5 space-y-1">
+                <div className="grid grid-cols-8 gap-1">
                   {NAGAHHOOT_AVATARS.map((a) => (
                     <button
                       key={a.emoji}
                       type="button"
                       onClick={() => handlePickAvatar(a.emoji)}
-                      className={`aspect-square rounded-full bg-gradient-to-br ${a.bg} text-lg sm:text-xl flex items-center justify-center transition-transform cursor-pointer ${
+                      className={`aspect-square rounded-full bg-gradient-to-br ${a.bg} text-xs sm:text-sm flex items-center justify-center transition-transform cursor-pointer ${
                         avatar === a.emoji && !useRealPhoto
-                          ? 'ring-3 ring-amber-300 scale-110 shadow-lg'
-                          : 'opacity-80 hover:opacity-100 hover:scale-105'
+                          ? 'ring-2 ring-amber-300 scale-105 shadow'
+                          : 'opacity-80 hover:opacity-100'
                       }`}
                       title={a.label}
                     >
@@ -997,15 +1019,15 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center justify-center gap-1.5 flex-wrap pt-1">
+                <div className="flex items-center justify-center gap-1 flex-wrap">
                   {NAGAHHOOT_HATS.map((h) => (
                     <button
                       key={h || 'none'}
                       type="button"
                       onClick={() => handlePickHat(h)}
-                      className={`px-2 py-1 rounded-xl text-sm cursor-pointer border transition-transform ${
+                      className={`px-1.5 py-0.5 rounded-md text-[11px] cursor-pointer border ${
                         hat === h
-                          ? 'bg-amber-400 text-slate-950 border-amber-200 scale-105 font-black'
+                          ? 'bg-amber-400 text-slate-950 border-amber-200 font-black'
                           : 'bg-slate-800 border-slate-700 hover:bg-slate-700'
                       }`}
                     >
@@ -1018,30 +1040,31 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAvatarPicker((v) => !v)}
-                className="px-6 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 border-b-4 border-amber-700 active:border-b-0 active:translate-y-0.5 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer transition-all"
+                className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
               >
-                <Palette className="w-4 h-4" />
-                <span>تخصيص الإطار والصورة الكامل</span>
+                <Palette className="w-3 h-3" />
+                <span>تخصيص الإطار والصورة</span>
               </button>
             </div>
 
-            <div className="bg-slate-950/75 backdrop-blur-md border border-white/10 rounded-3xl p-5 space-y-3">
-              <div className="flex items-center justify-center gap-2 text-xs font-black text-amber-300">
-                <Users className="w-4 h-4" />
-                <span className="tabular-nums">أبطال الغرفة الآن ({sortedPlayers.length})</span>
+            {/* Slim Side Panel: Joined Heroes */}
+            <div className="w-full lg:w-56 shrink-0 bg-slate-950/75 backdrop-blur-md border border-white/10 rounded-2xl p-2 flex flex-col gap-1.5">
+              <div className="flex items-center justify-center gap-1 text-[11px] font-black text-amber-300 pb-1 border-b border-white/10 shrink-0">
+                <Users className="w-3.5 h-3.5" />
+                <span className="tabular-nums">أبطال الغرفة ({sortedPlayers.length})</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto pt-1">
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-1 max-h-24 lg:max-h-56 overflow-y-auto">
                 {sortedPlayers.map((p) => (
                   <div
                     key={p.id}
-                    className={`p-2.5 rounded-2xl border flex items-center gap-2 ${
+                    className={`px-1.5 py-1 rounded-lg border flex items-center gap-1.5 ${
                       p.id === myPlayerRecord?.id
                         ? 'bg-indigo-600/50 border-amber-300'
                         : 'bg-slate-900/80 border-white/10'
                     }`}
                   >
-                    {renderAvatarCircle(p.avatar, p.hat, p.realPhotoUrl, p.useRealPhoto, 'w-10 h-10 text-xl', p.id === myPlayerRecord?.id)}
-                    <span className="text-xs font-bold truncate">{p.nickname}</span>
+                    {renderAvatarCircle(p.avatar, p.hat, p.realPhotoUrl, p.useRealPhoto, 'w-5 h-5 text-[11px]', p.id === myPlayerRecord?.id)}
+                    <span className="text-[10px] font-bold truncate">{p.nickname}</span>
                   </div>
                 ))}
               </div>
@@ -1078,33 +1101,50 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             const hlColor: string = roomState?.answerKeyColor || '#fde047';
             const activeLaser = laserPos || roomState?.laserPos || null;
             const words = String(currentQ.question || '').split(/\s+/).filter(Boolean);
+            const isNoSpeedQ =
+              currentQ.useSpeed === false ||
+              (currentQ.useSpeed === undefined && (roomState?.gameMode === 'accuracy' || roomState?.gameMode === 'mastery'));
+            const isSpeedQ =
+              currentQ.useSpeed === true ||
+              (currentQ.useSpeed === undefined && roomState?.gameMode === 'speed');
             return (
-              <div className="w-full space-y-5">
-                <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-950/80 backdrop-blur-md border border-white/15 px-4 py-2.5 rounded-2xl">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-black text-indigo-200 tabular-nums">
-                      سؤال {currentQIndex + 1} من {roomState.totalQuestions}
+              <div className="w-full max-w-3xl space-y-2">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap bg-slate-950/85 backdrop-blur-md border border-white/15 px-2.5 py-1 rounded-xl">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="text-[10px] font-black text-indigo-200 tabular-nums">
+                      {currentQIndex + 1}/{roomState.totalQuestions}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-black border ${
+                        isNoSpeedQ
+                          ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                          : isSpeedQ
+                          ? 'bg-orange-500/20 border-orange-400/50 text-orange-200'
+                          : 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
+                      }`}
+                    >
+                      {isNoSpeedQ ? '🎯 دقة' : isSpeedQ ? '⚡ سرعة' : '⚖️ متوازن'}
                     </span>
                     {isReadQ && (
-                      <span className="px-2.5 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[11px] font-black">
-                        اقرأ السؤال جيداً
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-black">
+                        اقرأ السؤال
                       </span>
                     )}
                     {isReadOpts && (
-                      <span className="px-2.5 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-black inline-flex items-center gap-1">
-                        <Lock className="w-3 h-3" />
-                        اقرأ الاختيارات
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black inline-flex items-center gap-0.5">
+                        <Lock className="w-2.5 h-2.5" />
+                        اقرأ
                       </span>
                     )}
                     {isGo && (
-                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black animate-pulse">
-                        ابدأ الإجابة الآن!
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[10px] font-black animate-pulse">
+                        جاوب!
                       </span>
                     )}
                   </div>
 
                   <div
-                    className={`flex items-center gap-1.5 px-4 py-1 rounded-xl border font-mono text-2xl font-black tabular-nums ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono text-sm sm:text-base font-black tabular-nums ${
                       isGo && timerSeconds <= 5
                         ? 'bg-rose-600 border-rose-200 animate-pulse text-white'
                         : isGo
@@ -1112,45 +1152,44 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                         : 'bg-slate-900 border-amber-300/40 text-amber-300'
                     }`}
                   >
-                    <Clock className="w-5 h-5" />
+                    <Clock className="w-3.5 h-3.5" />
                     <span>{timerSeconds}s</span>
                   </div>
 
                   {assistLevel === 'exam_strict' ? (
-                    <span className="text-[11px] font-bold text-rose-300 flex items-center gap-1">
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>وضع اختبار</span>
+                    <span className="text-[10px] font-bold text-rose-300 flex items-center gap-0.5">
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>اختبار</span>
                     </span>
                   ) : currentQ.questionAr || currentQ.questionEn || currentQ.explanation ? (
                     <button
                       type="button"
                       onClick={() => setShowTranslation((v) => !v)}
-                      className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center gap-0.5 cursor-pointer ${
                         showTranslation ? 'bg-emerald-600 text-white' : 'bg-white/10 hover:bg-white/20 text-slate-200'
                       }`}
                     >
-                      <Languages className="w-3.5 h-3.5" />
-                      <span>{showTranslation ? 'إخفاء التوضيح' : 'ترجمة / توضيح'}</span>
+                      <Languages className="w-3 h-3" />
+                      <span>{showTranslation ? 'إخفاء' : 'ترجمة'}</span>
                     </button>
                   ) : null}
                 </div>
 
-                <div className="relative overflow-hidden bg-slate-950/85 backdrop-blur-md border border-white/20 rounded-3xl p-6 sm:p-8 text-center space-y-2 shadow-2xl">
+                <div className="relative overflow-hidden bg-slate-950/85 backdrop-blur-md border border-white/20 rounded-xl p-2 sm:p-2.5 text-center space-y-0.5 shadow-lg">
                   {activeLaser && (
                     <span
                       style={{ left: `${activeLaser.x}%`, top: `${activeLaser.y}%` }}
-                      className="pointer-events-none absolute w-5 h-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-[0_0_18px_6px_rgba(244,63,94,0.85)] ring-2 ring-white z-20 transition-all duration-75"
+                      className="pointer-events-none absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-[0_0_16px_5px_rgba(244,63,94,0.85)] ring-2 ring-white z-20 transition-all duration-75"
                     />
                   )}
-                  <div className="text-4xl">{currentQ.emojiOrTheme || '🎯'}</div>
-                  <h2 className="text-xl sm:text-3xl font-black leading-relaxed text-white flex flex-wrap items-center justify-center gap-x-2 gap-y-1" dir="auto">
+                  <h2 className="text-sm sm:text-base md:text-lg font-black leading-snug text-white flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5" dir="auto">
                     {words.map((word, wIdx) => {
                       const isHl = hlIndices.includes(wIdx);
                       return (
                         <span
                           key={wIdx}
                           style={isHl ? { backgroundColor: `${hlColor}55`, boxShadow: `0 0 0 2px ${hlColor}aa` } : undefined}
-                          className={isHl ? 'px-1.5 rounded-lg transition-colors' : ''}
+                          className={isHl ? 'px-1 rounded transition-colors' : ''}
                         >
                           {word}
                         </span>
@@ -1158,148 +1197,190 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     })}
                   </h2>
                   {showTranslation && assistLevel !== 'exam_strict' && (
-                    <div className="pt-3 mt-3 border-t border-white/10 text-sm text-emerald-200 space-y-1">
+                    <div className="pt-1.5 mt-1.5 border-t border-white/10 text-[11px] sm:text-xs text-emerald-200 space-y-0.5">
                       {currentQ.questionAr && currentQ.questionAr !== currentQ.question && <div>{currentQ.questionAr}</div>}
                       {currentQ.questionEn && currentQ.questionEn !== currentQ.question && <div dir="ltr">{currentQ.questionEn}</div>}
                       {(currentQ.explanationAr || currentQ.explanation) && (
-                        <div className="text-xs text-amber-200">{currentQ.explanationAr || currentQ.explanation}</div>
+                        <div className="text-[11px] text-amber-200">{currentQ.explanationAr || currentQ.explanation}</div>
                       )}
                     </div>
                   )}
                 </div>
 
                 {isReadQ ? (
-                  <div className="bg-sky-950/60 border border-sky-400/30 rounded-2xl p-5 text-center text-sm font-bold text-sky-100">
+                  <div className="bg-sky-950/60 border border-sky-400/30 rounded-2xl p-4 text-center text-xs sm:text-sm font-bold text-sky-100">
                     ركز في قراءة السؤال أولاً — ستظهر منطقة الإجابة بعد لحظات...
                   </div>
                 ) : currentQ.type === 'fill_blank' || currentQ.type === 'short_answer' ? (
-                  <div className="bg-slate-950/85 border border-white/20 rounded-3xl p-5 space-y-3">
-                    <input
-                      type="text"
-                      disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null}
-                      value={textAnswerInput}
-                      onChange={(e) => setTextAnswerInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && textAnswerInput.trim()) {
-                          e.preventDefault();
-                          handleSubmitComplexAnswer({ textAnswer: textAnswerInput.trim() });
-                        }
-                      }}
-                      dir="auto"
-                      placeholder={isReadOpts ? 'مقفل حتى إشارة البدء...' : 'اكتب إجابتك هنا...'}
-                      className="w-full bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-2xl px-4 py-3.5 text-base font-bold text-white text-center outline-none disabled:opacity-60"
-                    />
-                    <button
-                      type="button"
-                      disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null || !textAnswerInput.trim()}
-                      onClick={() => handleSubmitComplexAnswer({ textAnswer: textAnswerInput.trim() })}
-                      className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
-                    >
-                      إرسال الإجابة
-                    </button>
-                  </div>
+                  hasSubmittedComplex || selectedOption !== null ? (
+                    <div className="bg-slate-950/85 border border-emerald-400/40 rounded-2xl p-4 text-center space-y-1.5">
+                      <Lock className="w-5 h-5 text-emerald-300 mx-auto" />
+                      <div className="text-xs font-black text-emerald-200">تم حفظ إجابتك بسرية</div>
+                      <button
+                        type="button"
+                        onClick={() => { setHasSubmittedComplex(false); setSelectedOption(null); }}
+                        className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-amber-200 cursor-pointer"
+                      >
+                        تغيير الإجابة
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-950/85 border border-white/20 rounded-2xl p-3.5 space-y-2.5">
+                      <input
+                        type="text"
+                        disabled={isReadOpts}
+                        value={textAnswerInput}
+                        onChange={(e) => setTextAnswerInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && textAnswerInput.trim()) {
+                            e.preventDefault();
+                            handleSubmitComplexAnswer({ textAnswer: textAnswerInput.trim() });
+                          }
+                        }}
+                        dir="auto"
+                        placeholder={isReadOpts ? 'مقفل حتى إشارة البدء...' : 'اكتب إجابتك هنا...'}
+                        className="w-full bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-bold text-white text-center outline-none disabled:opacity-60"
+                      />
+                      <button
+                        type="button"
+                        disabled={isReadOpts || !textAnswerInput.trim()}
+                        onClick={() => handleSubmitComplexAnswer({ textAnswer: textAnswerInput.trim() })}
+                        className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        إرسال الإجابة
+                      </button>
+                    </div>
+                  )
                 ) : currentQ.type === 'matching' && Array.isArray(currentQ.leftItems) && Array.isArray(currentQ.rightPool) ? (
-                  <div className="bg-slate-950/85 border border-white/20 rounded-3xl p-4 sm:p-5 space-y-3 text-right">
-                    {currentQ.leftItems.map((leftText: string) => (
-                      <div key={leftText} className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
-                        <div className="text-xs sm:text-sm font-bold text-white" dir="auto">{leftText}</div>
-                        <select
-                          disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null}
-                          value={matchingSelection[leftText] || ''}
-                          onChange={(e) => setMatchingSelection((prev) => ({ ...prev, [leftText]: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2 text-xs font-bold text-amber-200 outline-none disabled:opacity-60"
-                        >
-                          <option value="">اختر المطابق...</option>
-                          {currentQ.rightPool.map((optRight: string) => (
-                            <option key={optRight} value={optRight}>{optRight}</option>
-                          ))}
-                        </select>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null}
-                      onClick={() => handleSubmitComplexAnswer({ pairs: matchingSelection })}
-                      className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
-                    >
-                      إرسال التوصيل
-                    </button>
-                  </div>
+                  hasSubmittedComplex || selectedOption !== null ? (
+                    <div className="bg-slate-950/85 border border-emerald-400/40 rounded-2xl p-4 text-center space-y-1.5">
+                      <Lock className="w-5 h-5 text-emerald-300 mx-auto" />
+                      <div className="text-xs font-black text-emerald-200">تم حفظ التوصيل بسرية</div>
+                      <button
+                        type="button"
+                        onClick={() => { setHasSubmittedComplex(false); setSelectedOption(null); }}
+                        className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-amber-200 cursor-pointer"
+                      >
+                        تغيير الإجابة
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-950/85 border border-white/20 rounded-2xl p-3 space-y-2 text-right max-h-[45vh] overflow-y-auto">
+                      {currentQ.leftItems.map((leftText: string) => (
+                        <div key={leftText} className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 items-center bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+                          <div className="text-xs font-bold text-white" dir="auto">{leftText}</div>
+                          <select
+                            disabled={isReadOpts}
+                            value={matchingSelection[leftText] || ''}
+                            onChange={(e) => setMatchingSelection((prev) => ({ ...prev, [leftText]: e.target.value }))}
+                            className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs font-bold text-amber-200 outline-none disabled:opacity-60"
+                          >
+                            <option value="">اختر المطابق...</option>
+                            {currentQ.rightPool.map((optRight: string) => (
+                              <option key={optRight} value={optRight}>{optRight}</option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={isReadOpts}
+                        onClick={() => handleSubmitComplexAnswer({ pairs: matchingSelection })}
+                        className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        إرسال التوصيل
+                      </button>
+                    </div>
+                  )
                 ) : currentQ.type === 'ordering' && orderingItems.length > 0 ? (
-                  <div className="bg-slate-950/85 border border-white/20 rounded-3xl p-4 sm:p-5 space-y-2.5 text-right">
-                    {orderingItems.map((itemText, oIdx) => (
-                      <div key={`${itemText}-${oIdx}`} className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-3 py-2.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white text-xs font-black flex items-center justify-center shrink-0 tabular-nums">{oIdx + 1}</span>
-                          <span className="text-xs sm:text-sm font-bold text-white truncate" dir="auto">{itemText}</span>
+                  hasSubmittedComplex || selectedOption !== null ? (
+                    <div className="bg-slate-950/85 border border-emerald-400/40 rounded-2xl p-4 text-center space-y-1.5">
+                      <Lock className="w-5 h-5 text-emerald-300 mx-auto" />
+                      <div className="text-xs font-black text-emerald-200">تم حفظ الترتيب بسرية</div>
+                      <button
+                        type="button"
+                        onClick={() => { setHasSubmittedComplex(false); setSelectedOption(null); }}
+                        className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-amber-200 cursor-pointer"
+                      >
+                        تغيير الإجابة
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-950/85 border border-white/20 rounded-2xl p-3 space-y-1.5 text-right max-h-[45vh] overflow-y-auto">
+                      {orderingItems.map((itemText, oIdx) => (
+                        <div key={`${itemText}-${oIdx}`} className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 rounded-md bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">{oIdx + 1}</span>
+                            <span className="text-xs font-bold text-white truncate" dir="auto">{itemText}</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isReadOpts || oIdx === 0}
+                              onClick={() => moveOrderingItem(oIdx, -1)}
+                              className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black text-xs cursor-pointer disabled:opacity-40"
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isReadOpts || oIdx === orderingItems.length - 1}
+                              onClick={() => moveOrderingItem(oIdx, 1)}
+                              className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black text-xs cursor-pointer disabled:opacity-40"
+                            >
+                              ↓
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null || oIdx === 0}
-                            onClick={() => moveOrderingItem(oIdx, -1)}
-                            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black text-xs cursor-pointer disabled:opacity-40"
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null || oIdx === orderingItems.length - 1}
-                            onClick={() => moveOrderingItem(oIdx, 1)}
-                            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black text-xs cursor-pointer disabled:opacity-40"
-                          >
-                            ↓
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      disabled={isReadOpts || hasSubmittedComplex || selectedOption !== null}
-                      onClick={() => handleSubmitComplexAnswer({ order: orderingItems })}
-                      className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
-                    >
-                      إرسال الترتيب
-                    </button>
-                  </div>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={isReadOpts}
+                        onClick={() => handleSubmitComplexAnswer({ order: orderingItems })}
+                        className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        إرسال الترتيب
+                      </button>
+                    </div>
+                  )
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {(currentQ.options || []).map((opt: string, idx: number) => {
                       const st = OPTION_STYLES[idx % 4];
-                      const isPicked = selectedOption === idx;
                       const lockedByPhase = isReadOpts;
-                      const disabled = lockedByPhase || selectedOption !== null;
+                      const isPicked = isGo && selectedOption === idx;
                       return (
                         <button
                           key={idx}
                           type="button"
-                          disabled={disabled}
+                          disabled={lockedByPhase}
                           onClick={() => handleAnswer(idx)}
-                          className={`${st.bg} ${
+                          className={`relative ${st.bg} ${
                             lockedByPhase
                               ? 'opacity-70 grayscale-[20%]'
-                              : isPicked
-                              ? `ring-4 ${st.ring} scale-[1.02]`
-                              : disabled
-                              ? 'opacity-45'
-                              : ''
-                          } p-5 rounded-2xl shadow-xl flex items-center gap-3.5 text-right transition-all duration-150 cursor-pointer disabled:cursor-default min-h-[82px]`}
+                              : 'hover:brightness-105 active:scale-[0.98]'
+                          } px-2 py-1.5 sm:px-2.5 sm:py-1.5 rounded-lg shadow flex items-center gap-1.5 text-right transition-all duration-100 cursor-pointer disabled:cursor-default min-h-[36px] sm:min-h-[40px]`}
                         >
-                          <span className="w-12 h-12 rounded-xl bg-black/25 flex items-center justify-center text-2xl font-black shrink-0">
-                            {lockedByPhase ? <Lock className="w-5 h-5 opacity-80" /> : st.shape}
+                          {isPicked && (
+                            <span
+                              aria-label="اختيارك الحالي"
+                              className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-white/85 pointer-events-none"
+                            />
+                          )}
+                          <span className="w-6 h-6 rounded-md bg-black/25 flex items-center justify-center text-xs font-black shrink-0">
+                            {lockedByPhase ? <Lock className="w-3 h-3 opacity-85" /> : st.shape}
                           </span>
                           <div className="flex-1 min-w-0">
-                            <div className="text-base sm:text-xl font-black break-words" dir="auto">
+                            <div className="text-[11px] sm:text-xs font-black break-words leading-tight" dir="auto">
                               {opt}
                             </div>
                             {showTranslation &&
                               assistLevel !== 'exam_strict' &&
                               currentQ.optionsAr?.[idx] &&
                               currentQ.optionsAr[idx] !== opt && (
-                                <div className="text-xs opacity-90">{currentQ.optionsAr[idx]}</div>
+                                <div className="text-[10px] opacity-90 leading-tight">{currentQ.optionsAr[idx]}</div>
                               )}
                           </div>
-                          {isPicked && <CheckCircle2 className="w-7 h-7 shrink-0" />}
                         </button>
                       );
                     })}
@@ -1307,39 +1388,39 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 )}
 
                 {isReadOpts && (
-                  <div className="text-center text-xs sm:text-sm font-black text-amber-200 bg-slate-950/80 border border-amber-400/35 rounded-2xl py-2.5">
+                  <div className="text-center text-[10px] font-black text-amber-200 bg-slate-950/80 border border-amber-400/35 rounded-lg py-1">
                     راجع الاختيارات بهدوء — الأزرار ستُفتح مع إشارة البدء!
                   </div>
                 )}
 
                 {isGo && selectedOption !== null && (
-                  <div className="text-center text-sm font-black text-amber-300 bg-slate-950/80 border border-amber-400/40 rounded-2xl py-3">
-                    تم استلام إجابتك — بانتظار كشف الإجابة الصحيحة...
+                  <div className="text-center text-[10px] font-bold text-slate-300 py-0.5">
+                    يمكنك الضغط على خيار آخر لتغيير إجابتك قبل انتهاء الوقت
                   </div>
                 )}
               </div>
             );
           })()}
 
-        {/* Active Game — REVEAL ANSWER */}
+        {/* Active Game — REVEAL ANSWER (compact) */}
         {roomState?.isActive && hasConfirmedJoin && stage === 'reveal_answer' && currentQ && (
-          <div className="w-full max-w-2xl text-center space-y-4">
+          <div className="w-full max-w-2xl text-center space-y-2.5">
             {myPlayerRecord?.lastAnswerCorrect ? (
-              <div className="bg-emerald-600/95 border-b-[6px] border-emerald-900 rounded-3xl p-6 space-y-2.5 shadow-2xl">
-                <CheckCircle2 className="w-14 h-14 mx-auto text-white" />
-                <h2 className="text-2xl sm:text-3xl font-black">أحسنت — إجابة صحيحة! 🎉</h2>
-                <div className="text-2xl sm:text-3xl font-black font-mono text-amber-200 tabular-nums">
+              <div className="bg-emerald-600/95 border-b-4 border-emerald-900 rounded-2xl p-3.5 space-y-1 shadow-xl flex flex-col items-center">
+                <CheckCircle2 className="w-9 h-9 text-white" />
+                <h2 className="text-lg sm:text-2xl font-black">أحسنت — إجابة صحيحة! 🎉</h2>
+                <div className="text-lg sm:text-xl font-black font-mono text-amber-200 tabular-nums">
                   +{myPlayerRecord.lastEarnedPoints || 0} نقطة
                 </div>
-                {myRank && <div className="text-sm font-bold text-emerald-100 tabular-nums">ترتيبك الآن: المركز #{myRank}</div>}
+                {myRank && <div className="text-xs font-bold text-emerald-100 tabular-nums">ترتيبك الآن: المركز #{myRank}</div>}
               </div>
             ) : (
-              <div className="bg-rose-700/95 border-b-[6px] border-rose-950 rounded-3xl p-6 space-y-2.5 shadow-2xl">
-                <XCircle className="w-14 h-14 mx-auto text-white" />
-                <h2 className="text-2xl font-black">
+              <div className="bg-rose-700/95 border-b-4 border-rose-950 rounded-2xl p-3.5 space-y-1.5 shadow-xl flex flex-col items-center">
+                <XCircle className="w-9 h-9 text-white" />
+                <h2 className="text-lg sm:text-xl font-black">
                   {selectedOption === null ? 'انتهى الوقت ⏰' : 'حظ أوفر في السؤال القادم 💪'}
                 </h2>
-                <div className="bg-black/30 rounded-2xl p-3 text-sm sm:text-base font-black text-white">
+                <div className="bg-black/30 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black text-white w-full">
                   الإجابة الصحيحة:{' '}
                   <span className="text-amber-300" dir="auto">
                     {currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
@@ -1355,7 +1436,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             )}
 
             {/* Full Question + All Options with Exact Texts & Winning Highlight */}
-            <div className="bg-slate-950/90 backdrop-blur border border-white/15 rounded-3xl p-4 sm:p-5 space-y-3 text-right">
+            <div className="bg-slate-950/90 backdrop-blur border border-white/15 rounded-2xl p-3 space-y-2 text-right">
               <div className="text-sm sm:text-base font-black text-white text-center" dir="auto">
                 {currentQ.question}
               </div>
@@ -1401,34 +1482,34 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             </div>
 
             {(currentQ.explanationAr || currentQ.explanation) && (
-              <div className="bg-amber-500/15 backdrop-blur border border-amber-400/45 rounded-2xl p-4 text-xs sm:text-sm font-bold text-amber-100 text-right leading-relaxed">
-                <span className="text-amber-300 font-black">💡 التوضيح والشرح: </span>
+              <div className="bg-amber-500/15 backdrop-blur border border-amber-400/45 rounded-xl px-3 py-2 text-xs font-bold text-amber-100 text-right leading-snug">
+                <span className="text-amber-300 font-black">💡 التوضيح: </span>
                 {currentQ.explanationAr || currentQ.explanation}
               </div>
             )}
           </div>
         )}
 
-        {/* Active Game — LEADERBOARD */}
+        {/* Active Game — LEADERBOARD (compact) */}
         {roomState?.isActive && hasConfirmedJoin && stage === 'leaderboard' && (
-          <div className="w-full max-w-xl space-y-4 bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-3xl p-6 shadow-2xl">
-            <h2 className="text-2xl font-black text-center flex items-center justify-center gap-2">
-              <Trophy className="w-6 h-6 text-amber-400" />
+          <div className="w-full max-w-xl space-y-2.5 bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl p-4 shadow-2xl">
+            <h2 className="text-lg sm:text-xl font-black text-center flex items-center justify-center gap-2">
+              <Trophy className="w-5 h-5 text-amber-400" />
               <span>لوحة الأبطال</span>
             </h2>
-            <div className="space-y-2.5">
+            <div className="space-y-1.5">
               {sortedPlayers.slice(0, 6).map((p, idx) => (
                 <div
                   key={p.id}
-                  className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                  className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${
                     p.id === myPlayerRecord?.id
                       ? 'bg-indigo-600/60 border-amber-300 ring-2 ring-amber-300'
                       : 'bg-slate-900/80 border-white/10'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center shrink-0 tabular-nums ${
+                      className={`w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 tabular-nums ${
                         idx === 0
                           ? 'bg-amber-400 text-slate-950'
                           : idx === 1
@@ -1440,68 +1521,65 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     >
                       #{idx + 1}
                     </span>
-                    {renderAvatarCircle(p.avatar, p.hat, p.realPhotoUrl, p.useRealPhoto, 'w-11 h-11 text-2xl', p.id === myPlayerRecord?.id)}
-                    <span className="font-black text-sm truncate">{p.nickname}</span>
+                    {renderAvatarCircle(p.avatar, p.hat, p.realPhotoUrl, p.useRealPhoto, 'w-8 h-8 text-base', p.id === myPlayerRecord?.id)}
+                    <span className="font-black text-xs sm:text-sm truncate">{p.nickname}</span>
                   </div>
-                  <span className="font-mono font-black text-amber-300 text-base tabular-nums">{p.score}</span>
+                  <span className="font-mono font-black text-amber-300 text-sm tabular-nums">{p.score}</span>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Active Game — PODIUM */}
+        {/* Active Game — PODIUM (compact) */}
         {isPodium && (
-          <div className="w-full max-w-2xl text-center space-y-6 bg-slate-950/60 backdrop-blur-md border border-amber-300/40 rounded-3xl p-6 sm:p-8 shadow-2xl">
-            <div className="space-y-1">
-              <div className="text-xs font-black text-amber-300 flex items-center justify-center gap-1">
-                <Sparkles className="w-4 h-4" />
+          <div className="w-full max-w-2xl text-center space-y-3 bg-slate-950/70 backdrop-blur-md border border-amber-300/40 rounded-2xl p-4 sm:p-5 shadow-2xl">
+            <div className="space-y-0.5">
+              <div className="text-[11px] font-black text-amber-300 flex items-center justify-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" />
                 <span>انتهت المسابقة</span>
               </div>
-              <h2 className="text-3xl font-black text-white">منصة تتويج الأبطال</h2>
+              <h2 className="text-xl sm:text-2xl font-black text-white">منصة تتويج الأبطال</h2>
               {myRank && (
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-emerald-300 tabular-nums">
-                    حققت المركز #{myRank} · نقاط اللعبة: {myPlayerRecord?.score || 0}
-                  </p>
-                  <p className="text-xs font-black text-amber-300 tabular-nums">
-                    ★ نجوم الإنجاز المكتسبة: {myPlayerRecord?.starsEarned ?? 0} / {roomState?.maxStarsPerMatch ?? 10}
-                  </p>
+                <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold">
+                  <span className="text-emerald-300 tabular-nums">
+                    المركز #{myRank} · {myPlayerRecord?.score || 0} نقطة
+                  </span>
+                  <span className="text-amber-300 tabular-nums">
+                    ★ {myPlayerRecord?.starsEarned ?? 0}/{roomState?.maxStarsPerMatch ?? 10}
+                  </span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-end justify-center gap-3 sm:gap-5 pt-6">
+            <div className="flex items-end justify-center gap-2.5 sm:gap-4 pt-2">
               {sortedPlayers[1] && (
-                <div className="flex-1 flex flex-col items-center gap-2">
-                  {renderAvatarCircle(sortedPlayers[1].avatar, sortedPlayers[1].hat, sortedPlayers[1].realPhotoUrl, sortedPlayers[1].useRealPhoto, 'w-16 h-16 text-3xl')}
+                <div className="flex-1 flex flex-col items-center gap-1">
+                  {renderAvatarCircle(sortedPlayers[1].avatar, sortedPlayers[1].hat, sortedPlayers[1].realPhotoUrl, sortedPlayers[1].useRealPhoto, 'w-12 h-12 text-2xl')}
                   <span className="text-xs font-black truncate max-w-full">{sortedPlayers[1].nickname}</span>
-                  <span className="text-xs font-mono text-amber-300 tabular-nums">{sortedPlayers[1].score}</span>
-                  <span className="text-[11px] font-bold text-yellow-200 tabular-nums">★ {sortedPlayers[1].starsEarned ?? 0}/{roomState?.maxStarsPerMatch ?? 10}</span>
-                  <div className="w-full h-24 rounded-t-2xl bg-slate-500/90 border border-slate-200/70 flex items-center justify-center text-2xl font-black shadow-xl">
+                  <span className="text-[11px] font-mono text-amber-300 tabular-nums">{sortedPlayers[1].score}</span>
+                  <div className="w-full h-16 rounded-t-xl bg-slate-500/90 border border-slate-200/70 flex items-center justify-center text-xl font-black shadow-lg">
                     2
                   </div>
                 </div>
               )}
               {sortedPlayers[0] && (
-                <div className="flex-1 flex flex-col items-center gap-2">
-                  <div className="text-3xl animate-bounce">👑</div>
-                  {renderAvatarCircle(sortedPlayers[0].avatar, sortedPlayers[0].hat, sortedPlayers[0].realPhotoUrl, sortedPlayers[0].useRealPhoto, 'w-20 h-20 text-4xl', true)}
-                  <span className="text-sm font-black truncate max-w-full">{sortedPlayers[0].nickname}</span>
-                  <span className="text-sm font-mono font-black text-amber-300 tabular-nums">{sortedPlayers[0].score}</span>
-                  <span className="text-xs font-black text-yellow-200 tabular-nums">★ {sortedPlayers[0].starsEarned ?? 0}/{roomState?.maxStarsPerMatch ?? 10}</span>
-                  <div className="w-full h-36 rounded-t-2xl bg-gradient-to-b from-amber-300 to-amber-600 text-slate-950 border border-amber-100 flex items-center justify-center text-4xl font-black shadow-2xl">
+                <div className="flex-1 flex flex-col items-center gap-1">
+                  <div className="text-2xl leading-none animate-bounce">👑</div>
+                  {renderAvatarCircle(sortedPlayers[0].avatar, sortedPlayers[0].hat, sortedPlayers[0].realPhotoUrl, sortedPlayers[0].useRealPhoto, 'w-14 h-14 text-3xl', true)}
+                  <span className="text-xs sm:text-sm font-black truncate max-w-full">{sortedPlayers[0].nickname}</span>
+                  <span className="text-xs sm:text-sm font-mono font-black text-amber-300 tabular-nums">{sortedPlayers[0].score}</span>
+                  <div className="w-full h-24 rounded-t-xl bg-gradient-to-b from-amber-300 to-amber-600 text-slate-950 border border-amber-100 flex items-center justify-center text-3xl font-black shadow-xl">
                     1
                   </div>
                 </div>
               )}
               {sortedPlayers[2] && (
-                <div className="flex-1 flex flex-col items-center gap-2">
-                  {renderAvatarCircle(sortedPlayers[2].avatar, sortedPlayers[2].hat, sortedPlayers[2].realPhotoUrl, sortedPlayers[2].useRealPhoto, 'w-14 h-14 text-2xl')}
+                <div className="flex-1 flex flex-col items-center gap-1">
+                  {renderAvatarCircle(sortedPlayers[2].avatar, sortedPlayers[2].hat, sortedPlayers[2].realPhotoUrl, sortedPlayers[2].useRealPhoto, 'w-11 h-11 text-xl')}
                   <span className="text-xs font-black truncate max-w-full">{sortedPlayers[2].nickname}</span>
-                  <span className="text-xs font-mono text-amber-300 tabular-nums">{sortedPlayers[2].score}</span>
-                  <span className="text-[11px] font-bold text-yellow-200 tabular-nums">★ {sortedPlayers[2].starsEarned ?? 0}/{roomState?.maxStarsPerMatch ?? 10}</span>
-                  <div className="w-full h-20 rounded-t-2xl bg-amber-800/90 border border-amber-400/70 flex items-center justify-center text-xl font-black shadow-xl">
+                  <span className="text-[11px] font-mono text-amber-300 tabular-nums">{sortedPlayers[2].score}</span>
+                  <div className="w-full h-12 rounded-t-xl bg-amber-800/90 border border-amber-400/70 flex items-center justify-center text-lg font-black shadow-lg">
                     3
                   </div>
                 </div>
@@ -1509,8 +1587,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             </div>
 
             {roomState?.gameMode === 'teams' && Array.isArray(roomState?.teamStandings) && roomState.teamStandings.length > 0 && (
-              <div className="bg-slate-900/80 border border-amber-400/30 rounded-2xl p-3 text-right space-y-1.5">
-                <div className="text-xs font-black text-amber-300">ترتيب الفرق</div>
+              <div className="bg-slate-900/80 border border-amber-400/30 rounded-xl p-2.5 text-right space-y-1">
+                <div className="text-[11px] font-black text-amber-300">ترتيب الفرق</div>
                 {roomState.teamStandings.slice(0, 4).map((t: any, idx: number) => (
                   <div key={t.teamName} className="flex items-center justify-between text-xs font-bold text-slate-100">
                     <span>#{idx + 1} · {t.teamName} ({t.playersCount})</span>
@@ -1524,7 +1602,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-6 py-3 rounded-2xl bg-white/15 hover:bg-white/25 font-black text-sm cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 font-black text-xs sm:text-sm cursor-pointer"
               >
                 العودة لشاشة المعمل
               </button>

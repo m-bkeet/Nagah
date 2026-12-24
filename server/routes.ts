@@ -10207,27 +10207,74 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
 // Public Exam Data Endpoint (for Student interactive test-taking)
 apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    let exam = db.getData().exams?.find(e => e.id === id);
-    if (!exam) {
-      exam = await ExamRepo.getById(id);
+    let rawId = String(req.params.id || '').trim();
+    try {
+      rawId = decodeURIComponent(rawId).trim();
+    } catch {}
+    const idLower = rawId.toLowerCase();
+    const examsArr = Array.isArray(db.getData().exams) ? db.getData().exams : [];
+    let exam: any = examsArr.find((e: any) =>
+      String(e?.id || '') === rawId ||
+      (e?.examCode && String(e.examCode).trim().toLowerCase() === idLower) ||
+      (e?.pin && String(e.pin).trim().toLowerCase() === idLower) ||
+      (e?.shortCode && String(e.shortCode).trim().toLowerCase() === idLower)
+    );
+    if (!exam && rawId) {
+      try {
+        exam = await ExamRepo.getById(rawId);
+      } catch {}
+    }
+    const activeSnap =
+      activeLabExternalActivity &&
+      String(activeLabExternalActivity.examId || '') === rawId &&
+      (activeLabExternalActivity as any).examSnapshot
+        ? (activeLabExternalActivity as any).examSnapshot
+        : null;
+    if (!exam && activeSnap?.exam) {
+      exam = activeSnap.exam;
+    }
+    if (!exam && activeLabExternalActivity && String(activeLabExternalActivity.examId || '') === rawId) {
+      exam = {
+        id: rawId,
+        title: activeLabExternalActivity.title || 'اختبار المعمل التفاعلي',
+        courseId: '',
+        groupId: activeLabExternalActivity.groupId,
+        durationMinutes: 30,
+        totalMarks: 100,
+        passingMarks: 55,
+        status: 'published',
+        instructions: 'يرجى الإجابة عن كافة الأسئلة بدقة قبل انتهاء الوقت.',
+        policy: {
+          shuffleQuestions: activeLabExternalActivity.shuffleQuestions !== false,
+          shuffleOptions: activeLabExternalActivity.shuffleOptions !== false,
+          practiceMode: Boolean(activeLabExternalActivity.practiceMode),
+          instantResults: true,
+          issueCertificateOnPass: true
+        }
+      };
     }
     if (!exam) {
       return res.status(404).json({ error: 'لم يتم العثور على الاختبار المطلوب أو أن الرابط غير صحيح' });
     }
 
+    const effectiveExamId = String(exam.id || rawId);
     // Get questions
-    let questions = db.getData().questions?.filter(q => q.examId === id) || [];
+    let questions: any[] = (Array.isArray(db.getData().questions) ? db.getData().questions : []).filter(
+      (q: any) => String(q?.examId || '') === effectiveExamId || String(q?.examId || '') === rawId
+    );
     if (questions.length === 0) {
       try {
-        questions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]);
-      } catch (e) {
+        questions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: effectiveExamId }]);
+      } catch {
         // fallback
       }
     }
+    if (questions.length === 0 && Array.isArray(activeSnap?.questions) && activeSnap.questions.length > 0) {
+      questions = activeSnap.questions;
+    }
 
-    const course = db.getData().courses.find(c => c.id === exam.courseId);
-    const group = exam.groupId ? db.getData().groups.find(g => g.id === exam.groupId) : undefined;
+    const course = db.getData().courses?.find((c: any) => c.id === exam.courseId);
+    const group = exam.groupId ? db.getData().groups?.find((g: any) => g.id === exam.groupId) : undefined;
 
     const inferExamGradeLabel = (raw: string): string => {
       const s = String(raw || '').toLowerCase();
@@ -18209,6 +18256,7 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
         updatedAt: Date.now()
       };
       setLabScreenState(nextState);
+      broadcastLabEvent('lab:screen_laser', { pos: null }, 'student');
       masterBroadcast.streamFrame = '';
       if (shouldSyncLabToCloud()) {
         await patchLabCloudState(
@@ -18459,9 +18507,59 @@ apiRouter.post('/ai/snip-question', requireRole(LAB_OPERATIONAL_ROLES), async (r
   }
 });
 
+// Strict mutual-exclusion helpers: opening one live activity auto-closes any previous live activity
+async function closeNagahHootForSwitch(reasonTs = Date.now()) {
+  const prevState = getNagahHootStateForRole('trainer');
+  if (!prevState?.isActive && !prevState?.roomId) return;
+  try {
+    handleNagahHootHostCommand('nagahhoot:close', {});
+  } catch {}
+  const closeTs = Math.max(reasonTs, Number(prevState?.updatedAt || 0) + 1);
+  const closedSnap = { isActive: false, roomId: '', stage: 'lobby', updatedAt: closeTs };
+  broadcastLabEvent('nagahhoot:state', closedSnap);
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      const cloudTs = Math.max(closeTs, Number(state.nagahHoot?.updatedAt || state.nagahHootUpdatedAt || 0) + 1);
+      state.nagahHoot = { ...closedSnap, updatedAt: cloudTs };
+      state.nagahHootUpdatedAt = cloudTs;
+    }, { forceWrite: true }).catch(() => {});
+  }
+}
+
+async function clearQuickQuestionForSwitch(clearTs = Date.now()) {
+  if (!activeLabQuickQuestion) return;
+  labCloudLocalQuestionClearedAt = Math.max(clearTs, labCloudLocalQuestionClearedAt + 1);
+  activeLabQuickQuestion = null;
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      state.quickQuestion = null;
+      state.quickQuestionUpdatedAt = labCloudLocalQuestionClearedAt;
+    }, { forceWrite: true }).catch(() => {});
+  }
+  broadcastLabQuestion(null);
+}
+
+async function clearLiveExternalForSwitch(clearTs = Date.now()) {
+  if (!activeLabExternalActivity || activeLabExternalActivity.mode === 'assignment') return;
+  labCloudLocalExternalClearedAt = Math.max(clearTs, labCloudLocalExternalClearedAt + 1);
+  activeLabExternalActivity = null;
+  masterBroadcast.activeExternalSession = null;
+  saveActiveBroadcastToDisk(null);
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      state.externalActivity = null;
+      state.externalActivityUpdatedAt = labCloudLocalExternalClearedAt;
+    }, { forceWrite: true }).catch(() => {});
+  }
+  broadcastLabEvent('lab:external_activity', null);
+}
+
 // Trainer broadcasts quick question to local lab screens (Protected: Staff & Trainers)
 apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { type, questionText, questionImage, correctAnswer, correctAnswers, defaultPoints, options } = req.body || {};
+  const qNow = Date.now();
+  await closeNagahHootForSwitch(qNow);
+  await clearLiveExternalForSwitch(qNow);
   const safeImg =
     typeof questionImage === 'string' && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(questionImage.trim())
       ? questionImage.trim().slice(0, 400000)
@@ -18473,7 +18571,6 @@ apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLE
     ? [String(correctAnswer).trim()]
     : [];
 
-  const qNow = Date.now();
   activeLabQuickQuestion = {
     id: 'q-' + qNow,
     version: qNow,
@@ -18770,7 +18867,7 @@ apiRouter.get('/lab/active-activity', async (_req: Request, res: Response) => {
 
 apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear } = req.body || {};
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear, examSnapshot } = req.body || {};
 
   if (clear || (!url && !gamePin && !examId)) {
     const clearTs = Date.now();
@@ -18801,8 +18898,48 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   const sameExamActive =
     cleanExamId && activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === cleanExamId;
   const nowTs = Date.now();
+
+  // Strict mutual exclusion: launching a live/makeup broadcast closes Nagah Hoot & Quick Question
+  if (activityMode !== 'assignment') {
+    await closeNagahHootForSwitch(nowTs);
+    await clearQuickQuestionForSwitch(nowTs);
+  }
+
   const prevVersion = Number((activeLabExternalActivity as any)?.version || 0);
   const nextVersion = Math.max(prevVersion + 1, nowTs);
+  let safeExamSnapshot: any = undefined;
+  if (cleanExamId && examSnapshot && typeof examSnapshot === 'object' && examSnapshot.exam) {
+    const rawQs = Array.isArray(examSnapshot.questions) ? examSnapshot.questions.slice(0, 60) : [];
+    // Never store answer keys on client-facing snapshot; keep sanitized question prompts/options only
+    safeExamSnapshot = {
+      exam: {
+        id: cleanExamId,
+        title: String(examSnapshot.exam.title || title || 'اختبار المعمل التفاعلي').slice(0, 200),
+        courseId: examSnapshot.exam.courseId || '',
+        groupId: examSnapshot.exam.groupId || groupId || undefined,
+        grade: examSnapshot.exam.grade,
+        gradeLabel: examSnapshot.exam.gradeLabel,
+        durationMinutes: Number(examSnapshot.exam.durationMinutes) || 30,
+        totalMarks: Number(examSnapshot.exam.totalMarks) || 100,
+        passingMarks: Number(examSnapshot.exam.passingMarks) || 55,
+        instructions: examSnapshot.exam.instructions,
+        language: examSnapshot.exam.language,
+        strict15: Boolean(examSnapshot.exam.strict15),
+        paperStyle: examSnapshot.exam.paperStyle,
+        wordBank: Array.isArray(examSnapshot.exam.wordBank) ? examSnapshot.exam.wordBank.slice(0, 60) : undefined,
+        policy: examSnapshot.exam.policy
+      },
+      questions: rawQs.map((q: any, idx: number) => ({
+        id: q?.id || `snap-q-${idx + 1}`,
+        examId: cleanExamId,
+        questionType: q?.questionType || 'mcq',
+        questionText: String(q?.questionText || '').slice(0, 1500),
+        options: Array.isArray(q?.options) ? q.options.slice(0, 10) : [],
+        marks: Number(q?.marks) || 10
+      }))
+    };
+  }
+
   const sessionObj: any = {
     id: sameExamActive && activeLabExternalActivity?.id ? activeLabExternalActivity.id : `ext-${nowTs}`,
     version: nextVersion,
@@ -18823,7 +18960,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     url:
       url ||
       (cleanExamId
-        ? `/?view=interactive-exam&examId=${cleanExamId}${practiceMode ? '&practiceMode=1' : ''}`
+        ? `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}${practiceMode ? '&practiceMode=1' : ''}`
         : effectivePlatform === 'Kahoot'
         ? effectivePin
           ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}`
@@ -18846,6 +18983,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     pushedToStudents: sameExamActive && activeLabExternalActivity?.pushedToStudents ? activeLabExternalActivity.pushedToStudents : {},
     shuffleQuestions: shuffleQuestions !== false,
     shuffleOptions: shuffleOptions !== false,
+    examSnapshot: safeExamSnapshot || (sameExamActive ? (activeLabExternalActivity as any)?.examSnapshot : undefined),
     updatedAt: nowTs
   };
 
@@ -21700,6 +21838,11 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
       syncNagahHootClockIfNeeded();
     }
     const hostData = { ...(req.body?.data || {}) };
+    if (event === 'nagahhoot:host_open') {
+      const switchTs = Date.now();
+      await clearQuickQuestionForSwitch(switchTs);
+      await clearLiveExternalForSwitch(switchTs);
+    }
     if (event === 'nagahhoot:host_open' || event === 'nagahhoot:pull_connected_students') {
       const serverOnline = getAllConnectedLabStudentsEnriched(branchId);
       const fallbackAll = serverOnline.length > 0 ? serverOnline : getAllConnectedLabStudentsEnriched();
@@ -21724,21 +21867,25 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
       });
     }
     if (event === 'nagahhoot:close') {
+      const curState = getNagahHootStateForRole('trainer');
+      const closeTs = Math.max(Date.now(), Number(curState?.updatedAt || 0));
       broadcastLabEvent('nagahhoot:state', {
         isActive: false,
         roomId: '',
         stage: 'lobby',
-        updatedAt: Date.now()
+        updatedAt: closeTs
       });
     }
     if (shouldSyncLabToCloud()) {
+      const curState = getNagahHootStateForRole('trainer');
       const nhSnap =
         event === 'nagahhoot:close'
-          ? { isActive: false, roomId: '', stage: 'lobby', updatedAt: Date.now() }
+          ? { isActive: false, roomId: '', stage: 'lobby', updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0)) }
           : exportNagahHootSnapshot();
       await patchLabCloudState((state) => {
-        state.nagahHoot = nhSnap;
-        state.nagahHootUpdatedAt = Date.now();
+        const syncTs = Math.max(Date.now(), Number(state.nagahHoot?.updatedAt || state.nagahHootUpdatedAt || 0) + 1, Number(nhSnap?.updatedAt || 0));
+        state.nagahHoot = event === 'nagahhoot:close' ? { isActive: false, roomId: '', stage: 'lobby', updatedAt: syncTs } : nhSnap;
+        state.nagahHootUpdatedAt = syncTs;
       }, { forceWrite: true }).catch(() => {});
     }
     res.json({ success: true, state: getNagahHootStateForRole('trainer') });
@@ -21801,19 +21948,31 @@ apiRouter.post('/lab/nagahhoot/answer', async (req: Request, res: Response) => {
             if (!state.nagahHoot.players) state.nagahHoot.players = {};
             state.nagahHoot.players[upperKey] = snap.players[upperKey];
           }
-          if (snap.answeredThisQuestion?.[upperKey] !== undefined) {
+          const cloudQIdx = Number(state.nagahHoot.currentQuestionIndex || 0);
+          const snapQIdx = Number(snap.currentQuestionIndex || 0);
+          const sameQuestion = cloudQIdx === snapQIdx;
+          if (sameQuestion && snap.answeredThisQuestion?.[upperKey] !== undefined) {
             if (!state.nagahHoot.answeredThisQuestion) state.nagahHoot.answeredThisQuestion = {};
             state.nagahHoot.answeredThisQuestion[upperKey] = snap.answeredThisQuestion[upperKey];
+            state.nagahHoot.answerBreakdown = snap.answerBreakdown;
           }
-          state.nagahHoot.answerBreakdown = snap.answerBreakdown;
-          state.nagahHoot.stage = snap.stage;
-          state.nagahHoot.stageStartedAt = snap.stageStartedAt;
-          state.nagahHoot.timerSeconds = snap.timerSeconds;
-          state.nagahHoot.updatedAt = Date.now();
-          state.nagahHootUpdatedAt = state.nagahHoot.updatedAt;
+          if (
+            sameQuestion &&
+            state.nagahHoot.stage === 'question' &&
+            snap.stage === 'reveal_answer'
+          ) {
+            state.nagahHoot.stage = snap.stage;
+            state.nagahHoot.stageStartedAt = snap.stageStartedAt;
+            state.nagahHoot.timerSeconds = snap.timerSeconds;
+          }
+          const nextUpdated = Math.max(Date.now(), Number(state.nagahHoot.updatedAt || 0) + 1);
+          state.nagahHoot.updatedAt = nextUpdated;
+          state.nagahHootUpdatedAt = nextUpdated;
         } else {
+          const nextUpdated = Math.max(Date.now(), Number(state.nagahHoot?.updatedAt || 0) + 1);
+          if (snap) snap.updatedAt = nextUpdated;
           state.nagahHoot = snap;
-          state.nagahHootUpdatedAt = Date.now();
+          state.nagahHootUpdatedAt = nextUpdated;
         }
       }, { forceWrite: true }).catch(() => {});
     }

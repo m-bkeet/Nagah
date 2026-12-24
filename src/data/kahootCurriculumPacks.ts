@@ -22,6 +22,7 @@ export interface KahootQuestionItem {
   orderItems?: string[];
   timeLimit: number;
   pointsType: 'normal' | 'double' | 'no_points';
+  useSpeed?: boolean;
   explanation: string;
   explanationAr?: string;
   explanationEn?: string;

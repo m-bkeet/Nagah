@@ -37,7 +37,8 @@ import {
   Trophy,
   RotateCw,
   Presentation,
-  Layers
+  Layers,
+  Crosshair
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { audioService } from '../../services/audioService';
@@ -105,6 +106,7 @@ interface LabPresentationStudioProps {
   onAwardBonusPoints?: (studentCode: string, points: number) => void;
   onAwardPointsToStudent?: (student: any, points: number, reason: string) => void;
   onOpenFullWheel?: () => void;
+  onGenerateQuestionsFromFile?: (file: { id: string; fileName: string; fileUrl?: string }) => void;
 }
 
 const OPTION_COLORS = [
@@ -164,7 +166,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   onShowToast,
   onAwardBonusPoints,
   onAwardPointsToStudent,
-  onOpenFullWheel
+  onOpenFullWheel,
+  onGenerateQuestionsFromFile
 }) => {
   const detectedGrade = detectCurriculumGradeKey(`${courseName} ${groupName}`);
   const resolvedGradeKey = gradeKey || detectedGrade.gradeKey;
@@ -313,8 +316,28 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const pushPdfInputRef = useRef<HTMLInputElement | null>(null);
   const autoOpenedGradeRef = useRef<string | null>(null);
 
-  // Annotation Drawing Layer (Pointer / Pen / True Multiply Highlighter / Eraser + Undo Stack)
-  const [drawTool, setDrawTool] = useState<'none' | 'pen' | 'highlighter' | 'eraser'>('none');
+  // Annotation Drawing Layer (Pointer / Laser / Pen / True Multiply Highlighter / Eraser + Undo Stack)
+  const [drawTool, setDrawTool] = useState<'none' | 'laser' | 'pen' | 'highlighter' | 'eraser'>('none');
+  const [liveLaserPos, setLiveLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [liveScreenLaserStyle, setLiveScreenLaserStyle] = useState<{ left: string; top: string } | null>(null);
+  const lastLaserSendAtRef = useRef<number>(0);
+  const isSharingScreenRef = useRef<boolean>(false);
+  useEffect(() => {
+    isSharingScreenRef.current = isSharingScreen;
+  }, [isSharingScreen]);
+  const sendScreenLaser = useCallback((pos: { x: number; y: number } | null, force = false) => {
+    const now = Date.now();
+    if (!force && pos && now - lastLaserSendAtRef.current < 45) return;
+    lastLaserSendAtRef.current = now;
+    setLiveLaserPos(pos);
+    wsRef.current?.send('trainer:screen_laser', { pos });
+  }, []);
+  useEffect(() => {
+    if (drawTool !== 'laser') {
+      setLiveScreenLaserStyle(null);
+      if (liveLaserPos) sendScreenLaser(null, true);
+    }
+  }, [drawTool, liveLaserPos, sendScreenLaser]);
   const [penColor, setPenColor] = useState('#ef4444');
   const [highlighterColorId, setHighlighterColorId] = useState<string>('yellow');
   const selectedStudioHighlighter =
@@ -801,9 +824,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
   useEffect(() => {
     if (pdfDoc && studioMode === 'pdf' && !isNativePdfView) {
-      renderPdfPage(pdfDoc, pageNumber, isSharingScreen);
+      renderPdfPage(pdfDoc, pageNumber, isSharingScreenRef.current);
     }
-  }, [pdfDoc, pageNumber, studioMode, isSlideshowFullscreen, isNativePdfView, pdfZoom, renderPdfPage, isSharingScreen]);
+  }, [pdfDoc, pageNumber, studioMode, isSlideshowFullscreen, isNativePdfView, pdfZoom, renderPdfPage]);
 
   const composeAnnotatedCanvasDataUrl = (
     baseCanvas: HTMLCanvasElement,
@@ -834,6 +857,30 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       return '';
     }
   };
+
+  const broadcastCurrentPdfSnapshot = useCallback(
+    (action: 'start' | 'frame' = 'start', forceHttp = true) => {
+      const baseCanvas = pdfCanvasRef.current;
+      if (!baseCanvas || baseCanvas.width <= 0 || baseCanvas.height <= 0) return false;
+      const frame = composeAnnotatedCanvasDataUrl(
+        baseCanvas,
+        drawCanvasRef.current,
+        pdfHighlighterCanvasRef.current,
+        action === 'start' ? 0.72 : 0.74
+      );
+      if (!frame) return false;
+      relayScreenFrameToAll(action, {
+        sourceType: 'pdf',
+        title: activeFileMeta?.fileName || resolvedGradeLabel,
+        slideIndex: pageNumber,
+        totalSlides: totalPages || pdfDoc?.numPages || undefined,
+        frame,
+        forceHttp
+      });
+      return true;
+    },
+    [activeFileMeta?.fileName, resolvedGradeLabel, pageNumber, totalPages, pdfDoc, relayScreenFrameToAll]
+  );
 
   // Start / Stop Live Screen or PowerPoint Window Sharing (Zero Upload! Zero Cloud!)
   const startScreenShare = async (source: 'screen' | 'powerpoint') => {
@@ -938,12 +985,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    isSharingScreenRef.current = false;
     setIsSharingScreen(false);
+    setLiveScreenLaserStyle(null);
+    sendScreenLaser(null, true);
     relayScreenFrameToAll('stop');
     onShowToast('تم إيقاف البث المباشر', 'info');
   };
 
-  // Toggle broadcasting current PDF slide to students
+  // Toggle broadcasting current PDF slide to students (preserves existing pen/highlighter drawings!)
   const togglePdfBroadcast = () => {
     if (!pdfDoc) {
       onShowToast('اختر ملف PDF أولاً', 'warning');
@@ -953,9 +1003,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       stopScreenShare();
       return;
     }
+    isSharingScreenRef.current = true;
     setIsSharingScreen(true);
-    renderPdfPage(pdfDoc, pageNumber, true);
-    onShowToast('تم بث الشريحة الحالية لشاشات المعمل!', 'success');
+    const sent = broadcastCurrentPdfSnapshot('start', true);
+    if (!sent) {
+      renderPdfPage(pdfDoc, pageNumber, true);
+    }
+    onShowToast('تم بث الشريحة الحالية لشاشات المعمل كاملة مع القلم والليزر!', 'success');
   };
 
   // Save PDF once to Laptop IndexedDB tagged by Course
@@ -1103,7 +1157,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   };
 
   const startDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (drawTool === 'none' || !drawCanvasRef.current) return;
+    if (drawTool === 'none' || drawTool === 'laser' || !drawCanvasRef.current) return;
     const penCanvas = drawCanvasRef.current;
     const hlCanvas = pdfHighlighterCanvasRef.current;
     const penCtx = penCanvas.getContext('2d');
@@ -1147,7 +1201,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   };
 
   const moveDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current || drawTool === 'none' || !drawCanvasRef.current) return;
+    if (!isDrawingRef.current || drawTool === 'none' || drawTool === 'laser' || !drawCanvasRef.current) return;
     const penCanvas = drawCanvasRef.current;
     const hlCanvas = pdfHighlighterCanvasRef.current;
     const penCtx = penCanvas.getContext('2d');
@@ -1177,6 +1231,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         hlCtx.lineTo(pt.x, pt.y);
         hlCtx.stroke();
         hlCtx.restore();
+      }
+      const nowErase = Date.now();
+      if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current && nowErase - lastLiveDrawSendAtRef.current >= 300) {
+        lastLiveDrawSendAtRef.current = nowErase;
+        broadcastCurrentPdfSnapshot('frame', false);
       }
       return;
     }
@@ -1317,7 +1376,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   };
 
   const startScreenDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (drawTool === 'none' || !screenDrawCanvasRef.current) return;
+    if (drawTool === 'none' || drawTool === 'laser' || !screenDrawCanvasRef.current) return;
     syncScreenOverlaySize();
     isScreenDrawingRef.current = true;
     const penCanvas = screenDrawCanvasRef.current;
@@ -1353,7 +1412,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   };
 
   const moveScreenDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isScreenDrawingRef.current || drawTool === 'none' || !screenDrawCanvasRef.current) return;
+    if (!isScreenDrawingRef.current || drawTool === 'none' || drawTool === 'laser' || !screenDrawCanvasRef.current) return;
     const penCanvas = screenDrawCanvasRef.current;
     const penCtx = penCanvas.getContext('2d');
     const hlCtx = screenHighlighterCanvasRef.current?.getContext('2d') || null;
@@ -2001,7 +2060,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 onLoadedMetadata={syncScreenOverlaySize}
                 className={`w-full h-full object-contain ${isSharingScreen ? 'block' : 'hidden'}`}
               />
-              {/* Live Multiply Highlighter + Pen Annotation Canvases directly over PowerPoint / Screen Share */}
+              {/* Live Multiply Highlighter + Pen Annotation Canvases + Live Laser directly over PowerPoint / Screen Share */}
               {isSharingScreen && (
                 <>
                   <canvas
@@ -2012,16 +2071,78 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <canvas
                     ref={screenDrawCanvasRef}
                     onMouseDown={startScreenDraw}
-                    onMouseMove={moveScreenDraw}
+                    onMouseMove={(e) => {
+                      if (drawTool === 'laser') {
+                        const el = e.currentTarget;
+                        const rect = el.getBoundingClientRect();
+                        const video = videoRef.current;
+                        const vw = video?.videoWidth || rect.width;
+                        const vh = video?.videoHeight || rect.height;
+                        const scale = Math.min(rect.width / vw, rect.height / vh);
+                        const drawnW = vw * scale;
+                        const drawnH = vh * scale;
+                        const offsetX = (rect.width - drawnW) / 2;
+                        const offsetY = (rect.height - drawnH) / 2;
+                        const px = e.clientX - rect.left;
+                        const py = e.clientY - rect.top;
+                        const normX = Math.max(0, Math.min(100, ((px - offsetX) / Math.max(1, drawnW)) * 100));
+                        const normY = Math.max(0, Math.min(100, ((py - offsetY) / Math.max(1, drawnH)) * 100));
+                        setLiveScreenLaserStyle({ left: `${(px / Math.max(1, rect.width)) * 100}%`, top: `${(py / Math.max(1, rect.height)) * 100}%` });
+                        sendScreenLaser({ x: normX, y: normY });
+                        return;
+                      }
+                      moveScreenDraw(e);
+                    }}
                     onMouseUp={endScreenDraw}
-                    onMouseLeave={endScreenDraw}
+                    onMouseLeave={() => {
+                      if (drawTool === 'laser') {
+                        setLiveScreenLaserStyle(null);
+                        sendScreenLaser(null, true);
+                        return;
+                      }
+                      endScreenDraw();
+                    }}
                     onTouchStart={startScreenDraw}
-                    onTouchMove={moveScreenDraw}
-                    onTouchEnd={endScreenDraw}
+                    onTouchMove={(e) => {
+                      if (drawTool === 'laser' && e.touches[0]) {
+                        const el = e.currentTarget;
+                        const rect = el.getBoundingClientRect();
+                        const video = videoRef.current;
+                        const vw = video?.videoWidth || rect.width;
+                        const vh = video?.videoHeight || rect.height;
+                        const scale = Math.min(rect.width / vw, rect.height / vh);
+                        const drawnW = vw * scale;
+                        const drawnH = vh * scale;
+                        const offsetX = (rect.width - drawnW) / 2;
+                        const offsetY = (rect.height - drawnH) / 2;
+                        const px = e.touches[0].clientX - rect.left;
+                        const py = e.touches[0].clientY - rect.top;
+                        const normX = Math.max(0, Math.min(100, ((px - offsetX) / Math.max(1, drawnW)) * 100));
+                        const normY = Math.max(0, Math.min(100, ((py - offsetY) / Math.max(1, drawnH)) * 100));
+                        setLiveScreenLaserStyle({ left: `${(px / Math.max(1, rect.width)) * 100}%`, top: `${(py / Math.max(1, rect.height)) * 100}%` });
+                        sendScreenLaser({ x: normX, y: normY });
+                        return;
+                      }
+                      moveScreenDraw(e);
+                    }}
+                    onTouchEnd={() => {
+                      if (drawTool === 'laser') {
+                        setLiveScreenLaserStyle(null);
+                        sendScreenLaser(null, true);
+                        return;
+                      }
+                      endScreenDraw();
+                    }}
                     className={`absolute inset-0 w-full h-full object-contain touch-none ${
                       drawTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair'
                     }`}
                   />
+                  {drawTool === 'laser' && liveScreenLaserStyle && (
+                    <div
+                      className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-rose-500 ring-2 ring-white shadow-[0_0_18px_6px_rgba(244,63,94,0.9)]"
+                      style={{ left: liveScreenLaserStyle.left, top: liveScreenLaserStyle.top }}
+                    />
+                  )}
                 </>
               )}
             </div>
@@ -2045,8 +2166,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <span>{shareSourceType === 'powerpoint' ? 'بث باوربوينت مباشر' : 'بث الشاشة مباشر'}</span>
                 </div>
 
-                {/* Floating Marker, Highlighter, Whiteboard & Snip-to-Question Toolbar over shared PowerPoint/Screen */}
+                {/* Floating Laser, Marker, Highlighter, Whiteboard & Snip-to-Question Toolbar over shared PowerPoint/Screen */}
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 backdrop-blur-md border border-white/15 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 flex-wrap justify-center max-w-[96%]">
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'laser' ? 'none' : 'laser'))}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                      drawTool === 'laser' ? 'bg-rose-500 text-white ring-2 ring-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.7)]' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                    title="مؤشر ليزر مباشر يظهر فوراً على شاشات كل الطلاب"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">ليزر</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setDrawTool((t) => (t === 'pen' ? 'none' : 'pen'))}
@@ -2261,6 +2393,17 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                       >
                         <Send className="w-3 h-3" />
                       </button>
+                      {onGenerateQuestionsFromFile && (
+                        <button
+                          type="button"
+                          onClick={() => onGenerateQuestionsFromFile({ id: meta.id, fileName: meta.fileName })}
+                          title="توليد أسئلة مباشرة من هذا الملف بدون إعادة رفعه"
+                          className="px-1.5 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-500 text-amber-800 hover:text-slate-950 dark:bg-amber-500/20 dark:text-amber-300 dark:hover:bg-amber-500 dark:hover:text-slate-950 text-[10px] font-black flex items-center gap-0.5 cursor-pointer transition-colors"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>أسئلة</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleDeleteSavedCourseFile(meta.id)}
@@ -2365,6 +2508,17 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   >
                     <MousePointer2 className="w-3.5 h-3.5" />
                     <span className="hidden xl:inline">مؤشر</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawTool((t) => (t === 'laser' ? 'none' : 'laser'))}
+                    title="مؤشر ليزر مباشر يظهر للطلاب أثناء البث"
+                    className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      drawTool === 'laser' ? 'bg-rose-500 text-white ring-2 ring-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.65)]' : 'text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">ليزر</span>
                   </button>
                   <button
                     type="button"
@@ -2498,7 +2652,25 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     <span>إرسال الملف للطلاب</span>
                   </button>
                 )}
-                {!isNativePdfView && (
+                {isNativePdfView ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (pdfDoc) {
+                        setIsNativePdfView(false);
+                        onShowToast('تم التبديل لوضع القلم والليزر — اضغط «بث للطلاب» الآن!', 'info');
+                      } else {
+                        setStudioMode('screen');
+                        onShowToast('استخدم زر «بث نافذة الشاشة» لمشاركة الملف بالليزر والرسم مباشرة', 'warning');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
+                    title="الانتقال إلى وضع القلم والليزر وبث الشريحة للطلاب"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>بث بالرسم والليزر</span>
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={togglePdfBroadcast}
@@ -2541,7 +2713,32 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 />
               ) : pdfDoc ? (
                 <div className="min-w-fit w-full flex items-start justify-center">
-                  <div dir="ltr" className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block border border-slate-200 dark:border-slate-700 mx-auto">
+                  <div
+                    dir="ltr"
+                    className="relative shadow-xl rounded-lg overflow-hidden bg-white inline-block border border-slate-200 dark:border-slate-700 mx-auto"
+                    onMouseMove={(e) => {
+                      if (drawTool !== 'laser') return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      sendScreenLaser({
+                        x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)),
+                        y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100))
+                      });
+                    }}
+                    onMouseLeave={() => {
+                      if (drawTool === 'laser') sendScreenLaser(null, true);
+                    }}
+                    onTouchMove={(e) => {
+                      if (drawTool !== 'laser' || !e.touches[0]) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      sendScreenLaser({
+                        x: Math.max(0, Math.min(100, ((e.touches[0].clientX - rect.left) / Math.max(1, rect.width)) * 100)),
+                        y: Math.max(0, Math.min(100, ((e.touches[0].clientY - rect.top) / Math.max(1, rect.height)) * 100))
+                      });
+                    }}
+                    onTouchEnd={() => {
+                      if (drawTool === 'laser') sendScreenLaser(null, true);
+                    }}
+                  >
                     <canvas ref={pdfCanvasRef} className="block" />
                     <canvas
                       ref={pdfHighlighterCanvasRef}
@@ -2557,8 +2754,20 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                       onTouchStart={startDraw}
                       onTouchMove={moveDraw}
                       onTouchEnd={endDraw}
-                      className={`absolute inset-0 w-full h-full touch-none ${drawTool !== 'none' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
+                      className={`absolute inset-0 w-full h-full touch-none ${
+                        drawTool === 'laser'
+                          ? 'cursor-crosshair pointer-events-none'
+                          : drawTool !== 'none'
+                          ? 'cursor-crosshair pointer-events-auto'
+                          : 'pointer-events-none'
+                      }`}
                     />
+                    {drawTool === 'laser' && liveLaserPos && (
+                      <div
+                        className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-rose-500 ring-2 ring-white shadow-[0_0_18px_6px_rgba(244,63,94,0.9)]"
+                        style={{ left: `${liveLaserPos.x}%`, top: `${liveLaserPos.y}%` }}
+                      />
+                    )}
                   </div>
                 </div>
               ) : (
@@ -2703,16 +2912,29 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                           {pf.fileName}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={deletingFileId === pf.id}
-                        onClick={() => handleDeletePushedFile(pf.id, pf.fileName)}
-                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
-                        title="حذف الملف من المعمل ومن أجهزة الطلاب"
-                      >
-                        {deletingFileId === pf.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                        <span>حذف</span>
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onGenerateQuestionsFromFile && (
+                          <button
+                            type="button"
+                            onClick={() => onGenerateQuestionsFromFile({ id: pf.id, fileName: pf.fileName, fileUrl: pf.fileUrl })}
+                            className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-500 text-amber-800 hover:text-slate-950 dark:bg-amber-500/20 dark:text-amber-300 dark:hover:bg-amber-500 dark:hover:text-slate-950 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                            title="توليد أسئلة مباشرة من هذا الملف بدون إعادة رفعه"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>توليد أسئلة</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={deletingFileId === pf.id}
+                          onClick={() => handleDeletePushedFile(pf.id, pf.fileName)}
+                          className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                          title="حذف الملف من المعمل ومن أجهزة الطلاب"
+                        >
+                          {deletingFileId === pf.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                          <span>حذف</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
