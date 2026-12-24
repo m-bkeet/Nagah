@@ -1859,14 +1859,21 @@ if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application
 if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
 if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"
 
-echo [1/3] تحميل أيقونة شعار النجاح الدائرية...
+echo [1/4] تنظيف الكاش القديم (مع الاحتفاظ بتسجيل الدخول والبيانات)...
+if exist "%PROFILE_DIR%\\Default\\Cache" rmdir /s /q "%PROFILE_DIR%\\Default\\Cache" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\Code Cache" rmdir /s /q "%PROFILE_DIR%\\Default\\Code Cache" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\GPUCache" rmdir /s /q "%PROFILE_DIR%\\Default\\GPUCache" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\Service Worker\\CacheStorage" rmdir /s /q "%PROFILE_DIR%\\Default\\Service Worker\\CacheStorage" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\Service Worker\\ScriptCache" rmdir /s /q "%PROFILE_DIR%\\Default\\Service Worker\\ScriptCache" >nul 2>&1
+
+echo [2/4] تحميل أيقونة شعار النجاح الدائرية...
 powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri '%BASE_URL%/api/lab/icon.ico' -OutFile '%ICON_FILE%' -TimeoutSec 8 } catch {}" >nul 2>&1
 
-echo [2/3] إنشاء اختصار سطح المكتب وقائمة ابدأ بشعار النجاح...
+echo [3/4] إنشاء اختصار سطح المكتب وقائمة ابدأ بشعار النجاح...
 if defined BROWSER_EXE (
-  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; foreach ($p in @('%DESKTOP_DIR%\\النجاح للتدريب والاستشارات.lnk', '%STARTMENU_DIR%\\النجاح للتدريب والاستشارات.lnk')) { $s = $ws.CreateShortcut($p); $s.TargetPath = '%BROWSER_EXE%'; $s.Arguments = '--user-data-dir=\"%PROFILE_DIR%\" --app=%APP_URL% --start-maximized'; $s.Description = 'منصة النجاح للتدريب والاستشارات'; if (Test-Path '%ICON_FILE%') { $s.IconLocation = '%ICON_FILE%,0' }; $s.Save() }" >nul 2>&1
-  echo [3/3] تشغيل المنصة في نافذة مستقلة...
-  start "" "%BROWSER_EXE%" --user-data-dir="%PROFILE_DIR%" --app="%APP_URL%" --start-maximized
+  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; foreach ($p in @('%DESKTOP_DIR%\\النجاح للتدريب والاستشارات.lnk', '%STARTMENU_DIR%\\النجاح للتدريب والاستشارات.lnk')) { $s = $ws.CreateShortcut($p); $s.TargetPath = '%BROWSER_EXE%'; $s.Arguments = '--user-data-dir=\"%PROFILE_DIR%\" --app=%APP_URL% --start-maximized --disk-cache-size=10485760'; $s.Description = 'منصة النجاح للتدريب والاستشارات'; if (Test-Path '%ICON_FILE%') { $s.IconLocation = '%ICON_FILE%,0' }; $s.Save() }" >nul 2>&1
+  echo [4/4] تشغيل المنصة في نافذة مستقلة...
+  start "" "%BROWSER_EXE%" --user-data-dir="%PROFILE_DIR%" --app="%APP_URL%" --start-maximized --disk-cache-size=10485760
 ) else (
   start "" "%APP_URL%"
 )
@@ -21937,7 +21944,10 @@ apiRouter.post('/lab/nagahhoot/answer', async (req: Request, res: Response) => {
       optionIndex: body.optionIndex !== undefined ? Number(body.optionIndex) : undefined,
       textAnswer: typeof body.textAnswer === 'string' ? body.textAnswer : undefined,
       pairs: body.pairs && typeof body.pairs === 'object' ? body.pairs : undefined,
-      order: Array.isArray(body.order) ? body.order.map(String) : undefined
+      order: Array.isArray(body.order) ? body.order.map(String) : undefined,
+      questionIndex: body.questionIndex !== undefined ? Number(body.questionIndex) : undefined,
+      questionId: typeof body.questionId === 'string' ? body.questionId : undefined,
+      questionEpoch: body.questionEpoch !== undefined ? Number(body.questionEpoch) : undefined
     });
     if (ok && shouldSyncLabToCloud()) {
       const snap = exportNagahHootSnapshot();

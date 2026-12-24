@@ -3,7 +3,7 @@
   "short_name": "معمل النجاح",
   "description": "بوابة معمل الحاسب الذكي للطلاب — النجاح للتدريب والاستشارات",
   "id": "/lab-portal",
-  "start_url": "/?view=kiosk",
+  "start_url": "/lab",
   "scope": "/",
   "display": "standalone",
   "display_override": [

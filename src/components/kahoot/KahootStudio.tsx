@@ -493,6 +493,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [soloScore, setSoloScore] = useState<number>(0);
 
   const prevStageRef = useRef<string>('lobby');
+  const currentQIndexRef = useRef<number>(0);
+  const currentEpochRef = useRef<number>(0);
 
   const kahootColors = [
     { bg: 'bg-rose-600 hover:bg-rose-500', text: 'text-white', shape: '▲', name: 'أحمر' },
@@ -651,7 +653,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     if (Array.isArray(s.highlightedWordIndices)) setHighlightedWordIndices(s.highlightedWordIndices);
     if (typeof s.answerKeyColor === 'string') setAnswerKeyColor(s.answerKeyColor);
     if (typeof s.autoAdvance === 'boolean') setAutoAdvance(s.autoAdvance);
-    if (typeof s.currentQuestionIndex === 'number') setCurrentQuestionIndex(s.currentQuestionIndex);
+    if (typeof s.currentQuestionIndex === 'number') {
+      currentQIndexRef.current = s.currentQuestionIndex;
+      setCurrentQuestionIndex(s.currentQuestionIndex);
+    }
+    if (typeof s.questionEpoch === 'number') {
+      currentEpochRef.current = s.questionEpoch;
+    }
     if (typeof s.timerSeconds === 'number') setTimerSeconds(s.timerSeconds);
     if (Array.isArray(s.players)) setJoinedPlayers(s.players);
     if (typeof s.responsesCount === 'number') setResponsesCount(s.responsesCount);
@@ -693,6 +701,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
           applyServerState(data);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
           if (data.stage && data.stage !== prevStageRef.current) return;
+          if (typeof data.questionIndex === 'number' && data.questionIndex !== currentQIndexRef.current) return;
+          if (typeof data.questionEpoch === 'number' && data.questionEpoch !== currentEpochRef.current) return;
           setTimerSeconds(data.timerSeconds);
           if (data.timerSeconds <= 5 && data.timerSeconds > 0) {
             kahootAudio.playTick(true);

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   copyText: (text) => ipcRenderer.invoke('nagah:copy-text', text),
   copyLabUrl: () => ipcRenderer.invoke('nagah:copy-lab-url'),
   checkForUpdates: () => ipcRenderer.invoke('nagah:check-for-updates'),
+  clearCache: () => ipcRenderer.invoke('nagah:clear-cache'),
   openExternal: (url) => ipcRenderer.invoke('nagah:open-external', url),
   openStudentKiosk: () => ipcRenderer.invoke('nagah:open-student-kiosk'),
   openSettings: () => ipcRenderer.invoke('nagah:open-settings'),

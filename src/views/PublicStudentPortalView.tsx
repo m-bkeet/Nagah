@@ -390,21 +390,60 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
   const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
 
+  const lastNhAppliedRef = useRef<{ roomId: string; updatedAt: number; chimedRoomId: string; stage: string; questionIndex: number; questionEpoch: number }>({
+    roomId: '',
+    updatedAt: 0,
+    chimedRoomId: '',
+    stage: 'lobby',
+    questionIndex: 0,
+    questionEpoch: 0
+  });
+
   const applyNagahHootState = useCallback((nhData: any) => {
     if (!nhData || !nhData.isActive) {
+      const incomingClosedTs = Number(nhData?.updatedAt || 0);
+      if (
+        nhData &&
+        incomingClosedTs > 0 &&
+        lastNhAppliedRef.current.roomId &&
+        incomingClosedTs < lastNhAppliedRef.current.updatedAt
+      ) {
+        return;
+      }
+      lastNhAppliedRef.current = { roomId: '', updatedAt: incomingClosedTs, chimedRoomId: '', stage: 'lobby', questionIndex: 0, questionEpoch: 0 };
       setNagahHootState(nhData || null);
       setIsNagahHootOpen(false);
       nagahHootDismissedRoomRef.current = '';
       setNagahHootDismissedRoomId('');
       return;
     }
+    const nextRoomId = String(nhData.roomId || '');
+    const nextUpdatedAt = Number(nhData.updatedAt || 0);
+    if (
+      nextRoomId &&
+      nextRoomId === lastNhAppliedRef.current.roomId &&
+      nextUpdatedAt > 0 &&
+      nextUpdatedAt < lastNhAppliedRef.current.updatedAt
+    ) {
+      return;
+    }
+    const prevChimed = lastNhAppliedRef.current.chimedRoomId;
+    lastNhAppliedRef.current = {
+      roomId: nextRoomId || lastNhAppliedRef.current.roomId,
+      updatedAt: Math.max(nextUpdatedAt, lastNhAppliedRef.current.updatedAt),
+      chimedRoomId: prevChimed,
+      stage: String(nhData.stage || 'lobby'),
+      questionIndex: Number(nhData.currentQuestionIndex ?? 0),
+      questionEpoch: Number(nhData.questionEpoch ?? 0)
+    };
     setNagahHootState(nhData);
     if (typeof nhData.timerSeconds === 'number') {
       setNagahHootTimer(nhData.timerSeconds);
     }
     const autoOpenStages = ['lobby', 'get_ready', 'read_question', 'read_options', 'question', 'reveal_answer', 'leaderboard'];
-    if (autoOpenStages.includes(nhData.stage) && nagahHootDismissedRoomRef.current !== nhData.roomId) {
-      if (nhData.stage === 'lobby') {
+    if (autoOpenStages.includes(nhData.stage) && nagahHootDismissedRoomRef.current !== nextRoomId) {
+      if (nhData.stage === 'lobby' && nextRoomId && lastNhAppliedRef.current.chimedRoomId !== nextRoomId) {
+        lastNhAppliedRef.current.chimedRoomId = nextRoomId;
         try { audioService.playStarSuccess(); } catch {}
       }
       setIsNagahHootOpen(true);
@@ -1101,6 +1140,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           return;
         }
         if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
+          if (data.stage && data.stage !== lastNhAppliedRef.current.stage) return;
+          if (typeof data.questionIndex === 'number' && data.questionIndex !== lastNhAppliedRef.current.questionIndex) return;
+          if (typeof data.questionEpoch === 'number' && data.questionEpoch !== lastNhAppliedRef.current.questionEpoch) return;
           setNagahHootTimer(data.timerSeconds);
           return;
         }

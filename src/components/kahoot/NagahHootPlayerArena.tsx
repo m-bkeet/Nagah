@@ -277,6 +277,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const lastQuestionKeyRef = useRef<string>('');
   const stableGuestIdRef = useRef<string>('');
   const stageRef = useRef<string>('lobby');
+  const qIndexRef = useRef<number>(0);
+  const qEpochRef = useRef<number>(0);
 
   if (!stableGuestIdRef.current) {
     try {
@@ -356,6 +358,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
           applyInternalState(data);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
           if (data.stage && data.stage !== stageRef.current) return;
+          if (typeof data.questionIndex === 'number' && data.questionIndex !== qIndexRef.current) return;
+          if (typeof data.questionEpoch === 'number' && data.questionEpoch !== qEpochRef.current) return;
           setInternalTimer(data.timerSeconds);
         } else if (event === 'nagahhoot:laser') {
           setLaserPos(data?.pos || null);
@@ -390,6 +394,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const currentQ = roomState?.currentQuestion || null;
   const stage: string = roomState?.stage || 'lobby';
   stageRef.current = stage;
+  qIndexRef.current = currentQIndex;
+  qEpochRef.current = Number(roomState?.questionEpoch || 0);
   const assistLevel: 'training' | 'exam_open' | 'exam_strict' = roomState?.assistLevel || 'exam_open';
 
   const myPlayerRecord = useMemo(() => {
@@ -578,7 +584,10 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     sendEvent('nagahhoot:answer', {
       playerId: myPlayerRecord?.id || myPlayerId,
       traineeCode: effectiveCode || undefined,
-      optionIndex: optIdx
+      optionIndex: optIdx,
+      questionIndex: currentQIndex,
+      questionId: currentQ?.id,
+      questionEpoch: Number(roomState?.questionEpoch || 0)
     });
   };
 
@@ -603,6 +612,9 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     sendEvent('nagahhoot:answer', {
       playerId: myPlayerRecord?.id || myPlayerId,
       traineeCode: effectiveCode || undefined,
+      questionIndex: currentQIndex,
+      questionId: currentQ?.id,
+      questionEpoch: Number(roomState?.questionEpoch || 0),
       ...payload
     });
   };

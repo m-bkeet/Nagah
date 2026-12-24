@@ -120,6 +120,7 @@ interface NagahHootRoom {
   autoAdvance: boolean;
   defaultTimeLimit: number;
   currentQuestionIndex: number;
+  questionEpoch?: number;
   timerSeconds: number;
   activeStageDurationSec?: number;
   questionStartedAt: number;
@@ -552,6 +553,7 @@ let nagahHootRoom: NagahHootRoom = {
   autoAdvance: false,
   defaultTimeLimit: 15,
   currentQuestionIndex: 0,
+  questionEpoch: 0,
   timerSeconds: 15,
   questionStartedAt: 0,
   questions: [],
@@ -571,10 +573,20 @@ let nagahHootRoom: NagahHootRoom = {
 let nhTimerInterval: ReturnType<typeof setInterval> | null = null;
 let nhPhaseTimeout: ReturnType<typeof setTimeout> | null = null;
 let nhAllAnsweredTimeout: ReturnType<typeof setTimeout> | null = null;
+let nhBotTimeouts: ReturnType<typeof setTimeout>[] = [];
 const prevPlayerAnswerSnapshots = new Map<
   string,
   { score: number; streak: number; correctCount: number; answeredCount: number; breakdownSlot: number }
 >();
+
+function touchNagahHootUpdatedAt() {
+  nagahHootRoom.updatedAt = Math.max(Date.now(), (nagahHootRoom.updatedAt || 0) + 1);
+}
+
+function bumpQuestionEpoch(): number {
+  nagahHootRoom.questionEpoch = (nagahHootRoom.questionEpoch || 0) + 1;
+  return nagahHootRoom.questionEpoch;
+}
 
 function clearNagahHootTimers() {
   if (nhTimerInterval) {
@@ -588,6 +600,10 @@ function clearNagahHootTimers() {
   if (nhAllAnsweredTimeout) {
     clearTimeout(nhAllAnsweredTimeout);
     nhAllAnsweredTimeout = null;
+  }
+  if (nhBotTimeouts.length > 0) {
+    nhBotTimeouts.forEach((t) => clearTimeout(t));
+    nhBotTimeouts = [];
   }
 }
 
@@ -676,6 +692,7 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
     autoAdvance: r.autoAdvance,
     defaultTimeLimit: r.defaultTimeLimit,
     currentQuestionIndex: r.currentQuestionIndex,
+    questionEpoch: r.questionEpoch || 0,
     totalQuestions: r.questions.length,
     timerSeconds: r.timerSeconds,
     currentQuestion: safeQuestion,
@@ -767,15 +784,18 @@ function finalizeMatchCupStandingsIfNeeded() {
 function triggerRevealAnswerServer() {
   clearNagahHootTimers();
   if (!nagahHootRoom.isActive || nagahHootRoom.stage !== 'question') return;
+  const epoch = bumpQuestionEpoch();
   nagahHootRoom.stage = 'reveal_answer';
   nagahHootRoom.timerSeconds = 0;
   nagahHootRoom.stageStartedAt = Date.now();
-  nagahHootRoom.updatedAt = Date.now();
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
 
   if (nagahHootRoom.autoAdvance) {
     nhPhaseTimeout = setTimeout(() => {
-      advanceFromRevealOrLeaderboard();
+      if (nagahHootRoom.isActive && nagahHootRoom.questionEpoch === epoch && nagahHootRoom.stage === 'reveal_answer') {
+        advanceFromRevealOrLeaderboard();
+      }
     }, 3800);
   }
 }
@@ -785,6 +805,7 @@ function openAnswerPhaseServer(qIndex: number) {
   const r = nagahHootRoom;
   const q = r.questions[qIndex];
   if (!q) return;
+  const epoch = bumpQuestionEpoch();
   const limit = Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15;
   const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
@@ -793,35 +814,42 @@ function openAnswerPhaseServer(qIndex: number) {
   r.activeStageDurationSec = undefined;
   r.questionStartedAt = nowTs;
   r.stageStartedAt = nowTs;
-  r.updatedAt = nowTs;
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
 
   const bots = Object.values(r.players).filter((p) => p.isBot);
   bots.forEach((bot) => {
     const delayMs = Math.floor(900 + Math.random() * Math.max(1200, (limit - 2) * 1000));
-    setTimeout(() => {
-      if (!r.isActive || r.stage !== 'question' || r.currentQuestionIndex !== qIndex) return;
+    const bt = setTimeout(() => {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== 'question' || r.currentQuestionIndex !== qIndex) return;
       const optCount = Math.max(2, q.options.length);
       const chosen = Math.random() < 0.72 ? q.correctIndex : Math.floor(Math.random() * optCount);
-      applyPlayerAnswerServer(bot.id, { optionIndex: chosen });
+      applyPlayerAnswerServer(bot.id, {
+        optionIndex: chosen,
+        questionIndex: qIndex,
+        questionId: q.id,
+        questionEpoch: epoch
+      });
     }, delayMs);
+    nhBotTimeouts.push(bt);
   });
 
   if (r.gameMode !== 'trainer_paced') {
     nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.stage !== 'question') {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== 'question') {
         clearNagahHootTimers();
         return;
       }
       r.timerSeconds = Math.max(0, r.timerSeconds - 1);
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         triggerRevealAnswerServer();
       } else {
         broadcastLabEvent('nagahhoot:tick', {
           timerSeconds: r.timerSeconds,
           stage: r.stage,
-          questionIndex: r.currentQuestionIndex
+          questionIndex: r.currentQuestionIndex,
+          questionEpoch: epoch
         });
       }
     }, 1000);
@@ -833,6 +861,7 @@ function startReadOptionsPhaseServer(qIndex: number) {
   const r = nagahHootRoom;
   const q = r.questions[qIndex];
   if (!q) return;
+  const epoch = bumpQuestionEpoch();
   const readOptsSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
   const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
@@ -840,24 +869,25 @@ function startReadOptionsPhaseServer(qIndex: number) {
   r.timerSeconds = readOptsSec;
   r.activeStageDurationSec = undefined;
   r.stageStartedAt = nowTs;
-  r.updatedAt = nowTs;
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
 
   if (r.gameMode !== 'trainer_paced') {
     nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.stage !== 'read_options') {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== 'read_options') {
         clearNagahHootTimers();
         return;
       }
       r.timerSeconds = Math.max(0, r.timerSeconds - 1);
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         openAnswerPhaseServer(qIndex);
       } else {
         broadcastLabEvent('nagahhoot:tick', {
           timerSeconds: r.timerSeconds,
           stage: r.stage,
-          questionIndex: r.currentQuestionIndex
+          questionIndex: r.currentQuestionIndex,
+          questionEpoch: epoch
         });
       }
     }, 1000);
@@ -869,10 +899,11 @@ function startQuestionServer(qIndex: number) {
   const r = nagahHootRoom;
   const q = r.questions[qIndex];
   if (!q) {
+    bumpQuestionEpoch();
     r.stage = 'podium';
     finalizeMatchCupStandingsIfNeeded();
     r.stageStartedAt = Date.now();
-    r.updatedAt = Date.now();
+    touchNagahHootUpdatedAt();
     broadcastNagahHootState();
     return;
   }
@@ -894,30 +925,32 @@ function startQuestionServer(qIndex: number) {
     return;
   }
 
+  const epoch = bumpQuestionEpoch();
   const readQSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
   const nowTs = Date.now();
   r.stage = 'read_question';
   r.timerSeconds = readQSec;
   r.activeStageDurationSec = undefined;
   r.stageStartedAt = nowTs;
-  r.updatedAt = nowTs;
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
 
   if (r.gameMode !== 'trainer_paced') {
     nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.stage !== 'read_question') {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== 'read_question') {
         clearNagahHootTimers();
         return;
       }
       r.timerSeconds = Math.max(0, r.timerSeconds - 1);
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         startReadOptionsPhaseServer(qIndex);
       } else {
         broadcastLabEvent('nagahhoot:tick', {
           timerSeconds: r.timerSeconds,
           stage: r.stage,
-          questionIndex: r.currentQuestionIndex
+          questionIndex: r.currentQuestionIndex,
+          questionEpoch: epoch
         });
       }
     }, 1000);
@@ -980,6 +1013,9 @@ function applyPlayerAnswerServer(
     textAnswer?: string;
     pairs?: Record<string, string>;
     order?: string[];
+    questionIndex?: number;
+    questionId?: string;
+    questionEpoch?: number;
   }
 ) {
   const r = nagahHootRoom;
@@ -990,6 +1026,17 @@ function applyPlayerAnswerServer(
 
   const q = r.questions[r.currentQuestionIndex];
   if (!q) return false;
+
+  // Reject delayed/stale packets from a previous question or phase so answers NEVER collide across questions
+  if (typeof payload.questionIndex === 'number' && Number.isFinite(payload.questionIndex) && payload.questionIndex !== r.currentQuestionIndex) {
+    return false;
+  }
+  if (payload.questionId && q.id && String(payload.questionId) !== String(q.id)) {
+    return false;
+  }
+  if (typeof payload.questionEpoch === 'number' && Number.isFinite(payload.questionEpoch) && payload.questionEpoch !== (r.questionEpoch || 0)) {
+    return false;
+  }
 
   // Allow student to freely change their answer before the question closes (clean rollback without double-counting)
   const existingSnap = prevPlayerAnswerSnapshots.get(playerKey);
@@ -1111,12 +1158,14 @@ function applyPlayerAnswerServer(
     if (nhAllAnsweredTimeout) clearTimeout(nhAllAnsweredTimeout);
     const activeQIdx = r.currentQuestionIndex;
     const activeRoomId = r.roomId;
+    const activeEpoch = r.questionEpoch || 0;
     nhAllAnsweredTimeout = setTimeout(() => {
       if (
         nagahHootRoom.isActive &&
         nagahHootRoom.roomId === activeRoomId &&
         nagahHootRoom.stage === 'question' &&
-        nagahHootRoom.currentQuestionIndex === activeQIdx
+        nagahHootRoom.currentQuestionIndex === activeQIdx &&
+        (nagahHootRoom.questionEpoch || 0) === activeEpoch
       ) {
         triggerRevealAnswerServer();
       }
@@ -1439,7 +1488,9 @@ export function handleNagahHootPlayerJoin(
     hat: d.hat !== undefined ? String(d.hat || '').slice(0, 10) : (existing?.hat || ''),
     useRealPhoto: d.useRealPhoto !== undefined ? Boolean(d.useRealPhoto) : Boolean(existing?.useRealPhoto),
     realName: d.realName ? String(d.realName).slice(0, 60) : existing?.realName,
-    realPhotoUrl: d.realPhotoUrl ? String(d.realPhotoUrl) : existing?.realPhotoUrl,
+    realPhotoUrl: d.realPhotoUrl && /^(https?:\/\/|\/|data:image\/)/i.test(String(d.realPhotoUrl))
+      ? String(d.realPhotoUrl)
+      : existing?.realPhotoUrl,
     traineeId: d.traineeId ? String(d.traineeId) : existing?.traineeId,
     traineeCode: rawCode || existing?.traineeCode,
     groupId: d.groupId ? String(d.groupId) : existing?.groupId,
@@ -1453,7 +1504,7 @@ export function handleNagahHootPlayerJoin(
     lastAnswerCorrect: existing?.lastAnswerCorrect,
     isBot: false
   };
-  nagahHootRoom.updatedAt = Date.now();
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
   return { playerKey, state: sanitizeNagahHootState('student') };
 }
@@ -1465,6 +1516,9 @@ export function handleNagahHootPlayerAnswer(
     textAnswer?: string;
     pairs?: Record<string, string>;
     order?: string[];
+    questionIndex?: number;
+    questionId?: string;
+    questionEpoch?: number;
   }
 ) {
   const cleanKey = String(playerKeyRaw || '').trim();
@@ -1804,7 +1858,8 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     broadcastLabEvent('nagahhoot:tick', {
       timerSeconds: nagahHootRoom.timerSeconds,
       stage: nagahHootRoom.stage,
-      questionIndex: nagahHootRoom.currentQuestionIndex
+      questionIndex: nagahHootRoom.currentQuestionIndex,
+      questionEpoch: nagahHootRoom.questionEpoch || 0
     });
     broadcastNagahHootState();
     return true;
@@ -2418,7 +2473,10 @@ export function initLabWebSocket(server: HttpServer) {
           optionIndex: msg.data.optionIndex !== undefined ? Number(msg.data.optionIndex) : undefined,
           textAnswer: typeof msg.data.textAnswer === 'string' ? msg.data.textAnswer : undefined,
           pairs: msg.data.pairs && typeof msg.data.pairs === 'object' ? msg.data.pairs : undefined,
-          order: Array.isArray(msg.data.order) ? msg.data.order.map(String) : undefined
+          order: Array.isArray(msg.data.order) ? msg.data.order.map(String) : undefined,
+          questionIndex: msg.data.questionIndex !== undefined ? Number(msg.data.questionIndex) : undefined,
+          questionId: typeof msg.data.questionId === 'string' ? msg.data.questionId : undefined,
+          questionEpoch: msg.data.questionEpoch !== undefined ? Number(msg.data.questionEpoch) : undefined
         });
         return;
       }

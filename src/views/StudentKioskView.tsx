@@ -713,6 +713,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     updatedAt: 0,
     chimedRoomId: ''
   });
+  const nhSyncMetaRef = useRef<{ stage: string; questionIndex: number; questionEpoch: number }>({
+    stage: 'lobby',
+    questionIndex: 0,
+    questionEpoch: 0
+  });
 
   const applyNagahHootState = useCallback((nhData: any) => {
     if (!nhData || !nhData.isActive) {
@@ -747,6 +752,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       roomId: nextRoomId || lastNagahHootAppliedRef.current.roomId,
       updatedAt: Math.max(nextUpdatedAt, lastNagahHootAppliedRef.current.updatedAt),
       chimedRoomId: lastNagahHootAppliedRef.current.chimedRoomId
+    };
+    nhSyncMetaRef.current = {
+      stage: String(nhData.stage || 'lobby'),
+      questionIndex: Number(nhData.currentQuestionIndex ?? 0),
+      questionEpoch: Number(nhData.questionEpoch ?? 0)
     };
     setNagahHootState(nhData);
     if (typeof nhData.timerSeconds === 'number') {
@@ -1514,6 +1524,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         } else if (event === 'nagahhoot:state') {
           applyNagahHootState(data);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
+          if (data.stage && data.stage !== nhSyncMetaRef.current.stage) return;
+          if (typeof data.questionIndex === 'number' && data.questionIndex !== nhSyncMetaRef.current.questionIndex) return;
+          if (typeof data.questionEpoch === 'number' && data.questionEpoch !== nhSyncMetaRef.current.questionEpoch) return;
           setNagahHootTimer(data.timerSeconds);
         } else if (event === 'lab:screen_state') {
           setLiveScreenState(data);

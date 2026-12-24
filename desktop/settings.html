@@ -62,6 +62,7 @@
 
     <div class="row">
       <button class="primary" id="saveBtn">حفظ وتطبيق</button>
+      <button class="secondary" id="clearCacheBtn">مسح الكاش والتحديث</button>
       <button class="secondary" id="openCloudBtn">فتح Vercel السحابي</button>
       <button class="secondary" id="updateBtn">التحقق من التحديثات</button>
     </div>
@@ -178,6 +179,12 @@
       const res = await api.restartLocalServer();
       statusMsg.textContent = res.ok ? 'تم التشغيل بنجاح ✓' : (res.error || 'تعذر التشغيل');
       refresh(false);
+    };
+
+    document.getElementById('clearCacheBtn').onclick = async () => {
+      statusMsg.textContent = 'جاري مسح الكاش المؤقت وإعادة التحميل (مع الاحتفاظ ببياناتك وتسجيل الدخول)...';
+      await api.clearCache();
+      statusMsg.textContent = 'تم مسح الكاش وإعادة تحميل أحدث نسخة ✓';
     };
 
     document.getElementById('updateBtn').onclick = () => api.checkForUpdates();

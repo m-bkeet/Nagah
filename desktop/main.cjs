@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -109,13 +109,37 @@ function readConfig() {
 
 function writeConfig(patch) {
   const next = { ...readConfig(), ...patch };
+  const target = CONFIG_FILE();
+  const tmp = `${target}.tmp`;
   try {
-    fs.mkdirSync(path.dirname(CONFIG_FILE()), { recursive: true });
-    fs.writeFileSync(CONFIG_FILE(), JSON.stringify(next, null, 2), 'utf8');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    fs.renameSync(tmp, target);
   } catch (err) {
+    try {
+      fs.writeFileSync(target, JSON.stringify(next, null, 2), 'utf8');
+    } catch {}
     console.error('[NagahDesktop] Failed to save config:', err);
   }
   return next;
+}
+
+async function clearAppCacheSafely({ reload = false } = {}) {
+  try {
+    const ses = session.defaultSession;
+    if (ses) {
+      await ses.clearCache();
+      await ses.clearStorageData({
+        storages: ['serviceworkers', 'cachestorage']
+      });
+    }
+  } catch (err) {
+    console.warn('[NagahDesktop] Cache clear warning:', err?.message || err);
+  }
+  if (reload && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.reloadIgnoringCache();
+  }
+  return { ok: true };
 }
 
 function getLanIps() {
@@ -597,6 +621,10 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('nagah:check-for-updates', () => triggerUpdateCheck(true));
+  ipcMain.handle('nagah:clear-cache', async () => {
+    await clearAppCacheSafely({ reload: true });
+    return { ok: true };
+  });
   ipcMain.handle('nagah:open-external', (_e, url) => {
     const safe = normalizeUrl(url);
     if (safe) shell.openExternal(safe);
@@ -648,7 +676,7 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('nagah:win-reload', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reloadIgnoringCache();
     return true;
   });
   ipcMain.handle('nagah:win-close', () => {
@@ -688,8 +716,10 @@ function createMainWindow() {
         mainWindow.setFullScreen(!mainWindow.isFullScreen());
       } else if ((input.control || input.meta) && input.shift && input.alt && input.key.toLowerCase() === 's') {
         openSettingsWindow();
+      } else if ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'r') {
+        clearAppCacheSafely({ reload: true });
       } else if ((input.control || input.meta) && input.key.toLowerCase() === 'r') {
-        mainWindow.webContents.reload();
+        mainWindow.webContents.reloadIgnoringCache();
       }
     }
   });
@@ -711,6 +741,12 @@ if (process.platform === 'win32') {
 }
 
 app.whenReady().then(async () => {
+  const currentCfg = readConfig();
+  const appVer = app.getVersion();
+  if (currentCfg.lastAppVersion !== appVer) {
+    await clearAppCacheSafely({ reload: false });
+    writeConfig({ lastAppVersion: appVer });
+  }
   registerIpc();
   createMainWindow();
   buildAppMenu();

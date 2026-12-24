@@ -22,10 +22,23 @@ function toUtf8Base64(input: string): string {
   return btoa(binary);
 }
 
+function sanitizeHttpUrl(raw: string, fallback: string): string {
+  const s = String(raw || '').trim();
+  if (/^https?:\/\/[a-zA-Z0-9._:/?=&%-]+$/.test(s)) {
+    try {
+      const parsed = new URL(s);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return s;
+    } catch {}
+  }
+  return fallback;
+}
+
 function buildPowerShellInstallerScript(kioskUrl: string, baseUrl: string): string {
-  // Escape single quotes for PowerShell single-quoted literals
-  const safeKiosk = kioskUrl.replace(/'/g, "''");
-  const safeBase = baseUrl.replace(/'/g, "''");
+  // Strictly allowlist URL characters before embedding in PowerShell literals
+  const cleanKiosk = sanitizeHttpUrl(kioskUrl, 'http://localhost:3000/lab');
+  const cleanBase = sanitizeHttpUrl(baseUrl, 'http://localhost:3000');
+  const safeKiosk = cleanKiosk.replace(/'/g, "''");
+  const safeBase = cleanBase.replace(/'/g, "''");
 
   return [
     "$ErrorActionPreference = 'SilentlyContinue'",
@@ -42,6 +55,11 @@ function buildPowerShellInstallerScript(kioskUrl: string, baseUrl: string): stri
     "",
     "New-Item -ItemType Directory -Force -Path $labDir | Out-Null",
     "New-Item -ItemType Directory -Force -Path $profileDir | Out-Null",
+    "# Clear only stale HTTP & Service Worker cache (keep logins, cookies & localStorage intact)",
+    "foreach ($sub in @('Default\\Cache','Default\\Code Cache','Default\\GPUCache','Default\\Service Worker\\CacheStorage','Default\\Service Worker\\ScriptCache')) {",
+    "  $cp = Join-Path $profileDir $sub",
+    "  if (Test-Path $cp) { Remove-Item -Recurse -Force $cp -ErrorAction SilentlyContinue }",
+    "}",
     "",
     "Write-Host '[1/4] Downloading circular Nagah icon...' -ForegroundColor Cyan",
     "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
@@ -145,6 +163,9 @@ function buildPowerShellInstallerScript(kioskUrl: string, baseUrl: string): stri
     "",
     "  [DllImport(\"user32.dll\")]",
     "  private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);",
+    "",
+    "  [DllImport(\"user32.dll\")]",
+    "  private static extern bool IsWindow(IntPtr hWnd);",
     "",
     "  [DllImport(\"user32.dll\")]",
     "  private static extern bool IsWindowVisible(IntPtr hWnd);",
@@ -302,21 +323,27 @@ function buildPowerShellInstallerScript(kioskUrl: string, baseUrl: string): stri
     "    string selfExe = lines.Length > 4 ? lines[4].Trim().TrimStart((char)0xFEFF) : Process.GetCurrentProcess().MainModule.FileName;",
     "    string procName = Path.GetFileNameWithoutExtension(browserExe);",
     "    HashSet<IntPtr> before = SnapshotBrowserWindows(procName);",
-    "    string args = \"--user-data-dir=\\\"\" + profileDir + \"\\\" --app=\\\"\" + url + \"\\\" --class=\\\"NagahLabApp\\\" --start-maximized --no-first-run --no-default-browser-check --disable-features=PasswordManager\";",
+    "    string args = \"--user-data-dir=\\\"\" + profileDir + \"\\\" --app=\\\"\" + url + \"\\\" --class=\\\"NagahLabApp\\\" --start-maximized --disk-cache-size=10485760 --no-first-run --no-default-browser-check --disable-features=PasswordManager\";",
     "    ProcessStartInfo psi = new ProcessStartInfo(browserExe, args);",
     "    psi.UseShellExecute = false;",
     "    Process launched = Process.Start(psi);",
     "    int launchedPid = launched != null ? launched.Id : -1;",
     "    IntPtr hwnd = IntPtr.Zero;",
-    "    for (int i = 0; i < 80; i++) {",
+    "    for (int i = 0; i < 120; i++) {",
     "      Thread.Sleep(150);",
     "      hwnd = FindLabWindow(procName, before, launchedPid);",
     "      if (hwnd != IntPtr.Zero) break;",
     "    }",
     "    if (hwnd != IntPtr.Zero) {",
     "      ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
-    "      Thread.Sleep(1600);",
-    "      ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
+    "      int ticks = 0;",
+    "      while (IsWindow(hwnd)) {",
+    "        if (ticks < 8 || (ticks % 4 == 0)) {",
+    "          ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
+    "        }",
+    "        ticks++;",
+    "        Thread.Sleep(1500);",
+    "      }",
     "    }",
     "  }",
     "}",
@@ -373,6 +400,31 @@ function buildPowerShellInstallerScript(kioskUrl: string, baseUrl: string): stri
     "    $sc.Description = 'Nagah Lab - Student Kiosk'",
     "    if ($iconOk -and (Test-Path $iconFile)) { $sc.IconLocation = ($iconFile + ',0') }",
     "    $sc.Save()",
+    "    try {",
+    "      if (-not ([System.Management.Automation.PSTypeName]'ShortcutAppId').Type) {",
+    "        Add-Type -TypeDefinition @'",
+    "using System;",
+    "using System.Runtime.InteropServices;",
+    "public static class ShortcutAppId {",
+    "  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PROPERTYKEY { public Guid fmtid; public uint pid; public PROPERTYKEY(Guid g, uint p){ fmtid=g; pid=p; } }",
+    "  [StructLayout(LayoutKind.Explicit)] struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr pwszVal; [FieldOffset(16)] public IntPtr pad; }",
+    "  [ComImport, Guid(\"886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPropertyStore { int GetCount(out uint c); int GetAt(uint i, out PROPERTYKEY k); int GetValue(ref PROPERTYKEY k, out PROPVARIANT v); int SetValue(ref PROPERTYKEY k, ref PROPVARIANT v); int Commit(); }",
+    "  [ComImport, Guid(\"0000010b-0000-0000-C000-000000000046\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPersistFile { int GetClassID(out Guid c); [PreserveSig] int IsDirty(); int Load([MarshalAs(UnmanagedType.LPWStr)] string f, uint m); int Save([MarshalAs(UnmanagedType.LPWStr)] string f, bool r); int SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f); int GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f); }",
+    "  [ComImport, Guid(\"00021401-0000-0000-C000-000000000046\")] class ShellLink {}",
+    "  public static void SetId(string lnkPath, string appId) {",
+    "    object link = new ShellLink();",
+    "    IPersistFile pf = (IPersistFile)link;",
+    "    pf.Load(lnkPath, 2);",
+    "    IPropertyStore ps = (IPropertyStore)link;",
+    "    PROPERTYKEY pk = new PROPERTYKEY(new Guid(\"9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3\"), 5);",
+    "    PROPVARIANT pv = new PROPVARIANT(); pv.vt = 31; pv.pwszVal = Marshal.StringToCoTaskMemUni(appId);",
+    "    try { ps.SetValue(ref pk, ref pv); ps.Commit(); pf.Save(lnkPath, true); } finally { Marshal.FreeCoTaskMem(pv.pwszVal); }",
+    "  }",
+    "}",
+    "'@",
+    "      }",
+    "      [ShortcutAppId]::SetId($lnkPath, 'Nagah.TrainingCenter.LabApp')",
+    "    } catch {}",
     "    Write-Host ('   [OK] Created shortcut: ' + $lnkPath) -ForegroundColor Green",
     "  } catch {",
     "    Write-Host ('   [WARN] Could not write shortcut in: ' + $dir) -ForegroundColor Yellow",
