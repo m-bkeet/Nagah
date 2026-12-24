@@ -206,6 +206,77 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [isNativePdfView, setIsNativePdfView] = useState<boolean>(false);
   const [studentBrowseMode, setStudentBrowseMode] = useState<'student' | 'trainer'>('student');
+  const httpFrameInFlightRef = useRef<boolean>(false);
+  const lastHttpFrameAtRef = useRef<number>(0);
+  const lastLiveDrawSendAtRef = useRef<number>(0);
+
+  const relayScreenFrameToAll = useCallback(
+    (
+      action: 'start' | 'frame' | 'stop',
+      payload?: {
+        frame?: string;
+        sourceType?: 'screen' | 'powerpoint' | 'pdf' | 'whiteboard' | null;
+        title?: string;
+        slideIndex?: number;
+        totalSlides?: number;
+        forceHttp?: boolean;
+      }
+    ) => {
+      const ws = wsRef.current;
+      if (action === 'stop') {
+        ws?.send('trainer:screen_stop');
+        fetch('/api/agent/trainer-screen-frame', {
+          method: 'POST',
+          headers: getStaffAuthHeaders(true),
+          body: JSON.stringify({ action: 'stop' })
+        }).catch(() => {});
+        return;
+      }
+
+      if (action === 'start') {
+        ws?.send('trainer:screen_start', {
+          sourceType: payload?.sourceType || 'screen',
+          title: payload?.title || '',
+          trainerName,
+          slideIndex: payload?.slideIndex,
+          totalSlides: payload?.totalSlides
+        });
+      }
+      if (payload?.frame) {
+        ws?.send('trainer:screen_frame', { frame: payload.frame });
+      }
+
+      const now = Date.now();
+      const shouldSendHttp =
+        payload?.forceHttp ||
+        action === 'start' ||
+        !ws?.isConnected() ||
+        now - lastHttpFrameAtRef.current >= 950;
+      if (shouldSendHttp && !httpFrameInFlightRef.current) {
+        httpFrameInFlightRef.current = true;
+        lastHttpFrameAtRef.current = now;
+        fetch('/api/agent/trainer-screen-frame', {
+          method: 'POST',
+          headers: getStaffAuthHeaders(true),
+          body: JSON.stringify({
+            action,
+            frame: payload?.frame,
+            sourceType: payload?.sourceType === 'whiteboard' ? 'screen' : payload?.sourceType,
+            title: payload?.title,
+            trainerName,
+            slideIndex: payload?.slideIndex,
+            totalSlides: payload?.totalSlides
+          })
+        })
+          .catch(() => {})
+          .finally(() => {
+            httpFrameInFlightRef.current = false;
+          });
+      }
+    },
+    [trainerName]
+  );
+
   const sendBrowseControl = useCallback(
     (overrides?: Partial<{ mode: 'student' | 'trainer'; currentPage: number; totalPages: number; zoom: number; scrollRatio: number }>) => {
       const nextMode = overrides?.mode ?? studentBrowseMode;
@@ -213,13 +284,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const nextTotal = overrides?.totalPages ?? Math.max(1, totalPages || 1);
       const nextZoom = overrides?.zoom ?? Math.round(pdfZoom * 100);
       const nextScroll = overrides?.scrollRatio ?? (nextTotal > 1 ? Math.max(0, Math.min(1, (nextPage - 1) / (nextTotal - 1))) : 0);
-      wsRef.current?.send('trainer:browse_control', {
+      const payload = {
         mode: nextMode,
         currentPage: nextPage,
         totalPages: nextTotal,
         zoom: nextZoom,
         scrollRatio: nextScroll
-      });
+      };
+      wsRef.current?.send('trainer:browse_control', payload);
+      fetch('/api/agent/trainer-browse-control', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify(payload)
+      }).catch(() => {});
     },
     [studentBrowseMode, pageNumber, totalPages, pdfZoom]
   );
@@ -360,21 +437,26 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     refreshCourseFiles();
   }, [refreshCourseFiles]);
 
-  // Embedded Whiteboard Auto-Broadcast callback (streams directly to student lab screens!)
+  // Embedded Whiteboard Auto-Broadcast callback (streams directly to student lab screens over WS + HTTP!)
   const handleWhiteboardAutoBroadcast = useCallback(
     (frame: string) => {
-      if (!wsRef.current?.isConnected()) return;
       if (!whiteboardStartedRef.current) {
         whiteboardStartedRef.current = true;
-        wsRef.current.send('trainer:screen_start', {
+        relayScreenFrameToAll('start', {
           sourceType: 'whiteboard',
           title: `السبورة البيضاء — ${resolvedGradeLabel}`,
-          trainerName
+          frame,
+          forceHttp: true
         });
+        return;
       }
-      wsRef.current.send('trainer:screen_frame', { frame });
+      relayScreenFrameToAll('frame', {
+        sourceType: 'whiteboard',
+        title: `السبورة البيضاء — ${resolvedGradeLabel}`,
+        frame
+      });
     },
-    [resolvedGradeLabel, trainerName]
+    [resolvedGradeLabel, relayScreenFrameToAll]
   );
 
   // Connect zero-quota WebSocket as authenticated trainer
@@ -692,29 +774,29 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         drawHistoryRef.current = [];
         setCanUndoDraw(false);
 
-        if (broadcastToLab && wsRef.current?.isConnected()) {
+        if (broadcastToLab) {
           const frame = composeAnnotatedCanvasDataUrl(
             canvas,
             drawCanvasRef.current,
             pdfHighlighterCanvasRef.current,
-            0.78
+            0.72
           );
           if (frame) {
-            wsRef.current.send('trainer:screen_start', {
+            relayScreenFrameToAll('start', {
               sourceType: 'pdf',
               title: activeFileMeta?.fileName || resolvedGradeLabel,
-              trainerName,
               slideIndex: pNum,
-              totalSlides: doc.numPages
+              totalSlides: doc.numPages,
+              frame,
+              forceHttp: true
             });
-            wsRef.current.send('trainer:screen_frame', { frame });
           }
         }
       } catch (err) {
         console.warn('[PDF Render]', err);
       }
     },
-    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.fileName, resolvedGradeLabel, trainerName]
+    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.fileName, resolvedGradeLabel, relayScreenFrameToAll]
   );
 
   useEffect(() => {
@@ -778,10 +860,10 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         await videoRef.current.play().catch(() => {});
       }
 
-      wsRef.current?.send('trainer:screen_start', {
+      relayScreenFrameToAll('start', {
         sourceType: source,
         title: source === 'powerpoint' ? 'عرض باوربوينت مباشر' : 'شاشة المدرب المباشرة',
-        trainerName
+        forceHttp: true
       });
 
       if (!captureCanvasRef.current) {
@@ -789,7 +871,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       }
 
       if (relayTimerRef.current) clearInterval(relayTimerRef.current);
-      // Relay crisp compressed frames over LAN WebSocket (~1.5 FPS — light, fast, zero quota!)
+      // Relay crisp compressed frames over LAN WebSocket + HTTP fallback (~1.5 FPS — light, fast, guaranteed delivery!)
       // Composites trainer's live marker/highlighter strokes onto the video frame for students.
       relayTimerRef.current = setInterval(() => {
         const video = videoRef.current;
@@ -821,8 +903,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         if (overlay && overlay.width > 0 && overlay.height > 0) {
           ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
         }
-        const frame = canvas.toDataURL('image/jpeg', 0.65);
-        wsRef.current?.send('trainer:screen_frame', { frame });
+        const frame = canvas.toDataURL('image/jpeg', 0.62);
+        relayScreenFrameToAll('frame', {
+          sourceType: source,
+          title: source === 'powerpoint' ? 'عرض باوربوينت مباشر' : 'شاشة المدرب المباشرة',
+          frame
+        });
       }, 650);
 
       stream.getVideoTracks()[0].addEventListener('ended', () => {
@@ -853,7 +939,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       videoRef.current.srcObject = null;
     }
     setIsSharingScreen(false);
-    wsRef.current?.send('trainer:screen_stop');
+    relayScreenFrameToAll('stop');
     onShowToast('تم إيقاف البث المباشر', 'info');
   };
 
@@ -977,14 +1063,32 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   }, [studioMode, courseFiles, resolvedGradeKey, courseId, activeFileMeta]);
 
   const handleDeleteSavedCourseFile = async (id: string) => {
+    const target = courseFiles.find((f) => f.id === id);
     await deleteLocalCourseFile(id);
     if (activeFileMeta?.id === id) {
       setPdfDoc(null);
       setActiveFileMeta(null);
       setTotalPages(0);
     }
+    // Also remove from server & all students if this file was pushed to the lab
+    if (target?.fileName) {
+      const matchedPushed = pushedFilesList.find(
+        (pf) => String(pf.fileName || '').trim().toLowerCase() === String(target.fileName || '').trim().toLowerCase()
+      );
+      if (matchedPushed) {
+        fetch(`/api/agent/push-file/${encodeURIComponent(matchedPushed.id)}?fileName=${encodeURIComponent(matchedPushed.fileName)}`, {
+          method: 'DELETE',
+          headers: getStaffAuthHeaders()
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (Array.isArray(d?.remaining)) setPushedFilesList(d.remaining);
+          })
+          .catch(() => {});
+      }
+    }
     await refreshCourseFiles();
-    onShowToast('تم حذف الملف من ذاكرة الجهاز', 'info');
+    onShowToast('تم حذف الملف من جهازك ومن شاشات الطلاب إن كان مرسلاً', 'info');
   };
 
   // Drawing handlers on PDF canvas (Pen + True Multiply Translucent Highlighter!)
@@ -1091,6 +1195,27 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       }
       renderSmoothStroke(penCtx, pdfStrokePointsRef.current, penColor, 4.5, false, 'source-over');
     }
+
+    // Stream live writing strokes automatically to students every ~350ms
+    const now = Date.now();
+    if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current && now - lastLiveDrawSendAtRef.current >= 350) {
+      lastLiveDrawSendAtRef.current = now;
+      const frame = composeAnnotatedCanvasDataUrl(
+        pdfCanvasRef.current,
+        drawCanvasRef.current,
+        pdfHighlighterCanvasRef.current,
+        0.7
+      );
+      if (frame) {
+        relayScreenFrameToAll('frame', {
+          sourceType: 'pdf',
+          title: activeFileMeta?.fileName || resolvedGradeLabel,
+          slideIndex: pageNumber,
+          totalSlides: totalPages,
+          frame
+        });
+      }
+    }
   };
 
   const endDraw = () => {
@@ -1103,9 +1228,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         pdfCanvasRef.current,
         drawCanvasRef.current,
         pdfHighlighterCanvasRef.current,
-        0.78
+        0.74
       );
-      if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
+      if (frame) {
+        relayScreenFrameToAll('frame', {
+          sourceType: 'pdf',
+          title: activeFileMeta?.fileName || resolvedGradeLabel,
+          slideIndex: pageNumber,
+          totalSlides: totalPages,
+          frame,
+          forceHttp: true
+        });
+      }
     }
   };
 
@@ -1124,9 +1258,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         pdfCanvasRef.current,
         drawCanvasRef.current,
         pdfHighlighterCanvasRef.current,
-        0.78
+        0.74
       );
-      if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
+      if (frame) {
+        relayScreenFrameToAll('frame', {
+          sourceType: 'pdf',
+          title: activeFileMeta?.fileName || resolvedGradeLabel,
+          slideIndex: pageNumber,
+          totalSlides: totalPages,
+          frame,
+          forceHttp: true
+        });
+      }
     }
   };
 
@@ -1142,8 +1285,17 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     drawHistoryRef.current = [];
     setCanUndoDraw(false);
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
-      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, null, null, 0.78);
-      if (frame) wsRef.current?.send('trainer:screen_frame', { frame });
+      const frame = composeAnnotatedCanvasDataUrl(pdfCanvasRef.current, null, null, 0.74);
+      if (frame) {
+        relayScreenFrameToAll('frame', {
+          sourceType: 'pdf',
+          title: activeFileMeta?.fileName || resolvedGradeLabel,
+          slideIndex: pageNumber,
+          totalSlides: totalPages,
+          frame,
+          forceHttp: true
+        });
+      }
     }
   };
 
@@ -1537,19 +1689,59 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const handleDeletePushedFile = async (fileId: string, fileName: string) => {
     setDeletingFileId(fileId);
     try {
-      const res = await fetch(`/api/agent/push-file/${encodeURIComponent(fileId)}`, {
-        method: 'DELETE',
-        headers: getStaffAuthHeaders()
-      });
+      const res = await fetch(
+        `/api/agent/push-file/${encodeURIComponent(fileId)}?fileName=${encodeURIComponent(fileName || '')}`,
+        {
+          method: 'DELETE',
+          headers: getStaffAuthHeaders()
+        }
+      );
       const data = await res.json();
       if (data?.success) {
         setPushedFilesList(Array.isArray(data.remaining) ? data.remaining : (prev) => prev.filter((f) => f.id !== fileId));
-        onShowToast(`تم حذف "${fileName}" من شاشات الطلاب والملخصات فوراً`, 'success');
+        // Also remove any matching copy from the trainer's local course library (IndexedDB)
+        const targetNorm = String(fileName || '').trim().toLowerCase();
+        const matchingLocal = courseFiles.filter(
+          (cf) => targetNorm && String(cf.fileName || '').trim().toLowerCase() === targetNorm
+        );
+        for (const m of matchingLocal) {
+          await deleteLocalCourseFile(m.id).catch(() => {});
+          if (activeFileMeta?.id === m.id) {
+            setPdfDoc(null);
+            setActiveFileMeta(null);
+            setTotalPages(0);
+          }
+        }
+        if (matchingLocal.length > 0) {
+          await refreshCourseFiles();
+        }
+        onShowToast(`تم حذف "${fileName}" نهائياً من قاعدة البيانات وجهازك وشاشات الطلاب فوراً ✅`, 'success');
       } else {
         throw new Error(data?.error || 'تعذر حذف الملف');
       }
     } catch (err: any) {
       onShowToast(err?.message || 'تعذر حذف الملف', 'error');
+    } finally {
+      setDeletingFileId(null);
+    }
+  };
+
+  const handleClearAllPushedFiles = async () => {
+    setDeletingFileId('__ALL__');
+    try {
+      const res = await fetch('/api/agent/push-files/clear-all', {
+        method: 'DELETE',
+        headers: getStaffAuthHeaders()
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setPushedFilesList([]);
+        onShowToast('تم مسح جميع الملفات المرسلة من قاعدة البيانات وشاشات الطلاب فوراً ✅', 'success');
+      } else {
+        throw new Error(data?.error || 'تعذر مسح الملفات');
+      }
+    } catch (err: any) {
+      onShowToast(err?.message || 'تعذر مسح الملفات', 'error');
     } finally {
       setDeletingFileId(null);
     }
@@ -2481,14 +2673,23 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </div>
               </div>
             )}
-            {/* Sent Lab Files List with instant Delete from trainer + all students + recaps */}
+            {/* Sent Lab Files List with instant Delete / Clear All from trainer + DB + all students + recaps */}
             {pushedFilesList.length > 0 && (
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
                     الملفات المرسلة للمعمل ({pushedFilesList.length}):
                   </span>
-                  <span className="text-[10px] text-slate-400 font-bold">الحذف يزيل الملف من شاشات الطلاب أيضاً</span>
+                  <button
+                    type="button"
+                    disabled={deletingFileId === '__ALL__'}
+                    onClick={handleClearAllPushedFiles}
+                    className="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-600 text-rose-700 hover:text-white dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-600 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                    title="مسح جميع الملفات المرسلة من قاعدة البيانات والطلاب"
+                  >
+                    {deletingFileId === '__ALL__' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                    <span>حذف الكل</span>
+                  </button>
                 </div>
                 <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
                   {pushedFilesList.map((pf) => (
@@ -3605,14 +3806,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               0.78
             );
             if (frame) {
-              wsRef.current?.send('trainer:screen_start', {
+              relayScreenFrameToAll('start', {
                 sourceType: 'pdf',
                 title: activeFileMeta?.fileName || resolvedGradeLabel,
-                trainerName,
                 slideIndex: pageNumber,
-                totalSlides: totalPages
+                totalSlides: totalPages,
+                frame,
+                forceHttp: true
               });
-              wsRef.current?.send('trainer:screen_frame', { frame });
             }
           }
         }}

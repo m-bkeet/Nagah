@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { X } from 'lucide-react';
 
 interface BalloonItem {
   id: string;
@@ -36,10 +37,17 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
   title,
   subtitle,
   pointsBadge,
-  durationMs = 4500,
+  durationMs = 3800,
   onComplete
 }) => {
   const [balloons, setBalloons] = useState<BalloonItem[]>([]);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const dismissNow = () => {
+    setBalloons([]);
+    onCompleteRef.current?.();
+  };
 
   useEffect(() => {
     if (!isActive) {
@@ -47,30 +55,48 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
       return;
     }
 
-    // Generate 18-24 floating balloons and elements across the screen
-    const items: BalloonItem[] = Array.from({ length: 22 }).map((_, i) => ({
+    const items: BalloonItem[] = Array.from({ length: 20 }).map((_, i) => ({
       id: 'bal-' + i + '-' + Math.random(),
-      x: Math.random() * 92 + 4, // 4% to 96%
+      x: Math.random() * 92 + 4,
       color: BALLOON_COLORS[i % BALLOON_COLORS.length],
-      size: Math.random() * 26 + 34, // 34px - 60px
-      duration: Math.random() * 2 + 2.5, // 2.5s - 4.5s
-      delay: Math.random() * 0.8,
+      size: Math.random() * 24 + 34,
+      duration: Math.random() * 1.8 + 2.2,
+      delay: Math.random() * 0.6,
       emoji: FUN_EMOJIS[i % FUN_EMOJIS.length]
     }));
 
     setBalloons(items);
 
-    const timer = setTimeout(() => {
-      if (onComplete) onComplete();
-    }, durationMs);
+    const safeDuration = Math.max(1500, Math.min(8000, Number(durationMs) || 3800));
+    const timer = window.setTimeout(() => {
+      setBalloons([]);
+      onCompleteRef.current?.();
+    }, safeDuration);
 
-    return () => clearTimeout(timer);
-  }, [isActive, durationMs, onComplete]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter') {
+        setBalloons([]);
+        onCompleteRef.current?.();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isActive, durationMs]);
 
   if (!isActive && balloons.length === 0) return null;
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-[9999] overflow-hidden flex flex-col items-center justify-center p-4">
+    <div
+      onClick={dismissNow}
+      role="button"
+      tabIndex={0}
+      aria-label="إغلاق إشعار النقاط"
+      className="fixed inset-0 pointer-events-auto z-[9999] overflow-hidden flex flex-col items-center justify-center p-4 bg-slate-950/20 cursor-pointer"
+    >
       {/* Floating Balloons */}
       <AnimatePresence>
         {balloons.map((b) => (
@@ -88,7 +114,7 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
               delay: b.delay,
               ease: 'easeOut'
             }}
-            className="absolute bottom-0 flex flex-col items-center"
+            className="absolute bottom-0 flex flex-col items-center pointer-events-none"
             style={{ left: 0 }}
           >
             <div
@@ -97,22 +123,36 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
             >
               <span className="text-base select-none drop-shadow">{b.emoji}</span>
             </div>
-            {/* Balloon String */}
             <div className="w-0.5 h-8 bg-white/40 -mt-0.5" />
           </motion.div>
         ))}
       </AnimatePresence>
 
-      {/* Center Celebration Card Banner if text provided */}
+      {/* Center Celebration Card Banner — auto-dismisses & click anywhere or X to dismiss */}
       {isActive && (title || pointsBadge) && (
         <motion.div
           initial={{ scale: 0.4, opacity: 0, y: 30 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.8, opacity: 0, y: -20 }}
           transition={{ type: 'spring', damping: 14 }}
-          className="bg-slate-950/95 border-2 border-amber-400 p-6 rounded-3xl text-center shadow-2xl shadow-amber-500/40 max-w-md w-full relative z-10 pointer-events-auto backdrop-blur-xl"
+          onClick={(e) => {
+            e.stopPropagation();
+            dismissNow();
+          }}
+          className="bg-slate-950/95 border-2 border-amber-400 p-6 rounded-3xl text-center shadow-2xl shadow-amber-500/40 max-w-md w-full relative z-10 pointer-events-auto backdrop-blur-xl cursor-pointer"
           dir="rtl"
         >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              dismissNow();
+            }}
+            aria-label="إغلاق"
+            className="absolute top-3 left-3 w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
           <div className="text-4xl mb-2 animate-bounce">🎉 🏆 🎈</div>
           {pointsBadge && (
             <span className="inline-block px-4 py-1.5 rounded-full bg-amber-500 text-slate-950 font-black text-sm mb-3 shadow-lg">
@@ -121,6 +161,7 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
           )}
           {title && <h3 className="text-xl font-black text-white">{title}</h3>}
           {subtitle && <p className="text-xs text-amber-200 mt-1 font-bold">{subtitle}</p>}
+          <p className="text-[10px] text-slate-400 mt-3 font-bold">اضغط في أي مكان للإغلاق فوراً</p>
         </motion.div>
       )}
     </div>

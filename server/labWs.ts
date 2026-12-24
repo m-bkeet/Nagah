@@ -1867,23 +1867,69 @@ export function getLabPushedFilesHistory() {
   return pushedFilesHistory.map(({ fileBase64: _b64, ...meta }) => meta);
 }
 
-export function deleteLabPushedFile(fileId: string): { deleted: LabPushedFileEntry | null; remaining: ReturnType<typeof getLabPushedFilesHistory> } {
-  const idx = pushedFilesHistory.findIndex((f) => f.id === fileId);
-  let deleted: LabPushedFileEntry | null = null;
-  if (idx !== -1) {
-    deleted = pushedFilesHistory.splice(idx, 1)[0] || null;
+export function deleteLabPushedFile(fileId: string, fileNameHint?: string): { deleted: LabPushedFileEntry | null; deletedIds: string[]; remaining: ReturnType<typeof getLabPushedFilesHistory> } {
+  const targetEntry = pushedFilesHistory.find((f) => f.id === fileId) ||
+    (currentPushedFile && currentPushedFile.id === fileId ? currentPushedFile : null);
+  const targetNameNorm = String(targetEntry?.fileName || fileNameHint || '').trim().toLowerCase();
+
+  const deletedIds: string[] = [];
+  let deleted: LabPushedFileEntry | null = targetEntry;
+
+  for (let i = pushedFilesHistory.length - 1; i >= 0; i--) {
+    const f = pushedFilesHistory[i];
+    const matchesId = f.id === fileId;
+    const matchesName = Boolean(targetNameNorm && String(f.fileName || '').trim().toLowerCase() === targetNameNorm);
+    if (matchesId || matchesName) {
+      if (!deleted) deleted = f;
+      deletedIds.push(f.id);
+      pushedFilesHistory.splice(i, 1);
+    }
   }
-  if (currentPushedFile && currentPushedFile.id === fileId) {
+
+  if (
+    currentPushedFile &&
+    (currentPushedFile.id === fileId ||
+      (targetNameNorm && String(currentPushedFile.fileName || '').trim().toLowerCase() === targetNameNorm))
+  ) {
     if (!deleted) deleted = currentPushedFile;
+    if (!deletedIds.includes(currentPushedFile.id)) deletedIds.push(currentPushedFile.id);
     currentPushedFile = pushedFilesHistory[0] || null;
   }
+
   broadcastLabEvent('lab:file_deleted', {
     id: fileId,
-    fileName: deleted?.fileName || '',
+    deletedIds,
+    fileName: deleted?.fileName || fileNameHint || '',
     recapId: deleted?.recapId || undefined,
     remaining: getLabPushedFilesHistory()
   });
-  return { deleted, remaining: getLabPushedFilesHistory() };
+  return { deleted, deletedIds, remaining: getLabPushedFilesHistory() };
+}
+
+export function clearAllLabPushedFiles(): { clearedCount: number; deletedFileNames: string[]; deletedRecapIds: string[] } {
+  const deletedFileNames = Array.from(
+    new Set(
+      [...pushedFilesHistory, ...(currentPushedFile ? [currentPushedFile] : [])]
+        .map((f) => String(f?.fileName || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const deletedRecapIds = Array.from(
+    new Set(
+      [...pushedFilesHistory, ...(currentPushedFile ? [currentPushedFile] : [])]
+        .map((f) => String(f?.recapId || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const clearedCount = Math.max(pushedFilesHistory.length, currentPushedFile ? 1 : 0);
+  pushedFilesHistory.length = 0;
+  currentPushedFile = null;
+  broadcastLabEvent('lab:files_cleared', {
+    clearedCount,
+    deletedFileNames,
+    remaining: []
+  });
+  return { clearedCount, deletedFileNames, deletedRecapIds };
 }
 
 export function broadcastSessionEndedCelebration(payload: {
@@ -2004,6 +2050,49 @@ export function setLabScreenState(state: Partial<LabScreenState>) {
     latestScreenFrame = '';
   }
   broadcastLabEvent('lab:screen_state', currentScreenState);
+}
+
+export function setLabScreenStateSilent(state: Partial<LabScreenState>) {
+  currentScreenState = {
+    ...currentScreenState,
+    ...state,
+    updatedAt: state.updatedAt || Date.now()
+  };
+  if (!currentScreenState.isSharing) {
+    latestScreenFrame = '';
+  }
+}
+
+export function setLabLatestScreenFrameSilent(frameDataUrl: string) {
+  latestScreenFrame = frameDataUrl || '';
+}
+
+export function getLabBrowseControl() {
+  return labBrowseControl;
+}
+
+export function setLabBrowseControl(next: Partial<typeof labBrowseControl>) {
+  labBrowseControl = {
+    mode: next.mode === 'trainer' ? 'trainer' : 'student',
+    currentPage: Math.max(1, Number(next.currentPage) || labBrowseControl.currentPage || 1),
+    totalPages: Math.max(1, Number(next.totalPages) || labBrowseControl.totalPages || 1),
+    scrollRatio: Math.max(0, Math.min(1, Number(next.scrollRatio) || 0)),
+    zoom: Math.max(50, Math.min(250, Number(next.zoom) || labBrowseControl.zoom || 100)),
+    updatedAt: next.updatedAt || Date.now()
+  };
+  broadcastLabEvent('lab:browse_control', labBrowseControl);
+  return labBrowseControl;
+}
+
+export function setLabBrowseControlSilent(next: Partial<typeof labBrowseControl>) {
+  labBrowseControl = {
+    mode: next.mode === 'trainer' ? 'trainer' : 'student',
+    currentPage: Math.max(1, Number(next.currentPage) || labBrowseControl.currentPage || 1),
+    totalPages: Math.max(1, Number(next.totalPages) || labBrowseControl.totalPages || 1),
+    scrollRatio: Math.max(0, Math.min(1, Number(next.scrollRatio) || 0)),
+    zoom: Math.max(50, Math.min(250, Number(next.zoom) || labBrowseControl.zoom || 100)),
+    updatedAt: next.updatedAt || Date.now()
+  };
 }
 
 export function relayLabScreenFrame(frameDataUrl: string) {

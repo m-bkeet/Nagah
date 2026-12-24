@@ -39,7 +39,8 @@ import {
   ZoomOut,
   AlertTriangle,
   ShieldCheck,
-  ArrowRight
+  ArrowRight,
+  Trash2
 } from 'lucide-react';
 
 // Zero-cloud local IndexedDB book cache on student device so received PDFs/notes stay available offline
@@ -104,6 +105,14 @@ async function removeBookFromStudentCache(fileId?: string, fileName?: string): P
     const store = tx.objectStore(STUDENT_BOOK_CACHE_STORE);
     if (fileId) store.delete(String(fileId));
     if (fileName) store.delete(String(fileName));
+  } catch {}
+}
+
+async function clearAllBooksFromStudentCache(): Promise<void> {
+  try {
+    const db = await openStudentBookCacheDB();
+    const tx = db.transaction(STUDENT_BOOK_CACHE_STORE, 'readwrite');
+    tx.objectStore(STUDENT_BOOK_CACHE_STORE).clear();
   } catch {}
 }
 
@@ -279,8 +288,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [labUrlCopied, setLabUrlCopied] = useState<boolean>(false);
   const [showPwaGuideTip, setShowPwaGuideTip] = useState<boolean>(false);
   const [labSetupTapCount, setLabSetupTapCount] = useState<number>(7);
+  const [labAdminDeleting, setLabAdminDeleting] = useState<boolean>(false);
+  const [labAdminNotice, setLabAdminNotice] = useState<string>('');
+  const verifiedAdminPinRef = useRef<string>('');
   const logoTapCountRef = useRef<number>(0);
   const logoTapTimerRef = useRef<number | null>(null);
+
+  const openLabSetupModal = useCallback(() => {
+    setLabSetupUnlocked(false);
+    setLabSetupPin('');
+    setLabSetupPinErr('');
+    setLabAdminNotice('');
+    setShowPwaGuideTip(false);
+    setShowInstallHintModal(true);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -310,14 +331,52 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setDeferredInstallPrompt(null);
       setIsStandaloneApp(true);
     };
+    // Global Ctrl + Shift chord inside /lab opens the Lab Install & Setup Modal (protected by Admin PIN)
+    let bothHeld = false;
+    let otherKeyPressed = false;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowInstallHintModal(false);
+        return;
+      }
+      const isModifier = e.key === 'Control' || e.key === 'Shift';
+      if (e.ctrlKey && e.shiftKey && isModifier) {
+        bothHeld = true;
+        otherKeyPressed = false;
+      } else if (bothHeld && !isModifier) {
+        otherKeyPressed = true;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const isModifier = e.key === 'Control' || e.key === 'Shift';
+      if (bothHeld && isModifier && !otherKeyPressed) {
+        bothHeld = false;
+        otherKeyPressed = false;
+        openLabSetupModal();
+      } else if (!e.ctrlKey && !e.shiftKey) {
+        bothHeld = false;
+        otherKeyPressed = false;
+      }
+    };
+    const onBlur = () => {
+      bothHeld = false;
+      otherKeyPressed = false;
+    };
+
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onAppInstalled);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       if (logoTapTimerRef.current) window.clearTimeout(logoTapTimerRef.current);
     };
-  }, []);
+  }, [openLabSetupModal]);
 
   const handleLabLogoSecretTap = () => {
     if (showInstallHintModal) return;
@@ -325,11 +384,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     if (logoTapTimerRef.current) window.clearTimeout(logoTapTimerRef.current);
     if (logoTapCountRef.current >= labSetupTapCount) {
       logoTapCountRef.current = 0;
-      setLabSetupUnlocked(false);
-      setLabSetupPin('');
-      setLabSetupPinErr('');
-      setShowPwaGuideTip(false);
-      setShowInstallHintModal(true);
+      openLabSetupModal();
       return;
     }
     logoTapTimerRef.current = window.setTimeout(() => {
@@ -352,6 +407,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         body: JSON.stringify({ passcode: raw })
       });
       if (resp.ok) {
+        verifiedAdminPinRef.current = raw;
         setLabSetupUnlocked(true);
         setLabSetupPin('');
       } else {
@@ -412,6 +468,192 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     }
     setLabUrlCopied(true);
     window.setTimeout(() => setLabUrlCopied(false), 2000);
+  };
+
+  const handleKioskAdminDeleteAllFiles = async () => {
+    const pin = verifiedAdminPinRef.current;
+    if (!pin) {
+      setLabSetupUnlocked(false);
+      return;
+    }
+    setLabAdminDeleting(true);
+    setLabAdminNotice('');
+    try {
+      const resp = await fetch('/api/agent/push-file/kiosk-admin-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: pin, clearAll: true })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.success) {
+        setSharedFilesHistory([]);
+        setPushedFile(null);
+        setViewerFile(null);
+        await clearAllBooksFromStudentCache().catch(() => {});
+        setLabAdminNotice('تم حذف جميع الملفات المرسلة نهائياً من قاعدة البيانات وكل أجهزة الطلاب ✅');
+      } else {
+        setLabAdminNotice(data?.error || 'تعذر حذف الملفات');
+      }
+    } catch {
+      setLabAdminNotice('تعذر الاتصال بالسيرفر');
+    } finally {
+      setLabAdminDeleting(false);
+    }
+  };
+
+  const renderLabSetupModal = () => {
+    if (!showInstallHintModal) return null;
+    const origin = typeof window !== 'undefined' ? window.location.origin.replace(/\/+$/, '') : '';
+    return (
+      <div
+        className="fixed inset-0 z-[260] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+        onClick={() => setShowInstallHintModal(false)}
+        dir="rtl"
+      >
+        <div
+          className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4 shadow-2xl text-right"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-9 h-9 rounded-full shadow-xs" />
+              <div>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  {labSetupUnlocked ? 'تثبيت واختصار معمل النجاح' : 'تثبيت معمل النجاح (Ctrl+Shift)'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {labSetupUnlocked
+                    ? 'اختر طريقة التثبيت — اختصار سطح المكتب وتثبيت دائم بشريط المهام'
+                    : 'أدخل شفرة الإدارة السرية للمتابعة'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowInstallHintModal(false)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+              aria-label="إغلاق"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {!labSetupUnlocked ? (
+            <div role="presentation" className="space-y-3 pt-1">
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  autoFocus
+                  value={labSetupPin}
+                  onChange={(e) => setLabSetupPin(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleVerifyLabSetupPin();
+                    }
+                  }}
+                  placeholder="••••"
+                  className="w-full pr-9 pl-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-center font-black text-lg tracking-[0.4em] text-slate-900 dark:text-white [-webkit-text-security:disc] focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              {labSetupPinErr && (
+                <p className="text-xs font-bold text-rose-600 dark:text-rose-400 text-center">{labSetupPinErr}</p>
+              )}
+              <button
+                type="button"
+                disabled={labSetupBusy}
+                onClick={handleVerifyLabSetupPin}
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-60"
+              >
+                {labSetupBusy ? 'جاري التحقق...' : 'فتح خيارات التثبيت'}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+              <a
+                href={`/api/download/lab-student-bat?url=${encodeURIComponent(`${origin}/lab`)}`}
+                download="Nagah-Lab-Student.bat"
+                className="w-full p-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 flex items-center gap-3 text-right transition-colors"
+              >
+                <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <div>
+                  <div className="font-black text-sky-900 dark:text-sky-300">تنزيل وتثبيت المعمل للويندوز (.bat)</div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    ينشئ اختصار سطح المكتب + يثبّت أيقونة النجاح في شريط المهام لتفتح المعمل دائماً (وليس المتصفح)
+                  </div>
+                </div>
+              </a>
+
+              <button
+                type="button"
+                onClick={handleInstallLabPwa}
+                className="w-full p-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
+              >
+                <Download className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <div>
+                  <div className="font-black text-amber-900 dark:text-amber-300">
+                    {isStandaloneApp ? 'المعمل مثبّت بالفعل كتطبيق' : 'تثبيت كتطبيق / صفحة رئيسية (PWA)'}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    يضيف أيقونة النجاح الدائرية كبرنامج مستقل من المتصفح
+                  </div>
+                </div>
+              </button>
+
+              {showPwaGuideTip && (
+                <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] leading-relaxed">
+                  من المتصفح (Edge / Chrome): اضغط القائمة (⋯) ← <strong>التطبيقات (Apps)</strong> ← <strong>تثبيت معمل النجاح كتطبيق</strong>.
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleDownloadLabUrlShortcut}
+                className="w-full p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
+              >
+                <Link2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div>
+                  <div className="font-black text-emerald-900 dark:text-emerald-300">تثبيت اختصار رابط على سطح المكتب (.url)</div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    ينزّل اختصاراً مباشراً لبوابة المعمل بأيقونة النجاح الدائرية
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyLabDirectUrl}
+                className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                {labUrlCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                <span>{labUrlCopied ? 'تم نسخ رابط المعمل!' : `نسخ الرابط: ${origin}/lab`}</span>
+              </button>
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
+                <button
+                  type="button"
+                  disabled={labAdminDeleting}
+                  onClick={handleKioskAdminDeleteAllFiles}
+                  className="w-full py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>{labAdminDeleting ? 'جاري المسح...' : 'مسح كل الملفات المرسلة نهائياً (قاعدة البيانات والطلاب)'}</span>
+                </button>
+                {labAdminNotice && (
+                  <p className="text-[11px] font-bold text-center text-emerald-700 dark:text-emerald-300">
+                    {labAdminNotice}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   // Kahoot & ClassPoint codes + Live Broadcasts (including NagahExam)
@@ -753,22 +995,48 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     setTimeout(() => setCopiedNotice(''), 3500);
   }, []);
 
+  const dismissedFileKeysRef = useRef<Set<string>>(new Set());
+
+  const getFileDedupKey = (file?: PushedFileItem | null) =>
+    String(file?.fileName || '').trim().toLowerCase();
+
   const recordSharedFile = useCallback((file: PushedFileItem | null) => {
+    if (!file || !file.fileName) {
+      setPushedFile(file);
+      return;
+    }
+    const normName = getFileDedupKey(file);
+    const dismissKey = file.id ? `id:${file.id}` : normName ? `name:${normName}` : '';
+    if (dismissKey && dismissedFileKeysRef.current.has(dismissKey)) {
+      return;
+    }
     setPushedFile(file);
-    if (!file || !file.fileName) return;
     saveBookToStudentCache(file).catch(() => {});
     setSharedFilesHistory((prev) => {
-      const key = file.id || `${file.fileName}-${file.timestamp || ''}`;
-      if (prev.some((f) => (f.id || `${f.fileName}-${f.timestamp || ''}`) === key)) return prev;
-      return [file, ...prev].slice(0, 15);
+      const next = prev.filter((f) => {
+        if (file.id && f.id === file.id) return false;
+        if (normName && getFileDedupKey(f) === normName) return false;
+        return true;
+      });
+      return [file, ...next].slice(0, 15);
     });
   }, []);
 
   const handleRemoteFileDeleted = useCallback((fileId?: string, fileName?: string) => {
     if (!fileId && !fileName) return;
+    const normName = String(fileName || '').trim().toLowerCase();
+    if (fileId) {
+      dismissedFileKeysRef.current.add(`id:${fileId}`);
+    } else if (normName) {
+      dismissedFileKeysRef.current.add(`name:${normName}`);
+    }
     removeBookFromStudentCache(fileId, fileName).catch(() => {});
     const matches = (f?: PushedFileItem | null) =>
-      Boolean(f && ((fileId && f.id === fileId) || (fileName && f.fileName === fileName)));
+      Boolean(
+        f &&
+          ((fileId && f.id === fileId) ||
+            (normName && String(f.fileName || '').trim().toLowerCase() === normName))
+      );
     setSharedFilesHistory((prev) => prev.filter((f) => !matches(f)));
     setPushedFile((prev) => (matches(prev) ? null : prev));
     setViewerFile((prev) => (matches(prev) ? null : prev));
@@ -925,6 +1193,38 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       }
 
       if (json.pushedFile) recordSharedFile(json.pushedFile);
+      if (Array.isArray(json.pushedFilesList)) {
+        const serverIds = new Set(json.pushedFilesList.map((sf: any) => String(sf?.id || '')));
+        const serverNames = new Set(
+          json.pushedFilesList.map((sf: any) => String(sf?.fileName || '').trim().toLowerCase()).filter(Boolean)
+        );
+        if (json.pushedFilesList.length === 0) {
+          setSharedFilesHistory([]);
+          setPushedFile(null);
+          setViewerFile(null);
+          clearAllBooksFromStudentCache().catch(() => {});
+        } else {
+          setSharedFilesHistory((prev) => {
+            const removed = prev.filter((f) => {
+              const idMatch = f.id && serverIds.has(String(f.id));
+              const nameMatch = f.fileName && serverNames.has(String(f.fileName).trim().toLowerCase());
+              return !idMatch && !nameMatch;
+            });
+            removed.forEach((rf) => removeBookFromStudentCache(rf.id, rf.fileName).catch(() => {}));
+            return removed.length > 0 ? prev.filter((f) => !removed.includes(f)) : prev;
+          });
+          setViewerFile((prev) => {
+            if (!prev) return null;
+            const ok =
+              (prev.id && serverIds.has(String(prev.id))) ||
+              (prev.fileName && serverNames.has(String(prev.fileName).trim().toLowerCase()));
+            return ok ? prev : null;
+          });
+        }
+      }
+      if (json.browseControl) {
+        setBrowseControl(json.browseControl);
+      }
       if (json.activeUrl) recordSharedLink(json.activeUrl);
       if (json.screenState) {
         setLiveScreenState(json.screenState);
@@ -1270,6 +1570,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           }
         } else if (event === 'lab:file_deleted') {
           handleRemoteFileDeleted(data?.id, data?.fileName);
+        } else if (event === 'lab:files_cleared') {
+          setSharedFilesHistory([]);
+          setPushedFile(null);
+          setViewerFile(null);
+          clearAllBooksFromStudentCache().catch(() => {});
         } else if (event === 'lab:session_ended_celebration') {
           const pts = Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0);
           const stars = Math.max(1, Math.floor(pts / 10));
@@ -1930,135 +2235,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           </div>
         </main>
 
-        {showInstallHintModal && (
-          <div
-            className="fixed inset-0 z-[100] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setShowInstallHintModal(false)}
-          >
-            <div
-              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4 shadow-2xl text-right"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-9 h-9 rounded-full shadow-xs" />
-                  <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                      {labSetupUnlocked ? 'إعدادات تثبيت واختصار معمل النجاح' : 'قائمة المدير السرية — المعمل'}
-                    </h3>
-                    <p className="text-[11px] text-slate-500">
-                      {labSetupUnlocked ? 'اختر طريقة التثبيت المناسبة لهذا الجهاز' : 'أدخل شفرة المنصة السرية للمتابعة'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowInstallHintModal(false)}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {!labSetupUnlocked ? (
-                <div role="presentation" className="space-y-3 pt-1">
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      data-lpignore="true"
-                      autoFocus
-                      value={labSetupPin}
-                      onChange={(e) => setLabSetupPin(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleVerifyLabSetupPin();
-                        }
-                      }}
-                      placeholder="••••"
-                      className="w-full pr-9 pl-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-center font-black text-lg tracking-[0.4em] text-slate-900 dark:text-white [-webkit-text-security:disc] focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-                  {labSetupPinErr && (
-                    <p className="text-xs font-bold text-rose-600 dark:text-rose-400 text-center">{labSetupPinErr}</p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={labSetupBusy}
-                    onClick={handleVerifyLabSetupPin}
-                    className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-60"
-                  >
-                    {labSetupBusy ? 'جاري التحقق...' : 'فتح خيارات التثبيت'}
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
-                  <button
-                    type="button"
-                    onClick={handleInstallLabPwa}
-                    className="w-full p-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
-                  >
-                    <Download className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <div>
-                      <div className="font-black text-amber-900 dark:text-amber-300">
-                        {isStandaloneApp ? 'المعمل مثبّت بالفعل كتطبيق' : 'تثبيت كتطبيق / صفحة رئيسية (PWA)'}
-                      </div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                        يضيف أيقونة النجاح الدائرية كبرنامج مستقل من المتصفح
-                      </div>
-                    </div>
-                  </button>
-
-                  {showPwaGuideTip && (
-                    <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] leading-relaxed">
-                      من المتصفح (Edge / Chrome): اضغط القائمة (⋯) ← <strong>التطبيقات (Apps)</strong> ← <strong>تثبيت معمل النجاح كتطبيق</strong>.
-                    </div>
-                  )}
-
-                  <a
-                    href={`/api/download/lab-student-bat?url=${encodeURIComponent(`${window.location.origin}/lab`)}`}
-                    download="Nagah-Lab-Student.bat"
-                    className="w-full p-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 flex items-center gap-3 text-right transition-colors"
-                  >
-                    <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
-                    <div>
-                      <div className="font-black text-sky-900 dark:text-sky-300">تنزيل ملف تثبيت المعمل (Windows .bat)</div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                        ينشئ مشغّل مستقل واختصار سطح المكتب وقائمة ابدأ بأيقونة النجاح
-                      </div>
-                    </div>
-                  </a>
-
-                  <button
-                    type="button"
-                    onClick={handleDownloadLabUrlShortcut}
-                    className="w-full p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
-                  >
-                    <Link2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <div>
-                      <div className="font-black text-emerald-900 dark:text-emerald-300">تثبيت اختصار رابط على سطح المكتب (.url)</div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                        ينزّل اختصاراً مباشراً لبوابة المعمل بأيقونة النجاح الدائرية
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyLabDirectUrl}
-                    className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    {labUrlCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                    <span>{labUrlCopied ? 'تم نسخ رابط المعمل!' : `نسخ الرابط: ${window.location.origin}/lab`}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+        {renderLabSetupModal()}
 
         <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 text-center text-xs text-slate-500 dark:text-slate-400">
           النجاح للتدريب والاستشارات
@@ -2421,6 +2598,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             </div>
           </div>
         )}
+        {renderLabSetupModal()}
       </div>
     );
   }
@@ -3139,14 +3317,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openFileItem(f)}
-                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {isPowerPointFile(f) ? <Download className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
-                    <span>{isPowerPointFile(f) ? 'تحميل' : 'فتح'}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openFileItem(f)}
+                      className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {isPowerPointFile(f) ? <Download className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                      <span>{isPowerPointFile(f) ? 'تحميل' : 'فتح'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoteFileDeleted(f.id, f.fileName)}
+                      title="حذف الملف من جهازي"
+                      aria-label="حذف الملف من جهازي"
+                      className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 cursor-pointer transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
               {sharedLinksHistory.map((lnk, idx) => (
@@ -3635,9 +3824,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         title={balloonCelebration.title}
         subtitle={balloonCelebration.subtitle}
         pointsBadge={balloonCelebration.pointsBadge}
-        durationMs={balloonCelebration.durationMs || 4500}
+        durationMs={balloonCelebration.durationMs || 3800}
         onComplete={() => setBalloonCelebration((prev) => ({ ...prev, isActive: false }))}
       />
+
+      {renderLabSetupModal()}
 
       <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span>النجاح للتدريب والاستشارات</span>

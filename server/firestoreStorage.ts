@@ -3318,10 +3318,30 @@ export interface LabCloudState {
     openImmediately?: boolean;
     timestamp: number;
   } | null;
+  pushedFileUpdatedAt?: number;
   activeUrl?: {
     url: string;
     title?: string;
     timestamp: number;
+  } | null;
+  screenState?: {
+    isSharing: boolean;
+    sourceType: 'screen' | 'powerpoint' | 'pdf' | null;
+    title?: string;
+    trainerName?: string;
+    slideIndex?: number;
+    totalSlides?: number;
+    updatedAt: number;
+  } | null;
+  latestScreenFrame?: string;
+  latestScreenFrameUpdatedAt?: number;
+  browseControl?: {
+    mode: 'student' | 'trainer';
+    currentPage: number;
+    totalPages: number;
+    scrollRatio: number;
+    zoom: number;
+    updatedAt: number;
   } | null;
   leftStudents?: Record<string, number>;
   lastResetAt: number;
