@@ -346,6 +346,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   useEffect(() => {
     if (isExternalManaged || internalConnected) return;
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetch('/api/nagahhoot/state?role=student')
         .then((r) => r.json())
         .then((json) => {

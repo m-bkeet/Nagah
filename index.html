@@ -163,23 +163,39 @@
 
       // Register PWA Service Worker only on standalone production hosts (never trap AI Studio ais-dev / ais-pre previews in stale SW cache)
       if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', function(ev) {
+          var t = ev && ev.data && ev.data.type;
+          if (t === 'SW_FORCE_RELOAD' || t === 'SW_ACTIVATED') {
+            var k = 'nagah_sw_reloaded_' + (ev.data.version || 'v18');
+            if (!sessionStorage.getItem(k)) {
+              sessionStorage.setItem(k, '1');
+              window.location.reload();
+            }
+          }
+        });
         var host = window.location.hostname || '';
         var isPreviewHost = host.indexOf('ais-dev') !== -1 || host.indexOf('ais-pre') !== -1 || host === 'localhost' || host === '127.0.0.1';
         if (isPreviewHost) {
           navigator.serviceWorker.getRegistrations().then(function(regs) {
-            regs.forEach(function(r) { r.unregister().catch(function() {}); });
+            var hadAny = regs && regs.length > 0;
+            Promise.all(regs.map(function(r) { return r.unregister().catch(function() {}); })).then(function() {
+              if (hadAny && !sessionStorage.getItem('nagah_preview_sw_cleared')) {
+                sessionStorage.setItem('nagah_preview_sw_cleared', '1');
+                window.location.reload();
+              }
+            });
           }).catch(function() {});
           if ('caches' in window) {
             caches.keys().then(function(keys) {
               keys.forEach(function(k) {
-                if (k.indexOf('nagah-pwa') !== -1) caches.delete(k).catch(function() {});
+                caches.delete(k).catch(function() {});
               });
             }).catch(function() {});
           }
         } else {
           window.addEventListener('load', function() {
-            navigator.serviceWorker.register('/sw.js').then(function(registration) {
-              console.log('Nagah PWA ServiceWorker registered with scope:', registration.scope);
+            navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(function(registration) {
+              try { registration.update(); } catch (e) {}
             }).catch(function(err) {
               console.warn('Nagah PWA ServiceWorker registration failed:', err);
             });
@@ -200,6 +216,7 @@
       }, true);
     </script>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- preview-sync-refresh -->
   </body>
 </html>
 

@@ -45,7 +45,14 @@ if (typeof window !== 'undefined') {
 }
 
 if ('serviceWorker' in navigator) {
-  if (import.meta.env.PROD && !window.location.hostname.includes('ais-dev')) {
+  const host = window.location.hostname || '';
+  const isPreviewOrLocal =
+    host.includes('ais-dev') ||
+    host.includes('ais-pre') ||
+    host === 'localhost' ||
+    host === '127.0.0.1';
+
+  if (import.meta.env.PROD && !isPreviewOrLocal) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
         .register('/sw.js')
@@ -77,12 +84,19 @@ if ('serviceWorker' in navigator) {
       });
     });
   } else {
-    // In dev / preview mode, ensure clean state without service worker interference
-    navigator.serviceWorker.getRegistrations().then(registrations => {
+    // In dev / shared preview (ais-dev / ais-pre) mode, ensure clean state without stale Service Worker caches
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
       for (const reg of registrations) {
         reg.unregister().catch(() => {});
       }
     }).catch(() => {});
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        for (const key of keys) {
+          caches.delete(key).catch(() => {});
+        }
+      }).catch(() => {});
+    }
   }
 }
 

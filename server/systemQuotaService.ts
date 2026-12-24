@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { getFirestoreQuotaMetrics, getNextPacificMidnightUtc } from './firestoreStorage.ts';
+import {
+  getFirestoreQuotaMetrics,
+  getNextPacificMidnightUtc,
+  getRolePoolQuotaMetrics,
+  computeDynamicTrainerQuotas
+} from './firestoreStorage.ts';
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
 
@@ -435,8 +440,18 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
   const resetCountdownHours = Math.floor(diffMs / (1000 * 60 * 60));
   const resetCountdownMinutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
 
+  const rawDbForQuota = db.getData() || {};
+  const roleAllocations = getRolePoolQuotaMetrics();
+  const trainerQuotas = computeDynamicTrainerQuotas(
+    rawDbForQuota.trainers || [],
+    rawDbForQuota.groups || [],
+    rawDbForQuota.trainees || []
+  );
+
   const firestoreMetrics = {
     ...firestoreRaw,
+    roleAllocations,
+    trainerQuotas,
     resetCountdownHours,
     resetCountdownMinutes,
     storageUsageNote: 'سعة قاعدة البيانات المجانية 1 جيجابايت تكفي لأكثر من 50,000 طالب'

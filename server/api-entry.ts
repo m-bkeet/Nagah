@@ -8,6 +8,7 @@ import { secureDb } from './secureDbConnection';
 import { migrationManager } from './migrationManager';
 import { db } from './db';
 import { getSystemQuotaStatus } from './systemQuotaService';
+import { registerOgPreviewRoutes } from './ogPreviewService';
 
 import { authMiddleware, requireRole, STAFF_ROLES } from './securityMiddleware';
 
@@ -105,6 +106,9 @@ app.use((req: any, res: any, next: any) => {
 });
 
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+// Public Dynamic OpenGraph Social Preview Images & /share/* landing pages for WhatsApp & Facebook
+registerOgPreviewRoutes(app);
 
 // Verify cryptographic session tokens before protected handlers
 app.use(authMiddleware);

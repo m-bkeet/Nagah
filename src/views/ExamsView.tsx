@@ -994,86 +994,79 @@ export const ExamsView: React.FC = () => {
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 bg-slate-50 dark:bg-slate-900 min-h-screen text-slate-800 dark:text-slate-100 dir-rtl">
-      {/* ---------------------------------------------------- */}
-      {/* Top Header & Architecture Bar */}
-      {/* ---------------------------------------------------- */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-700">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-xl text-white shadow-md shadow-blue-500/20">
-              <FileCheck2 className="w-7 h-7" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  إدارة الاختبارات والتقييمات الذكية
-                </h1>
-                <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
-                  Exam & Assessment Engine v3.0
-                </span>
-              </div>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                منظومة امتحانات متكاملة مع Windows Agent للبيئة المحمية، التصحيح بالذكاء الاصطناعي والمراقبة الحية.
-              </p>
-            </div>
+    <div className="p-2.5 sm:p-4 md:p-6 space-y-4 sm:space-y-5 bg-slate-50 dark:bg-slate-900 min-h-screen text-slate-800 dark:text-slate-100 dir-rtl">
+      {/* Top Header & Quick Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 bg-white dark:bg-slate-800 p-3.5 sm:p-5 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-700">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-2 sm:p-2.5 bg-indigo-600 rounded-xl text-white shadow-xs shrink-0">
+            <FileCheck2 className="w-5 h-5 sm:w-6 sm:h-6" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white truncate">
+              إدارة الاختبارات والتقييمات
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
+              اختبارات تفاعلية ومحمية، تصحيح ذكي، ورصد مباشر للدرجات
+            </p>
           </div>
         </div>
 
-        {/* Quick Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Quick Action Controls (Compact 2-col grid on mobile, clean wrap on desktop) */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => openQuickQuizModal()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 rounded-xl text-sm font-black shadow-md shadow-amber-500/25 transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-black shadow-xs transition-all cursor-pointer"
           >
-            <Zap className="w-4 h-4 text-slate-950" />
-            <span>اختبار/واجب سريع (≤ 10 دقائق)</span>
+            <Zap className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">اختبار سريع</span>
           </button>
 
           <button
             onClick={() => setIsAiExamUploadOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl text-sm font-bold shadow-md shadow-blue-500/25 transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
-            <Sparkles className="w-4 h-4 text-amber-300" />
-            <span>تحويل صورة / PDF لاختبار تفاعلي 🤖📄</span>
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="truncate">تحويل ملف لاختبار</span>
           </button>
 
           <button
             onClick={() => setIsGroupManualGradeOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-sm font-bold shadow-md shadow-emerald-500/25 transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
-            <Award className="w-4 h-4 text-amber-300" />
-            <span>رصد درجات يدوي لمجموعة 📋✍️</span>
+            <Award className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+            <span className="truncate">رصد درجات يدوي</span>
           </button>
 
           <button
             onClick={() => setIsAddExamModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-sm font-medium shadow-sm transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            <span>إنشاء اختبار محمي</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">اختبار محمي</span>
           </button>
+
           <button
             onClick={() => setIsAiGeneratorModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-medium transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
           >
-            <Sparkles className="w-4 h-4 text-purple-600" />
-            <span>توليد أسئلة</span>
+            <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+            <span className="truncate">توليد أسئلة</span>
           </button>
+
           <button
             onClick={() => setIsAiScannerModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-sm font-medium transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
           >
-            <ScanLine className="w-4 h-4 text-emerald-600" />
-            <span>ماسح الورق</span>
+            <ScanLine className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="truncate">ماسح الورق</span>
           </button>
 
           <button
             onClick={() => setIsBookletStudioOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow-sm transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
           >
-            <BookOpen className="w-4 h-4" />
-            <span>مذكرات المراجعة (A4)</span>
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">مذكرات المراجعة</span>
           </button>
 
           <button
@@ -1089,54 +1082,52 @@ export const ExamsView: React.FC = () => {
               setPaperModalSubmitted(false);
               setPaperModalOpen(true);
             }}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow-sm transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
           >
-            <Printer className="w-4 h-4" />
-            <span>ورقة امتحان 15 درجة</span>
+            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">ورقة امتحان 15 درجة</span>
           </button>
         </div>
       </div>
 
-      {/* ---------------------------------------------------- */}
       {/* Navigation Tabs */}
-      {/* ---------------------------------------------------- */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-2">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-200 dark:border-slate-700 pb-2.5">
         <button
           onClick={() => setActiveTab('exams')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
+          className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'exams'
-              ? 'bg-blue-600 text-white shadow-sm'
+              ? 'bg-blue-600 text-white shadow-xs'
               : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
           }`}
         >
-          <BookOpen className="w-4 h-4" />
-          <span>لوحة الاختبارات والنتائج</span>
+          <BookOpen className="w-4 h-4 shrink-0" />
+          <span className="truncate">الاختبارات والنتائج</span>
         </button>
 
         <button
           onClick={() => setActiveTab('bank')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
+          className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'bank'
-              ? 'bg-blue-600 text-white shadow-sm'
+              ? 'bg-blue-600 text-white shadow-xs'
               : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
           }`}
         >
-          <Brain className="w-4 h-4" />
-          <span>بنك الأسئلة الذكي ({mergedQuestionBank.length})</span>
+          <Brain className="w-4 h-4 shrink-0" />
+          <span className="truncate">بنك الأسئلة ({mergedQuestionBank.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('proctoring')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
+          className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'proctoring'
-              ? 'bg-blue-600 text-white shadow-sm'
+              ? 'bg-blue-600 text-white shadow-xs'
               : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
           }`}
         >
-          <Monitor className="w-4 h-4" />
-          <span>المراقبة الحية والوقاية من الغش</span>
+          <Monitor className="w-4 h-4 shrink-0" />
+          <span className="truncate">المراقبة ومنع الغش</span>
           {proctorViolations.filter(v => !v.resolved).length > 0 && (
-            <span className="px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full animate-pulse">
+            <span className="px-1.5 py-0.5 text-[10px] font-black bg-red-500 text-white rounded-full tabular-nums shrink-0">
               {proctorViolations.filter(v => !v.resolved).length}
             </span>
           )}
@@ -1144,14 +1135,14 @@ export const ExamsView: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('analytics')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
+          className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'analytics'
-              ? 'bg-blue-600 text-white shadow-sm'
+              ? 'bg-blue-600 text-white shadow-xs'
               : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
           }`}
         >
-          <BarChart3 className="w-4 h-4" />
-          <span>التصحيح الآلي والتحليلات</span>
+          <BarChart3 className="w-4 h-4 shrink-0" />
+          <span className="truncate">التصحيح والتحليلات</span>
         </button>
       </div>
 
@@ -1159,55 +1150,55 @@ export const ExamsView: React.FC = () => {
       {/* TAB 1: EXAMS LIST & MANAGEMENT */}
       {/* ---------------------------------------------------- */}
       {activeTab === 'exams' && (
-        <div className="space-y-6">
-          {/* Key Metrics Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">إجمالي الاختبارات</p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1">{exams.length}</p>
+        <div className="space-y-4 sm:space-y-5">
+          {/* Key Metrics Stats (Compact 2x2 on mobile, sleek 4-col on laptop/desktop) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
+            <div className="bg-white dark:bg-slate-800 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shadow-xs">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">إجمالي الاختبارات</p>
+                <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">{exams.length}</p>
               </div>
-              <div className="p-3 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg">
-                <FileText className="w-6 h-6" />
+              <div className="p-2 sm:p-3 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg sm:rounded-xl shrink-0">
+                <FileText className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">الاختبارات الجارية والنشطة</p>
-                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+            <div className="bg-white dark:bg-slate-800 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shadow-xs">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">الجارية والنشطة</p>
+                <p className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
                   {exams.filter(e => e.status === 'ongoing').length}
                 </p>
               </div>
-              <div className="p-3 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-lg">
-                <Play className="w-6 h-6" />
+              <div className="p-2 sm:p-3 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-lg sm:rounded-xl shrink-0">
+                <Play className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">نسبة النجاح العامة</p>
-                <p className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-1">88.5%</p>
+            <div className="bg-white dark:bg-slate-800 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shadow-xs">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">نسبة النجاح</p>
+                <p className="text-lg sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-0.5 tabular-nums">88.5%</p>
               </div>
-              <div className="p-3 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg">
-                <Award className="w-6 h-6" />
+              <div className="p-2 sm:p-3 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg sm:rounded-xl shrink-0">
+                <Award className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">أدوات حظر المعمل (Agent)</p>
-                <p className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-1">مفعلة 🔒</p>
+            <div className="bg-white dark:bg-slate-800 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shadow-xs">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">حماية المعمل</p>
+                <p className="text-base sm:text-xl font-black text-purple-600 dark:text-purple-400 mt-0.5">مفعّلة</p>
               </div>
-              <div className="p-3 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-lg">
-                <Shield className="w-6 h-6" />
+              <div className="p-2 sm:p-3 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-lg sm:rounded-xl shrink-0">
+                <Shield className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
             </div>
           </div>
 
           {/* Exams Filter Toolbar (Course, Group, Search) */}
-          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row items-stretch md:items-center gap-3">
-            <div className="relative flex-1">
+          <div className="bg-white dark:bg-slate-800 p-2.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 shadow-xs">
+            <div className="relative col-span-2 sm:flex-1 sm:min-w-[220px]">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -1224,7 +1215,7 @@ export const ExamsView: React.FC = () => {
                 setExamListCourseFilter(e.target.value);
                 setExamListGroupFilter('all');
               }}
-              className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200"
             >
               <option value="all">جميع الدورات ({courses.filter(c => activeBranchId === 'all' || c.branchId === activeBranchId).length})</option>
               {courses
@@ -1239,7 +1230,7 @@ export const ExamsView: React.FC = () => {
             <select
               value={examListGroupFilter}
               onChange={e => setExamListGroupFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200"
             >
               <option value="all">جميع المجموعات</option>
               {groups
@@ -1259,7 +1250,7 @@ export const ExamsView: React.FC = () => {
                   setExamListCourseFilter('all');
                   setExamListGroupFilter('all');
                 }}
-                className="px-3 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                className="col-span-2 sm:col-span-1 px-3 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>إعادة ضبط</span>

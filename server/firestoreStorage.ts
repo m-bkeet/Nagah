@@ -56,10 +56,14 @@ function getDb(): Firestore | null {
 
 const collectionHashes = new Map<string, string>();
 let isQuotaExceeded = false;
+let isReadQuotaExceeded = false;
+let isWriteQuotaExceeded = false;
 let quotaExceededNoticeTime = 0;
 let lastQuotaErrorMessage: string | null = null;
 let networkBackoffUntil = 0;
 let quotaResetUntilMs = 0;
+let readQuotaResetUntilMs = 0;
+let writeQuotaResetUntilMs = 0;
 const QUOTA_BACKOFF_MS = 60 * 60 * 1000; // Fallback 1 hour backoff
 const NETWORK_BACKOFF_MS = 10 * 1000; // 10 second cooldown on transient network/timeout blips
 
@@ -133,6 +137,100 @@ export const DOMAIN_HOURLY_PACING_LIMIT: Partial<Record<QuotaDomain, number>> = 
   wall: 120,
   media: 60
 };
+
+export type QuotaRolePool = 'admin' | 'trainers' | 'students' | 'emergency';
+
+export const ROLE_QUOTA_SHARES: Record<QuotaRolePool, {
+  labelAr: string;
+  sharePct: number;
+  dailyWriteLimit: number;
+  canBorrow: boolean;
+}> = {
+  admin:     { labelAr: 'الإدارة والمنصة',          sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
+  trainers:  { labelAr: 'المدربون (حسب عدد الطلاب)', sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
+  students:  { labelAr: 'الطلاب وأولياء الأمور',     sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
+  emergency: { labelAr: 'احتياطي الطوارئ والمعمل',   sharePct: 5,  dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
+};
+
+let rolePoolWritesToday: Record<QuotaRolePool, number> = {
+  admin: 0,
+  trainers: 0,
+  students: 0,
+  emergency: 0
+};
+let trainerWritesToday: Record<string, number> = {};
+
+export function recordRoleQuotaWrite(pool: QuotaRolePool, units = 1, actorId?: string) {
+  checkDateRollover();
+  const safeUnits = Math.max(1, Math.round(units));
+  rolePoolWritesToday[pool] = (rolePoolWritesToday[pool] || 0) + safeUnits;
+  if (pool === 'trainers' && actorId) {
+    const key = String(actorId).trim();
+    if (key) trainerWritesToday[key] = (trainerWritesToday[key] || 0) + safeUnits;
+  }
+  persistQuotaStateToDisk(false);
+}
+
+export function computeDynamicTrainerQuotas(
+  trainers: any[] = [],
+  groups: any[] = [],
+  trainees: any[] = []
+) {
+  const trainerPoolBudget = ROLE_QUOTA_SHARES.trainers.dailyWriteLimit;
+  const studentCounts = new Map<string, number>();
+
+  const activeGroups = Array.isArray(groups) ? groups : [];
+  const activeTrainees = Array.isArray(trainees) ? trainees : [];
+  const groupTrainerMap = new Map<string, string>();
+  activeGroups.forEach((g: any) => {
+    if (g?.id && g?.trainerId) groupTrainerMap.set(String(g.id), String(g.trainerId));
+  });
+
+  activeTrainees.forEach((t: any) => {
+    if (!t || t.status === 'archived') return;
+    const tid = t.trainerId || (t.groupId ? groupTrainerMap.get(String(t.groupId)) : undefined);
+    if (tid) {
+      studentCounts.set(String(tid), (studentCounts.get(String(tid)) || 0) + 1);
+    }
+  });
+
+  const list = Array.isArray(trainers) ? trainers : [];
+  const totalWeighted = list.reduce((sum, tr: any) => sum + Math.max(5, studentCounts.get(String(tr.id)) || 0), 0) || 1;
+
+  return list.map((tr: any) => {
+    const id = String(tr.id || '');
+    const activeStudents = studentCounts.get(id) || 0;
+    const weight = Math.max(5, activeStudents);
+    const allocatedWrites = Math.max(150, Math.round((weight / totalWeighted) * trainerPoolBudget));
+    const usedWrites = trainerWritesToday[id] || 0;
+    return {
+      trainerId: id,
+      trainerName: String(tr.name || tr.fullName || 'مدرب'),
+      activeStudents,
+      sharePct: Number(((weight / totalWeighted) * 100).toFixed(1)),
+      allocatedWrites,
+      usedWrites,
+      remainingWrites: Math.max(0, allocatedWrites - usedWrites)
+    };
+  }).sort((a, b) => b.activeStudents - a.activeStudents);
+}
+
+export function getRolePoolQuotaMetrics() {
+  checkDateRollover();
+  return (Object.keys(ROLE_QUOTA_SHARES) as QuotaRolePool[]).map((pool) => {
+    const cfg = ROLE_QUOTA_SHARES[pool];
+    const used = rolePoolWritesToday[pool] || 0;
+    return {
+      pool,
+      labelAr: cfg.labelAr,
+      sharePct: cfg.sharePct,
+      dailyWriteLimit: cfg.dailyWriteLimit,
+      usedWrites: used,
+      remainingWrites: Math.max(0, cfg.dailyWriteLimit - used),
+      canBorrow: cfg.canBorrow
+    };
+  });
+}
 
 function getPacificDateKey(now = new Date()): string {
   try {
@@ -266,7 +364,7 @@ loadQuotaStateFromDisk();
 function inferDomainFromDocId(docId: string): QuotaDomain {
   const id = String(docId || '').toLowerCase();
   if (id.includes('point') || id.startsWith('pt_')) return 'points';
-  if (id.includes('attendance')) return 'attendance';
+  if (id.includes('attendance') || id === 'devices' || id.includes('lab_')) return 'attendance';
   if (id.includes('payment')) return 'payments';
   if (id.includes('certificate') || id.includes('cert')) return 'certificates';
   if (id.includes('grade') || id.includes('exam')) return 'grades';
@@ -441,9 +539,14 @@ function checkDateRollover() {
     domainWritesThisHour = {};
     studentDailyActions = {};
     persistQuotaStateToDisk(true);
-    if (isQuotaExceeded) {
+    if (isQuotaExceeded || isReadQuotaExceeded || isWriteQuotaExceeded) {
       isQuotaExceeded = false;
+      isReadQuotaExceeded = false;
+      isWriteQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
+      quotaResetUntilMs = 0;
+      readQuotaResetUntilMs = 0;
+      writeQuotaResetUntilMs = 0;
       lastQuotaErrorMessage = null;
       const db = getDb();
       if (db) {
@@ -451,6 +554,40 @@ function checkDateRollover() {
       }
     }
   }
+}
+
+export function isFirestoreReadBlocked(): boolean {
+  checkDateRollover();
+  const now = Date.now();
+  if (isReadQuotaExceeded) {
+    const unlockAt = readQuotaResetUntilMs > 0 ? readQuotaResetUntilMs : (quotaExceededNoticeTime + QUOTA_BACKOFF_MS);
+    if (now >= unlockAt) {
+      isReadQuotaExceeded = false;
+      readQuotaResetUntilMs = 0;
+      isQuotaExceeded = isWriteQuotaExceeded;
+    } else {
+      return true;
+    }
+  }
+  if (networkBackoffUntil > now) return true;
+  return false;
+}
+
+export function isFirestoreWriteBlocked(): boolean {
+  checkDateRollover();
+  const now = Date.now();
+  if (isWriteQuotaExceeded) {
+    const unlockAt = writeQuotaResetUntilMs > 0 ? writeQuotaResetUntilMs : (quotaExceededNoticeTime + QUOTA_BACKOFF_MS);
+    if (now >= unlockAt) {
+      isWriteQuotaExceeded = false;
+      writeQuotaResetUntilMs = 0;
+      isQuotaExceeded = isReadQuotaExceeded;
+    } else {
+      return true;
+    }
+  }
+  if (networkBackoffUntil > now) return true;
+  return false;
 }
 
 export function isFirestoreBlocked(): boolean {
@@ -461,8 +598,12 @@ export function isFirestoreBlocked(): boolean {
     const unlockAt = quotaResetUntilMs > 0 ? quotaResetUntilMs : (quotaExceededNoticeTime + QUOTA_BACKOFF_MS);
     if (now >= unlockAt) {
       isQuotaExceeded = false;
+      isReadQuotaExceeded = false;
+      isWriteQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
       quotaResetUntilMs = 0;
+      readQuotaResetUntilMs = 0;
+      writeQuotaResetUntilMs = 0;
       lastQuotaErrorMessage = null;
       const db = getDb();
       if (db) {
@@ -482,11 +623,14 @@ export function handleQuotaExceeded(err: any): boolean {
   if (!err) return false;
   const errMsg = err?.message || String(err);
   const code = err?.code;
-  
+
+  const isReadMetric = errMsg.includes('Free daily read units per project');
+  const isWriteMetric = errMsg.includes('Free daily write units per project');
+
   // Recognize real Google Firestore daily free-tier exhaustion regardless of per-container local counter
   const isGoogleDailyQuotaExhausted =
-    errMsg.includes('Free daily write units per project') ||
-    errMsg.includes('Free daily read units per project') ||
+    isWriteMetric ||
+    isReadMetric ||
     errMsg.includes('Free daily') ||
     errMsg.includes('free tier database');
 
@@ -520,17 +664,38 @@ export function handleQuotaExceeded(err: any): boolean {
     errMsg.includes('TimeoutError');
 
   if (isExhausted) {
-    const wasAlreadyExceeded = isQuotaExceeded;
-    isQuotaExceeded = true;
+    const resetAt = computeNextPacificMidnightMs();
+    const wasAlreadyExceeded = isReadMetric ? isReadQuotaExceeded : isWriteMetric ? isWriteQuotaExceeded : isQuotaExceeded;
     quotaExceededNoticeTime = Date.now();
-    quotaResetUntilMs = computeNextPacificMidnightMs();
     lastQuotaErrorMessage = errMsg;
+    if (isReadMetric && !isWriteMetric) {
+      // Only daily READ units exhausted: keep zero-read direct WRITES (like points/saves) open!
+      isReadQuotaExceeded = true;
+      readQuotaResetUntilMs = resetAt;
+      isQuotaExceeded = isReadQuotaExceeded && isWriteQuotaExceeded;
+      quotaResetUntilMs = resetAt;
+    } else if (isWriteMetric && !isReadMetric) {
+      isWriteQuotaExceeded = true;
+      writeQuotaResetUntilMs = resetAt;
+      isQuotaExceeded = isReadQuotaExceeded && isWriteQuotaExceeded;
+      quotaResetUntilMs = resetAt;
+    } else {
+      isQuotaExceeded = true;
+      isReadQuotaExceeded = true;
+      isWriteQuotaExceeded = true;
+      quotaResetUntilMs = resetAt;
+      readQuotaResetUntilMs = resetAt;
+      writeQuotaResetUntilMs = resetAt;
+    }
     if (!wasAlreadyExceeded) {
-      const resetIso = new Date(quotaResetUntilMs).toISOString();
-      console.warn(`[FirestoreStorage] Daily Firestore free-tier quota reached. Pausing remote sync until ${resetIso}; running smoothly from local disk & RAM.`);
-      const db = getDb();
-      if (db) {
-        disableNetwork(db).catch(() => {});
+      const resetIso = new Date(resetAt).toISOString();
+      const kind = isReadMetric && !isWriteMetric ? 'READ' : isWriteMetric && !isReadMetric ? 'WRITE' : 'DAILY';
+      console.warn(`[FirestoreStorage] Daily Firestore ${kind} free-tier quota reached (resets ${resetIso}); running smoothly from local disk & RAM.`);
+      if (isReadQuotaExceeded && isWriteQuotaExceeded) {
+        const db = getDb();
+        if (db) {
+          disableNetwork(db).catch(() => {});
+        }
       }
     }
     return true;
@@ -590,6 +755,7 @@ const AUTO_CLOUD_SYNC_COLLECTIONS = new Set([
 
 // Live Compact Delta Document IDs in `nagah_store` (each typically 1–20 KB vs 170–493 KB full blobs)
 const DELTA_DOC_TRAINEE_POINTS = 'trainee_points_delta';
+const DELTA_DOC_POINTS_BATCH = 'points_batch_delta';
 const DELTA_DOC_POINTS_TX = 'pt_live_delta';
 const DELTA_DOC_TRAINEES = 'trainees_live_delta';
 const DELTA_DOC_PAYMENTS = 'payments_live_delta';
@@ -648,14 +814,18 @@ let lastProfilesDeltaReadAt = 0;
 let cachedNotifsDelta: NotificationsDeltaPayload | null = null;
 let lastNotifsDeltaReadAt = 0;
 
-const SOCIAL_DELTA_CACHE_TTL_MS = 2500;
+const IS_SERVERLESS_STORAGE = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+const SOCIAL_DELTA_CACHE_TTL_MS = IS_SERVERLESS_STORAGE ? 15000 : 60000;
+const DELTA_PREWRITE_SKIP_MS = IS_SERVERLESS_STORAGE ? 0 : 15000;
+let lastGradesDeltaSyncAt = 0;
+let lastAttendanceDeltaSyncAt = 0;
 
 function stripOversizedDataUri(val: unknown): string {
   if (typeof val !== 'string') return '';
   const trimmed = val.trim();
   if (!trimmed) return '';
-  // Never store giant base64 blobs inside compact delta docs (media files live in /api/media/ + Firestore media_ docs)
-  if (trimmed.startsWith('data:') && trimmed.length > 48000) return '';
+  // Never store base64 image blobs inside Firestore delta docs (media files live in /api/media/ or Drive)
+  if (trimmed.startsWith('data:') && trimmed.length > 4000) return '';
   return trimmed;
 }
 
@@ -747,7 +917,7 @@ export function mergeWallPostSmart(existingPost: any, incomingPost: any): any {
 }
 
 export async function readWallDeltaFromFirestore(force = false): Promise<WallDeltaPayload | null> {
-  if (isFirestoreBlocked()) return cachedWallDelta;
+  if (isFirestoreReadBlocked()) return cachedWallDelta;
   if (!force && cachedWallDelta && Date.now() - lastWallDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedWallDelta;
   }
@@ -780,19 +950,25 @@ export async function syncWallDeltaToFirestore(opts: {
   deleteCommentId?: string;
   deletedPostId?: string;
 }): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
-    const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
-    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
-      cachedWallDelta = {
-        wallSettings: remoteRes.data.wallSettings && typeof remoteRes.data.wallSettings === 'object' ? remoteRes.data.wallSettings : cachedWallDelta?.wallSettings,
-        posts: Array.isArray(remoteRes.data.posts) ? [...remoteRes.data.posts] : [],
-        deletedPostIds: Array.isArray(remoteRes.data.deletedPostIds) ? [...remoteRes.data.deletedPostIds] : []
-      };
-    } else if (remoteRes.status === 'not_found') {
-      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
-    } else {
-      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+    const canReuseWallCache = Boolean(
+      cachedWallDelta && DELTA_PREWRITE_SKIP_MS > 0 && Date.now() - lastWallDeltaReadAt < DELTA_PREWRITE_SKIP_MS
+    );
+    if (!canReuseWallCache) {
+      const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
+      if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+        cachedWallDelta = {
+          wallSettings: remoteRes.data.wallSettings && typeof remoteRes.data.wallSettings === 'object' ? remoteRes.data.wallSettings : cachedWallDelta?.wallSettings,
+          posts: Array.isArray(remoteRes.data.posts) ? [...remoteRes.data.posts] : [],
+          deletedPostIds: Array.isArray(remoteRes.data.deletedPostIds) ? [...remoteRes.data.deletedPostIds] : []
+        };
+      } else {
+        cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+      }
+    }
+    if (!cachedWallDelta) {
+      cachedWallDelta = { posts: [], deletedPostIds: [] };
     }
 
     if (opts.wallSettings) {
@@ -865,17 +1041,17 @@ export async function syncWallDeltaToFirestore(opts: {
       }
     }
 
-    if (cachedWallDelta.posts.length > 50) {
-      cachedWallDelta.posts = cachedWallDelta.posts.slice(0, 50);
+    if (cachedWallDelta.posts.length > 25) {
+      cachedWallDelta.posts = cachedWallDelta.posts.slice(0, 25);
     }
-    // Enforce Firestore 900KB store payload ceiling by trimming oldest tail posts if needed
-    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 830000) {
+    // Enforce tight 60KB payload ceiling on wall_live_delta to keep Firestore Enterprise 1KB/4KB billing ultra-low
+    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 60000) {
       cachedWallDelta.posts.pop();
     }
     cachedWallDelta.updatedAt = new Date().toISOString();
     lastWallDeltaReadAt = Date.now();
     let ok = await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
-    if (!ok && !isFirestoreBlocked()) {
+    if (!ok && !isFirestoreWriteBlocked()) {
       await new Promise((r) => setTimeout(r, 600));
       ok = await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, 'sync_deltas');
     }
@@ -891,7 +1067,7 @@ export async function syncWallPostsBatchToFirestore(opts: {
   deletedPostIds?: string[];
   wallSettings?: WallDeltaPayload['wallSettings'];
 }): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
     if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
@@ -930,7 +1106,7 @@ export async function syncWallPostsBatchToFirestore(opts: {
         if (pinDiff !== 0) return pinDiff;
         return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
       })
-      .slice(0, 50);
+      .slice(0, 25);
 
     if (opts.wallSettings) {
       const remTs = new Date(cachedWallDelta.wallSettings?.updatedAt || 0).getTime();
@@ -946,7 +1122,7 @@ export async function syncWallPostsBatchToFirestore(opts: {
       }
     }
 
-    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 830000) {
+    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 60000) {
       cachedWallDelta.posts.pop();
     }
     cachedWallDelta.updatedAt = new Date().toISOString();
@@ -959,7 +1135,7 @@ export async function syncWallPostsBatchToFirestore(opts: {
 }
 
 export async function readCertificatesDeltaFromFirestore(force = false): Promise<CertificatesDeltaPayload | null> {
-  if (isFirestoreBlocked()) return cachedCertsDelta;
+  if (isFirestoreReadBlocked()) return cachedCertsDelta;
   if (!force && cachedCertsDelta && Date.now() - lastCertsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedCertsDelta;
   }
@@ -977,7 +1153,7 @@ export async function readCertificatesDeltaFromFirestore(force = false): Promise
 }
 
 export async function syncCertificateDeltaToFirestore(cert?: any, deletedCertId?: string): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_CERTIFICATES);
     if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
@@ -1019,7 +1195,7 @@ export async function syncCertificateDeltaToFirestore(cert?: any, deletedCertId?
 }
 
 export async function readProfilesDeltaFromFirestore(force = false): Promise<ProfilesDeltaPayload | null> {
-  if (isFirestoreBlocked()) return cachedProfilesDelta;
+  if (isFirestoreReadBlocked()) return cachedProfilesDelta;
   if (!force && cachedProfilesDelta && Date.now() - lastProfilesDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedProfilesDelta;
   }
@@ -1042,7 +1218,7 @@ export async function syncProfileDeltaToFirestore(
   idOrKey: string,
   patch: { photoUrl?: string; coverImage?: string; coverTheme?: string; bio?: string }
 ): Promise<boolean> {
-  if (isFirestoreBlocked() || !idOrKey) return false;
+  if (isFirestoreWriteBlocked() || !idOrKey) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_PROFILES);
     if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
@@ -1072,7 +1248,7 @@ export async function syncProfileDeltaToFirestore(
 }
 
 export async function readNotificationsDeltaFromFirestore(force = false): Promise<NotificationsDeltaPayload | null> {
-  if (isFirestoreBlocked()) return cachedNotifsDelta;
+  if (isFirestoreReadBlocked()) return cachedNotifsDelta;
   if (!force && cachedNotifsDelta && Date.now() - lastNotifsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedNotifsDelta;
   }
@@ -1099,7 +1275,7 @@ export async function syncNotificationDeltaToFirestore(opts: {
   clearAllBefore?: string;
   deletedId?: string;
 }): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_NOTIFICATIONS);
     if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
@@ -1174,6 +1350,9 @@ type RestReadResult =
   | { status: 'error'; error: any; httpStatus?: number };
 
 async function restReadDoc(docId: string, timeoutMs = 5000): Promise<RestReadResult> {
+  if (isFirestoreReadBlocked()) {
+    return { status: 'error', error: new Error('Firestore read quota backoff active') };
+  }
   const projectId = firebaseConfig?.projectId || 'booming-list-379600';
   const apiKey = firebaseConfig?.apiKey || '';
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
@@ -1214,14 +1393,18 @@ async function restReadDoc(docId: string, timeoutMs = 5000): Promise<RestReadRes
 }
 
 async function readDeltaDocSafe(docId: string): Promise<{ status: 'ok'; data: any } | { status: 'not_found' } | { status: 'error' }> {
-  if (isFirestoreBlocked()) return { status: 'error' };
+  if (isFirestoreReadBlocked()) return { status: 'error' };
   const res = await restReadDoc(docId, 5000);
   if (res.status === 'not_found') return { status: 'not_found' };
   if (res.status === 'error') return { status: 'error' };
   const rawPayload = res.fields?.payload?.stringValue;
   if (!rawPayload) return { status: 'not_found' };
   try {
-    return { status: 'ok', data: JSON.parse(rawPayload) };
+    const enc = res.fields?.encoding?.stringValue || 'plain';
+    const jsonStr = enc === 'gzip+base64'
+      ? zlib.gunzipSync(Buffer.from(rawPayload, 'base64')).toString('utf8')
+      : rawPayload;
+    return { status: 'ok', data: JSON.parse(jsonStr) };
   } catch (parseErr) {
     console.warn(`[FirestoreStorage] Corrupted delta JSON in ${docId}:`, parseErr);
     return { status: 'error' };
@@ -1235,14 +1418,24 @@ async function readDeltaDoc(docId: string): Promise<any | null> {
 
 let cachedSyncMetaColVersions: Record<string, number> = {};
 let lastSyncMetaReadAt = 0;
-const SYNC_META_READ_CACHE_MS = 60 * 1000;
+let lastSyncMetaWriteAt = 0;
+const SYNC_META_READ_CACHE_MS = 120 * 1000;
+const SYNC_META_WRITE_COALESCE_MS = IS_SERVERLESS_STORAGE ? 0 : 30 * 1000;
 
 export async function updateSyncMetaHeartbeat(collections: string[], labelOverride?: string): Promise<void> {
-  if (isFirestoreBlocked()) return;
+  if (isFirestoreWriteBlocked()) return;
   const now = Date.now();
   const validCols = (collections || []).filter(Boolean);
-  // Read & merge remote colVersions at most once every 60s so rapid writes don't double-spend sync_meta read units
-  if (now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
+  for (const c of validCols) {
+    cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
+  }
+  // On long-lived servers, coalesce rapid sync_meta writes (max 1 write per 30s) unless explicit points/tpts batch
+  const isPointsDirect = labelOverride === 'points_direct';
+  if (!isPointsDirect && SYNC_META_WRITE_COALESCE_MS > 0 && now - lastSyncMetaWriteAt < SYNC_META_WRITE_COALESCE_MS) {
+    return;
+  }
+  // Read & merge remote colVersions at most once every 2 minutes (skip read if read quota is exhausted!)
+  if (!isFirestoreReadBlocked() && now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
     try {
       const remoteMeta = await restReadDoc('sync_meta', 3000);
       lastSyncMetaReadAt = now;
@@ -1264,9 +1457,6 @@ export async function updateSyncMetaHeartbeat(collections: string[], labelOverri
       }
     } catch {}
   }
-  for (const c of validCols) {
-    cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
-  }
   const primaryLabel = labelOverride || validCols[validCols.length - 1] || 'sync_deltas';
   try {
     await restWriteDoc('sync_meta', {
@@ -1276,6 +1466,7 @@ export async function updateSyncMetaHeartbeat(collections: string[], labelOverri
       updatedAt: { integerValue: String(now) },
       version: { integerValue: String(now) }
     }, 4500);
+    lastSyncMetaWriteAt = now;
     recordFirestoreWrite(1);
   } catch (metaErr: any) {
     if (!handleQuotaExceeded(metaErr)) {
@@ -1285,25 +1476,38 @@ export async function updateSyncMetaHeartbeat(collections: string[], labelOverri
 }
 
 async function writeDeltaDoc(docId: string, payloadObj: any, collectionLabel: string, updateSyncMeta = true): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   const domain = inferDomainFromDocId(docId);
   try {
     const now = Date.now();
     const serialized = JSON.stringify(payloadObj);
-    const estUnits = Math.max(1, Math.ceil(serialized.length / 1024));
+    let payloadToStore = serialized;
+    let encoding = 'plain';
+    if (Buffer.byteLength(serialized, 'utf8') >= 2048) {
+      try {
+        const compressedB64 = zlib.gzipSync(Buffer.from(serialized, 'utf8'), { level: 9 }).toString('base64');
+        if (compressedB64.length < serialized.length * 0.9) {
+          payloadToStore = compressedB64;
+          encoding = 'gzip+base64';
+        }
+      } catch {}
+    }
+    const storedBytes = Buffer.byteLength(payloadToStore, 'utf8');
+    const estUnits = Math.max(1, Math.ceil(storedBytes / 1024));
     const gate = canWriteDomain(domain, estUnits);
     if (!gate.allowed) {
       console.warn(`[FirestoreQuotaPartition] Blocked ${docId} (${gate.reason}) to protect critical pools (points, attendance, payments, certificates).`);
       return false;
     }
     await restWriteDoc(docId, {
-      payload: { stringValue: serialized },
+      payload: { stringValue: payloadToStore },
+      encoding: { stringValue: encoding },
       isDelta: { booleanValue: true },
       updatedAt: { integerValue: String(now) }
     }, 6000);
     recordFirestoreWrite(estUnits, domain);
 
-    if (updateSyncMeta && !isFirestoreBlocked()) {
+    if (updateSyncMeta && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat(['sync_deltas', docId], collectionLabel);
     }
     return true;
@@ -1318,7 +1522,35 @@ async function writeDeltaDoc(docId: string, payloadObj: any, collectionLabel: st
 const DIRECT_POINTS_PREFIX = 'tpts_';
 const pendingDirectPointsTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const pendingDirectPointsPayloads = new Map<string, { id: string; p: number; u: string; tx?: { id: string; p: number; r: string; d: string } }>();
-let lastPointsMetaHeartbeatMs = 0;
+const pendingPointsMetaDocIds = new Set<string>();
+let pendingPointsMetaTimer: ReturnType<typeof setTimeout> | null = null;
+
+function queuePointsMetaHeartbeat(docId: string, flushNow = false) {
+  pendingPointsMetaDocIds.add(docId);
+  if (isFirestoreWriteBlocked()) return;
+  if (flushNow) {
+    if (pendingPointsMetaTimer) {
+      clearTimeout(pendingPointsMetaTimer);
+      pendingPointsMetaTimer = null;
+    }
+    const batch = Array.from(pendingPointsMetaDocIds);
+    pendingPointsMetaDocIds.clear();
+    if (batch.length > 0) {
+      updateSyncMetaHeartbeat(['sync_deltas', ...batch], 'points_direct').catch(() => {});
+    }
+    return;
+  }
+  if (!pendingPointsMetaTimer) {
+    pendingPointsMetaTimer = setTimeout(() => {
+      pendingPointsMetaTimer = null;
+      const batch = Array.from(pendingPointsMetaDocIds);
+      pendingPointsMetaDocIds.clear();
+      if (batch.length > 0 && !isFirestoreWriteBlocked()) {
+        updateSyncMetaHeartbeat(['sync_deltas', ...batch], 'points_direct').catch(() => {});
+      }
+    }, 2000);
+  }
+}
 
 function toSafeStudentDocId(traineeId: string): string | null {
   const clean = String(traineeId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
@@ -1330,7 +1562,7 @@ function toSafeStudentDocId(traineeId: string): string | null {
  * Direct 1-READ-UNIT lookup for a single student's latest points (never scans the table).
  */
 export async function readTraineePointsDirect(traineeId: string): Promise<{ totalPoints: number; points: number; updatedAt: string; lastTx?: any } | null> {
-  if (isFirestoreBlocked()) return null;
+  if (isFirestoreReadBlocked()) return null;
   const docId = toSafeStudentDocId(traineeId);
   if (!docId) return null;
   try {
@@ -1360,10 +1592,10 @@ export async function readTraineePointsDirect(traineeId: string): Promise<{ tota
   }
 }
 
-async function flushDirectStudentPoints(docId: string): Promise<boolean> {
+async function flushDirectStudentPoints(docId: string, flushMetaImmediately = false): Promise<boolean> {
   const entry = pendingDirectPointsPayloads.get(docId);
   pendingDirectPointsTimers.delete(docId);
-  if (!entry || isFirestoreBlocked()) return false;
+  if (!entry || isFirestoreWriteBlocked()) return false;
   pendingDirectPointsPayloads.delete(docId);
 
   const gate = canWriteDomain('points', 1);
@@ -1388,12 +1620,8 @@ async function flushDirectStudentPoints(docId: string): Promise<boolean> {
       updatedAt: entry.u
     };
 
-    // Debounce sync_meta heartbeat to at most once every 60s so rapid point awards don't add extra writes
-    const now = Date.now();
-    if (now - lastPointsMetaHeartbeatMs > 60000 && !isFirestoreBlocked()) {
-      lastPointsMetaHeartbeatMs = now;
-      updateSyncMetaHeartbeat(['sync_deltas', docId], 'points_direct').catch(() => {});
-    }
+    // Always record EVERY modified tpts_<id> doc in sync_meta (coalesced into 1 write) so other containers read it!
+    queuePointsMetaHeartbeat(docId, flushMetaImmediately);
     return true;
   } catch (err: any) {
     if (!handleQuotaExceeded(err)) {
@@ -1405,16 +1633,14 @@ async function flushDirectStudentPoints(docId: string): Promise<boolean> {
 
 /**
  * Direct Per-Student 1-Unit Cloud Sync (0 READS + 1 WRITE UNIT per student, < 300 bytes!)
- * Replaces legacy 13KB trainee_points_delta + 35KB pt_live_delta rewrites (~49 write units -> 1 write unit).
- * Coalesces rapid edits to the same student within 1.5s into a single 1-unit write.
+ * Works even when daily READ quota is exhausted because restWriteDoc performs 0 reads.
  */
 export async function syncPointsDeltaToFirestore(
   affectedTrainees: Array<{ id: string; totalPoints?: number; points?: number; updatedAt?: string }>,
   newTransactions: any[] = []
 ): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   if (!Array.isArray(affectedTrainees) || affectedTrainees.length === 0) {
-    // Transaction-only call without a target student total: never rewrite the 35KB legacy pt_live_delta blob!
     return true;
   }
 
@@ -1427,6 +1653,13 @@ export async function syncPointsDeltaToFirestore(
         }
       }
     }
+
+    const isCloudContainer = Boolean(
+      process.env.NODE_ENV === 'production' ||
+      process.env.K_SERVICE ||
+      process.env.VERCEL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
 
     const immediateFlushIds: string[] = [];
     for (const t of affectedTrainees) {
@@ -1461,20 +1694,20 @@ export async function syncPointsDeltaToFirestore(
       if (pendingDirectPointsTimers.has(docId)) {
         clearTimeout(pendingDirectPointsTimers.get(docId)!);
       }
-      // Single student: wait briefly (1.5s) to coalesce rapid multi-taps into 1 write unit
-      if (affectedTrainees.length === 1) {
-        const timer = setTimeout(() => {
-          flushDirectStudentPoints(docId).catch(() => {});
-        }, 1500);
-        pendingDirectPointsTimers.set(docId, timer);
-      } else {
+      // On Cloud Run / production / batches: flush synchronously before response returns so logout/restart never drops points!
+      if (isCloudContainer || affectedTrainees.length > 1) {
         immediateFlushIds.push(docId);
+      } else {
+        const timer = setTimeout(() => {
+          flushDirectStudentPoints(docId, false).catch(() => {});
+        }, 1000);
+        pendingDirectPointsTimers.set(docId, timer);
       }
     }
 
     if (immediateFlushIds.length > 0) {
-      // Flush batches directly (1 write unit per student slot, zero reads)
-      const results = await Promise.all(immediateFlushIds.map((docId) => flushDirectStudentPoints(docId)));
+      const results = await Promise.all(immediateFlushIds.map((docId) => flushDirectStudentPoints(docId, false)));
+      queuePointsMetaHeartbeat(immediateFlushIds[immediateFlushIds.length - 1], true);
       return results.some(Boolean);
     }
 
@@ -1490,7 +1723,7 @@ export async function syncPointsDeltaToFirestore(
  * Always performs a fast read-merge-write against Firestore so Dev & Shared instances never overwrite each other.
  */
 export async function syncTraineeDeltaToFirestore(trainee: any): Promise<boolean> {
-  if (isFirestoreBlocked() || !trainee || !trainee.id) return false;
+  if (isFirestoreWriteBlocked() || !trainee || !trainee.id) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
     let baseList: any[] = [];
@@ -1540,7 +1773,7 @@ export async function syncTraineeDeltaToFirestore(trainee: any): Promise<boolean
  * Remove an intentionally deleted trainee from the live delta document so it does not resurface.
  */
 export async function removeTraineeDeltaFromFirestore(traineeId: string): Promise<boolean> {
-  if (isFirestoreBlocked() || !traineeId) return false;
+  if (isFirestoreWriteBlocked() || !traineeId) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
     if (remoteRes.status !== 'ok' || !Array.isArray(remoteRes.data)) {
@@ -1566,7 +1799,7 @@ export async function removeTraineeDeltaFromFirestore(traineeId: string): Promis
  * Ultra-lightweight Cloud sync for Payments (create/update/delete, ~0.5–3 KB!)
  */
 export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentId?: string): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_PAYMENTS);
     if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
@@ -1615,7 +1848,7 @@ export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentI
  * (Vercel, Cloud Run, Mobile, AI Studio) always see the exact same unified trainee list.
  */
 export async function syncTraineesBaseSnapshotToFirestore(allTrainees: any[]): Promise<boolean> {
-  if (isFirestoreBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
+  if (isFirestoreWriteBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
   try {
     const cleanTrainees = allTrainees.filter(t => t && t.id && !/__VERIFY_TEST_/i.test(String(t.fullName || '')));
     return await saveCollectionToFirestore('trainees', cleanTrainees, true, true);
@@ -1629,20 +1862,26 @@ export async function syncTraineesBaseSnapshotToFirestore(allTrainees: any[]): P
  * Ultra-lightweight Cloud sync for Attendance records (latest 400 records, ~5-25 KB).
  */
 export async function syncAttendanceDeltaToFirestore(records: any[] = [], deletedIds: string[] = []): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   if ((!records || records.length === 0) && (!deletedIds || deletedIds.length === 0)) return true;
   try {
-    const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
-    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
-      cachedAttendanceDelta = {
-        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
-        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
-      };
-    } else if (remoteRes.status === 'not_found') {
-      cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
-    } else if (!cachedAttendanceDelta) {
-      return false;
+    const canReuseAttCache = Boolean(
+      cachedAttendanceDelta && DELTA_PREWRITE_SKIP_MS > 0 && Date.now() - lastAttendanceDeltaSyncAt < DELTA_PREWRITE_SKIP_MS
+    );
+    if (!canReuseAttCache) {
+      const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
+      if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+        cachedAttendanceDelta = {
+          items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+          deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+        };
+      } else if (remoteRes.status === 'not_found') {
+        cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
+      } else if (!cachedAttendanceDelta) {
+        return false;
+      }
     }
+    if (!cachedAttendanceDelta) return false;
 
     for (const delId of (deletedIds || [])) {
       if (!delId) continue;
@@ -1662,13 +1901,14 @@ export async function syncAttendanceDeltaToFirestore(records: any[] = [], delete
       cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.filter(id => id !== rec.id);
     }
 
-    if (cachedAttendanceDelta.items.length > 400) {
-      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 400);
+    if (cachedAttendanceDelta.items.length > 150) {
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 150);
     }
-    if (cachedAttendanceDelta.deletedIds.length > 300) {
-      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 300);
+    if (cachedAttendanceDelta.deletedIds.length > 150) {
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 150);
     }
 
+    lastAttendanceDeltaSyncAt = Date.now();
     return await writeDeltaDoc(DELTA_DOC_ATTENDANCE, cachedAttendanceDelta, 'sync_deltas');
   } catch (err) {
     handleQuotaExceeded(err);
@@ -1676,8 +1916,31 @@ export async function syncAttendanceDeltaToFirestore(records: any[] = [], delete
   }
 }
 
+function compactExamResultForDelta(er: any): any {
+  if (!er || typeof er !== 'object') return er;
+  const cleanEr: any = { ...er };
+  // Strip heavy media blobs & redundant verbose question metadata from delta copies (keeps scores, grades, answers & feedback intact)
+  if (typeof cleanEr.mediaUrl === 'string' && cleanEr.mediaUrl.startsWith('data:')) delete cleanEr.mediaUrl;
+  if (typeof cleanEr.imageData === 'string') delete cleanEr.imageData;
+  if (typeof cleanEr.rawSubmission === 'string' && cleanEr.rawSubmission.length > 2000) delete cleanEr.rawSubmission;
+  if (Array.isArray(cleanEr.questionResults)) {
+    cleanEr.questionResults = cleanEr.questionResults.map((q: any) =>
+      q && typeof q === 'object'
+        ? {
+            questionId: q.questionId || q.id,
+            isCorrect: q.isCorrect,
+            pointsEarned: q.pointsEarned ?? q.earnedPoints,
+            maxPoints: q.maxPoints ?? q.points,
+            studentAnswer: typeof q.studentAnswer === 'string' ? q.studentAnswer.slice(0, 240) : q.studentAnswer
+          }
+        : q
+    );
+  }
+  return cleanEr;
+}
+
 /**
- * Ultra-lightweight Cloud sync for Session Grades & Exam Results (~5-30 KB).
+ * Ultra-lightweight Cloud sync for Session Grades & Exam Results (~3-15 KB).
  */
 export async function syncGradesDeltaToFirestore(opts: {
   sessionGrades?: any[];
@@ -1685,21 +1948,27 @@ export async function syncGradesDeltaToFirestore(opts: {
   deletedSessionGradeIds?: string[];
   deletedExamResultIds?: string[];
 }): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
-    const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
-    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
-      cachedGradesDelta = {
-        sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
-        examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
-        deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
-        deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
-      };
-    } else if (remoteRes.status === 'not_found') {
-      cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
-    } else if (!cachedGradesDelta) {
-      return false;
+    const canReuseGradesCache = Boolean(
+      cachedGradesDelta && DELTA_PREWRITE_SKIP_MS > 0 && Date.now() - lastGradesDeltaSyncAt < DELTA_PREWRITE_SKIP_MS
+    );
+    if (!canReuseGradesCache) {
+      const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
+      if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+        cachedGradesDelta = {
+          sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
+          examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
+          deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
+          deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
+        };
+      } else if (remoteRes.status === 'not_found') {
+        cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
+      } else if (!cachedGradesDelta) {
+        return false;
+      }
     }
+    if (!cachedGradesDelta) return false;
 
     for (const delId of (opts.deletedSessionGradeIds || [])) {
       if (!delId) continue;
@@ -1728,9 +1997,7 @@ export async function syncGradesDeltaToFirestore(opts: {
 
     for (const er of (opts.examResults || [])) {
       if (!er || !er.id) continue;
-      // Strip any heavy base64 from exam results before delta sync
-      const cleanEr = { ...er };
-      if (typeof cleanEr.mediaUrl === 'string' && cleanEr.mediaUrl.startsWith('data:')) delete cleanEr.mediaUrl;
+      const cleanEr = compactExamResultForDelta(er);
       cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter(
         (r: any) => r && r.id !== cleanEr.id && !(r.examId === cleanEr.examId && r.traineeId === cleanEr.traineeId)
       );
@@ -1738,27 +2005,27 @@ export async function syncGradesDeltaToFirestore(opts: {
       cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.filter(id => id !== cleanEr.id);
     }
 
-    if (cachedGradesDelta.sessionGrades.length > 140) {
+    if (cachedGradesDelta.sessionGrades.length > 60) {
       try {
         const baseSg = await loadCollectionFromFirestore('sessionGrades');
         const sgArr = Array.isArray(baseSg) ? baseSg : [];
         const sgMap = new Map<string, any>(sgArr.filter(Boolean).map((g: any) => [g.id, g]));
-        for (const item of cachedGradesDelta.sessionGrades.slice(100)) {
+        for (const item of cachedGradesDelta.sessionGrades.slice(40)) {
           if (item && item.id) sgMap.set(item.id, item);
         }
         const savedBaseSg = await saveCollectionToFirestore('sessionGrades', Array.from(sgMap.values()), false, true);
         if (savedBaseSg) {
-          cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 100);
+          cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 40);
         }
       } catch {}
     }
-    if (cachedGradesDelta.examResults.length > 60) {
+    if (cachedGradesDelta.examResults.length > 30) {
       try {
         const baseEr = await loadCollectionFromFirestore('examResults');
         const erArr = Array.isArray(baseEr) ? baseEr : [];
         const erMap = new Map<string, any>(erArr.filter(Boolean).map((r: any) => [r.id, r]));
         let addedAny = false;
-        for (const item of cachedGradesDelta.examResults.slice(45)) {
+        for (const item of cachedGradesDelta.examResults.slice(20)) {
           if (item && item.id) {
             const prev = erMap.get(item.id);
             const itemTs = new Date(item.lastModifiedAt || item.updatedAt || item.submittedAt || 0).getTime();
@@ -1773,17 +2040,18 @@ export async function syncGradesDeltaToFirestore(opts: {
           ? await saveCollectionToFirestore('examResults', Array.from(erMap.values()), false, true)
           : true;
         if (savedBaseEr) {
-          cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 45);
+          cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 20);
         }
       } catch {}
     }
-    if (cachedGradesDelta.deletedSessionGradeIds.length > 120) {
-      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 120);
+    if (cachedGradesDelta.deletedSessionGradeIds.length > 80) {
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 80);
     }
-    if (cachedGradesDelta.deletedExamResultIds.length > 120) {
-      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 120);
+    if (cachedGradesDelta.deletedExamResultIds.length > 80) {
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 80);
     }
 
+    lastGradesDeltaSyncAt = Date.now();
     return await writeDeltaDoc(DELTA_DOC_GRADES, cachedGradesDelta, 'sync_deltas');
   } catch (err) {
     handleQuotaExceeded(err);
@@ -1803,7 +2071,7 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
   profilesDelta: ProfilesDeltaPayload | null;
   notificationsDelta: NotificationsDeltaPayload | null;
 }> {
-  if (isFirestoreBlocked()) {
+  if (isFirestoreReadBlocked()) {
     return {
       traineePointsOverrides: null,
       ptDelta: null,
@@ -1818,9 +2086,13 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
     };
   }
   const shouldLoad = (docId: string) => !changedDocs || changedDocs.has(docId);
+  const changedDirectPointDocIds = changedDocs
+    ? Array.from(changedDocs).filter((k) => k.startsWith(DIRECT_POINTS_PREFIX)).slice(0, 60)
+    : [];
 
-  const [tp, pt, tr, pay, att, grd, wall, certs, profs, notifs] = await Promise.all([
+  const [tp, tpBatch, pt, tr, pay, att, grd, wall, certs, profs, notifs, directPointDocs] = await Promise.all([
     shouldLoad(DELTA_DOC_TRAINEE_POINTS) ? readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_POINTS_BATCH) ? readDeltaDoc(DELTA_DOC_POINTS_BATCH).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_POINTS_TX) ? readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_TRAINEES) ? readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_PAYMENTS) ? readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null) : Promise.resolve(null),
@@ -1829,11 +2101,73 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
     shouldLoad(DELTA_DOC_WALL) ? readWallDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_CERTIFICATES) ? readCertificatesDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_PROFILES) ? readProfilesDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
-    shouldLoad(DELTA_DOC_NOTIFICATIONS) ? readNotificationsDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null)
+    shouldLoad(DELTA_DOC_NOTIFICATIONS) ? readNotificationsDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
+    changedDirectPointDocIds.length > 0
+      ? Promise.all(
+          changedDirectPointDocIds.map(async (docId) => {
+            try {
+              const res = await restReadDoc(docId, 3500);
+              if (res.status === 'ok' && res.fields?.payload?.stringValue) {
+                return JSON.parse(res.fields.payload.stringValue);
+              }
+            } catch {}
+            return null;
+          })
+        )
+      : Promise.resolve([])
   ]);
 
-  if (tp && typeof tp === 'object' && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
-  if (Array.isArray(pt)) cachedPtDelta = pt;
+  let mergedTp: Record<string, { totalPoints: number; points: number; updatedAt: string }> | null =
+    tp && typeof tp === 'object' && !Array.isArray(tp) ? { ...tp } : null;
+  let mergedPt: any[] | null = Array.isArray(pt) ? [...pt] : null;
+
+  if (tpBatch && typeof tpBatch === 'object' && tpBatch.items && typeof tpBatch.items === 'object') {
+    const batchIso = tpBatch.ts ? new Date(Number(tpBatch.ts)).toISOString() : new Date().toISOString();
+    if (!mergedTp) mergedTp = {};
+    for (const [tid, tuple] of Object.entries(tpBatch.items as Record<string, any>)) {
+      const pts = Array.isArray(tuple) ? Number(tuple[0]) : Number(tuple?.p ?? tuple ?? 0);
+      if (Number.isFinite(pts)) {
+        const existingTs = mergedTp[tid]?.updatedAt ? new Date(mergedTp[tid].updatedAt).getTime() : 0;
+        const nextTs = tpBatch.ts ? Number(tpBatch.ts) : Date.now();
+        if (nextTs >= existingTs) {
+          mergedTp[tid] = { totalPoints: pts, points: pts, updatedAt: batchIso };
+        }
+      }
+    }
+  }
+
+  // Merge per-student 1-unit tpts_<traineeId> direct docs so point updates sync across ais-dev / ais-pre / all hosts!
+  if (Array.isArray(directPointDocs) && directPointDocs.length > 0) {
+    for (const dp of directPointDocs) {
+      if (!dp || !dp.id || typeof dp.p !== 'number') continue;
+      if (!mergedTp) mergedTp = {};
+      const existingTs = mergedTp[dp.id]?.updatedAt ? new Date(mergedTp[dp.id].updatedAt).getTime() : 0;
+      const nextTs = dp.u ? new Date(dp.u).getTime() : Date.now();
+      if (nextTs >= existingTs) {
+        mergedTp[dp.id] = {
+          totalPoints: dp.p,
+          points: dp.p,
+          updatedAt: String(dp.u || new Date().toISOString())
+        };
+      }
+      if (dp.tx && dp.tx.id) {
+        if (!mergedPt) mergedPt = [];
+        if (!mergedPt.some((x: any) => x && x.id === dp.tx.id)) {
+          mergedPt.unshift({
+            id: dp.tx.id,
+            traineeId: dp.id,
+            points: Number(dp.tx.p || 0),
+            reason: dp.tx.r || 'نشاط تدريبي',
+            date: dp.tx.d || dp.u || new Date().toISOString(),
+            createdAt: dp.tx.d || dp.u || new Date().toISOString()
+          });
+        }
+      }
+    }
+  }
+
+  if (mergedTp) cachedTraineePointsDelta = mergedTp;
+  if (Array.isArray(mergedPt)) cachedPtDelta = mergedPt;
   if (Array.isArray(tr)) cachedTraineesDelta = tr;
   if (pay && typeof pay === 'object') {
     cachedPaymentsDelta = {
@@ -1857,8 +2191,8 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
   }
 
   return {
-    traineePointsOverrides: (tp && typeof tp === 'object' && !Array.isArray(tp)) ? tp : null,
-    ptDelta: Array.isArray(pt) ? pt : null,
+    traineePointsOverrides: mergedTp,
+    ptDelta: Array.isArray(mergedPt) ? mergedPt : null,
     traineesDelta: Array.isArray(tr) ? tr : null,
     paymentsDelta: shouldLoad(DELTA_DOC_PAYMENTS) ? cachedPaymentsDelta : null,
     attendanceDelta: shouldLoad(DELTA_DOC_ATTENDANCE) ? cachedAttendanceDelta : null,
@@ -1996,7 +2330,13 @@ async function restWriteDoc(docId: string, fields: Record<string, any>, timeoutM
   }
 }
 
-export async function saveCollectionToFirestore(collectionName: string, rawItems: any, updateSyncMeta = true, forceManual = false): Promise<boolean> {
+export async function saveCollectionToFirestore(
+  collectionName: string,
+  rawItems: any,
+  updateSyncMeta = true,
+  forceManual = false,
+  bypassQuotaPartition = false
+): Promise<boolean> {
   // 1. Skip transient collections completely
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return true;
@@ -2007,8 +2347,8 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
     return true;
   }
 
-  // 2. Circuit Breaker: Check quota / brief cooldown with auto-recovery
-  if (isFirestoreBlocked()) {
+  // 2. Circuit Breaker: Check write quota / brief cooldown with auto-recovery
+  if (isFirestoreWriteBlocked()) {
     return false;
   }
 
@@ -2040,7 +2380,8 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
     const estUnits = payloadToStore.length < CHUNK_SIZE
       ? Math.max(1, Math.ceil(storedBytes / 1024))
       : Math.ceil(storedBytes / 1024) + 1;
-    if (!forceManual) {
+    // Always enforce per-domain daily quota partitions unless explicitly overridden by manual full backup
+    if (!bypassQuotaPartition) {
       const gate = canWriteDomain(domain, estUnits);
       if (!gate.allowed) {
         console.warn(`[FirestoreQuotaPartition] Skipped collection ${collectionName} (${gate.reason}) to protect critical daily budgets.`);
@@ -2079,7 +2420,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
     }
 
     // Update global sync heartbeat in Firestore so all instances (Cloud Run / Vercel) pick up changes
-    if (updateSyncMeta && !isFirestoreBlocked()) {
+    if (updateSyncMeta && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat([collectionName], collectionName);
     }
 
@@ -2109,7 +2450,7 @@ export async function saveCollectionToFirestore(collectionName: string, rawItems
 }
 
 const collectionReadCache = new Map<string, { data: any; ts: number }>();
-const COLLECTION_READ_CACHE_MS = 2 * 60 * 1000;
+const COLLECTION_READ_CACHE_MS = 15 * 60 * 1000;
 
 export async function loadCollectionFromFirestore(collectionName: string, forceFresh = false): Promise<any> {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
@@ -2122,7 +2463,7 @@ export async function loadCollectionFromFirestore(collectionName: string, forceF
     return cached.data;
   }
 
-  if (isFirestoreBlocked()) {
+  if (isFirestoreReadBlocked()) {
     return cached ? cached.data : null;
   }
 
@@ -2188,7 +2529,7 @@ export const CORE_COLLECTION_SET = new Set<string>(CORE_COLLECTIONS);
 
 export async function saveFullDbToFirestore(dbData: any, immediate = false, forceManual = false): Promise<void> {
   // Never run automatic 34-collection Firestore storms unless explicitly requested manually
-  if (!forceManual || isFirestoreBlocked() || !dbData) return;
+  if (!forceManual || isFirestoreWriteBlocked() || !dbData) return;
   pendingDbData = dbData;
 
   const executeSync = async () => {
@@ -2200,7 +2541,7 @@ export async function saveFullDbToFirestore(dbData: any, immediate = false, forc
       .filter(k => current[k] !== undefined)
       .map(async (k) => {
         const prevHash = collectionHashes.get(k);
-        const ok = await saveCollectionToFirestore(k, current[k], false, true);
+        const ok = await saveCollectionToFirestore(k, current[k], false, true, true);
         if (ok && collectionHashes.get(k) !== prevHash) {
           actuallyWrittenCols.push(k);
         }
@@ -2210,10 +2551,10 @@ export async function saveFullDbToFirestore(dbData: any, immediate = false, forc
     const results = await Promise.all(tasks);
     const anyWritten = results.some(r => r === true);
 
-    if (actuallyWrittenCols.length > 0 && !isFirestoreBlocked()) {
+    if (actuallyWrittenCols.length > 0 && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat(actuallyWrittenCols, actuallyWrittenCols[actuallyWrittenCols.length - 1]);
-    } else if (anyWritten && !isFirestoreBlocked()) {
-      const existingMeta = await getSyncMeta().catch(() => null);
+    } else if (anyWritten && !isFirestoreWriteBlocked()) {
+      const existingMeta = !isFirestoreReadBlocked() ? await getSyncMeta().catch(() => null) : null;
       if (!existingMeta || !existingMeta.colVersions || Object.keys(existingMeta.colVersions).length === 0) {
         const presentCols = CORE_COLLECTIONS.filter(k => current[k] !== undefined);
         await updateSyncMetaHeartbeat(presentCols, 'full_sync');
@@ -2324,7 +2665,7 @@ let cachedSyncMetaAt = 0;
 const GET_SYNC_META_CACHE_MS = 60 * 1000;
 
 export async function getSyncMeta(): Promise<{ lastCollection?: string; updatedAt?: number; version?: number; colVersions?: Record<string, number> } | null> {
-  if (isFirestoreBlocked()) return cachedSyncMetaResult;
+  if (isFirestoreReadBlocked()) return cachedSyncMetaResult;
   const now = Date.now();
   if (cachedSyncMetaResult && now - cachedSyncMetaAt < GET_SYNC_META_CACHE_MS) {
     return cachedSyncMetaResult;
@@ -2363,7 +2704,7 @@ export async function getSyncMeta(): Promise<{ lastCollection?: string; updatedA
 }
 
 export async function loadFullDbFromFirestore(): Promise<any> {
-  if (isFirestoreBlocked()) return null;
+  if (isFirestoreReadBlocked()) return null;
   const collections = CORE_COLLECTIONS;
 
   const result: any = {};
@@ -2684,21 +3025,23 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || !buffer || buffer.length === 0) return false;
   if (knownCloudMediaSet.has(docId)) return true;
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   // Never dump large videos/PPTX/PDF (> 1.5 MB) into Firestore chunks — keep them strictly local/LAN or external Drive/YouTube
   if (buffer.length > MAX_CLOUD_MEDIA_BYTES) {
     console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > 1.5 MB cap). Keeping locally.`);
     return false;
   }
-  // Check 1 read unit first so cold containers never spend 100+ write units re-uploading already stored media
-  try {
-    const existing = await restReadDoc(docId, 3500);
-    if (existing.status === 'ok' && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
-      knownCloudMediaSet.add(docId);
-      missingMediaNegCache.delete(docId);
-      return true;
-    }
-  } catch {}
+  // Check 1 read unit first (only when reads are available) so cold containers never spend 100+ write units re-uploading already stored media
+  if (!isFirestoreReadBlocked()) {
+    try {
+      const existing = await restReadDoc(docId, 3500);
+      if (existing.status === 'ok' && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
+        knownCloudMediaSet.add(docId);
+        missingMediaNegCache.delete(docId);
+        return true;
+      }
+    } catch {}
+  }
   const estUnits = Math.max(1, Math.ceil((buffer.length * 1.37) / 1024));
   const gate = canWriteDomain('media', estUnits);
   if (!gate.allowed) {
@@ -2786,7 +3129,7 @@ export async function saveMediaPartToFirestore(
   totalParts: number,
   chunkBase64: string
 ): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || partNumber < 1 || partNumber > MAX_CLOUD_MEDIA_PARTS || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) {
     return false;
@@ -2822,7 +3165,7 @@ export async function finalizeSplitMediaInFirestore(
   totalParts: number,
   byteLength?: number
 ): Promise<boolean> {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) return false;
   if (!canWriteDomain('media', 1).allowed) return false;
@@ -2855,7 +3198,7 @@ export async function finalizeSplitMediaInFirestore(
 
 export async function loadMediaFromFirestore(filename: string): Promise<{ buffer: Buffer; mimeType: string } | null> {
   const docId = toMediaFirestoreDocId(filename);
-  if (!docId || isFirestoreBlocked()) return null;
+  if (!docId || isFirestoreReadBlocked()) return null;
 
   const negTs = missingMediaNegCache.get(docId);
   if (negTs && Date.now() - negTs < 2 * 60 * 1000) {
@@ -2918,3 +3261,438 @@ export async function loadMediaFromFirestore(filename: string): Promise<{ buffer
     return null;
   }
 }
+
+// ============================================================================
+// Compact Serverless Lab Cloud Sync (uses already-allowlisted nagah_store/devices)
+// Zero Firestore impact on stateful Node/Cloud Run servers; keeps 12-PC Lab,
+// Student Kiosk, Quick Questions, Active Exams & Live Monitor working on Vercel.
+// ============================================================================
+export interface LabCloudState {
+  __nagahLabCloud: 1;
+  devices: any[];
+  quickQuestion: any | null;
+  quickQuestionUpdatedAt?: number;
+  externalActivity: any | null;
+  externalActivityUpdatedAt?: number;
+  nagahHoot?: any | null;
+  nagahHootUpdatedAt?: number;
+  assignments?: any[];
+  assignmentsUpdatedAt?: number;
+  labStatus: Record<string, any>;
+  activeCeremony: any | null;
+  labExamProgress: Record<string, Record<string, any>>;
+  recentPulseStudents: Array<{
+    studentCode: string;
+    studentName: string;
+    lastSeenAt: number;
+    branchId?: string;
+    groupId?: string;
+    deviceId?: string;
+  }>;
+  leftStudents?: Record<string, number>;
+  lastResetAt: number;
+  updatedAt: number;
+}
+
+const LAB_CLOUD_DOC_ID = 'devices';
+const LAB_CLOUD_READ_CACHE_MS = 2500;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
+const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
+const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
+const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
+
+let cachedLabCloudState: LabCloudState | null = null;
+let lastLabCloudReadAt = 0;
+let lastLabCloudWriteAt = 0;
+const lastLabCloudWriteByKey: Record<string, number> = {};
+
+export function shouldSyncLabToCloud(): boolean {
+  return IS_SERVERLESS_STORAGE;
+}
+
+function createEmptyLabCloudState(): LabCloudState {
+  return {
+    __nagahLabCloud: 1,
+    devices: [],
+    quickQuestion: null,
+    quickQuestionUpdatedAt: 0,
+    externalActivity: null,
+    externalActivityUpdatedAt: 0,
+    nagahHoot: null,
+    nagahHootUpdatedAt: 0,
+    assignments: [],
+    assignmentsUpdatedAt: 0,
+    labStatus: {},
+    activeCeremony: null,
+    labExamProgress: {},
+    recentPulseStudents: [],
+    leftStudents: {},
+    lastResetAt: 0,
+    updatedAt: 0
+  };
+}
+
+function compactDeviceForLabCloud(d: any): any {
+  if (!d || typeof d !== 'object') return null;
+  const copy: any = {
+    id: d.id || d.deviceId,
+    deviceId: d.deviceId || d.id,
+    name: d.name || d.deviceId || d.id,
+    branchId: d.branchId || 'branch-1',
+    groupId: d.groupId || '',
+    ipAddress: d.ipAddress || '',
+    isOnline: Boolean(d.isOnline),
+    status: d.status || (d.isOnline ? 'online' : 'idle'),
+    assignedUser: d.assignedUser || 'جهاز معمل (متاح)',
+    lastHeartbeat: d.lastHeartbeat || new Date(0).toISOString(),
+    loggedInAt: d.loggedInAt || null,
+    leftAt: typeof d.leftAt === 'number' ? d.leftAt : undefined,
+    sessionHourSlot: d.sessionHourSlot || null,
+    overtimeSince: d.overtimeSince,
+    overtimeExamActive: Boolean(d.overtimeExamActive),
+    overtimeGraceStartedAt: d.overtimeGraceStartedAt,
+    examInProgress: Boolean(d.examInProgress),
+    activeExamId: d.activeExamId || null,
+    currentTraineeId: d.currentTraineeId || null,
+    currentTraineeCode: d.currentTraineeCode || null,
+    currentTraineeName: d.currentTraineeName || null,
+    ackedActivityId: d.ackedActivityId || undefined,
+    ackedActivityVersion: typeof d.ackedActivityVersion === 'number' ? d.ackedActivityVersion : undefined,
+    ackedAt: typeof d.ackedAt === 'number' ? d.ackedAt : undefined,
+    ackedQuestionId: d.ackedQuestionId || undefined,
+    ackedHootRoomId: d.ackedHootRoomId || undefined
+  };
+  const photo = typeof d.currentTraineePhoto === 'string' ? d.currentTraineePhoto.trim() : '';
+  if (photo && !(photo.startsWith('data:') && photo.length > 1200)) {
+    copy.currentTraineePhoto = photo;
+  }
+  return copy;
+}
+
+function compactQuestionForLabCloud(q: any): any | null {
+  if (!q || typeof q !== 'object') return null;
+  const compact: any = {
+    id: q.id,
+    version: Number(q.version || q.createdAt || 1),
+    type: q.type,
+    questionText: typeof q.questionText === 'string' ? q.questionText.slice(0, 1200) : '',
+    correctAnswer: q.correctAnswer || '',
+    correctAnswers: Array.isArray(q.correctAnswers) ? q.correctAnswers : [],
+    defaultPoints: Number(q.defaultPoints ?? 10) || 10,
+    revealed: Boolean(q.revealed),
+    closed: Boolean(q.closed),
+    options: Array.isArray(q.options) ? q.options : [],
+    answers: q.answers && typeof q.answers === 'object' ? q.answers : {},
+    createdAt: Number(q.createdAt || Date.now()),
+    updatedAt: Number(q.updatedAt || q.createdAt || Date.now())
+  };
+  if (typeof q.questionImage === 'string' && q.questionImage.length > 0 && q.questionImage.length <= 120000) {
+    compact.questionImage = q.questionImage;
+  }
+  return compact;
+}
+
+function compactExternalActivityForLabCloud(act: any): any | null {
+  if (!act || typeof act !== 'object') return null;
+  return {
+    ...act,
+    version: Number(act.version || act.updatedAt || 1),
+    participants: Array.isArray(act.participants) ? act.participants.slice(0, 100) : []
+  };
+}
+
+function compactNagahHootForLabCloud(nh: any): any | null {
+  if (!nh || typeof nh !== 'object') return null;
+  if (!nh.isActive) {
+    return nh.updatedAt ? { isActive: false, roomId: nh.roomId || '', updatedAt: Number(nh.updatedAt || 0) } : null;
+  }
+  return {
+    ...nh,
+    questions: Array.isArray(nh.questions) ? nh.questions.slice(0, 60) : [],
+    players: nh.players && typeof nh.players === 'object' ? nh.players : {},
+    answeredThisQuestion: nh.answeredThisQuestion && typeof nh.answeredThisQuestion === 'object' ? nh.answeredThisQuestion : {}
+  };
+}
+
+function sanitizeLabDevicesList(
+  devicesList: any[],
+  lastResetAt: number,
+  leftStudents: Record<string, number>
+): any[] {
+  const byDevId = new Map<string, any>();
+  for (const rawDev of Array.isArray(devicesList) ? devicesList : []) {
+    const dev = compactDeviceForLabCloud(rawDev);
+    if (!dev || !dev.deviceId) continue;
+    const key = String(dev.deviceId).trim();
+
+    const codeUpper = dev.currentTraineeCode ? String(dev.currentTraineeCode).trim().toUpperCase() : '';
+    const loggedMs = dev.loggedInAt ? new Date(dev.loggedInAt).getTime() : 0;
+    const hbMs = dev.lastHeartbeat ? new Date(dev.lastHeartbeat).getTime() : 0;
+    const leftAtMs = Number(dev.leftAt || 0);
+    const recordedLeftMs = codeUpper ? Number(leftStudents[codeUpper] || 0) : 0;
+
+    if (
+      (lastResetAt > 0 && loggedMs > 0 && loggedMs < lastResetAt) ||
+      (recordedLeftMs > 0 && loggedMs > 0 && loggedMs < recordedLeftMs) ||
+      (leftAtMs > 0 && leftAtMs >= hbMs && leftAtMs >= loggedMs)
+    ) {
+      dev.isOnline = false;
+      dev.status = 'idle';
+      dev.currentTraineeId = null;
+      dev.currentTraineeCode = null;
+      dev.currentTraineeName = null;
+      dev.assignedUser = 'جهاز معمل (متاح)';
+      dev.ackedActivityId = undefined;
+      dev.ackedActivityVersion = undefined;
+    }
+
+    const prev = byDevId.get(key);
+    if (!prev) {
+      byDevId.set(key, dev);
+    } else {
+      const prevTs = Math.max(
+        prev.lastHeartbeat ? new Date(prev.lastHeartbeat).getTime() : 0,
+        Number(prev.leftAt || 0)
+      );
+      const curTs = Math.max(hbMs, leftAtMs);
+      if (curTs >= prevTs) {
+        byDevId.set(key, dev);
+      }
+    }
+  }
+
+  // Enforce 1 active seat per traineeId across devices (newest login/heartbeat wins)
+  const bestSeatByTrainee = new Map<string, { key: string; ts: number }>();
+  for (const [key, dev] of byDevId.entries()) {
+    const tKey = dev.currentTraineeId ? String(dev.currentTraineeId) : (dev.currentTraineeCode ? `c:${String(dev.currentTraineeCode).toUpperCase()}` : '');
+    if (!tKey) continue;
+    const ts = Math.max(
+      dev.loggedInAt ? new Date(dev.loggedInAt).getTime() : 0,
+      dev.lastHeartbeat ? new Date(dev.lastHeartbeat).getTime() : 0
+    );
+    const best = bestSeatByTrainee.get(tKey);
+    if (!best || ts > best.ts) {
+      bestSeatByTrainee.set(tKey, { key, ts });
+    }
+  }
+
+  for (const [key, dev] of byDevId.entries()) {
+    const tKey = dev.currentTraineeId ? String(dev.currentTraineeId) : (dev.currentTraineeCode ? `c:${String(dev.currentTraineeCode).toUpperCase()}` : '');
+    if (!tKey) continue;
+    const winner = bestSeatByTrainee.get(tKey);
+    if (winner && winner.key !== key) {
+      dev.isOnline = false;
+      dev.status = 'idle';
+      dev.currentTraineeId = null;
+      dev.currentTraineeCode = null;
+      dev.currentTraineeName = null;
+      dev.assignedUser = 'جهاز معمل (متاح)';
+    }
+  }
+
+  return Array.from(byDevId.values()).slice(0, 60);
+}
+
+function normalizeLabCloudPayload(raw: any): LabCloudState {
+  if (!raw) return createEmptyLabCloudState();
+  if (Array.isArray(raw)) {
+    return {
+      ...createEmptyLabCloudState(),
+      devices: sanitizeLabDevicesList(raw, 0, {})
+    };
+  }
+  if (typeof raw === 'object') {
+    const now = Date.now();
+    const lastResetAt = Number(raw.lastResetAt || 0);
+    const leftStudents: Record<string, number> = {};
+    if (raw.leftStudents && typeof raw.leftStudents === 'object') {
+      for (const [k, v] of Object.entries(raw.leftStudents)) {
+        const ts = Number(v || 0);
+        if (k && ts > 0 && now - ts <= LAB_LEFT_STUDENT_TTL_MS) {
+          leftStudents[String(k).trim().toUpperCase()] = ts;
+        }
+      }
+    }
+    const devices = sanitizeLabDevicesList(raw.devices || [], lastResetAt, leftStudents);
+    const pulses = Array.isArray(raw.recentPulseStudents)
+      ? raw.recentPulseStudents
+          .filter((p: any) => p && p.studentCode && Number(p.lastSeenAt || 0) >= now - LAB_RECENT_PULSE_TTL_MS)
+          .slice(0, 60)
+      : [];
+    const assignments = Array.isArray(raw.assignments)
+      ? raw.assignments.filter((a: any) => a && (!a.expiresAt || Number(a.expiresAt) > now)).slice(0, 20)
+      : [];
+    return {
+      __nagahLabCloud: 1,
+      devices,
+      quickQuestion: raw.quickQuestion || null,
+      quickQuestionUpdatedAt: Number(raw.quickQuestionUpdatedAt || raw.quickQuestion?.updatedAt || 0),
+      externalActivity: raw.externalActivity || null,
+      externalActivityUpdatedAt: Number(raw.externalActivityUpdatedAt || raw.externalActivity?.updatedAt || 0),
+      nagahHoot: raw.nagahHoot || null,
+      nagahHootUpdatedAt: Number(raw.nagahHootUpdatedAt || raw.nagahHoot?.updatedAt || 0),
+      assignments,
+      assignmentsUpdatedAt: Number(raw.assignmentsUpdatedAt || 0),
+      labStatus: raw.labStatus && typeof raw.labStatus === 'object' ? raw.labStatus : {},
+      activeCeremony: raw.activeCeremony || null,
+      labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === 'object' ? raw.labExamProgress : {},
+      recentPulseStudents: pulses,
+      leftStudents,
+      lastResetAt,
+      updatedAt: Number(raw.updatedAt || 0)
+    };
+  }
+  return createEmptyLabCloudState();
+}
+
+export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ_CACHE_MS): Promise<LabCloudState | null> {
+  if (!IS_SERVERLESS_STORAGE) return null;
+  const now = Date.now();
+  if (!force && cachedLabCloudState && now - lastLabCloudReadAt < maxAgeMs) {
+    return cachedLabCloudState;
+  }
+  if (isFirestoreReadBlocked()) {
+    return cachedLabCloudState;
+  }
+  try {
+    const res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+    lastLabCloudReadAt = Date.now();
+    if (res.status === 'ok') {
+      cachedLabCloudState = normalizeLabCloudPayload(res.data);
+      return cachedLabCloudState;
+    }
+    if (res.status === 'not_found') {
+      cachedLabCloudState = createEmptyLabCloudState();
+      return cachedLabCloudState;
+    }
+    return cachedLabCloudState;
+  } catch {
+    return cachedLabCloudState;
+  }
+}
+
+export async function patchLabCloudState(
+  mutator: (state: LabCloudState) => void,
+  opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string }
+): Promise<boolean> {
+  if (!IS_SERVERLESS_STORAGE) return false;
+  if (isFirestoreWriteBlocked()) return false;
+
+  const now = Date.now();
+  const minInterval = opts?.forceWrite ? 0 : Math.max(0, Number(opts?.minWriteIntervalMs || 0));
+  const throttleKey = opts?.throttleKey || '__global';
+  const lastWriteForKey = opts?.throttleKey
+    ? (lastLabCloudWriteByKey[throttleKey] || 0)
+    : lastLabCloudWriteAt;
+
+  if (minInterval > 0 && now - lastWriteForKey < minInterval) {
+    return false;
+  }
+
+  // On forceWrite (logins, launches, answers, ACKs), always refresh latest doc from Firestore
+  // so concurrent Vercel Lambda invocations never overwrite each other's changes.
+  const mustPullFresh =
+    Boolean(opts?.forceWrite) ||
+    !cachedLabCloudState ||
+    now - lastLabCloudReadAt > LAB_CLOUD_PREWRITE_REFRESH_MS;
+  const current =
+    (await loadLabCloudState(mustPullFresh, opts?.forceWrite ? 0 : LAB_CLOUD_PREWRITE_REFRESH_MS)) ||
+    createEmptyLabCloudState();
+
+  const draft: LabCloudState = {
+    __nagahLabCloud: 1,
+    devices: Array.isArray(current.devices) ? current.devices.map((d) => ({ ...d })) : [],
+    quickQuestion: current.quickQuestion ? { ...current.quickQuestion, answers: { ...(current.quickQuestion.answers || {}) } } : null,
+    quickQuestionUpdatedAt: Number(current.quickQuestionUpdatedAt || 0),
+    externalActivity: current.externalActivity ? { ...current.externalActivity } : null,
+    externalActivityUpdatedAt: Number(current.externalActivityUpdatedAt || 0),
+    nagahHoot: current.nagahHoot ? JSON.parse(JSON.stringify(current.nagahHoot)) : null,
+    nagahHootUpdatedAt: Number(current.nagahHootUpdatedAt || 0),
+    assignments: Array.isArray(current.assignments) ? current.assignments.map((a) => ({ ...a })) : [],
+    assignmentsUpdatedAt: Number(current.assignmentsUpdatedAt || 0),
+    labStatus: current.labStatus && typeof current.labStatus === 'object' ? { ...current.labStatus } : {},
+    activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
+    labExamProgress:
+      current.labExamProgress && typeof current.labExamProgress === 'object'
+        ? JSON.parse(JSON.stringify(current.labExamProgress))
+        : {},
+    recentPulseStudents: Array.isArray(current.recentPulseStudents)
+      ? current.recentPulseStudents.map((p) => ({ ...p }))
+      : [],
+    leftStudents: current.leftStudents && typeof current.leftStudents === 'object' ? { ...current.leftStudents } : {},
+    lastResetAt: Number(current.lastResetAt || 0),
+    updatedAt: Number(current.updatedAt || 0)
+  };
+
+  mutator(draft);
+
+  // Sanitize & prune payload to keep nagah_store/devices ultra-compact (~3–18 KB)
+  const pruneNow = Date.now();
+  const cleanLeft: Record<string, number> = {};
+  for (const [k, v] of Object.entries(draft.leftStudents || {})) {
+    const ts = Number(v || 0);
+    if (k && ts > 0 && pruneNow - ts <= LAB_LEFT_STUDENT_TTL_MS) {
+      cleanLeft[String(k).trim().toUpperCase()] = ts;
+    }
+  }
+  draft.leftStudents = cleanLeft;
+
+  draft.devices = sanitizeLabDevicesList(draft.devices, Number(draft.lastResetAt || 0), cleanLeft).filter((d: any) => {
+    const hb = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
+    if (d.isOnline || d.currentTraineeId) return true;
+    return hb === 0 || pruneNow - hb <= LAB_CLOUD_DEVICE_STALE_MS;
+  });
+
+  draft.quickQuestion = compactQuestionForLabCloud(draft.quickQuestion);
+  draft.quickQuestionUpdatedAt = draft.quickQuestion ? Number(draft.quickQuestion.updatedAt || pruneNow) : Number(draft.quickQuestionUpdatedAt || pruneNow);
+
+  draft.externalActivity = compactExternalActivityForLabCloud(draft.externalActivity);
+  draft.externalActivityUpdatedAt = draft.externalActivity ? Number(draft.externalActivity.updatedAt || pruneNow) : Number(draft.externalActivityUpdatedAt || pruneNow);
+
+  draft.nagahHoot = compactNagahHootForLabCloud(draft.nagahHoot);
+  draft.nagahHootUpdatedAt = draft.nagahHoot ? Number(draft.nagahHoot.updatedAt || pruneNow) : Number(draft.nagahHootUpdatedAt || 0);
+
+  draft.assignments = Array.isArray(draft.assignments)
+    ? draft.assignments.filter((a: any) => a && (!a.expiresAt || Number(a.expiresAt) > pruneNow)).slice(0, 20)
+    : [];
+
+  draft.recentPulseStudents = draft.recentPulseStudents
+    .filter((p) => p && p.studentCode && Number(p.lastSeenAt || 0) >= pruneNow - LAB_RECENT_PULSE_TTL_MS)
+    .slice(0, 60);
+
+  // Prune exam progress entries older than 6 hours and cap per exam
+  const cleanProgress: Record<string, Record<string, any>> = {};
+  for (const [examId, mapObj] of Object.entries(draft.labExamProgress || {})) {
+    if (!mapObj || typeof mapObj !== 'object') continue;
+    const entries = Object.entries(mapObj)
+      .filter(([, v]: [string, any]) => v && Number(v.updatedAt || 0) >= pruneNow - 6 * 3600 * 1000)
+      .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
+      .slice(0, 40);
+    if (entries.length > 0) {
+      cleanProgress[examId] = Object.fromEntries(entries);
+    }
+  }
+  draft.labExamProgress = cleanProgress;
+
+  if (draft.activeCeremony && pruneNow - Number(draft.activeCeremony.timestamp || 0) > 480000) {
+    draft.activeCeremony = null;
+  }
+
+  draft.updatedAt = pruneNow;
+  draft.__nagahLabCloud = 1;
+
+  let ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
+  if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
+    // One clean retry on transient network blip during critical broadcast/login mutations
+    ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
+  }
+  if (ok) {
+    cachedLabCloudState = draft;
+    lastLabCloudReadAt = pruneNow;
+    lastLabCloudWriteAt = pruneNow;
+    lastLabCloudWriteByKey[throttleKey] = pruneNow;
+  }
+  return ok;
+}
+
+

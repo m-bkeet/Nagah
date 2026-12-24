@@ -11,8 +11,8 @@ import {
 
 const ALLOWED_BACKUP_ROLES = new Set(['super_admin', 'admin', 'branch_manager', 'accountant']);
 const AUTO_SAVE_INTERVAL_MS = 5 * 60 * 1000; // Silently refresh laptop backup every 5 minutes
-const MUTATION_DEBOUNCE_MS = 3000; // Coalesce rapid edits into one silent write 3s after change
-const MIN_GAP_MS = 2500;
+const MUTATION_DEBOUNCE_MS = 800; // Flush edits rapidly (<1s) to IndexedDB/OPFS before logout or reload
+const MIN_GAP_MS = 1000;
 
 const MERGE_CHECK_KEYS = [
   'branches',
@@ -55,20 +55,29 @@ function hasMissingOrNewerRecords(localData: any, serverData: any): boolean {
     const localArr = Array.isArray(localData[key]) ? localData[key] : null;
     if (!localArr || localArr.length === 0) continue;
     const serverArr = Array.isArray(serverData[key]) ? serverData[key] : [];
-    const serverMap = new Map<string, number>();
+    const serverMap = new Map<string, any>();
     for (const item of serverArr) {
       if (item && item.id) {
-        serverMap.set(String(item.id), getItemTimestamp(item));
+        serverMap.set(String(item.id), item);
       }
     }
     for (const item of localArr) {
       if (!item || !item.id) continue;
       const id = String(item.id);
-      if (!serverMap.has(id)) {
+      const serverItem = serverMap.get(id);
+      if (!serverItem) {
         return true;
       }
-      const serverTs = serverMap.get(id) || 0;
-      if (getItemTimestamp(item) > serverTs) {
+      const localTs = getItemTimestamp(item);
+      const serverTs = getItemTimestamp(serverItem);
+      if (localTs > serverTs) {
+        return true;
+      }
+      if (
+        key === 'trainees' &&
+        localTs >= serverTs &&
+        Number(item.totalPoints ?? item.points ?? 0) > Number(serverItem.totalPoints ?? serverItem.points ?? 0)
+      ) {
         return true;
       }
     }
@@ -263,10 +272,20 @@ export const AutoLocalBackupWatcher: React.FC = () => {
     const onDataMutated = () => scheduleBackup();
     window.addEventListener('nagah-data-mutated', onDataMutated);
 
-    // 3. Save automatically when tab is hidden / minimized / laptop closing
+    // 3. Flush immediately before logout, tab hide, or page close so edits never drop
+    const onBeforeLogout = () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      runSilentSyncAndSave(true, false);
+    };
+    window.addEventListener('nagah-before-logout', onBeforeLogout);
+    window.addEventListener('pagehide', onBeforeLogout);
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        runSilentSyncAndSave(false, false);
+        runSilentSyncAndSave(true, false);
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -283,6 +302,8 @@ export const AutoLocalBackupWatcher: React.FC = () => {
       detachReauthListener();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       window.removeEventListener('nagah-data-mutated', onDataMutated);
+      window.removeEventListener('nagah-before-logout', onBeforeLogout);
+      window.removeEventListener('pagehide', onBeforeLogout);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [isAuthenticated, user?.id, user?.role]);

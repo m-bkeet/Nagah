@@ -69,6 +69,25 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [isPortalControlOpen, setIsPortalControlOpen] = useState(false);
 
+  const effectiveLogoUrl = getEffectiveCenterLogo(settings?.logoUrl);
+  const [headerLogoSrc, setHeaderLogoSrc] = useState<string>(effectiveLogoUrl);
+  const [headerLogoFailed, setHeaderLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setHeaderLogoSrc(effectiveLogoUrl);
+    setHeaderLogoFailed(false);
+  }, [effectiveLogoUrl]);
+
+  const handleHeaderLogoError = () => {
+    if (headerLogoSrc !== '/logo.png') {
+      setHeaderLogoSrc('/logo.png');
+    } else if (headerLogoSrc !== '/icon-192.png') {
+      setHeaderLogoSrc('/icon-192.png');
+    } else {
+      setHeaderLogoFailed(true);
+    }
+  };
+
   const { control: portalControl, refresh: refreshPortalControl } = usePortalControl(true);
   const closedSummary = getClosedSummary(portalControl);
   const labEffectivelyOpen = isTrainerLabActive && portalControl.portals.lab !== false;
@@ -365,28 +384,34 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
 
   return (
     <div className="shrink-0 w-full sticky top-0 z-50 no-print">
-    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
+    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 h-14 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
       {/* Right Side: Center Brand & Active Branch */}
-      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <button
           onClick={toggleSidebar}
-          className="p-1.5 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0"
+          className="p-2 sm:p-1.5 -mr-1 sm:mr-0 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
           title="إظهار / إخفاء القائمة الجانبية"
+          aria-label="القائمة الجانبية"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2 cursor-pointer min-w-0" onClick={() => onNavigate?.('dashboard')}>
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 dark:bg-slate-900 p-0.5 shadow-sm border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
-            <img
-              src={getEffectiveCenterLogo(settings?.logoUrl)}
-              alt={settings?.centerName || 'النجاح للتدريب والاستشارات'}
-              className="w-full h-full rounded-full object-cover"
-              onError={handleLogoError}
-            />
+        <div className="flex items-center gap-2 cursor-pointer min-w-0 flex-1 sm:flex-initial" onClick={() => onNavigate?.('dashboard')}>
+          <div className="w-9 h-9 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
+            {!headerLogoFailed ? (
+              <img
+                src={headerLogoSrc}
+                alt={settings?.centerName || 'مركز النجاح للتدريب والاستشارات'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full rounded-full object-contain"
+                onError={handleHeaderLogoError}
+              />
+            ) : (
+              <span className="text-sm font-black text-amber-600 dark:text-amber-400">ن</span>
+            )}
           </div>
-          <div className="min-w-0">
-            <h1 className="font-extrabold text-xs sm:text-sm md:text-base text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-extrabold text-[13px] sm:text-sm md:text-base text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight">
               {settings?.centerName || 'النجاح للتدريب والاستشارات'}
             </h1>
             <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate">
@@ -416,7 +441,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </select>
         </div>
 
-        {/* Master Lab & Portals Control Button (1 click = panel, 2 clicks = lab only, long press = unlock all) */}
+        {/* Master Lab & Portals Control Button (Desktop/Tablet header; available in mobile account menu) */}
         <button
           type="button"
           onPointerDown={handleLabBtnPointerDown}
@@ -424,7 +449,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           onPointerLeave={handleLabBtnPointerUp}
           onClick={handleLabBtnClick}
           onDoubleClick={handleLabBtnDoubleClick}
-          className={`relative flex px-2 py-0.5 rounded-full text-xs font-bold items-center gap-1 border transition-all shrink-0 cursor-pointer ${
+          className={`relative hidden md:flex px-2 py-0.5 rounded-full text-xs font-bold items-center gap-1 border transition-all shrink-0 cursor-pointer ${
             anyLocked
               ? 'bg-rose-600/20 text-rose-700 dark:text-rose-200 border-rose-500 ring-2 ring-rose-500/30 animate-pulse'
               : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
@@ -495,15 +520,6 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <Sparkles className="w-5 h-5" />
         </button>
 
-        <button
-          type="button"
-          onClick={() => setShowPortalsMenu((prev) => !prev)}
-          className="hidden md:flex p-1.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg items-center justify-center shrink-0 cursor-pointer"
-          title="روابط البوابات"
-        >
-          <Wifi className="w-4 h-4 sm:w-5 sm:h-5" />
-        </button>
-
         {/* Live Hijri & Gregorian Date / Clock */}
         <button
           type="button"
@@ -526,8 +542,10 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <PwaInstallPrompt />
         </div>
 
-        {/* Global Themes & Color Switcher */}
-        <ThemeQuickSwitcher />
+        {/* Global Themes & Color Switcher (Desktop/Tablet header; inside mobile menu on phones) */}
+        <div className="hidden md:flex">
+          <ThemeQuickSwitcher />
+        </div>
 
         {/* Global Platform Guide & Live Catalog PDF Button */}
         <button
@@ -540,11 +558,11 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <span className="hidden xl:inline font-bold text-xs">الدليل</span>
         </button>
 
-        {/* Cloud & Quota Monitor Button */}
+        {/* Cloud & Quota Monitor Button (Desktop/Tablet header; inside mobile account menu on phones) */}
         <button
           type="button"
           onClick={() => setIsQuotaModalOpen(true)}
-          className="flex p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 items-center gap-1.5 transition-all cursor-pointer shrink-0"
+          className="hidden md:flex p-1.5 rounded-xl border border-amber-300/80 dark:border-amber-700/80 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 items-center gap-1.5 transition-all cursor-pointer shrink-0"
           title="مراقب الكوتا والسحابة"
         >
           <Cloud className="w-4 h-4 text-amber-600 dark:text-amber-400" />
@@ -838,20 +856,21 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         >
           <button
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 transition-all text-slate-800 dark:text-slate-200 shadow-xs"
+            className="flex items-center gap-1.5 sm:gap-2 p-1 sm:p-1.5 sm:pr-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 transition-all text-slate-800 dark:text-slate-200 shadow-xs"
+            aria-label="قائمة الحساب والأدوات"
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500/20 to-amber-600/20 dark:from-amber-500/30 dark:to-amber-700/30 border-2 border-amber-500/80 text-amber-700 dark:text-amber-300 shadow-xs flex items-center justify-center font-black text-xs backdrop-blur-md">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-gradient-to-br from-amber-500/20 to-amber-600/20 dark:from-amber-500/30 dark:to-amber-700/30 border-2 border-amber-500/80 text-amber-700 dark:text-amber-300 shadow-xs flex items-center justify-center font-black text-xs backdrop-blur-md">
               {user?.fullName?.charAt(0) || 'م'}
             </div>
             <div className="text-right hidden sm:block">
               <div className="text-xs font-bold leading-tight text-slate-800 dark:text-slate-200">{user?.fullName || 'مدير النظام'}</div>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+            <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 hidden sm:block" />
           </button>
 
           {showUserMenu && (
             <div
-              className="absolute left-0 top-full mt-1.5 w-60 max-w-[85vw] bg-white dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-[999] p-2.5 text-right animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto backdrop-blur-xl"
+              className="absolute left-0 top-full mt-1.5 w-64 max-w-[88vw] bg-white dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-[999] p-2.5 text-right animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto backdrop-blur-xl"
             >
               <div className="pb-1.5 mb-1.5 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
                 <div>
@@ -861,6 +880,45 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                     {roleLabels[user?.role || 'super_admin']}
                   </span>
                 </div>
+              </div>
+
+              {/* Mobile Quick Controls (moved out of top bar to keep mobile header uncluttered) */}
+              <div className="md:hidden py-1.5 mb-1 border-b border-slate-200 dark:border-slate-700 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">المظهر والألوان</span>
+                  <ThemeQuickSwitcher />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUserMenu(false);
+                    setIsPortalControlOpen(true);
+                  }}
+                  className={`w-full flex items-center justify-between py-1.5 px-2 rounded-lg text-xs font-bold border transition-colors ${
+                    anyLocked
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                      : 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${anyLocked ? 'bg-rose-500' : 'bg-emerald-500'}`} />
+                    <span>المعمل والبوابات</span>
+                  </span>
+                  <span className="font-mono text-[11px] font-black">{labAttendanceCount} جهاز</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUserMenu(false);
+                    setIsQuotaModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg text-xs font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Cloud className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>مراقب السحابة والاستهلاك</span>
+                  </span>
+                </button>
               </div>
 
               {/* Demo Role Switcher to test all user roles */}

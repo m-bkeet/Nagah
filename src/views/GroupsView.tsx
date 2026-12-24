@@ -40,7 +40,6 @@ import { Group, Course, Trainer, Branch, Trainee } from '../types';
 import { CourseGroupMaterialsModal } from '../components/CourseGroupMaterialsModal';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { LabScheduleView } from './LabScheduleView';
-import { CurriculumPlanModal } from '../components/curriculum/CurriculumPlanModal';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 
 interface GroupsViewProps {
@@ -109,7 +108,6 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
   const [isTraineesModalOpen, setIsTraineesModalOpen] = useState(false);
   const [isPrintRosterModalOpen, setIsPrintRosterModalOpen] = useState(false);
-  const [isCurriculumPlanOpen, setIsCurriculumPlanOpen] = useState(false);
 
   const [activeGroup, setActiveGroup] = useState<Group | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<Group | null>(null);
@@ -843,173 +841,201 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
       </datalist>
 
       {/* Header Banner */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-white dark:bg-gradient-to-r dark:from-slate-900 dark:via-slate-850 dark:to-slate-900 border border-slate-200 dark:border-slate-700/80 p-5 rounded-3xl shadow-sm dark:shadow-xl backdrop-blur-md">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500 dark:text-amber-400 shadow-inner">
-              <Users2 className="w-6 h-6" />
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 sm:p-4 lg:p-5 rounded-2xl shadow-xs">
+        <div className="flex items-center justify-between lg:justify-start gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+              <Users2 className="w-5 h-5" />
             </div>
-            <div>
-              <h1 className="text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                إدارة المجموعات التدريبية والقاعات
-                <span className="text-xs bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 px-2.5 py-0.5 rounded-full font-mono font-bold">
-                  {groups.length} مجموعة
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
+                <span className="truncate">المجموعات والقاعات</span>
+                <span className="text-[11px] bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 px-2 py-0.5 rounded-full font-mono font-bold shrink-0 tabular-nums">
+                  {groups.length}
                 </span>
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                تعديل الأسماء، تعديل المواعيد والأيام، نسخ وتكرار المجموعات، متابعة القاعات، وكشوفات الحضور
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
+                تنظيم المجموعات، المواعيد والأيام، القاعات، وكشوفات المتدربين
               </p>
             </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-          {/* View mode toggle */}
-          <div className="bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1">
+          {/* Mobile compact view switcher inline with title */}
+          <div className="flex lg:hidden bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 items-center gap-0.5 shrink-0">
             <button
               onClick={() => setViewMode('grid')}
-              className={`p-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`p-1.5 rounded-md transition-all ${
                 viewMode === 'grid'
-                  ? 'bg-amber-500 text-slate-950 shadow-md'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+              title="عرض كبطاقات"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setViewMode('table')}
+              className={`p-1.5 rounded-md transition-all ${
+                viewMode === 'table'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+              title="عرض كجدول"
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setViewMode('schedule')}
+              className={`p-1.5 rounded-md transition-all ${
+                viewMode === 'schedule'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+              title="الجدول الأسبوعي"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 w-full lg:w-auto">
+          {/* Desktop view mode toggle */}
+          <div className="hidden lg:flex bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 items-center gap-1">
+            <button
+              onClick={() => setViewMode('grid')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
               title="عرض كبطاقات"
             >
               <LayoutGrid className="w-4 h-4" />
-              <span className="hidden sm:inline">بطاقات</span>
+              <span>بطاقات</span>
             </button>
             <button
               onClick={() => setViewMode('table')}
-              className={`p-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-amber-500 text-slate-950 shadow-md'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
               title="عرض كجدول"
             >
               <List className="w-4 h-4" />
-              <span className="hidden sm:inline">جدول</span>
+              <span>جدول</span>
             </button>
             <button
               onClick={() => setViewMode('schedule')}
-              className={`p-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === 'schedule'
-                  ? 'bg-amber-500 text-slate-950 shadow-md'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
               title="عرض الجدول الزمني الأسبوعي"
             >
               <Calendar className="w-4 h-4" />
-              <span className="hidden sm:inline">الجدول الزمني</span>
+              <span>الجدول</span>
             </button>
           </div>
 
           <button
-            type="button"
-            onClick={() => setIsCurriculumPlanOpen(true)}
-            className="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-lg shadow-indigo-600/25 transition-all active:scale-95 cursor-pointer"
-            title="خريطة المنهج وتوزيع المحاضرات والمهام المعملية 8 شهرياً"
-          >
-            <span>🗺️ خريطة المنهج</span>
-          </button>
-
-          <button
             onClick={handleOpenBatch}
-            className="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs shadow-lg shadow-purple-600/25 transition-all active:scale-95 cursor-pointer"
+            className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
             title="إنشاء مجموعات متعددة دفعة واحدة"
           >
-            <Layers className="w-4 h-4" />
-            <span>إنشاء مجموعات بالجملة</span>
+            <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>إنشاء بالجملة</span>
           </button>
 
           <button
             onClick={handleOpenAdd}
-            className="flex-1 lg:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/25 transition-all active:scale-95 cursor-pointer"
+            className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>إنشاء مجموعة جديدة</span>
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>مجموعة جديدة</span>
           </button>
         </div>
       </div>
 
-      {/* Quick Statistics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs dark:shadow-none">
-          <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
+      {/* Quick Statistics Bar (Tight 4-col strip on mobile, executive cards on laptop/desktop) */}
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-3 lg:gap-4">
+        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 items-center justify-center shrink-0">
             <Users2 className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">إجمالي المجموعات</div>
-            <div className="text-lg font-black text-slate-900 dark:text-slate-100 font-mono">{groups.length}</div>
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">الإجمالي</div>
+            <div className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100 font-mono tabular-nums">{groups.length}</div>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs dark:shadow-none">
-          <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
+        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 items-center justify-center shrink-0">
             <CheckCircle className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">المجموعات الجارية</div>
-            <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">الجارية</div>
+            <div className="text-base sm:text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
               {groups.filter(g => g.status === 'active').length}
             </div>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs dark:shadow-none">
-          <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
+        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">المتدربون المسجلون</div>
-            <div className="text-lg font-black text-purple-600 dark:text-purple-400 font-mono">
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">المتدربون</div>
+            <div className="text-base sm:text-xl font-black text-purple-600 dark:text-purple-400 font-mono tabular-nums">
               {trainees.filter(t => t.groupId).length}
             </div>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs dark:shadow-none">
-          <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
+        <div className="bg-white dark:bg-slate-850/80 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 items-center justify-center shrink-0">
             <MapPin className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">القاعات والمعامل</div>
-            <div className="text-lg font-black text-amber-600 dark:text-amber-400 font-mono">{existingRoomNames.length}</div>
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold truncate">القاعات</div>
+            <div className="text-base sm:text-xl font-black text-amber-600 dark:text-amber-400 font-mono tabular-nums">{existingRoomNames.length}</div>
           </div>
         </div>
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="bg-white dark:bg-slate-850/90 border border-slate-200 dark:border-slate-700/70 p-3.5 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-3 shadow-xs dark:shadow-md">
+      <div className="bg-white dark:bg-slate-850/90 border border-slate-200 dark:border-slate-700/70 p-2.5 sm:p-3.5 rounded-2xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2 sm:gap-3 shadow-xs">
         {/* Search */}
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+        <div className="relative w-full lg:w-72 xl:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="بحث باسم المجموعة، الدورة، المدرب، القاعة..."
-            className="w-full bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors"
+            className="w-full bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-8 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* Dropdown Filters */}
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+        {/* Dropdown Filters & Status Bar */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
           {/* Course filter */}
           <select
             value={selectedCourseFilter}
             onChange={(e) => setSelectedCourseFilter(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500 font-medium"
+            className="w-full sm:w-auto bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500 font-bold"
           >
-            <option value="all">كل الدورات التدريبية</option>
+            <option value="all">كل الدورات</option>
             {courses.map(c => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
@@ -1019,7 +1045,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
           <select
             value={selectedTrainerFilter}
             onChange={(e) => setSelectedTrainerFilter(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500 font-medium"
+            className="w-full sm:w-auto bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500 font-bold"
           >
             <option value="all">كل المدربين</option>
             {trainers.map(tr => (
@@ -1031,7 +1057,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as any)}
-            className="bg-slate-50 dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-800 dark:text-amber-300 focus:outline-none focus:border-amber-500 font-bold"
+            className="col-span-2 sm:col-span-1 w-full sm:w-auto bg-slate-50 dark:bg-slate-900 border border-amber-300/80 dark:border-amber-500/40 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs text-amber-800 dark:text-amber-300 focus:outline-none focus:border-amber-500 font-bold"
             title="ترتيب المجموعات"
           >
             <option value="createdAt">ترتيب: تاريخ الإنشاء</option>
@@ -1043,12 +1069,12 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
           </select>
 
           {/* Status filter pills */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
+          <div className="col-span-2 sm:col-span-1 grid grid-cols-4 sm:flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
             <button
               onClick={() => setSelectedStatusFilter('all')}
-              className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all ${
+              className={`px-2 py-1.5 sm:py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
                 selectedStatusFilter === 'all'
-                  ? 'bg-amber-500 text-slate-950'
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
@@ -1056,9 +1082,9 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
             </button>
             <button
               onClick={() => setSelectedStatusFilter('active')}
-              className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all ${
+              className={`px-2 py-1.5 sm:py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
                 selectedStatusFilter === 'active'
-                  ? 'bg-emerald-500 text-slate-950'
+                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
@@ -1066,9 +1092,9 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
             </button>
             <button
               onClick={() => setSelectedStatusFilter('upcoming')}
-              className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all ${
+              className={`px-2 py-1.5 sm:py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
                 selectedStatusFilter === 'upcoming'
-                  ? 'bg-blue-500 text-white'
+                  ? 'bg-blue-500 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
@@ -1076,9 +1102,9 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
             </button>
             <button
               onClick={() => setSelectedStatusFilter('completed')}
-              className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all ${
+              className={`px-2 py-1.5 sm:py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
                 selectedStatusFilter === 'completed'
-                  ? 'bg-slate-300 dark:bg-slate-700 text-slate-900 dark:text-slate-200'
+                  ? 'bg-slate-300 dark:bg-slate-700 text-slate-900 dark:text-slate-200 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
@@ -3169,13 +3195,6 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
         />
       )}
 
-      {/* Curriculum Plan & Syllabus Distribution Modal */}
-      <CurriculumPlanModal
-        isOpen={isCurriculumPlanOpen}
-        onClose={() => setIsCurriculumPlanOpen(false)}
-        courses={courses}
-        groups={groups}
-      />
     </div>
   );
 };

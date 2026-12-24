@@ -29,17 +29,30 @@ export class ErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('[ErrorBoundary caught error]:', error, errorInfo);
     this.setState({ errorInfo });
-    // Auto-reload on Chunk / Dynamic import failure
-    if (error?.message && /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(error.message)) {
-      const isChunkReload = sessionStorage.getItem('chunk_auto_reload');
-      if (!isChunkReload) {
-        sessionStorage.setItem('chunk_auto_reload', 'true');
+    // Auto-reload cleanly on stale chunk / dynamic import failure OR duplicate React instance mismatch after server update
+    const msg = error?.message || '';
+    const isStaleBundleError =
+      /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|Cannot read properties of null \(reading '(?:useState|useEffect|useContext|useRef|useMemo|useCallback|useReducer)'\)|Invalid hook call/i.test(
+        msg
+      );
+    if (isStaleBundleError) {
+      try {
+        const lastReloadTs = Number(sessionStorage.getItem('nagah_auto_reload_ts') || '0');
+        if (Date.now() - lastReloadTs > 15000) {
+          sessionStorage.setItem('nagah_auto_reload_ts', String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
         window.location.reload();
       }
     }
   }
 
   private handleReload = () => {
+    try {
+      sessionStorage.removeItem('nagah_auto_reload_ts');
+      sessionStorage.removeItem('chunk_auto_reload');
+    } catch {}
     window.location.reload();
   };
 

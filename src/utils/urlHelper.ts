@@ -28,7 +28,7 @@ export function getPublicRegistrationUrl(): string {
   return `${getPublicBaseUrl()}/?view=register`;
 }
 
-export const LIVE_LAB_SERVER_URL = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
+export const LIVE_LAB_SERVER_URL = DEFAULT_VERCEL_URL;
 
 export function isNonLiveLabHost(): { isVercel: boolean; isDevContainer: boolean; isLiveLabHost: boolean } {
   if (typeof window === 'undefined') {
@@ -40,7 +40,7 @@ export function isNonLiveLabHost(): { isVercel: boolean; isDevContainer: boolean
   return {
     isVercel,
     isDevContainer,
-    isLiveLabHost: !isVercel && !isDevContainer
+    isLiveLabHost: !isDevContainer
   };
 }
 
@@ -48,12 +48,14 @@ export function getLiveLabServerUrl(view?: string): string {
   if (typeof window !== 'undefined') {
     const origin = window.location.origin;
     if (origin.includes('ais-dev-')) {
-      const pre = origin.replace('ais-dev-', 'ais-pre-');
-      return view ? `${pre}/?view=${encodeURIComponent(view)}` : pre;
+      const target = getVercelBaseUrl();
+      return view ? `${target}/?view=${encodeURIComponent(view)}` : target;
     }
-    if (!origin.includes('vercel.app') && !origin.includes('versia.com')) {
-      return view ? `${origin}/?view=${encodeURIComponent(view)}` : origin;
+    if (origin.includes('ais-pre-')) {
+      const target = getVercelBaseUrl();
+      return view ? `${target}/?view=${encodeURIComponent(view)}` : target;
     }
+    return view ? `${origin}/?view=${encodeURIComponent(view)}` : origin;
   }
   return view ? `${LIVE_LAB_SERVER_URL}/?view=${encodeURIComponent(view)}` : LIVE_LAB_SERVER_URL;
 }

@@ -1915,119 +1915,99 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   return (
     <div className="fixed inset-0 w-full h-[100dvh] max-h-[100dvh] bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans overflow-hidden" dir="rtl">
-      {/* UNIFIED PROFESSIONAL TOP HEADER */}
-      <header className="bg-white/80 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200/90 dark:border-slate-800 px-4 py-2.5 shrink-0 z-40 shadow-sm dark:shadow-xl safe-top">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+      {/* SLIM ADAPTIVE TOP HEADER */}
+      <header className="h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 xl:px-6 shrink-0 z-40 shadow-xs safe-top flex items-center">
+        <div className="max-w-6xl xl:max-w-[1440px] w-full mx-auto flex items-center justify-between gap-2">
           
-          {/* Logo & Center Brand */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-700 p-0.5 border border-amber-400/40 flex items-center justify-center overflow-hidden shrink-0 shadow-md">
-              <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
-            </div>
-            <div>
-              <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <span>مركز النجاح للتدريب والاستشارات</span>
-                <span className="text-[10px] bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30 font-bold">
-                  بوابة الطالب
-                </span>
-              </h1>
-              <p className="text-[10px] text-slate-600 dark:text-slate-400">
-                {isLoggedIn && student ? `${student.fullName} • كود: ${student.code}` : 'المنصة الذكية للطلاب والتكليفات'}
-              </p>
-            </div>
-          </div>
-
-          {/* Right Header Navigation & Actions */}
-          <div className="flex items-center gap-2">
-            {isLoggedIn && (
-              <>
-                {/* Voice Summary Conceptual Evaluator Header Button */}
-                <button
-                  type="button"
-                  onClick={() => setIsVoiceSummaryModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 font-black text-xs shadow-md shadow-orange-500/20 active:scale-95 transition-all flex items-center gap-1.5"
-                  title="تسجيل ملخص فويس للمحاضرة ومراجعة المفاهيم بالذكاء الاصطناعي"
-                >
-                  <Mic className="w-3.5 h-3.5 animate-pulse" />
-                  <span className="hidden sm:inline">ملخص فويس 🎙️</span>
-                </button>
-
-                {/* Notifications Bell */}
-                <button
-                  type="button"
-                  onClick={() => setIsNotificationsOpen(true)}
-                  className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-white relative transition-all shadow-xs"
-                  title="الإشعارات والتنبيهات"
-                >
-                  <Bell className="w-4 h-4" />
-                  {portalMessages.length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse" />
-                  )}
-                </button>
-
-                {/* Student Avatar / Mini Profile */}
-                <div className="hidden md:flex items-center gap-2 bg-white/80 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 px-2.5 py-1 rounded-xl shadow-xs">
-                  <div className="relative w-6 h-6 rounded-full overflow-hidden bg-amber-500 text-slate-950 font-bold text-[10px] flex items-center justify-center shrink-0 border border-amber-500/50">
-                    <span>{student?.fullName?.charAt(0) || 'ط'}</span>
-                    {student?.photoUrl && (
-                      <img
-                        src={student.photoUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
-                    )}
-                  </div>
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{student?.fullName}</span>
-                </div>
-
-                {/* Single Clean Logout Button */}
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-600/20 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center gap-1 transition-all shadow-xs"
-                  title="تسجيل الخروج"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">خروج</span>
-                </button>
-              </>
-            )}
-
-            {/* Theme Quick Switcher */}
-            <ThemeQuickSwitcher />
-
-            {/* User Guide & PDF Booklet */}
-            <button
-              type="button"
-              onClick={() => setShowGuideModal(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 font-bold text-xs flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              title="كتيب تعليمات المتدرب PDF"
-            >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">التعليمات PDF</span>
-            </button>
-
-            {/* Share App Button */}
-            <button
-              onClick={handleShareApp}
-              className="p-2 rounded-xl bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-700 hover:text-amber-700 dark:hover:text-amber-300 transition-colors flex items-center gap-1 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-xs"
-              title="مشاركة التطبيق"
-            >
-              <Share2 className="w-4 h-4" />
-              <span className="hidden sm:inline">مشاركة</span>
-            </button>
-
+          {/* Brand & Compact Student Identity */}
+          <div className="flex items-center gap-2.5 min-w-0">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-1 transition-colors border border-amber-300/80 dark:border-amber-500/30 shadow-xs"
-                title="الرجوع للصفحة الرئيسية للمركز"
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                title="الرجوع للرئيسية"
               >
-                <ArrowRight className="w-3.5 h-3.5" />
-                <span>الرئيسية</span>
+                <ArrowRight className="w-4 h-4" />
+                <span className="hidden lg:inline">الرئيسية</span>
+              </button>
+            )}
+            <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
+              <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
+                {isLoggedIn && student ? student.fullName : 'بوابة الطالب — مركز النجاح'}
+              </h1>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                {isLoggedIn && student
+                  ? `${student.code}${student.groupName ? ` · ${student.groupName}` : ''}`
+                  : 'مركز النجاح للتدريب والاستشارات'}
+              </p>
+            </div>
+          </div>
+
+          {/* Direct Clean Action Icons */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isLoggedIn && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsVoiceSummaryModalOpen(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="ملخص فويس للمحاضرة"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">ملخص فويس</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationsOpen(true)}
+                  className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 relative transition-colors cursor-pointer"
+                  title="الإشعارات"
+                >
+                  <Bell className="w-4 h-4" />
+                  {portalMessages.length > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                      {portalMessages.length > 9 ? '9+' : portalMessages.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsProfileSettingsOpen(true)}
+                  className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                  title="تأمين الحساب والإعدادات"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+              </>
+            )}
+
+            <ThemeQuickSwitcher />
+
+            {/* Compact ? Help Icon (Verbose instructions hidden behind ?) */}
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="w-8 h-8 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              title="دليل وتعليمات الطالب"
+              aria-label="المساعدة"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+
+            {isLoggedIn && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-600/20 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                title="تسجيل الخروج"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">خروج</span>
               </button>
             )}
           </div>
@@ -2066,7 +2046,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         </div>
       )}
 
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl w-full mx-auto p-2.5 sm:p-4 md:p-6 pb-20 md:pb-8 space-y-3.5 sm:space-y-5 custom-scrollbar">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl xl:max-w-[1440px] w-full mx-auto px-2.5 sm:px-4 md:px-5 xl:px-7 py-2.5 sm:py-3.5 md:py-4 pb-20 md:pb-8 space-y-3 sm:space-y-4 custom-scrollbar">
         {/* PUBLIC CHALLENGE LANDING OR LOGIN FORM SECTION */}
         {activeChallengeId && !bypassChallengeLanding && !isLoggedIn ? (
           <div className="max-w-3xl mx-auto my-2">
@@ -2077,14 +2057,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             />
           </div>
         ) : !isLoggedIn ? (
-          <div className="max-w-md mx-auto my-8 bg-white/85 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 shadow-2xl backdrop-blur-xl space-y-5">
+          <div className="max-w-md mx-auto my-6 sm:my-10 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-20 h-20 mx-auto rounded-3xl bg-white p-2 border border-amber-500/40 shadow-xl flex items-center justify-center">
-                <img src="/logo.png" alt="مركز النجاح للتدريب والاستشارات" className="w-full h-full object-contain" />
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 dark:bg-slate-800 p-2 border border-amber-300/60 shadow-sm flex items-center justify-center">
+                <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain" />
               </div>
-              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">تسجيل دخول الطالب المحمي</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                للدخول <strong>أول مرة</strong>: اكتب كود الطالب في الأعلى ورقم الهاتف المسجل في الأسفل، ثم عيّن كلمة مرور خاصة بك.
+              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">تسجيل دخول الطالب</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                أدخل كود الطالب وكلمة المرور (أو رقم الهاتف لأول مرة)
               </p>
             </div>
 
@@ -2258,190 +2238,68 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         ) : (
           /* LOGGED IN STUDENT PORTAL VIEW */
           <div className="space-y-3.5 sm:space-y-5">
-            {/* Facebook-style Student Profile Header */}
-            <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl backdrop-blur-xl relative">
-              {/* Cover Photo */}
-              <div className="h-24 sm:h-40 md:h-52 relative bg-gradient-to-r from-amber-600 via-amber-500 to-amber-700 overflow-hidden">
-                <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
-                <img 
-                  src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=80" 
-                  alt="Cover" 
-                  className="w-full h-full object-cover mix-blend-overlay opacity-60"
-                />
-                <div className="absolute top-3 right-3 sm:top-4 sm:right-4 bg-white/90 dark:bg-slate-950/80 text-amber-800 dark:text-amber-400 font-mono text-[9px] sm:text-[10px] font-black px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border border-amber-400/40 shadow-sm backdrop-blur-md">
-                  بوابة التعلم والابتكار البرمجي
+            {/* Compact Adaptive Student Identity Strip (No stacked cover clutter above tabs) */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:px-4 sm:py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative shrink-0">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden border-2 border-amber-400 bg-amber-100 text-amber-900 font-black flex items-center justify-center text-lg relative">
+                    <span>{student?.fullName?.slice(0, 1) || 'ط'}</span>
+                    {student?.photoUrl && (
+                      <img
+                        src={student.photoUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsPhotoStudioOpen(true)}
+                    title="تعديل الصورة"
+                    className="absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs cursor-pointer"
+                  >
+                    <Camera className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">{student?.fullName}</h2>
+                    <span className="bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-mono font-bold text-[11px] px-2 py-0.5 rounded-lg border border-amber-200 dark:border-amber-500/30 tabular-nums">
+                      {student?.code}
+                    </span>
+                    {isSuspended && (
+                      <span className="bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-[10px] px-2 py-0.5 rounded-lg">
+                        متوقف
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {student?.courseName || 'الدورة التدريبية'}
+                    {student?.groupName ? ` · ${student.groupName}` : ''}
+                    {trainer?.name ? ` · ${trainer.name}` : ''}
+                  </p>
                 </div>
               </div>
 
-              {/* Profile Details Container (Overlapping) */}
-              <div className="px-3.5 sm:px-5 md:px-8 pb-4 sm:pb-6 relative">
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-5 -mt-11 sm:-mt-16 md:-mt-20 relative z-10 mb-3 sm:mb-4">
-                  
-                  {/* Avatar & Name */}
-                  <div className="flex flex-col md:flex-row items-center md:items-end gap-2.5 sm:gap-4 text-center md:text-right">
-                    <div className="relative group shrink-0">
-                      <div className="w-20 h-20 sm:w-28 sm:h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-4 border-white dark:border-slate-900 shadow-2xl bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-black flex items-center justify-center text-2xl sm:text-4xl relative">
-                        <span>{student?.fullName?.slice(0, 1) || 'ط'}</span>
-                        {student?.photoUrl && (
-                          <img
-                            src={student.photoUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            className="absolute inset-0 w-full h-full object-cover"
-                          />
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsPhotoStudioOpen(true)}
-                        title="استوديو تعديل وتجميل الصورة بالذكاء الاصطناعي"
-                        className="absolute bottom-0.5 right-0.5 sm:bottom-1 sm:right-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white dark:bg-slate-950 border-2 border-amber-500 text-amber-600 dark:text-amber-400 hover:text-white hover:bg-amber-500 flex items-center justify-center transition-all shadow-lg cursor-pointer"
-                      >
-                        <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      </button>
-                      <span className={`absolute top-0.5 right-0 sm:top-2 sm:right-2 text-[9px] sm:text-[10px] font-black px-1.5 sm:px-2 py-0.5 rounded-full border-2 border-white dark:border-slate-900 shadow-md ${
-                        isSuspended ? 'bg-rose-600 text-white' : 'bg-emerald-500 text-slate-950'
-                      }`}>
-                        {isSuspended ? 'متوقف 🛑' : 'نشط ✓'}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1 sm:space-y-1.5 md:mb-2">
-                      <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 sm:gap-2">
-                        <h2 className="text-base sm:text-xl md:text-2xl font-black text-slate-900 dark:text-slate-100 drop-shadow-xs">{student?.fullName}</h2>
-                        <span className="bg-amber-500/20 text-amber-800 dark:text-amber-300 font-mono font-bold text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-lg border border-amber-500/30">
-                          {student?.code}
-                        </span>
-                        {isSuspended && (
-                          <span className="bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-[11px] sm:text-xs px-2 py-0.5 rounded-lg border border-rose-500/30">
-                            متوقف / معفي من السداد
-                          </span>
-                        )}
-                      </div>
-
-                      <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 font-medium flex items-center justify-center md:justify-start gap-2">
-                        <span>{student?.courseName}</span>
-                        <span className="text-slate-400 dark:text-slate-600">•</span>
-                        <span className="text-amber-600 dark:text-amber-400 font-bold">{student?.groupName}</span>
-                      </p>
-
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center md:justify-start gap-1">
-                        <User className="w-3.5 h-3.5 text-amber-500" />
-                        <span>المدرب المحاضر: <strong className="text-slate-800 dark:text-slate-200">{trainer?.name || 'المدرب المعتمد'}</strong></span>
-                      </p>
-                    </div>
+              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                {!isSuspended && (
+                  <div className="hidden lg:block">
+                    <NextLectureWidget groupDetails={student?.groupDetails} variant="student" />
                   </div>
-
-                  {/* Actions & Stats */}
-                  <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 w-full md:w-auto justify-center md:justify-end">
-                    
-                    {/* Compact stats */}
-                    {!isSuspended ? (
-                      <NextLectureWidget groupDetails={student?.groupDetails} variant="student" />
-                    ) : (
-                      <div className="flex items-center gap-2 bg-rose-50/90 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800/80 px-3 py-2 rounded-2xl text-rose-800 dark:text-rose-300 text-xs font-bold shadow-xs">
-                        <span>🛑 حساب متوقف مؤقتاً — لا يوجد جدول محاضرات active</span>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 bg-white/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl backdrop-blur-md shadow-xs w-full sm:w-auto">
-                      <div className="px-2 sm:px-3 py-1 text-center border-l border-slate-200 dark:border-slate-800">
-                        <span className="text-[9px] text-slate-500 dark:text-slate-400 font-bold block">رصيد النقاط</span>
-                        <span className="text-sm font-black text-amber-600 dark:text-amber-400 font-mono">{student?.totalPoints || 0}</span>
-                      </div>
-                      <div className="px-2 sm:px-3 py-1 text-center">
-                        <span className="text-[9px] text-slate-500 dark:text-slate-400 font-bold block">الأوسمة والشهادات</span>
-                        <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">{badges.length + certificates.length}</span>
-                      </div>
-                    </div>
-
-                    {/* Settings & Profile Edit */}
-                    <button
-                      type="button"
-                      onClick={() => setIsProfileSettingsOpen(true)}
-                      className="w-full sm:w-auto px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl bg-gradient-to-b from-white to-amber-50/40 dark:bg-slate-850 hover:from-white hover:to-amber-100/60 dark:hover:bg-slate-800 border border-amber-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
-                    >
-                      <Settings className="w-4 h-4 text-amber-500 dark:text-amber-400 animate-spin-slow" />
-                      <span>تأمين الحساب وربط السوشيال 🔒</span>
-                    </button>
+                )}
+                <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl tabular-nums">
+                  <div className="text-center pl-2 border-l border-slate-200 dark:border-slate-800">
+                    <span className="text-[9px] text-slate-500 block font-bold">النقاط</span>
+                    <span className="text-sm font-black text-amber-600 dark:text-amber-400">{student?.totalPoints || 0}</span>
                   </div>
-
-                </div>
-
-                {/* Bio and Social Links row */}
-                <div className="border-t border-slate-200/80 dark:border-slate-800/60 pt-3 sm:pt-4 flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
-                  <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 text-center md:text-right">
-                    <p className="font-bold text-slate-700 dark:text-slate-300 hidden sm:block">💡 نبذة عن الحساب:</p>
-                    <p className="sm:mt-0.5">طالب متميز بمركز النجاح للتدريب والاستشارات • نسعى للتألق واكتساب المهارات الرقمية والبرمجية.</p>
-                  </div>
-
-                  {/* Connected Social Accounts */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] text-slate-500 font-bold">الحسابات المرتبطة:</span>
-                    
-                    {/* Facebook */}
-                    <button
-                      type="button"
-                      onClick={() => student?.socialLinks?.facebook ? window.open(student.socialLinks.facebook, '_blank') : setIsProfileSettingsOpen(true)}
-                      className={`p-1.5 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 transition-all duration-200 cursor-pointer ${
-                        student?.socialLinks?.facebook 
-                          ? 'bg-gradient-to-b from-blue-50 to-blue-100/60 dark:bg-blue-600/15 border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-400 shadow-xs hover:shadow-md hover:-translate-y-0.5' 
-                          : 'bg-gradient-to-b from-white to-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md hover:-translate-y-0.5'
-                      }`}
-                      title={student?.socialLinks?.facebook ? 'عرض الملف الشخصي' : 'اضغط لربط حساب الفيسبوك'}
-                    >
-                      <Facebook className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <span className="text-[9px] font-bold">Facebook</span>
-                    </button>
-
-                    {/* LinkedIn */}
-                    <button
-                      type="button"
-                      onClick={() => student?.socialLinks?.linkedin ? window.open(student.socialLinks.linkedin, '_blank') : setIsProfileSettingsOpen(true)}
-                      className={`p-1.5 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 transition-all duration-200 cursor-pointer ${
-                        student?.socialLinks?.linkedin 
-                          ? 'bg-gradient-to-b from-indigo-50 to-indigo-100/60 dark:bg-indigo-600/15 border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-400 shadow-xs hover:shadow-md hover:-translate-y-0.5' 
-                          : 'bg-gradient-to-b from-white to-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md hover:-translate-y-0.5'
-                      }`}
-                      title={student?.socialLinks?.linkedin ? 'عرض الملف الشخصي' : 'اضغط لربط حساب لينكد إن'}
-                    >
-                      <Linkedin className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                      <span className="text-[9px] font-bold">LinkedIn</span>
-                    </button>
-
-                    {/* Github */}
-                    <button
-                      type="button"
-                      onClick={() => student?.socialLinks?.github ? window.open(student.socialLinks.github, '_blank') : setIsProfileSettingsOpen(true)}
-                      className={`p-1.5 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 transition-all duration-200 cursor-pointer ${
-                        student?.socialLinks?.github 
-                          ? 'bg-gradient-to-b from-purple-50 to-purple-100/60 dark:bg-purple-600/15 border-purple-200 dark:border-purple-500/30 text-purple-700 dark:text-purple-400 shadow-xs hover:shadow-md hover:-translate-y-0.5' 
-                          : 'bg-gradient-to-b from-white to-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md hover:-translate-y-0.5'
-                      }`}
-                      title={student?.socialLinks?.github ? 'عرض الملف الشخصي' : 'اضغط لربط حساب جيت هاب'}
-                    >
-                      <Github className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                      <span className="text-[9px] font-bold">GitHub</span>
-                    </button>
-
-                    {/* Instagram */}
-                    <button
-                      type="button"
-                      onClick={() => student?.socialLinks?.instagram ? window.open(student.socialLinks.instagram, '_blank') : setIsProfileSettingsOpen(true)}
-                      className={`p-1.5 px-2.5 rounded-xl border text-xs flex items-center gap-1.5 transition-all duration-200 cursor-pointer ${
-                        student?.socialLinks?.instagram 
-                          ? 'bg-gradient-to-b from-pink-50 to-pink-100/60 dark:bg-pink-600/15 border-pink-200 dark:border-pink-500/30 text-pink-700 dark:text-pink-400 shadow-xs hover:shadow-md hover:-translate-y-0.5' 
-                          : 'bg-gradient-to-b from-white to-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md hover:-translate-y-0.5'
-                      }`}
-                      title={student?.socialLinks?.instagram ? 'عرض الملف الشخصي' : 'اضغط لربط حساب إنستغرام'}
-                    >
-                      <Instagram className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400" />
-                      <span className="text-[9px] font-bold">Instagram</span>
-                    </button>
+                  <div className="text-center">
+                    <span className="text-[9px] text-slate-500 block font-bold">الأوسمة</span>
+                    <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">{badges.length + certificates.length}</span>
                   </div>
                 </div>
-
               </div>
             </div>
 
@@ -2579,8 +2437,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
-            {/* Live Interconnectivity Card: Latest Session Attendance, Local Grade & Encouraging Point Awards */}
-            {student?.id && (
+            {/* Latest Session Card shown cleanly inside Recap/Study tab only (no stacked clutter on other tabs) */}
+            {student?.id && activeTab === 'recap_tasks' && (
               <LatestSessionSummaryCard
                 traineeId={student.id}
                 initialSummary={latestSessionSummary}
@@ -2933,8 +2791,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
-            {/* Student Learning Journey Progress Strip */}
-            {student && (() => {
+            {/* Student Learning Journey Progress Strip (Shown inside Study/Recap tab only) */}
+            {student && activeTab === 'recap_tasks' && (() => {
               const totalLessons = Math.max(studentLessonsList.length || 0, 1);
               const uniqueCompletedLessons = new Set(
                 (homeworks || [])
@@ -2949,15 +2807,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 ? Math.min(100, Math.round(((student.attendanceCount || 0) / (student.totalAttendance || 1)) * 100))
                 : 100;
               return (
-                <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex-1 space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                         <TrendingUp className="w-4 h-4 text-amber-500" />
-                        <span>رحلة التعلم وإنجاز المنهج ({studentCurriculum.gradeNameAr})</span>
+                        <span>إنجاز المنهج ({studentCurriculum.gradeNameAr})</span>
                       </span>
                       <span className="font-mono tabular-nums font-black text-indigo-600 dark:text-indigo-400">
-                        {curriculumPct}% ({uniqueCompletedLessons}/{totalLessons} درس)
+                        {curriculumPct}% ({uniqueCompletedLessons}/{totalLessons})
                       </span>
                     </div>
                     <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -2972,16 +2830,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       الحضور: {attPct}%
                     </span>
                     <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
-                      الواجبات المنجزة: {hwCompletionPct}%
+                      الواجبات: {hwCompletionPct}%
                     </span>
                     {!liveLecture?.isLive && (
                       <button
                         type="button"
                         onClick={handleRefreshLiveLecture}
                         disabled={isRefreshingLive}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
                       >
-                        {isRefreshingLive ? 'جاري الفحص...' : '🔄 فحص البث المباشر'}
+                        {isRefreshingLive ? 'فحص...' : 'فحص البث'}
                       </button>
                     )}
                   </div>
@@ -2989,113 +2847,63 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               );
             })()}
 
-            {/* Navigation Bar - Compact horizontal scroll on mobile, clean 8-col grid on desktop */}
-            <div className="bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl shadow-lg shadow-indigo-950/5 backdrop-blur-2xl flex overflow-x-auto gap-1.5 sm:grid sm:grid-cols-4 lg:grid-cols-8 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('nagah_book')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === 'nagah_book'
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 font-black'
-                    : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200/80 dark:border-emerald-800/60'
-                }`}
-              >
-                <Globe className={`w-4 h-4 ${activeTab === 'nagah_book' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">النجاح بوك</span>
-              </button>
+            {/* 14" Laptop & Desktop Single-Row Adaptive Tab Bar (Facebook-style instant focus) */}
+            <nav className="hidden md:flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 rounded-2xl shadow-xs">
+              {[
+                { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-emerald-600 text-white shadow-sm' },
+                { id: 'submit', label: 'الواجبات', icon: Sparkles, activeCls: 'bg-blue-600 text-white shadow-sm' },
+                { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeCls: 'bg-indigo-600 text-white shadow-sm' },
+                { id: 'certificates', label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`, icon: Award, activeCls: 'bg-teal-600 text-white shadow-sm' },
+                { id: 'history', label: 'الدرجات', icon: FileText, activeCls: 'bg-sky-600 text-white shadow-sm' },
+                { id: 'badges', label: 'الأوسمة', icon: Trophy, activeCls: 'bg-purple-600 text-white shadow-sm' },
+                { id: 'schedule', label: 'المواعيد', icon: Calendar, activeCls: 'bg-slate-800 text-white shadow-sm' },
+                { id: 'help', label: 'المساعدة', icon: HelpCircle, activeCls: 'bg-amber-500 text-slate-950 shadow-sm' }
+              ].map((t) => {
+                const Icon = t.icon;
+                const isActive = activeTab === (t.id as any);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id as any)}
+                    className={`flex-1 py-2 px-2.5 xl:px-3.5 rounded-xl font-bold text-xs xl:text-[13px] flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? `${t.activeCls} font-black`
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('recap_tasks')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === 'recap_tasks'
-                    ? 'bg-gradient-to-b from-indigo-600 to-indigo-700 text-white shadow-md shadow-indigo-600/30 border border-indigo-400/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <BookOpen className={`w-4 h-4 ${activeTab === 'recap_tasks' ? 'text-white' : 'text-indigo-500 dark:text-indigo-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">المراجعة والمذاكرة</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('submit')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === 'submit'
-                    ? 'bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/30 border border-blue-400/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <Sparkles className={`w-4 h-4 ${activeTab === 'submit' ? 'text-white' : 'text-blue-500 dark:text-blue-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">الواجبات</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('certificates')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer relative ${
-                  activeTab === 'certificates'
-                    ? 'bg-gradient-to-b from-emerald-600 to-teal-700 text-white shadow-md shadow-emerald-600/30 border border-emerald-400/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <Award className={`w-4 h-4 ${activeTab === 'certificates' ? 'text-white' : 'text-emerald-500 dark:text-emerald-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">
-                  الشهادات{certificates.length > 0 ? ` (${certificates.length})` : ''}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('history')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === 'history'
-                    ? 'bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/30 border border-blue-400/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <FileText className={`w-4 h-4 ${activeTab === 'history' ? 'text-white' : 'text-blue-500 dark:text-blue-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">السجل والدرجات</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('badges')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === 'badges'
-                    ? 'bg-gradient-to-b from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-600/30 border border-indigo-400/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <Trophy className={`w-4 h-4 ${activeTab === 'badges' ? 'text-white' : 'text-indigo-500 dark:text-indigo-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">الأوسمة</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('schedule')}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === 'schedule'
-                    ? 'bg-gradient-to-b from-slate-700 to-slate-900 text-white shadow-md shadow-slate-900/30 border border-slate-500/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <Calendar className={`w-4 h-4 ${activeTab === 'schedule' ? 'text-white' : 'text-slate-500 dark:text-slate-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">المواعيد</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('help' as any)}
-                className={`shrink-0 min-w-[74px] sm:min-w-0 p-2 rounded-xl sm:rounded-2xl font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                  activeTab === ('help' as any)
-                    ? 'bg-gradient-to-b from-blue-700 to-indigo-800 text-white shadow-md shadow-blue-800/30 border border-blue-400/50 font-black'
-                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <HelpCircle className={`w-4 h-4 ${activeTab === ('help' as any) ? 'text-white' : 'text-blue-500 dark:text-blue-300'}`} />
-                <span className="text-[10px] text-center font-bold whitespace-nowrap">المساعدة</span>
-              </button>
+            {/* Mobile Compact Secondary Switcher (Primary 5 tabs are in the ergonomic bottom bar) */}
+            <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
+              {[
+                { id: 'history', label: 'الدرجات', icon: FileText },
+                { id: 'badges', label: 'الأوسمة', icon: Trophy },
+                { id: 'help', label: 'المساعدة', icon: HelpCircle }
+              ].map((t) => {
+                const Icon = t.icon;
+                const isActive = activeTab === (t.id as any);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id as any)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* TAB: النجاح بوك (Student Personal Profile & Wall) */}
@@ -5620,50 +5428,33 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         />
       )}
 
-      {/* Mobile Bottom Navigation Bar for Students */}
+      {/* Mobile Bottom Navigation Bar (5 ergonomic >=44px touch targets) */}
       {student && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex justify-around py-1.5 px-1 shadow-lg md:hidden safe-bottom select-none">
-          <button
-            type="button"
-            onClick={() => setActiveTab('recap_tasks')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'recap_tasks' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span className="text-[10px]">الملخص</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('nagah_book')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'nagah_book' ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <Globe className="w-4 h-4" />
-            <span className="text-[10px]">النجاح بوك</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('submit')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'submit' ? 'text-blue-600 dark:text-blue-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <Sparkles className="w-4 h-4" />
-            <span className="text-[10px]">الواجب</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('certificates')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'certificates' ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <Award className="w-4 h-4" />
-            <span className="text-[10px]">الشهادات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('schedule')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer ${activeTab === 'schedule' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <Calendar className="w-4 h-4" />
-            <span className="text-[10px]">المواعيد</span>
-          </button>
-        </div>
+        <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex items-stretch justify-around px-1 py-1 shadow-lg md:hidden safe-bottom select-none">
+          {[
+            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeText: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/15' },
+            { id: 'submit', label: 'الواجبات', icon: Sparkles, activeText: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15' },
+            { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeText: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15' },
+            { id: 'certificates', label: 'الشهادات', icon: Award, activeText: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/15' },
+            { id: 'schedule', label: 'المواعيد', icon: Calendar, activeText: 'text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800' }
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === (item.id as any);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id as any)}
+                className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[46px] rounded-xl transition-colors cursor-pointer ${
+                  active ? `${item.activeText} font-black` : 'text-slate-500 dark:text-slate-400 font-semibold'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] leading-none">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
 
       {/* Interactive Graded Exam Review Modal for Students */}

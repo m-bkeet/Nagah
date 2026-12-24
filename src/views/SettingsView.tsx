@@ -712,98 +712,102 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-6">
+    <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/70 p-5 rounded-2xl shadow-sm backdrop-blur-md">
-        <div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Settings className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-            إعدادات النظام والنسخ السحابي والترحيل
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            مركز النسخ الاحتياطي والترحيل، مزامنة السحابة، إدارة المركز، وسياسات النقاط والمستخدمين
-          </p>
+      <div className="flex items-center justify-between bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/70 p-3.5 sm:p-5 rounded-2xl shadow-xs">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-purple-50 dark:bg-purple-500/15 border border-purple-200 dark:border-purple-500/30 flex items-center justify-center text-purple-600 dark:text-purple-400 shrink-0">
+            <Settings className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100">
+              الإعدادات
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
+              النسخ الاحتياطي، بيانات المركز، المظاهر، الصلاحيات، والمستخدمين
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Primary Navigation Tabs */}
-      <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 dark:bg-slate-900/90 border border-purple-200/60 dark:border-slate-700/80 rounded-2xl overflow-x-auto shadow-inner">
+      {/* Primary Navigation Tabs (Zero horizontal scroll on mobile: clean 3x2 grid; sleek wrap on laptop/desktop) */}
+      <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 p-1.5 bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 rounded-2xl">
         <button
           type="button"
           onClick={() => setActiveMainTab('backup_migration')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-all cursor-pointer ${
             activeMainTab === 'backup_migration'
-              ? 'bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-600 text-white font-black shadow-md shadow-purple-900/25 border border-purple-500/50'
-              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:border-purple-300 dark:hover:border-purple-500/30 border border-transparent font-bold'
+              ? 'bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-600 text-white font-black shadow-xs border border-purple-500/50'
+              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-transparent font-bold'
           }`}
         >
-          <Database className="w-4 h-4 text-amber-300" />
-          <span>النسخ الاحتياطي والترحيل (Migration Hub)</span>
+          <Database className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+          <span className="truncate">النسخ والترحيل</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('general')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-all cursor-pointer ${
             activeMainTab === 'general'
-              ? 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-slate-700 shadow-md font-black'
-              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:border-purple-300 dark:hover:border-purple-500/30 border border-transparent font-bold'
+              ? 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-slate-700 shadow-xs font-black'
+              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-transparent font-bold'
           }`}
         >
-          <Building className="w-4 h-4 text-purple-500" />
-          <span>إعدادات وبيانات المركز</span>
+          <Building className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-500 shrink-0" />
+          <span className="truncate">بيانات المركز</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('themes')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-all cursor-pointer ${
             activeMainTab === 'themes'
-              ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-amber-300 dark:border-slate-700 shadow-md font-black'
-              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:border-purple-300 dark:hover:border-purple-500/30 border border-transparent font-bold'
+              ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-amber-300 dark:border-slate-700 shadow-xs font-black'
+              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-transparent font-bold'
           }`}
         >
-          <Palette className="w-4 h-4 text-amber-500" />
-          <span>ألوان ومظاهر المنصة (Themes)</span>
+          <Palette className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 shrink-0" />
+          <span className="truncate">المظاهر والألوان</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('roles_permissions')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-all cursor-pointer ${
             activeMainTab === 'roles_permissions'
-              ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-slate-700 shadow-md font-black'
-              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:border-purple-300 dark:hover:border-purple-500/30 border border-transparent font-bold'
+              ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-slate-700 shadow-xs font-black'
+              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-transparent font-bold'
           }`}
         >
-          <ShieldCheck className="w-4 h-4 text-indigo-500" />
-          <span>الأدوار والصلاحيات</span>
+          <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-500 shrink-0" />
+          <span className="truncate">الصلاحيات</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('users')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-all cursor-pointer ${
             activeMainTab === 'users'
-              ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-slate-700 shadow-md font-black'
-              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:border-purple-300 dark:hover:border-purple-500/30 border border-transparent font-bold'
+              ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-slate-700 shadow-xs font-black'
+              : 'text-slate-700 dark:text-slate-300 hover:text-purple-800 dark:hover:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-transparent font-bold'
           }`}
         >
-          <UserPlus className="w-4 h-4 text-emerald-500" />
-          <span>إدارة المستخدمين</span>
+          <UserPlus className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
+          <span className="truncate">المستخدمون</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveMainTab('reset')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-all cursor-pointer ${
             activeMainTab === 'reset'
-              ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800/60 shadow-md font-black'
-              : 'text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-200 dark:hover:border-rose-800/40 border border-transparent font-bold'
+              ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800/60 shadow-xs font-black'
+              : 'text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-transparent font-bold'
           }`}
         >
-          <Trash2 className="w-4 h-4" />
-          <span>تصفير النظام</span>
+          <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">تصفير النظام</span>
         </button>
       </div>
 

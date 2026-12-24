@@ -266,9 +266,10 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         </div>
       </header>
 
-      {/* 2. Main Body: Facebook Feed Only (No Clutter, No Ugly Ribbons) */}
-      <main className="max-w-2xl mx-auto px-2.5 sm:px-3 py-3 flex-1 flex flex-col w-full">
+      {/* 2. Main Body: Luxury Adaptive 3-Screen Nagah Book Portal */}
+      <main className="max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6 py-3 sm:py-4 flex-1 flex flex-col w-full">
         <PublicExcellenceWall
+          fullWidth
           onShowToast={showToast}
           currentUser={null}
           onOpenLoginModal={() => setShowLoginModal(true)}
@@ -276,7 +277,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       </main>
 
       {/* 3. Footer: Simple & Clean */}
-      <footer className="shrink-0 max-w-2xl mx-auto w-full px-3 py-2 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between border-t border-slate-200 dark:border-slate-800">
+      <footer className="shrink-0 max-w-[1440px] mx-auto w-full px-4 py-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between border-t border-slate-200 dark:border-slate-800">
         <button
           type="button"
           onClick={() => {

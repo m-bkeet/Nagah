@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v17-fresh';
+const CACHE_NAME = 'nagah-pwa-v19-auto-refresh';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
@@ -13,9 +13,17 @@ const PRECACHE_ASSETS = [
   '/icon-512.png',
   '/icon-maskable-192.png',
   '/icon-maskable-512.png',
-  '/logo.svg',
   '/favicon.ico'
 ];
+
+function isPreviewOrigin() {
+  try {
+    const h = (self.location && self.location.hostname) || '';
+    return h.indexOf('ais-dev') !== -1 || h.indexOf('ais-pre') !== -1 || h === 'localhost' || h === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
 
 // Listen for explicit skip waiting request from client
 self.addEventListener('message', (event) => {
@@ -27,6 +35,7 @@ self.addEventListener('message', (event) => {
 // Install Event - Precache core app shell and immediately skip waiting
 self.addEventListener('install', (event) => {
   self.skipWaiting();
+  if (isPreviewOrigin()) return;
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(PRECACHE_ASSETS).catch((err) => {
@@ -36,25 +45,30 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate Event - Clean old caches and claim all clients immediately
+// Activate Event - Clean old caches, self-destruct on preview hosts, and claim all clients immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
+      const preview = isPreviewOrigin();
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            console.log('[SW] Evicting legacy cache:', key);
+          if (preview || key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
       );
-    }).then(() => self.clients.claim()).then(() => {
-      // Notify all connected clients that a fresh version is ready
-      return self.clients.matchAll().then((clients) => {
-        clients.forEach((client) => {
-          client.postMessage({ type: 'SW_ACTIVATED', version: CACHE_NAME });
+    }).then(() => self.clients.claim()).then(async () => {
+      const preview = isPreviewOrigin();
+      const clientsList = await self.clients.matchAll({ type: 'window' });
+      clientsList.forEach((client) => {
+        client.postMessage({
+          type: preview ? 'SW_FORCE_RELOAD' : 'SW_ACTIVATED',
+          version: CACHE_NAME
         });
       });
+      if (preview && self.registration && typeof self.registration.unregister === 'function') {
+        await self.registration.unregister().catch(() => {});
+      }
     })
   );
 });
@@ -62,6 +76,7 @@ self.addEventListener('activate', (event) => {
 // Fetch Event - Strict Network-First for HTML/JS so updates are instantaneous; Cache fallback for offline
 self.addEventListener('fetch', (event) => {
   if (!event.request.url || !event.request.url.startsWith('http')) return;
+  if (isPreviewOrigin()) return;
 
   const requestUrl = new URL(event.request.url);
 
@@ -91,10 +106,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Navigation / Document requests -> Strict Network-First with Offline Fallback
+  // 2. Navigation / Document requests -> Strict Network-First (no HTTP cache) with Offline Fallback
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
-      fetch(event.request)
+      fetch(new Request(event.request, { cache: 'no-store' }))
         .then((response) => {
           if (response && response.status === 200) {
             const responseClone = response.clone();

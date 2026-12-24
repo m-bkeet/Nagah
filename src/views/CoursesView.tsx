@@ -517,31 +517,38 @@ export const CoursesView: React.FC = () => {
       </datalist>
 
       {/* Top Controls & Filters */}
-      <div className="glass-card-3d space-y-3 bg-white/95 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-700/70 p-4 sm:p-5 rounded-2xl shadow-lg backdrop-blur-md">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <div className="p-2 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl border border-amber-500/20 shadow-xs">
-                <BookOpen className="w-5 h-5" />
+      <div className="glass-card-3d space-y-3 bg-white/95 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-700/70 p-3.5 sm:p-5 rounded-2xl shadow-sm backdrop-blur-md">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <div className="p-1.5 sm:p-2 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl border border-amber-500/20 shrink-0">
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <span>الدورات التدريبية المعتمدة</span>
-              <span className="text-xs bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 px-2.5 py-0.5 rounded-full font-mono font-bold border border-amber-300/50 dark:border-amber-500/30">
-                {courses.length} دورة
+              <span className="truncate">الدورات التدريبية المعتمدة</span>
+              <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                ({courses.length})
               </span>
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium hidden sm:block">
               البرامج التدريبية، الصفوف الدراسية المرتبطة، الساعات، التسعير، والمزامنة الفورية مع المجموعات
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] sm:text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">إضافة دورة</span>
+            </button>
             <button
               type="button"
               onClick={() => setIsCurriculumPlanOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs shadow-md shadow-purple-600/20 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
               title="خريطة المنهج وتوزيع المحاضرات 8 شهرياً نظري وعملي مع مراجعة الامتحانات وخطة تعويض الغياب"
             >
-              <span>🗺️ خريطة المنهج الذكية</span>
+              <span className="truncate">خريطة المنهج</span>
             </button>
             <button
               onClick={() => {
@@ -550,22 +557,15 @@ export const CoursesView: React.FC = () => {
                 }
                 setIsFbModalOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow-md shadow-blue-600/20 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold text-[11px] sm:text-xs transition-all active:scale-95 cursor-pointer"
             >
-              <span>📘 النشر والرد الآلي على فيسبوك</span>
+              <span className="truncate">نشر فيسبوك</span>
             </button>
             <button
               onClick={() => setIsClassroomModalOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-[11px] sm:text-xs transition-all active:scale-95 cursor-pointer"
             >
-              <span>📥 استيراد من Classroom</span>
-            </button>
-            <button
-              onClick={handleOpenAdd}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all border border-amber-300 active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة دورة جديدة</span>
+              <span className="truncate">استيراد الفصول</span>
             </button>
           </div>
         </div>

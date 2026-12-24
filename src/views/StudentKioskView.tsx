@@ -6,6 +6,7 @@ import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/St
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
 import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena';
+import { LabStudentHelpBar, LabReplyMessage } from '../components/lab/LabStudentHelpBar';
 import { audioService } from '../services/audioService';
 import {
   CheckCircle2,
@@ -234,6 +235,8 @@ export const StudentKioskView: React.FC = () => {
   const [classPointCode, setClassPointCode] = useState('');
   const [activeExternalActivity, setActiveExternalActivity] = useState<{
     id?: string;
+    version?: number;
+    updatedAt?: number;
     title?: string;
     platform?: string;
     url?: string;
@@ -267,9 +270,13 @@ export const StudentKioskView: React.FC = () => {
   const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
   const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
 
-  // Real-time Lab State (Screen/PPT/PDF share, Files, Links, Nagah Book)
+  // Real-time Lab State (Screen/PPT/PDF share, Files, Links, Nagah Book, Zero-Firestore Help/Hands)
   const wsConnRef = useRef<LabWsConnection | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  const [handRaised, setHandRaised] = useState(false);
+  const [labHelpMessages, setLabHelpMessages] = useState<LabReplyMessage[]>([]);
+  const [screenShareRequestedBy, setScreenShareRequestedBy] = useState<string | null>(null);
+  const [trainerReplyToast, setTrainerReplyToast] = useState<string>('');
   const [nagahHootState, setNagahHootState] = useState<any>(null);
   const [nagahHootTimer, setNagahHootTimer] = useState<number | null>(null);
   const [isNagahHootOpen, setIsNagahHootOpen] = useState<boolean>(false);
@@ -356,6 +363,15 @@ export const StudentKioskView: React.FC = () => {
   const nagahHootActiveRef = useRef<boolean>(false);
   const activeQuestionRef = useRef<QuickQuestionState | null>(null);
   const lastSessionAudioKeyRef = useRef<string>('');
+  const [kioskConnectionStatus, setKioskConnectionStatus] = useState<'online' | 'reconnecting'>('online');
+  const pulseInFlightRef = useRef<boolean>(false);
+  const clientLoggedInAtRef = useRef<number>(0);
+  const lastHandledActivityKeyRef = useRef<string>('');
+  const ackedActivityRef = useRef<{ id: string; version: number }>({ id: '', version: 0 });
+  const ackedQuestionIdRef = useRef<string>('');
+  const ackedHootRoomIdRef = useRef<string>('');
+  const pendingImmediateAckRef = useRef<boolean>(false);
+  const fetchKioskPulseRef = useRef<(code?: string) => void>(() => {});
 
   activeTraineeIdRef.current = String(currentTrainee?.id || '');
   activeLabExamIdRef.current = activeLabExamId;
@@ -524,6 +540,8 @@ export const StudentKioskView: React.FC = () => {
   }, []);
 
   const fetchKioskPulse = useCallback(async (studentCodeForSync?: string) => {
+    if (pulseInFlightRef.current) return;
+    pulseInFlightRef.current = true;
     try {
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
       const codeKey = studentCodeForSync || currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
@@ -532,11 +550,28 @@ export const StudentKioskView: React.FC = () => {
       if (codeKey) qs.set('studentCode', String(codeKey));
       qs.set('inExam', activeLabExamIdRef.current ? '1' : '0');
       if (activeLabExamIdRef.current) qs.set('examId', activeLabExamIdRef.current);
+      if (clientLoggedInAtRef.current > 0) qs.set('loggedInAt', String(clientLoggedInAtRef.current));
+      if (ackedActivityRef.current.id) {
+        qs.set('ackActivityId', ackedActivityRef.current.id);
+        qs.set('ackVersion', String(ackedActivityRef.current.version || 0));
+      }
+      if (ackedQuestionIdRef.current) qs.set('ackQuestionId', ackedQuestionIdRef.current);
+      if (ackedHootRoomIdRef.current) qs.set('ackHootRoomId', ackedHootRoomIdRef.current);
       const queryStr = qs.toString() ? `?${qs.toString()}` : '';
 
       const res = await fetch(`/api/kiosk/pulse${queryStr}`);
+      if (!res.ok) {
+        setKioskConnectionStatus('reconnecting');
+        return;
+      }
       const json = await res.json();
-      if (!json || !json.success) return;
+      if (!json || !json.success) {
+        setKioskConnectionStatus('reconnecting');
+        return;
+      }
+      setKioskConnectionStatus('online');
+
+      let needsFollowUpAck = false;
 
       if (json.labStatus && typeof json.labStatus.isOpen === 'boolean') {
         setIsLabLocked(!json.labStatus.isOpen);
@@ -547,9 +582,15 @@ export const StudentKioskView: React.FC = () => {
         if (codeKey && json.quickQuestion.answers && json.quickQuestion.answers[codeKey]) {
           setSubmittedAnswer(json.quickQuestion.answers[codeKey].answer);
         }
+        const qId = String(json.quickQuestion.id || '');
+        if (qId && ackedQuestionIdRef.current !== qId) {
+          ackedQuestionIdRef.current = qId;
+          needsFollowUpAck = true;
+        }
       } else {
         setActiveQuestion(null);
         setSubmittedAnswer(null);
+        ackedQuestionIdRef.current = '';
       }
 
       if (json.activeCeremony && !json.activeCeremony.isCleared && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
@@ -573,6 +614,11 @@ export const StudentKioskView: React.FC = () => {
             message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
           });
         } else {
+          clientLoggedInAtRef.current = 0;
+          lastHandledActivityKeyRef.current = '';
+          ackedActivityRef.current = { id: '', version: 0 };
+          ackedQuestionIdRef.current = '';
+          ackedHootRoomIdRef.current = '';
           setCurrentTrainee(null);
           setActiveQuestion(null);
           setSubmittedAnswer(null);
@@ -584,14 +630,31 @@ export const StudentKioskView: React.FC = () => {
       }
 
       if (json.externalActivity && (json.externalActivity.gamePin || json.externalActivity.examId || json.externalActivity.title)) {
-        setActiveExternalActivity(json.externalActivity);
-        const plat = String(json.externalActivity.platform || '').toLowerCase();
-        if (json.externalActivity.gamePin) {
-          if (plat.includes('classpoint')) setClassPointCode(json.externalActivity.gamePin);
-          else setKahootPin(json.externalActivity.gamePin);
+        const act = json.externalActivity;
+        const actId = String(act.id || act.examId || act.gamePin || '');
+        const actVersion = Number(act.version || act.updatedAt || 0);
+        const dedupeKey = `${actId}:${actVersion}`;
+        const isNewDelivery = dedupeKey !== lastHandledActivityKeyRef.current;
+        if (isNewDelivery) {
+          lastHandledActivityKeyRef.current = dedupeKey;
+        }
+        setActiveExternalActivity(act);
+        const plat = String(act.platform || '').toLowerCase();
+        if (act.gamePin) {
+          if (plat.includes('classpoint')) setClassPointCode(act.gamePin);
+          else setKahootPin(act.gamePin);
+        }
+        if (
+          actId &&
+          (ackedActivityRef.current.id !== actId || ackedActivityRef.current.version < actVersion)
+        ) {
+          ackedActivityRef.current = { id: actId, version: actVersion };
+          needsFollowUpAck = true;
         }
       } else {
         setActiveExternalActivity(null);
+        lastHandledActivityKeyRef.current = '';
+        ackedActivityRef.current = { id: '', version: 0 };
       }
 
       if (json.pushedFile) recordSharedFile(json.pushedFile);
@@ -606,6 +669,13 @@ export const StudentKioskView: React.FC = () => {
       }
       if ('nagahhootState' in json) {
         applyNagahHootState(json.nagahhootState);
+        const roomId = json.nagahhootState?.isActive ? String(json.nagahhootState?.roomId || '') : '';
+        if (roomId && ackedHootRoomIdRef.current !== roomId) {
+          ackedHootRoomIdRef.current = roomId;
+          needsFollowUpAck = true;
+        } else if (!roomId) {
+          ackedHootRoomIdRef.current = '';
+        }
       }
 
       if (json.studentPoints && typeof json.studentPoints === 'object') {
@@ -640,20 +710,25 @@ export const StudentKioskView: React.FC = () => {
         }
       }
 
-      // Also refresh active 3-day assignments (open for both Lab and Home)
-      try {
-        const aRes = await fetch('/api/lab/assignments');
-        const aJson = await aRes.json();
-        if (aJson?.success && Array.isArray(aJson.assignments)) {
-          setLabAssignments(aJson.assignments);
-        }
-      } catch {
-        // silent
+      if (Array.isArray(json.assignments)) {
+        setLabAssignments(json.assignments);
+      }
+
+      if (needsFollowUpAck && codeKey && !pendingImmediateAckRef.current) {
+        pendingImmediateAckRef.current = true;
+        window.setTimeout(() => {
+          pendingImmediateAckRef.current = false;
+          fetchKioskPulseRef.current(String(codeKey));
+        }, 150);
       }
     } catch {
-      // silent
+      setKioskConnectionStatus('reconnecting');
+    } finally {
+      pulseInFlightRef.current = false;
     }
-  }, [currentTrainee?.studentCode, currentTrainee?.code, currentTrainee?.id, dismissedCeremonyTimestamp, recordSharedFile, recordSharedLink]);
+  }, [currentTrainee?.studentCode, currentTrainee?.code, currentTrainee?.id, dismissedCeremonyTimestamp, recordSharedFile, recordSharedLink, applyServerSessionNotice, isClientInActiveAssessment, applyNagahHootState]);
+
+  fetchKioskPulseRef.current = fetchKioskPulse;
 
   const fetchLabAssignments = useCallback(async () => {
     try {
@@ -758,7 +833,27 @@ export const StudentKioskView: React.FC = () => {
           if (data?.browseControl) {
             setBrowseControl(data.browseControl);
           }
+          if (typeof data?.handRaised === 'boolean') {
+            setHandRaised(data.handRaised);
+          }
           if (typeof data?.labStatus?.isOpen === 'boolean') setIsLabLocked(!data.labStatus.isOpen);
+        } else if (event === 'lab:hand_status' && data) {
+          setHandRaised(Boolean(data.raised));
+          if (data.acked && data.reply) {
+            setTrainerReplyToast(`💬 رد المدرب: ${data.reply}`);
+            setTimeout(() => setTrainerReplyToast(''), 5000);
+            try { audioService.playStarSuccess(); } catch {}
+          }
+        } else if (event === 'lab:message_sent' && data?.id) {
+          setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== data.id), data].slice(-30));
+        } else if (event === 'lab:trainer_reply' && data?.id) {
+          setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== data.id), data].slice(-30));
+          setTrainerReplyToast(`💬 رد المدرب: ${data.text}`);
+          setTimeout(() => setTrainerReplyToast(''), 6000);
+          try { audioService.playStarSuccess(); } catch {}
+        } else if (event === 'lab:request_screen_share') {
+          setScreenShareRequestedBy(String(data?.trainerName || 'المدرب'));
+          try { audioService.playStarSuccess(); } catch {}
         } else if (event === 'lab:browse_control' && data) {
           setBrowseControl(data);
         } else if (event === 'nagahhoot:state') {
@@ -943,9 +1038,14 @@ export const StudentKioskView: React.FC = () => {
     };
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
-    // Fast Zero-Quota LAN HTTP fallback sync whenever WebSocket is disconnected
+    // Fast Zero-Quota LAN HTTP fallback sync whenever WebSocket is disconnected;
+    // on Vercel serverless hosts use responsive 5s polling when logged in / 8s when idle
+    const isVercelHost =
+      typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
     const intervalMs = !wsConnected
-      ? (liveScreenState?.isSharing || nagahHootState?.isActive ? 2500 : 4500)
+      ? isVercelHost
+        ? (activeStudentCode ? 5000 : 8000)
+        : (liveScreenState?.isSharing || nagahHootState?.isActive ? 2500 : 4500)
       : 25000;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -958,18 +1058,29 @@ export const StudentKioskView: React.FC = () => {
         fetchKioskPulse();
       }
     };
+    const handleOnlineRecovery = () => {
+      setKioskConnectionStatus('online');
+      fetchKioskPulse();
+    };
+    const handleOfflineNotice = () => {
+      setKioskConnectionStatus('reconnecting');
+    };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
+    window.addEventListener('online', handleOnlineRecovery);
+    window.addEventListener('offline', handleOfflineNotice);
 
     return () => {
       clearInterval(timer);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
+      window.removeEventListener('online', handleOnlineRecovery);
+      window.removeEventListener('offline', handleOfflineNotice);
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse, isLabLocked, wsConnected, liveScreenState?.isSharing, nagahHootState?.isActive]);
+  }, [fetchKioskPulse, isLabLocked, wsConnected, activeStudentCode, liveScreenState?.isSharing, nagahHootState?.isActive]);
 
   // Immediately inform the server when student opens or closes an interactive exam
   useEffect(() => {
@@ -1122,6 +1233,12 @@ export const StudentKioskView: React.FC = () => {
         return;
       }
 
+      clientLoggedInAtRef.current = Date.now();
+      lastHandledActivityKeyRef.current = '';
+      ackedActivityRef.current = { id: '', version: 0 };
+      ackedQuestionIdRef.current = '';
+      ackedHootRoomIdRef.current = '';
+      setKioskConnectionStatus('online');
       setCurrentTrainee(data.trainee);
       if (data.token) {
         try {
@@ -1146,6 +1263,10 @@ export const StudentKioskView: React.FC = () => {
       if (data.trainee?.groupName) {
         setTraineeGroup({ name: data.trainee.groupName });
       }
+      const loginCode = String(data.trainee?.code || data.trainee?.studentCode || data.trainee?.id || code);
+      window.setTimeout(() => {
+        fetchKioskPulseRef.current(loginCode);
+      }, 50);
     } catch {
       setLoginError('تعذر الاتصال بالنظام، يرجى المحاولة مرة أخرى.');
     } finally {
@@ -1264,6 +1385,11 @@ export const StudentKioskView: React.FC = () => {
         traineeId: currentTrainee?.id || undefined
       })
     }).catch(() => {});
+    clientLoggedInAtRef.current = 0;
+    lastHandledActivityKeyRef.current = '';
+    ackedActivityRef.current = { id: '', version: 0 };
+    ackedQuestionIdRef.current = '';
+    ackedHootRoomIdRef.current = '';
     setCurrentTrainee(null);
     setActiveQuestion(null);
     setSubmittedAnswer(null);
@@ -1371,83 +1497,53 @@ export const StudentKioskView: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 flex items-center justify-center p-6">
-          <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex flex-col justify-between space-y-6">
-              <div className="space-y-3">
-                <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">معمل التدريب التفاعلي</p>
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white leading-snug text-balance">
-                  منصة الطالب داخل المعمل
-                </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  سجّل حضورك بكودك الشخصي لمتابعة بث شاشة المدرب وعروض باوربوينت وملفات PDF، وكاهوت، وكلاس بوينت، ومنصة النجاح بوك.
-                </p>
+        <main className="flex-1 flex items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-slate-50 to-sky-50/40 dark:from-slate-950 dark:to-slate-950">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 text-center">
+            <div className="space-y-2">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
+                <Monitor className="w-7 h-7" />
               </div>
-              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-right">
-                <div className="space-y-1">
-                  <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">بث مباشر</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">شاشة وPDF</div>
-                </div>
-                <div className="space-y-1">
-                  <Gamepad2 className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">كاهوت وكلاس بوينت</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">دخول سريع</div>
-                </div>
-                <div className="space-y-1">
-                  <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">النجاح بوك</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">أسفل الأدوات</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex flex-col justify-center space-y-6">
-              <div className="space-y-1.5">
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white">تسجيل حضور المتدرب</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  أدخل كودك الشخصي أو رقم الهاتف لبدء الجلسة
-                </p>
-              </div>
-
-              <form onSubmit={handleLogin} className="space-y-4">
-                <input
-                  type="text"
-                  name="nagah_kiosk_student_code"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  autoFocus
-                  placeholder="كود الطالب (مثال: C055)"
-                  value={studentCodeInput}
-                  onChange={(e) => setStudentCodeInput(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 text-slate-900 dark:text-white rounded-xl px-4 py-3.5 text-center font-bold text-lg tracking-wider tabular-nums placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none transition-colors"
-                />
-
-                {loginError && (
-                  <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-semibold">
-                    {loginError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isLoggingIn || !studentCodeInput.trim()}
-                  className="w-full bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 font-bold py-3.5 px-6 rounded-xl transition-colors disabled:opacity-50 text-sm cursor-pointer"
-                >
-                  {isLoggingIn ? 'جاري التحقق...' : 'دخول المعمل وتسجيل الحضور'}
-                </button>
-              </form>
-
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                يتم تسجيل حضورك تلقائياً في سجل مجموعتك فور الدخول.
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+                تسجيل حضور المعمل
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                أدخل كودك الشخصي أو رقم الهاتف
               </p>
             </div>
+
+            <form onSubmit={handleLogin} className="space-y-4">
+              <input
+                type="text"
+                name="nagah_kiosk_student_code"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                autoFocus
+                placeholder="مثال: C055"
+                value={studentCodeInput}
+                onChange={(e) => setStudentCodeInput(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 text-slate-900 dark:text-white rounded-2xl px-4 py-3.5 text-center font-black text-xl tracking-wider tabular-nums placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none transition-colors"
+              />
+
+              {loginError && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  {loginError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isLoggingIn || !studentCodeInput.trim()}
+                className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3.5 px-6 rounded-2xl transition-colors disabled:opacity-50 text-sm sm:text-base cursor-pointer shadow-xs"
+              >
+                {isLoggingIn ? 'جاري التحقق...' : 'دخول المعمل'}
+              </button>
+            </form>
           </div>
         </main>
 
-        <footer className="max-w-[1440px] mx-auto w-full px-6 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+        <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 text-center text-xs text-slate-500 dark:text-slate-400">
           النجاح للتدريب والاستشارات
         </footer>
       </div>
@@ -1801,12 +1897,12 @@ export const StudentKioskView: React.FC = () => {
   // Tools, points, logout, تحدي الحصة, كاهوت, كلاس بوينت, pushed files/links, AND النجاح بوك right underneath!
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
-      {/* Top Bar: Student Info, Points, Check-in Time, Tools, Logout */}
+      {/* Slim Adaptive Top Bar: Student Info + LAN Help/Raise-Hand/Screen Share + Points + Logout */}
       <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
-        <div className="w-full px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-4">
           {/* Student identity */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative w-9 h-9 rounded-lg bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
               <span>{studentName[0] || 'ط'}</span>
               {studentPhoto && (
                 <img
@@ -1818,42 +1914,41 @@ export const StudentKioskView: React.FC = () => {
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{studentName}</div>
+              <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">{studentName}</div>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="tabular-nums">{studentCode}</span>
                 {traineeGroup?.name && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="truncate">{traineeGroup.name}</span>
-                  </>
-                )}
-                {checkInTime && (
-                  <>
-                    <span aria-hidden="true" className="hidden sm:inline">·</span>
-                    <span className="hidden sm:inline tabular-nums">حضور {checkInTime}</span>
+                    <span className="truncate hidden sm:inline">{traineeGroup.name}</span>
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Right tools: Rank, Points, Theme, Refresh, Logout */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {currentTrainee.stats?.rankInGroup && (
-              <div className="hidden md:flex items-center gap-1 text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
-                <Trophy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>#{currentTrainee.stats.rankInGroup}</span>
-              </div>
-            )}
-            <div className="flex items-center gap-1 text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30">
-              <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+          {/* Center/Right: Zero-Firestore LAN Help Bar + Points + Logout */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <LabStudentHelpBar
+              studentCode={String(studentCode)}
+              studentName={studentName}
+              wsConnected={wsConnected}
+              sendWs={(ev, payload) => wsConnRef.current?.send(ev, payload) || false}
+              handRaised={handRaised}
+              onHandRaisedChange={setHandRaised}
+              messages={labHelpMessages}
+              screenShareRequestedBy={screenShareRequestedBy}
+              onDismissScreenRequest={() => setScreenShareRequestedBy(null)}
+            />
+
+            <div className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30">
+              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
               <span>{currentPoints}</span>
             </div>
-            <ThemeQuickSwitcher />
             <button
               type="button"
               onClick={handleRefreshStats}
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+              className="hidden sm:flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
               title="تحديث النقاط والحالة"
             >
               <RefreshCw className="w-4 h-4" />
@@ -1861,17 +1956,29 @@ export const StudentKioskView: React.FC = () => {
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               title="تسجيل الخروج"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">خروج</span>
+              <span className="hidden md:inline">خروج</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 w-full px-4 sm:px-6 py-5 space-y-6">
+      <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-4">
+        {trainerReplyToast && (
+          <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-md flex items-center justify-between gap-2 text-xs sm:text-sm font-black">
+            <span>{trainerReplyToast}</span>
+            <button
+              type="button"
+              onClick={() => setTrainerReplyToast('')}
+              className="p-1 rounded-lg hover:bg-white/20 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {/* Session Time Warning / Overtime Exam Protection Banner */}
         {sessionNotice && (sessionNotice.action === 'overtime_exam' || sessionNotice.action === 'warn_grace' || (sessionNotice.preEndingSeconds && sessionNotice.preEndingSeconds <= 300)) && (() => {
           const elapsedSec = Math.max(0, Math.floor((nowTickMs - sessionNotice.receivedAt) / 1000));
@@ -2927,7 +3034,13 @@ export const StudentKioskView: React.FC = () => {
 
       <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span>النجاح للتدريب والاستشارات</span>
-        <span>{wsConnected ? 'متصل لحظياً بالمعمل' : 'مزامنة تلقائية'}</span>
+        <span>
+          {wsConnected
+            ? 'متصل لحظياً بالمعمل'
+            : kioskConnectionStatus === 'reconnecting'
+            ? 'جاري إعادة الاتصال...'
+            : 'مزامنة تلقائية'}
+        </span>
       </footer>
     </div>
   );

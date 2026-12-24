@@ -69,6 +69,7 @@ export interface Branch {
   address: string;
   phone: string;
   managerName: string;
+  mapUrl?: string;
   status?: 'active' | 'inactive';
   createdAt?: string;
 }

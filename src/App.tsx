@@ -35,15 +35,14 @@ const lazyWithRetry = <T extends React.ComponentType<any>>(
       sessionStorage.removeItem('retry_lazy_refresh');
       return component;
     } catch (error) {
-      console.warn('[LazyRetry] Dynamic module fetch failed. Reloading fresh assets...', error);
+      console.warn('[LazyRetry] Dynamic module fetch failed:', error);
       if (!pageHasBeenRefreshed) {
         sessionStorage.setItem('retry_lazy_refresh', 'true');
         window.location.reload();
         return new Promise<{ default: T }>(() => {});
       }
       sessionStorage.removeItem('retry_lazy_refresh');
-      window.location.reload();
-      return new Promise<{ default: T }>(() => {});
+      throw error;
     }
   });
 
@@ -75,7 +74,6 @@ const PublicRegistrationView = lazyWithRetry(() => import('./views/PublicRegistr
 const PublicTrainerRegistrationView = lazyWithRetry(() => import('./views/PublicTrainerRegistrationView').then(m => ({ default: m.PublicTrainerRegistrationView })));
 const PublicStudentPortalView = lazyWithRetry(() => import('./views/PublicStudentPortalView').then(m => ({ default: m.PublicStudentPortalView })));
 const PublicParentPortalView = lazyWithRetry(() => import('./views/PublicParentPortalView').then(m => ({ default: m.PublicParentPortalView })));
-const UnifiedStudentParentPortalView = lazyWithRetry(() => import('./views/UnifiedStudentParentPortalView').then(m => ({ default: m.UnifiedStudentParentPortalView })));
 const PublicTrainerPortalView = lazyWithRetry(() => import('./views/PublicTrainerPortalView').then(m => ({ default: m.PublicTrainerPortalView })));
 const PublicInteractiveExamView = lazyWithRetry(() => import('./views/PublicInteractiveExamView').then(m => ({ default: m.PublicInteractiveExamView })));
 const PublicVerificationView = lazyWithRetry(() => import('./views/PublicVerificationView').then(m => ({ default: m.PublicVerificationView })));
@@ -139,6 +137,10 @@ const AppContent: React.FC = () => {
     const searchParams = new URLSearchParams(window.location.search);
     if (searchParams.has('verifyReceipt') || searchParams.has('verify') || searchParams.has('id') || searchParams.has('serial') || searchParams.has('attestation')) {
       return { tab: 'verify_document', taskId: null };
+    }
+    if (searchParams.has('post')) {
+      const hasAdminToken = Boolean(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'));
+      return { tab: hasAdminToken ? 'nagah_book' : 'public_home', taskId: null };
     }
 
     let view = searchParams.get('view');
@@ -412,8 +414,8 @@ const AppContent: React.FC = () => {
       case 'portal':
       case 'family':
         return (
-          <PortalAccessGuard portalKey="student" portalLabel="بوابة الطالب وولي الأمر" onBack={() => setActiveTab('public_home')}>
-            <UnifiedStudentParentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة الطالب" onBack={() => setActiveTab('public_home')}>
+            <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
       case 'quiz-challenge':
@@ -481,9 +483,11 @@ const AppContent: React.FC = () => {
       case 'dashboard':
         return guard('dashboard', <DashboardView onNavigate={setActiveTab} />);
       case 'nagah_book':
+      case 'points':
         return (
           <PublicExcellenceWall
             mode="admin"
+            fullWidth
             centerName={settings?.centerName}
             centerLogo={settings?.logoUrl}
             currentUser={{
@@ -513,8 +517,6 @@ const AppContent: React.FC = () => {
         return guard('finance', <FinanceView />);
       case 'expenses':
         return guard('finance', <FinanceView initialTab="expenses" />);
-      case 'points':
-        return guard('points', <PointsView />);
       case 'exams':
         return guard('exams', <ExamsView />);
       case 'homeworks':

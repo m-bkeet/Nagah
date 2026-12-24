@@ -1,96 +1,30 @@
 # Security Summary
 
-**Reviewed Files**: 14
-**Issues Resolved**: 13
+## Audit Scope
+- Backend Express API routes, session management, CORS, rate limiting, and Firestore REST sync (`server/securityMiddleware.ts`, `server/routes.ts`, `server/firestoreStorage.ts`, `server/db.ts`).
+- Frontend DOM rendering, offline cache/service worker lifecycle, and interactive teaching overlay (`src/components/FloatingTeachingToolsOverlay.tsx`, `src/main.tsx`, `public/sw.js`).
+- Firestore security rules (`firestore.rules`) and npm/Bun dependency tree (`package.json`, `bun audit`).
 
-### Issues Resolved
-| Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
-|---|---|---|---|---|---|---|
-| Middleware Order | `server.ts` | 159–162 | `authMiddleware` was mounted after `domainRouter` and `apiRouter`, so bearer tokens were not attached to `req.user` on `/api/*` handlers. | High | Fixed | Mounted `app.use("/api", authMiddleware)` before both `domainRouter` and `apiRouter`. |
-| CORS Policy | `server.ts`, `server/securityMiddleware.ts` | 36–54, 120–127 | Wildcard CORS on `/api/*` and blanket `*.vercel.app` / `*.run.app` subdomain matching allowed arbitrary cross-origin preview sites. | Medium | Fixed | Restricted API CORS to exact matching host, `localhost`/`127.0.0.1`, `ngah.vercel.app`, and explicit `ALLOWED_CORS_ORIGINS`. |
-| Wall Settings Protection | `server/routes.ts`, `src/components/PublicExcellenceWall.tsx` | 11162, 299 | `POST /api/wall/settings` allowed unauthenticated callers to overwrite center cover theme, tagline, and cover image URL without role verification or image URL validation. | High | Fixed | Added `requireRole(STAFF_ROLES)`, allowed theme allowlist, validated image URLs (`http:`/`https:`/relative/`data:image/(png\|jpeg\|webp\|gif)`), and sent staff Bearer tokens from the UI. |
-| Wall Post Role Spoofing | `server/routes.ts`, `src/components/PublicExcellenceWall.tsx` | 11185, 338 | `POST /api/wall/posts` trusted client-supplied `authorRole` (allowing anonymous posts to display `إعلان رسمي` admin badges) and did not validate image/avatar URLs. | High | Fixed | Derived `authorRole` strictly from the verified signed Bearer token (`req.user`), sanitized content/names, and validated `imageUrl` and `authorPhoto`. |
-| Lab File & URL Injection Guard | `server/routes.ts` | 11824, 11857 | `POST /api/agent/push-file` and `POST /api/agent/open-url` accepted unvalidated URL schemes (`javascript:`, `data:text/html`) when pushing links/files to lab devices. | High | Fixed | Restricted `open-url` strictly to `http:`/`https:` and restricted `push-file` to `http:`/`https:`, `/api/media/`, or safe PDF/image/text base64 MIME types. |
-| Screenshot Archive Auth | `server/routes.ts` | 11882 | `GET /api/devices/screenshots/archive` lacked role authorization. | Low | Fixed | Added `requireRole(LAB_OPERATIONAL_ROLES)`. |
-| Missing Auth & Ownership Checks | `server/routes.ts` | Multiple | Student/parent portal routes and staff/lab routes lacked ownership/role checks (resolved in prior audit pass). | High | Fixed | Enforced `requireAuth`, `requireRole`, and `requirePortalOrStaff` across protected endpoints. |
-| Device Enrollment Verification | `server/routes.ts` | 12680–12734 | Device enrollment accepted predictable static token strings (resolved in prior audit pass). | High | Fixed | Verified enrollment key in constant time and issued HMAC-signed tokens. |
-| Fallback Passcodes | `server/routes.ts` | 1782, 1804 | Admin/trainer PIN checks fall back to `'2026'` / `'1234'` when `ADMIN_PASSCODE` / `TRAINER_PASSCODE` env vars or DB settings are unset. | Medium | Needs Follow-Up | Kept working to prevent preview lockout; configure strong custom `ADMIN_PASSCODE` and `TRAINER_PASSCODE` in Settings/Secrets before production sharing. |
-| Dependency Advisories | `package.json` | — | `npm audit --omit=dev` flagged updates available for `vite`, `ws`, and `source-map-js` (8 advisories total: 2 critical in Vite dev-server tooling, 4 high, 2 moderate). | Medium | Needs Follow-Up | Plan a controlled upgrade of `vite` and `ws` after verifying build compatibility. |
+## Findings & Remediation Status
 
-### Safeguards Verified
-| Area | File | How It's Protected |
-|---|---|---|
-| API Keys & Secrets | `server/gemini.ts`, `server/securityMiddleware.ts` | Gemini keys and session secrets remain strictly server-side (`process.env`), never bundled into browser code. |
-| Signed Sessions | `server/securityMiddleware.ts` | Tokens use HMAC-SHA256 signatures verified via `crypto.timingSafeEqual` with expiration checks and fail-closed `401`/`403` responses. |
-| Rate Limiting | `server/routes.ts`, `server/securityMiddleware.ts` | Login and verification endpoints use sliding-window IP rate limiters to prevent brute-force guessing. |
-| Hidden Admin Entry | `src/views/PublicHomeView.tsx` | Zero visible admin login buttons on public pages; access uses the hidden 5-tap logo gesture plus server-verified PIN. |
-
----
+| Severity | Finding | Location | Status | Remediation |
+| :--- | :--- | :--- | :--- | :--- |
+| High | Vulnerable WebSocket dependency (`ws@8.21.3`) subject to memory exhaustion DoS | `package.json` | Fixed | Upgraded `ws` to latest patched release (`>= 8.23.0`) via package manager and re-verified with `bun audit`. |
+| High | Predictable serverless HMAC session secret fallback derived from public Firebase client config when `SESSION_SECRET` is unset | `server/securityMiddleware.ts` | Fixed | Removed fallback derivation from public `firebase-applet-config.json` values; now uses `SESSION_SECRET`, private server entropy, or `crypto.randomBytes(48)` CSPRNG bytes. |
+| High | Raw DOM string cloning (`clone.innerHTML`) injected into `dangerouslySetInnerHTML` in magnifier lens overlay | `src/components/FloatingTeachingToolsOverlay.tsx` | Fixed | Removed `clone.innerHTML` and `dangerouslySetInnerHTML` completely; replaced with safe CSS optical highlight reticle without raw HTML injection. |
+| Medium | Backend Firestore REST sync relies on open `nagah_store` document access due to AI Studio Starter Tier IAM restrictions | `firestore.rules` | Needs Follow-Up | Core domain collections (19 collections) enforce strict admin checks, key bounds, and field validation. `nagah_store` remains accessible for Starter-Tier server REST persistence until a dedicated Firebase Admin service account or authenticated server token flow is enabled. |
+| Low | Stale Service Worker re-registration on `ais-pre` shared preview URL prevented clients from loading updated code and security patches | `src/main.tsx` | Fixed | Excluded `ais-pre`, `ais-dev`, `localhost`, and `127.0.0.1` from SW registration and added automatic SW unregister + Cache Storage purge on preview origins. |
 
 ## PoC Verification
 
-### 1. Unauthorized Wall Cover Edit & SVG/Script URL Injection
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Missing Role Check & Unsafe URL Handling |
-| Impact | High |
-| Affected File | `server/routes.ts:11162` |
-| Test Scenario | Unauthenticated `POST /api/wall/settings` with `{ "coverImage": "javascript:alert(1)", "tagline": "defaced" }` |
+### 1. Predictable Serverless Session Secret Fallback (`server/securityMiddleware.ts`)
+- **Vulnerability Scenario:** In a serverless environment where `SESSION_SECRET`, `ADMIN_PASSCODE`, and `GEMINI_API_KEY` were unset, the previous code computed the HMAC-SHA256 signing key exclusively from `projectId`, `firestoreDatabaseId`, and `appId` stored in `firebase-applet-config.json` (which is bundled publicly to the browser), allowing an attacker to reconstruct the signing key and forge an `admin` session token.
+- **Verification After Fix:** Confirmed `server/securityMiddleware.ts` no longer reads or hashes `firebase-applet-config.json`. When no private server secret is provided, it generates 48 cryptographically random bytes (`crypto.randomBytes(48)`), making offline key reconstruction infeasible.
 
-#### How It Was Fixed
-Added `requireRole(STAFF_ROLES)` to `POST /api/wall/settings`, restricted `coverTheme`/`accentColor` to an allowlist, and validated `coverImage` with `isSafeWallImageUrl`.
+### 2. Raw HTML Injection Sink in Magnifier Lens (`src/components/FloatingTeachingToolsOverlay.tsx`)
+- **Vulnerability Scenario:** Activating the `lens` tool cloned the live DOM (`rootEl.cloneNode(true)`), serialized `clone.innerHTML`, and injected it via `dangerouslySetInnerHTML={{ __html: lensDomHtml }}`. Any unexpected markup/SVG/attribute edge case surviving the manual strip loop would execute inside the overlay context.
+- **Verification After Fix:** Removed `lensDomHtml`, `clone.innerHTML`, and `dangerouslySetInnerHTML` entirely from `FloatingTeachingToolsOverlay.tsx`. Confirmed via code inspection that zero `dangerouslySetInnerHTML` sinks remain in the teaching overlay.
 
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Unauthenticated request hits `POST /api/wall/settings` | Enters route guard |
-| 2 | `requireRole(STAFF_ROLES)` finds `req.user` undefined | Returns HTTP `401 Unauthorized` |
-| 3 | Even for a signed-in staff member, `javascript:alert(1)` fails `isSafeWallImageUrl` | Returns HTTP `400 Bad Request` |
-
-#### Conclusion
-**Fix Verified** - Only signed-in staff can update center wall settings, and unsafe image URLs are rejected.
-
-### 2. Fake Official Admin Badge on Public Wall Posts
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Client-Side Role Spoofing |
-| Impact | High |
-| Affected File | `server/routes.ts:11185` |
-| Test Scenario | Anonymous `POST /api/wall/posts` with `{ "authorRole": "admin", "content": "إعلان مزيف" }` |
-
-#### How It Was Fixed
-Stopped reading `authorRole: 'admin' | 'trainer'` from the request body and derived `effectiveRole` exclusively from the verified HMAC Bearer token (`req.user`).
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Anonymous caller sends `authorRole: "admin"` | Enters `POST /api/wall/posts` |
-| 2 | `req.user` is undefined so `effectiveRole` resolves to `'visitor'` (or `'student'` with valid code) | Privileged tag stripped |
-| 3 | Post is saved with `tag: "زائر"`, never `"إعلان رسمي"` | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Anonymous visitors can no longer impersonate center administrators or trainers on the public wall.
-
-### 3. Unsafe URL / File Scheme Broadcast to Lab Computers
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Unsafe URL Scheme Handling |
-| Impact | High |
-| Affected File | `server/routes.ts:11824, 11857` |
-| Test Scenario | `POST /api/agent/open-url` with `{ "url": "javascript:alert(1)" }` or `POST /api/agent/push-file` with `fileBase64: "data:text/html;base64,..."` |
-
-#### How It Was Fixed
-Parsed and restricted remote lab URLs strictly to `http:` / `https:` schemes and restricted pushed files to safe URL origins or PDF/image/text MIME prefixes.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Trainer request submits `javascript:alert(1)` or `data:text/html` | Enters validation |
-| 2 | `parsed.protocol` check and base64 MIME regex reject disallowed scheme | Returns HTTP `400 Bad Request` before queuing command |
-| 3 | No device command is queued | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Only safe web links and allowed document/image payloads can be broadcast to lab devices.
+### 3. Vulnerable Direct Dependency `ws` (`package.json`)
+- **Vulnerability Scenario:** `ws@8.21.3` had a high-severity memory exhaustion advisory (`GHSA-37g9-w4hg-h9qr`) reachable on the local lab WebSocket server (`server/labWs.ts`).
+- **Verification After Fix:** Upgraded `ws` via `install_applet_package` (`ws@latest`) and verified zero direct high-severity `ws` advisories remain in `bun audit`.

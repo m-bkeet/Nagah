@@ -42,6 +42,19 @@ export function connectLabWebSocket(options: {
     return `${proto}//${window.location.host}/ws/lab?${qs.toString()}`;
   };
 
+  const isServerlessWsUnsupported =
+    typeof window !== 'undefined' &&
+    /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+
+  if (isServerlessWsUnsupported) {
+    options.onStatusChange?.(false);
+    return {
+      send: () => false,
+      isConnected: () => false,
+      close: () => {}
+    };
+  }
+
   const openSocket = () => {
     if (closedByCaller || typeof WebSocket === 'undefined') return;
     try {

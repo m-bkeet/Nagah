@@ -13,6 +13,7 @@
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "0.0.2",
     "@google/genai": "^2.4.0",
+    "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/adm-zip": "^0.5.8",
     "@types/cors": "^2.8.19",
@@ -50,6 +51,6 @@
     "typescript": "^5.8.2",
     "vite": "7.3.8",
     "write-excel-file": "4.1.10",
-    "ws": "8.23.0"
+    "ws": "^8.23.4"
   }
 }

@@ -34,39 +34,52 @@ export function detectCurriculumGradeKey(rawText: string): { gradeKey: string; g
 
   if (!s) return { gradeKey: 'general', gradeLabel: 'الصف الحالي' };
 
-  // Secondary stage first so "ثالثة ثانوي" doesn't match primary
-  if (/(ثانوي|sec|secondary)/.test(s)) {
-    if (/(اول|1|اولي|g10|10)/.test(s)) return { gradeKey: 'sec1', gradeLabel: 'الصف الأول الثانوي' };
-    if (/(تان|ثان|2|g11|11)/.test(s)) return { gradeKey: 'sec2', gradeLabel: 'الصف الثاني الثانوي' };
-    if (/(تالت|ثالث|3|g12|12)/.test(s)) return { gradeKey: 'sec3', gradeLabel: 'الصف الثالث الثانوي' };
+  // Strip leading group index prefixes like "2 - ict6" or "مجموعة 2 - الصف السادس" before matching bare digits
+  const stripped = s
+    .replace(/^\s*(?:مجموعه|جروب|group|g)?\s*\d+\s*[-–—:/|]\s*/i, '')
+    .replace(/(?:مجموعه|جروب|group)\s*\d+/gi, '')
+    .trim();
+
+  // Pass 1: Explicit stage + grade tokens (Secondary / Prep / ICT-N / Grade N / Arabic ordinals)
+  if (/(ثانوي|sec\b|sec\s*\d|secondary|بكالوريا)/.test(s)) {
+    if (/(اول|اولي|g\s*10|sec\s*1|ict-?s1)/.test(s)) return { gradeKey: 'sec1', gradeLabel: 'الصف الأول الثانوي' };
+    if (/(تان|ثان(?!وي)|g\s*11|sec\s*2|ict-?s2|بكالوريا)/.test(s)) return { gradeKey: 'sec2', gradeLabel: 'الصف الثاني الثانوي' };
+    if (/(تالت|ثالث|g\s*12|sec\s*3|ict-?s3)/.test(s)) return { gradeKey: 'sec3', gradeLabel: 'الصف الثالث الثانوي' };
   }
 
-  // Preparatory / Middle stage
   if (/(اعدادي|prep|middle)/.test(s)) {
-    if (/(اول|1|اولي|g7|7)/.test(s)) return { gradeKey: 'prep1', gradeLabel: 'الصف الأول الإعدادي' };
-    if (/(تان|ثان|2|g8|8)/.test(s)) return { gradeKey: 'prep2', gradeLabel: 'الصف الثاني الإعدادي' };
-    if (/(تالت|ثالث|3|g9|9)/.test(s)) return { gradeKey: 'prep3', gradeLabel: 'الصف الثالث الإعدادي' };
+    if (/(اول|اولي|g\s*7|prep\s*1|ict-?p1)/.test(s)) return { gradeKey: 'prep1', gradeLabel: 'الصف الأول الإعدادي' };
+    if (/(تان|ثان|g\s*8|prep\s*2|ict-?p2)/.test(s)) return { gradeKey: 'prep2', gradeLabel: 'الصف الثاني الإعدادي' };
+    if (/(تالت|ثالث|g\s*9|prep\s*3|ict-?p3)/.test(s)) return { gradeKey: 'prep3', gradeLabel: 'الصف الثالث الإعدادي' };
   }
 
-  // Primary grades 4, 5, 6 (very common in ICT curriculum)
-  if (/(رابع|رابعه|g\s*4|grade\s*4|year\s*4|ict\s*4|ict4|\b4\b)/.test(s)) {
-    return { gradeKey: 'grade4', gradeLabel: 'الصف الرابع الابتدائي' };
-  }
-  if (/(خامس|خامسه|g\s*5|grade\s*5|year\s*5|ict\s*5|ict5|\b5\b)/.test(s)) {
-    return { gradeKey: 'grade5', gradeLabel: 'الصف الخامس الابتدائي' };
-  }
-  if (/(سادس|سادسه|g\s*6|grade\s*6|year\s*6|ict\s*6|ict6|\b6\b)/.test(s)) {
+  // Explicit ICT / Grade / Arabic grade names (checked in full text before any bare digit)
+  if (/(سادس|سادسه|g\s*6|grade\s*6|year\s*6|prim\s*6|ict\s*-?\s*6)/.test(s)) {
     return { gradeKey: 'grade6', gradeLabel: 'الصف السادس الابتدائي' };
   }
-  if (/(ثالث|تالت|تالته|g\s*3|grade\s*3|ict\s*3|ict3|\b3\b)/.test(s)) {
+  if (/(خامس|خامسه|g\s*5|grade\s*5|year\s*5|prim\s*5|ict\s*-?\s*5)/.test(s)) {
+    return { gradeKey: 'grade5', gradeLabel: 'الصف الخامس الابتدائي' };
+  }
+  if (/(رابع|رابعه|g\s*4|grade\s*4|year\s*4|prim\s*4|ict\s*-?\s*4)/.test(s)) {
+    return { gradeKey: 'grade4', gradeLabel: 'الصف الرابع الابتدائي' };
+  }
+  if (/(ثالث|تالت|تالته|g\s*3|grade\s*3|year\s*3|prim\s*3|ict\s*-?\s*3)/.test(s)) {
     return { gradeKey: 'grade3', gradeLabel: 'الصف الثالث الابتدائي' };
   }
-  if (/(ثان|تان|تانيه|g\s*2|grade\s*2|ict\s*2|ict2|\b2\b)/.test(s)) {
+  if (/(ثاني|ثانيه|تاني|تانيه|g\s*2|grade\s*2|year\s*2|prim\s*2|ict\s*-?\s*2)/.test(s)) {
     return { gradeKey: 'grade2', gradeLabel: 'الصف الثاني الابتدائي' };
   }
-  if (/(اول|اولي|g\s*1|grade\s*1|ict\s*1|ict1|\b1\b)/.test(s)) {
+  if (/(اول|اولي|g\s*1|grade\s*1|year\s*1|prim\s*1|ict\s*-?\s*1)/.test(s)) {
     return { gradeKey: 'grade1', gradeLabel: 'الصف الأول الابتدائي' };
   }
+
+  // Pass 2: Fallback bare digit ONLY after stripping leading group numbers
+  if (/\b6\b/.test(stripped)) return { gradeKey: 'grade6', gradeLabel: 'الصف السادس الابتدائي' };
+  if (/\b5\b/.test(stripped)) return { gradeKey: 'grade5', gradeLabel: 'الصف الخامس الابتدائي' };
+  if (/\b4\b/.test(stripped)) return { gradeKey: 'grade4', gradeLabel: 'الصف الرابع الابتدائي' };
+  if (/\b3\b/.test(stripped)) return { gradeKey: 'grade3', gradeLabel: 'الصف الثالث الابتدائي' };
+  if (/\b2\b/.test(stripped)) return { gradeKey: 'grade2', gradeLabel: 'الصف الثاني الابتدائي' };
+  if (/\b1\b/.test(stripped)) return { gradeKey: 'grade1', gradeLabel: 'الصف الأول الابتدائي' };
 
   return { gradeKey: 'general', gradeLabel: rawText.trim() || 'الصف الحالي' };
 }

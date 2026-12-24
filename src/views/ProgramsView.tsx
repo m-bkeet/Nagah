@@ -402,85 +402,85 @@ export const ProgramsView: React.FC = () => {
   const categoriesCount = new Set(programs.map(p => p.category || 'عام')).size;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 p-5 rounded-2xl backdrop-blur-md shadow-sm dark:shadow-xl">
-        <div className="flex items-center gap-3.5">
-          <div className="p-3 bg-gradient-to-br from-indigo-500/10 to-purple-500/10 border border-indigo-500/20 dark:border-indigo-500/30 rounded-2xl text-indigo-600 dark:text-indigo-400 shadow-inner">
-            <Layers className="w-7 h-7" />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 p-3.5 sm:p-5 rounded-2xl backdrop-blur-md shadow-xs">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-2 sm:p-2.5 bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200/70 dark:border-indigo-500/30 rounded-xl text-indigo-600 dark:text-indigo-400 shrink-0">
+            <Layers className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <h2 className="text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              البرامج التدريبية الشاملة
-              <span className="text-xs bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 px-2.5 py-1 rounded-full font-mono font-bold border border-indigo-200 dark:border-indigo-500/30">
-                {totalProgramsCount} برنامج
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+              <span className="truncate">البرامج التدريبية الشاملة</span>
+              <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                ({totalProgramsCount})
               </span>
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              إدارة وهيكلة المسارات والأقسام الرئيسية (البرمجة، اللغات، التنمية البشرية، الحاسب، المناهج التعليمية)
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 hidden sm:block">
+              إدارة وهيكلة المسارات والأقسام الرئيسية (البرمجة، اللغات، الحاسب، المناهج التعليمية)
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={handleOpenAdd}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all border border-amber-300 transform hover:-translate-y-0.5 active:translate-y-0"
+            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>إنشاء برنامج جديد</span>
           </button>
         </div>
       </div>
 
-      {/* Top Stats Overview Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 p-4 rounded-2xl flex items-center gap-3.5 shadow-sm backdrop-blur-md">
-          <div className="p-3 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 rounded-xl text-indigo-600 dark:text-indigo-400">
+      {/* Top Stats Overview Strip (4-col slim strip on mobile, spacious cards on laptop/desktop) */}
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-3 lg:gap-4">
+        <div className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 lg:p-4 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center sm:items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex p-2.5 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 rounded-xl text-indigo-600 dark:text-indigo-400 shrink-0">
             <Layers className="w-5 h-5" />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">إجمالي البرامج</span>
-            <span className="text-lg font-black text-slate-900 dark:text-slate-100 font-mono">{totalProgramsCount}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block truncate">البرامج</span>
+            <span className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100 font-mono tabular-nums">{totalProgramsCount}</span>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 p-4 rounded-2xl flex items-center gap-3.5 shadow-sm backdrop-blur-md">
-          <div className="p-3 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 rounded-xl text-emerald-600 dark:text-emerald-400">
+        <div className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 lg:p-4 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex p-2.5 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 rounded-xl text-emerald-600 dark:text-emerald-400 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">البرامج النشطة</span>
-            <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">{activeProgramsCount}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block truncate">النشطة</span>
+            <span className="text-base sm:text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">{activeProgramsCount}</span>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 p-4 rounded-2xl flex items-center gap-3.5 shadow-sm backdrop-blur-md">
-          <div className="p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-xl text-blue-600 dark:text-blue-400">
+        <div className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 lg:p-4 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex p-2.5 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-xl text-blue-600 dark:text-blue-400 shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">الدورات المندمجة</span>
-            <span className="text-lg font-black text-blue-600 dark:text-blue-400 font-mono">{totalBundledCourses}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block truncate">الدورات</span>
+            <span className="text-base sm:text-xl font-black text-blue-600 dark:text-blue-400 font-mono tabular-nums">{totalBundledCourses}</span>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 p-4 rounded-2xl flex items-center gap-3.5 shadow-sm backdrop-blur-md">
-          <div className="p-3 bg-purple-50 dark:bg-purple-500/10 border border-purple-100 dark:border-purple-500/20 rounded-xl text-purple-600 dark:text-purple-400">
+        <div className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 p-2 sm:p-3.5 lg:p-4 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-center text-center sm:text-right gap-1 sm:gap-3 shadow-xs">
+          <div className="hidden sm:flex p-2.5 bg-purple-50 dark:bg-purple-500/10 border border-purple-100 dark:border-purple-500/20 rounded-xl text-purple-600 dark:text-purple-400 shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">التخصصات والمجالات</span>
-            <span className="text-lg font-black text-purple-600 dark:text-purple-400 font-mono">{categoriesCount}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block truncate">التخصصات</span>
+            <span className="text-base sm:text-xl font-black text-purple-600 dark:text-purple-400 font-mono tabular-nums">{categoriesCount}</span>
           </div>
         </div>
       </div>
 
       {/* Toolbar: Search, Category Filter, Status Filter & Sorting */}
-      <div className="bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 p-3.5 rounded-2xl shadow-sm backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/70 p-2.5 sm:p-3.5 rounded-2xl shadow-xs grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3">
         {/* Search */}
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+        <div className="relative col-span-2 sm:flex-1 sm:min-w-[220px]">
+          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             placeholder="ابحث باسم البرنامج، الكود، أو الوصف..."
@@ -491,14 +491,14 @@ export const ProgramsView: React.FC = () => {
         </div>
 
         {/* Category Filter */}
-        <div className="flex items-center gap-1.5">
-          <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" />
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-300 font-bold focus:outline-none focus:border-indigo-500"
+            className="w-full sm:w-auto bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs text-slate-800 dark:text-slate-300 font-bold focus:outline-none focus:border-indigo-500"
           >
-            <option value="all">كل المجال والتخصصات</option>
+            <option value="all">كل التخصصات</option>
             {PROGRAM_CATEGORIES.map(cat => (
               <option key={cat.id} value={cat.id}>{cat.label}</option>
             ))}
@@ -506,11 +506,11 @@ export const ProgramsView: React.FC = () => {
         </div>
 
         {/* Status Filter */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-300 font-bold focus:outline-none focus:border-indigo-500"
+            className="w-full sm:w-auto bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs text-slate-800 dark:text-slate-300 font-bold focus:outline-none focus:border-indigo-500"
           >
             <option value="all">كل الحالات</option>
             <option value="active">نشط فقط</option>
@@ -520,16 +520,16 @@ export const ProgramsView: React.FC = () => {
         </div>
 
         {/* Sort By */}
-        <div className="flex items-center gap-1.5">
-          <ListFilter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0">
+          <ListFilter className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" />
           <select
             value={sortBy}
             onChange={(e: any) => setSortBy(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-300 font-bold focus:outline-none focus:border-indigo-500"
+            className="w-full sm:w-auto bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs text-slate-800 dark:text-slate-300 font-bold focus:outline-none focus:border-indigo-500"
           >
-            <option value="createdAt">الأحدث إنشاءً</option>
-            <option value="name">أبجدياً بالاسم</option>
-            <option value="coursesCount">الأكثر دورات مدمجة</option>
+            <option value="createdAt">الترتيب: الأحدث إنشاءً</option>
+            <option value="name">الترتيب: أبجدياً بالاسم</option>
+            <option value="coursesCount">الترتيب: الأكثر دورات</option>
           </select>
         </div>
       </div>

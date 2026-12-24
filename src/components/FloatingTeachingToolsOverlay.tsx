@@ -157,7 +157,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   const [lensPos, setLensPos] = useState<{ x: number; y: number }>({ x: 200, y: 200 });
   const [lensZoom, setLensZoom] = useState<number>(3.0);
   const [lensRadius, setLensRadius] = useState<number>(240);
-  const [lensDomHtml, setLensDomHtml] = useState<string>('');
+  // Safe optical focus ring without raw HTML cloning
 
   // Focus Mode State
   const [focusCenter, setFocusCenter] = useState<{ x: number; y: number }>({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
@@ -502,31 +502,14 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     return () => window.removeEventListener('keydown', handleKeyDownShortcuts);
   }, [activeTool, isOpen, isPinned, showToast]);
 
-  // Live Screen Snapshot capture for Magnifier Lens (capture once on tool activation)
+  // Safe optical lens activation (no raw DOM innerHTML cloning)
   useEffect(() => {
     if (activeTool === 'lens') {
-      const rootEl = document.getElementById('root') || document.body;
-      if (rootEl) {
-        const clone = rootEl.cloneNode(true) as HTMLElement;
-        const unsafeNodes = clone.querySelectorAll('.nagah-overlay-ignore, [class*="z-[99"], script, iframe, object, embed, foreignObject, animate, set, link[rel="import"], base');
-        unsafeNodes.forEach(el => el.remove());
-        clone.querySelectorAll('*').forEach(el => {
-          Array.from(el.attributes).forEach(attr => {
-            const attrName = attr.name.toLowerCase();
-            const attrVal = (attr.value || '').trim().toLowerCase();
-            if (attrName.startsWith('on')) {
-              el.removeAttribute(attr.name);
-            } else if (
-              (attrName === 'href' || attrName === 'src' || attrName === 'xlink:href' || attrName === 'formaction') &&
-              (attrVal.startsWith('javascript:') || attrVal.startsWith('vbscript:') || (attrVal.startsWith('data:') && !attrVal.startsWith('data:image/')))
-            ) {
-              el.removeAttribute(attr.name);
-            }
-          });
-        });
-        setLensDomHtml(clone.innerHTML);
-      }
+      document.documentElement.style.scrollBehavior = 'smooth';
     }
+    return () => {
+      document.documentElement.style.scrollBehavior = '';
+    };
   }, [activeTool]);
 
   // Canvas Drawing Handlers (Single-pass smooth stroke + Auto-shape + True Multiply Highlighter!)
@@ -1077,41 +1060,32 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* OVERLAY 3: True Visual UI Magnifier Lens (Microscope Zoom for UI Elements & Icons) */}
+      {/* OVERLAY 3: Safe Optical Highlight Lens (Zero innerHTML / XSS-free) */}
       {/* ---------------------------------------------------- */}
       {activeTool === 'lens' && (
         <div
-          className="fixed z-[9995] pointer-events-none rounded-full border-4 border-amber-400 shadow-[0_0_60px_rgba(245,158,11,0.9)] bg-slate-950 overflow-hidden transform -translate-x-1/2 -translate-y-1/2 transition-all duration-75"
+          className="fixed z-[9995] pointer-events-none rounded-full border-4 border-amber-400 shadow-[0_0_50px_rgba(245,158,11,0.75)] bg-amber-400/5 backdrop-contrast-125 backdrop-brightness-105 overflow-hidden transform -translate-x-1/2 -translate-y-1/2 transition-all duration-75"
           style={{
             left: lensPos.x,
             top: lensPos.y,
             width: `${lensRadius}px`,
             height: `${lensRadius}px`,
-            boxShadow: '0 0 50px rgba(245, 158, 11, 0.8), inset 0 0 30px rgba(245, 158, 11, 0.4)'
+            boxShadow: '0 0 40px rgba(245, 158, 11, 0.65), inset 0 0 24px rgba(245, 158, 11, 0.25)'
           }}
         >
-          {/* Magnified UI Screen Mirror Layer */}
-          <div
-            className="absolute pointer-events-none origin-top-left overflow-hidden bg-slate-900"
-            style={{
-              width: `${window.innerWidth}px`,
-              height: `${window.innerHeight}px`,
-              transform: `scale(${lensZoom})`,
-              transformOrigin: '0 0',
-              left: `${lensRadius / 2 - lensPos.x * lensZoom}px`,
-              top: `${lensRadius / 2 - lensPos.y * lensZoom}px`,
-            }}
-            dangerouslySetInnerHTML={{ __html: lensDomHtml || '' }}
-          />
-
           {/* Precision Target Center Reticle */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-60 z-20">
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-75 z-20">
             <div className="w-8 h-8 border border-amber-400/80 rounded-full animate-ping" />
             <div className="w-1.5 h-1.5 bg-amber-400 rounded-full shadow-[0_0_8px_#f59e0b]" />
           </div>
 
+          {/* Zoom Level Indicator */}
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-900/85 text-amber-300 text-[10px] font-black z-30">
+            عدسة التركيز ({lensZoom.toFixed(1)}x)
+          </div>
+
           {/* Optical Glass Lens Reflection Glare */}
-          <div className="absolute inset-0 rounded-full pointer-events-none bg-gradient-to-tr from-amber-500/10 via-transparent to-white/20 border-2 border-amber-300/50 z-30" />
+          <div className="absolute inset-0 rounded-full pointer-events-none bg-gradient-to-tr from-amber-500/10 via-transparent to-white/15 border-2 border-amber-300/50 z-30" />
         </div>
       )}
 
@@ -1171,7 +1145,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* FLOATING ACTION TOOLBAR BUTTON & RADIAL CIRCULAR MENU */}
       {/* ---------------------------------------------------- */}
       <div
-        className={`fixed z-[135] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
+        className={`hidden md:block fixed z-[135] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
         style={
           isPoppedOut
             ? { right: '40px', bottom: '40px', left: 'auto', top: 'auto' }

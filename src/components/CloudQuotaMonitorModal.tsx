@@ -1,14 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   Cloud,
-  Server,
-  Copy,
   RefreshCw,
   X,
   Flame,
-  Share2,
-  Sparkles,
-  Globe,
   Database,
   ShieldCheck,
   ExternalLink
@@ -49,7 +44,6 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 }) => {
   const [quotaData, setQuotaData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
 
   const fetchQuotaStatus = async (forceRefresh = false) => {
     setIsLoading(true);
@@ -71,26 +65,6 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
   if (!isOpen) return null;
 
-  const cloudRunUrl =
-    quotaData?.liveMirrors?.cloudRunProduction ||
-    'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(cloudRunUrl).catch(() => {});
-    setCopiedLink(true);
-    if (showToast) showToast('تم نسخ الرابط المباشر للطلاب', 'success');
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
-
-  const handleShareWhatsApp = () => {
-    const text = encodeURIComponent(`رابط منصة مركز النجاح المباشر:\n${cloudRunUrl}`);
-    const link = document.createElement('a');
-    link.href = `https://wa.me/?text=${text}`;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.click();
-  };
-
   const readsUsed = quotaData?.firestore?.readsToday || 0;
   const readsMax = quotaData?.firestore?.limits?.dailyReads || 50000;
   const readsPct = Math.min(100, Math.round((readsUsed / Math.max(1, readsMax)) * 100));
@@ -107,8 +81,6 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
   const remote = quotaData?.firestoreRemote;
   const localDb = quotaData?.localDbSummary;
-  const vercelConnected = Boolean(quotaData?.vercel?.connected);
-  const vercelMetrics = quotaData?.vercel?.metrics || {};
   const consoleUrl =
     remote?.consoleUrl ||
     'https://console.firebase.google.com/project/booming-list-379600/firestore/databases/ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573/usage';
@@ -137,7 +109,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-black text-slate-800 dark:text-slate-100">
-                مراقبة الكوتا والتقرير الفعلي
+                مراقبة الكوتا
               </h3>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
                 تتجدد يومياً {resetAtCairo} ({resetHours}س {resetMins}د متبقية)
@@ -307,74 +279,6 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               </div>
             </div>
           )}
-
-          {/* HOSTING (VERCEL & NETLIFY) + AI */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-black text-slate-800 dark:text-slate-200">
-                <span className="flex items-center gap-1">
-                  <Server className="w-3.5 h-3.5 text-indigo-500" />
-                  Vercel
-                </span>
-                <span className={`text-[10px] font-bold ${vercelConnected ? 'text-emerald-600' : 'text-amber-600'}`}>
-                  {vercelConnected ? 'مربوط مباشر' : 'تقديري'}
-                </span>
-              </div>
-              <div className="text-[10px] text-slate-500 leading-relaxed">
-                {vercelConnected
-                  ? `الاستدعاءات: ${vercelMetrics.invocationsUsed || 0} / ${vercelMetrics.invocationsLimit || 100000} • الباندويث: ${vercelMetrics.bandwidthUsedGB || 0}GB`
-                  : 'أضف VERCEL_TOKEN و VERCEL_PROJECT_ID في إعدادات السيرفر لقراءة استهلاك فيرسيل الحقيقي لحظياً.'}
-              </div>
-            </div>
-
-            <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-black text-amber-900 dark:text-amber-200">
-                <span className="flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  تنبيه Netlify
-                </span>
-                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">منفصل</span>
-              </div>
-              <div className="text-[10px] text-amber-900/80 dark:text-amber-200/80 leading-relaxed">
-                {quotaData?.netlifyNote ||
-                  'رصيد Netlify (300 نقطة) خاص بالبناء والاستضافة فقط ومستقل عن كوتا Firestore، لكنه يقرأ من نفس قاعدة البيانات.'}
-              </div>
-            </div>
-          </div>
-
-          {/* STUDENT LINK */}
-          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1">
-                <Globe className="w-3.5 h-3.5 text-emerald-600" />
-                رابط دخول الطلاب المباشر
-              </span>
-              <span className="text-[9px] font-bold bg-emerald-200/70 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 px-1.5 py-0.5 rounded">
-                جاهز
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1.5 rounded-lg border border-emerald-200/80 dark:border-emerald-800">
-              <span className="flex-1 font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate text-left px-1" dir="ltr">
-                {cloudRunUrl}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <Copy className="w-3 h-3" />
-                <span>{copiedLink ? 'نُسخ' : 'نسخ'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleShareWhatsApp}
-                className="px-2.5 py-1 rounded-md bg-green-600 hover:bg-green-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
-                title="مشاركة عبر واتساب"
-              >
-                <Share2 className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

@@ -39,34 +39,26 @@ function loadOrCreateSessionSecret(): string {
     } catch {}
   }
 
-  // On serverless (Vercel / Lambda), NEVER generate a per-container random secret that fails across Lambdas!
+  // Never derive HMAC session signing keys solely from public client-side Firebase config values.
   const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-  let projectSeed = 'booming-list-379600:ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573';
-  try {
-    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-      if (cfg?.projectId && cfg?.firestoreDatabaseId) {
-        projectSeed = `${cfg.projectId}:${cfg.firestoreDatabaseId}:${cfg.appId || ''}`;
-      }
-    }
-  } catch {}
+  const privateEnvEntropy = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || '';
 
   if (isServerlessRuntime && !process.env.SESSION_SECRET) {
-    console.warn('[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets.');
+    console.warn('[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets for stable multi-instance sessions.');
   }
 
-  const envSeed = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || process.env.VERCEL_PROJECT_ID || process.env.VERCEL_URL || '';
-  const generated = isServerlessRuntime
-    ? crypto
-        .createHmac('sha256', envSeed || projectSeed)
-        .update(`${projectSeed}:${process.env.VERCEL_PROJECT_ID || ''}`)
-        .digest('hex') +
-      crypto
-        .createHmac('sha256', `${projectSeed}:${envSeed}`)
-        .update(`nagah_salt_v2:${process.env.VERCEL_GIT_REPO_ID || 'serverless'}`)
-        .digest('hex')
-    : crypto.randomBytes(48).toString('hex');
+  // Only derive deterministically on serverless when a genuine private server secret exists; otherwise use CSPRNG bytes.
+  const generated =
+    isServerlessRuntime && privateEnvEntropy.length >= 16
+      ? crypto
+          .createHmac('sha256', privateEnvEntropy)
+          .update(`nagah_session_v3:${process.env.VERCEL_PROJECT_ID || 'prod'}`)
+          .digest('hex') +
+        crypto
+          .createHmac('sha256', `nagah_salt_v3:${privateEnvEntropy}`)
+          .update(process.env.VERCEL_GIT_REPO_ID || 'serverless_v3')
+          .digest('hex')
+      : crypto.randomBytes(48).toString('hex');
 
   for (const p of secretCandidates) {
     try {

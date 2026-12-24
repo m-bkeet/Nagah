@@ -607,6 +607,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     if (!roomActiveOnServer || wsConnected) return;
     const token = getAuthToken();
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetch('/api/nagahhoot/state?role=trainer', {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined
       })

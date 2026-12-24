@@ -10,9 +10,23 @@
  * - Student & Trainer Portals
  */
 
+function isUsableLogoCandidate(raw?: string | null): raw is string {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return false;
+  // Reject SVG wrapper logos that embed external <image href> (browsers render them as broken icons inside <img>)
+  if (/\/logo\.svg(\?.*)?$/i.test(trimmed) || trimmed.toLowerCase().endsWith('.svg')) return false;
+  if (trimmed.startsWith('data:image/svg')) return false;
+  if (trimmed.startsWith('data:image/')) return trimmed.length > 64;
+  if (trimmed.startsWith('/') || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('blob:')) {
+    return true;
+  }
+  return false;
+}
+
 export function getEffectiveCenterLogo(settingsLogo?: string | null): string {
   // 1. Settings logo from active database/context
-  if (settingsLogo && typeof settingsLogo === 'string' && settingsLogo.trim().length > 0 && settingsLogo !== '/logo.svg') {
+  if (isUsableLogoCandidate(settingsLogo)) {
     return settingsLogo.trim();
   }
 
@@ -20,28 +34,43 @@ export function getEffectiveCenterLogo(settingsLogo?: string | null): string {
   if (typeof window !== 'undefined') {
     try {
       const customLogo = window.localStorage.getItem('nagah_custom_logo');
-      if (customLogo && customLogo.trim().length > 0 && customLogo !== '/logo.svg') {
+      if (isUsableLogoCandidate(customLogo)) {
         return customLogo.trim();
+      } else if (customLogo && /logo\.svg/i.test(customLogo)) {
+        window.localStorage.removeItem('nagah_custom_logo');
       }
       const centerLogo = window.localStorage.getItem('nagah_center_logo');
-      if (centerLogo && centerLogo.trim().length > 0 && centerLogo !== '/logo.svg') {
+      if (isUsableLogoCandidate(centerLogo)) {
         return centerLogo.trim();
+      } else if (centerLogo && /logo\.svg/i.test(centerLogo)) {
+        window.localStorage.removeItem('nagah_center_logo');
       }
     } catch {}
   }
 
-  // 3. User authentic official center logo
+  // 3. Verified authentic official center logo
   return '/logo.png';
 }
 
 /**
- * Fallback handler for img elements: points to the verified logo.png asset
+ * Resilient multi-step fallback handler for center logo img elements:
+ * custom URL -> /logo.png -> /icon-192.png -> hide broken icon cleanly
  */
 export function handleLogoError(e: React.SyntheticEvent<HTMLImageElement, Event>) {
   const target = e.currentTarget;
-  if (target.src && !target.src.endsWith('/logo.png')) {
+  const step = Number(target.dataset.logoFallbackStep || '0');
+  if (step === 0 && !target.src.endsWith('/logo.png')) {
+    target.dataset.logoFallbackStep = '1';
     target.src = '/logo.png';
+    return;
   }
+  if (step <= 1 && !target.src.endsWith('/icon-192.png')) {
+    target.dataset.logoFallbackStep = '2';
+    target.src = '/icon-192.png';
+    return;
+  }
+  target.dataset.logoFallbackStep = '3';
+  target.style.display = 'none';
 }
 
 function normalizePhotoCandidate(raw: any): string {

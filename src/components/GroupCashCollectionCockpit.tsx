@@ -868,330 +868,286 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-50/90 via-teal-50/70 to-indigo-50/80 dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 border border-emerald-200/90 dark:border-indigo-500/40 rounded-3xl p-5 sm:p-6 shadow-sm dark:shadow-2xl relative overflow-hidden text-slate-900 dark:text-white">
-        <div className="absolute -top-10 -left-10 w-48 h-48 bg-amber-500/10 dark:bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-10 -right-10 w-48 h-48 bg-emerald-500/10 dark:bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 text-xs font-black mb-2">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>لوحة التحصيل المالي المباشر للمجموعات</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
-              <DollarSign className="w-7 h-7 text-emerald-700 dark:text-emerald-400 p-1 bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-500/50 rounded-xl" />
-              تحصيل المجموعات الفوري وإصدار الإيصالات المعتمدة
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-200 mt-1 max-w-2xl font-medium">
-              اختر المجموعة والفرع، واستلم المبالغ نقدياً بنقرة واحدة، مع إصدار فوري للإيصال الرسمي، والتحديث التلقائي لحالة السداد حتى الشهر المقبل، مع الإرسال المباشر عبر واتساب والأرشفة السحابية.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            <div className="bg-white/80 dark:bg-white/10 backdrop-blur-md border border-slate-200 dark:border-white/20 px-3.5 py-2 rounded-2xl flex items-center gap-2.5 shadow-xs dark:shadow-lg">
-              <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <div className="text-right">
-                <span className="text-[10px] text-slate-500 dark:text-slate-300 block">الأرشفة السحابية</span>
-                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">Google Drive موثق ✅</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
+    <div className="space-y-3">
       {/* Success Notification Toast */}
       {successToast && (
-        <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500 text-emerald-200 text-xs sm:text-sm font-bold flex items-center justify-between shadow-xl animate-bounce">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className="p-3 rounded-2xl bg-emerald-950/90 border border-emerald-500 text-emerald-100 text-xs font-bold flex items-center justify-between shadow-lg">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{successToast}</span>
           </div>
-          <button onClick={() => setSuccessToast(null)} className="text-emerald-400 hover:text-white text-xs underline">
+          <button onClick={() => setSuccessToast(null)} className="text-emerald-300 hover:text-white text-xs underline cursor-pointer">
             إغلاق
           </button>
         </div>
       )}
 
-      {/* Group & Branch Selector Toolbar */}
-      <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-lg backdrop-blur-md grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Branch Selector */}
-        <div>
-          <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1.5 flex items-center gap-1.5">
-            <Building2 className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-            <span>تصفية حسب الفرع:</span>
-          </label>
+      {/* ONE Unified Compact Toolbar: Branch + Group + Target Month + Instant Search */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5 sm:p-3.5 shadow-xs space-y-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
           <select
             value={selectedBranchId}
             onChange={(e) => {
               setSelectedBranchId(e.target.value);
               setSelectedGroupId('all');
             }}
-            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-bold focus:ring-2 focus:ring-amber-500 focus:outline-none shadow-xs"
+            aria-label="تصفية حسب الفرع"
+            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:text-white font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
           >
-            <option value="all">🏢 جميع الفروع المركزية</option>
+            <option value="all">كل الفروع</option>
             {branches.map(b => (
-              <option key={b.id} value={b.id}>📍 {b.name}</option>
+              <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </select>
-        </div>
 
-        {/* Group Selector */}
-        <div>
-          <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1.5 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-            <span>اختر المجموعة التدريبية:</span>
-          </label>
           <select
             value={selectedGroupId}
             onChange={(e) => setSelectedGroupId(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-amber-700 dark:text-amber-300 font-bold focus:ring-2 focus:ring-amber-500 focus:outline-none shadow-xs"
+            aria-label="اختيار المجموعة"
+            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:text-amber-300 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
           >
-            <option value="all">🌟 جميع المجموعات والطلاب (عرض شامل لكافة المتدربين)</option>
+            <option value="all">كل المجموعات</option>
             {filteredGroups.map(g => (
               <option key={g.id} value={g.id}>
-                👥 {g.name} ({g.code || 'بدون كود'}) - {courses.find(c => c.id === g.courseId)?.name || 'دورة غير محددة'}
+                {g.name} ({g.code || '—'})
               </option>
             ))}
           </select>
-        </div>
 
-        {/* Search & Filter */}
-        <div>
-          <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1.5 flex items-center gap-1.5">
-            <Search className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-            <span>بحث فوري في الطلاب (اسم، كود، هاتف):</span>
-          </label>
+          <select
+            value={targetQuickMonth}
+            onChange={(e) => setTargetQuickMonth(e.target.value)}
+            aria-label="شهر التحصيل"
+            className="w-full bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 rounded-xl px-2.5 py-2 text-xs text-emerald-900 dark:text-emerald-200 font-black focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+          >
+            {dynamicMonthOptions.map((opt) => (
+              <option key={opt.key} value={opt.label}>
+                {opt.label}{opt.isCurrentCycle ? ' (الحالي)' : ''}
+              </option>
+            ))}
+          </select>
+
           <div className="relative">
             <input
               type="text"
-              placeholder="اسم الطالب، الكود، أو رقم الهاتف..."
+              placeholder="بحث بالاسم أو الهاتف..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 pr-8 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-amber-500 focus:outline-none shadow-xs"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 pl-8 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
             />
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
           </div>
+        </div>
+
+        {/* ONE Ultra-Slim Interactive 5-Column Summary & Filter Strip */}
+        <div className="grid grid-cols-5 gap-1 sm:gap-2">
+          {[
+            { id: 'all', label: 'الكل', count: groupSummary.totalStudents, active: 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950', idle: 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' },
+            { id: 'paid', label: 'مسدد', count: groupSummary.paidCount, active: 'bg-emerald-600 text-white', idle: 'bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60' },
+            { id: 'due', label: 'مستحق', count: groupSummary.dueCount, active: 'bg-amber-500 text-slate-950', idle: 'bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60' },
+            { id: 'notDueYet', label: 'لاحقاً', count: groupSummary.notDueCount, active: 'bg-sky-600 text-white', idle: 'bg-sky-50/70 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800/60' },
+            { id: 'exempt', label: 'معفى', count: groupSummary.exemptCount, active: 'bg-purple-600 text-white', idle: 'bg-purple-50/70 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-800/60' }
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setStatusFilter(item.id as any)}
+              className={`py-1.5 sm:py-2 px-1 sm:px-2.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 ${
+                statusFilter === item.id ? `${item.active} border-transparent font-black shadow-2xs` : `${item.idle} font-bold`
+              }`}
+            >
+              <span className="text-[10px] sm:text-xs truncate">{item.label}</span>
+              <span className="text-xs sm:text-sm font-mono font-black tabular-nums">{item.count}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Single-Line Collection Summary + Batch Pay CTA */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] sm:text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap tabular-nums font-bold">
+            <span className="text-emerald-700 dark:text-emerald-400">
+              المحصّل: {groupSummary.totalCollectedInGroup.toLocaleString()} ج.م
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="text-amber-700 dark:text-amber-400">
+              المتبقي: {groupSummary.totalRemainingInGroup.toLocaleString()} ج.م
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="text-indigo-700 dark:text-indigo-300">
+              نسبة السداد: {groupSummary.collectionRate}%
+            </span>
+          </div>
+
+          {groupSummary.dueCount > 0 && (
+            <button
+              onClick={handleQuickBatchPayGroup}
+              disabled={isQuickBatchPaying}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] sm:text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isQuickBatchPaying
+                  ? 'جاري التسديد...'
+                  : `تسديد دفعة واحدة (${groupSummary.dueCount})`}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Group & Branch Quick Analytics Stats */}
-      {(() => {
-        const branchObj = branches.find(b => b.id === selectedBranchId);
-        const titleScope = currentGroup 
-          ? `المجموعة (${currentGroup.name})` 
-          : (selectedBranchId !== 'all' ? `فرع (${branchObj?.name || 'الفرع المحدد'})` : 'كافة الفروع المركزية');
-
-        return (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <div className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs">
-              <div className="p-2.5 rounded-xl bg-indigo-500/10 dark:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-bold">إجمالي طلاب {titleScope}</span>
-                <span className="text-lg font-black text-slate-900 dark:text-white font-mono">{groupSummary.totalStudents}</span>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800/80 border border-emerald-200 dark:border-emerald-500/30 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block font-bold">المسددون لـ ({targetQuickMonth.split(' ')[0]})</span>
-                <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">{groupSummary.paidCount}</span>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800/80 border border-sky-200 dark:border-sky-500/30 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs">
-              <div className="p-2.5 rounded-xl bg-sky-500/10 dark:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 text-sky-600 dark:text-sky-400">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[11px] text-sky-700 dark:text-sky-400 block font-bold">غير مستحق حتى الآن</span>
-                <span className="text-lg font-black text-sky-600 dark:text-sky-400 font-mono">{groupSummary.notDueCount}</span>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800/80 border border-amber-200 dark:border-amber-500/30 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs">
-              <div className="p-2.5 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 text-amber-600 dark:text-amber-400">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[11px] text-amber-700 dark:text-amber-400 block font-bold">مستحق السداد (متأخرات)</span>
-                <span className="text-lg font-black text-amber-600 dark:text-amber-400 font-mono">{groupSummary.dueCount}</span>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800/80 border border-purple-200 dark:border-purple-500/30 p-3.5 rounded-2xl flex items-center gap-3 shadow-xs">
-              <div className="p-2.5 rounded-xl bg-purple-500/10 dark:bg-purple-500/20 border border-purple-200 dark:border-purple-500/30 text-purple-600 dark:text-purple-400">
-                <Percent className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[11px] text-purple-700 dark:text-purple-400 block font-bold">معفى / منح</span>
-                <span className="text-lg font-black text-purple-600 dark:text-purple-400 font-mono">{groupSummary.exemptCount}</span>
-              </div>
-            </div>
+      {/* MOBILE VIEW (< md): Full-Width Zero-Horizontal-Scroll Compact Student Payment Cards */}
+      <div className="md:hidden space-y-2">
+        {displayedTrainees.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-500">
+            لا يوجد طلاب يطابقون التصفية الحالية
           </div>
-        );
-      })()}
+        ) : (
+          displayedTrainees.map((trainee) => {
+            const info = getTraineeFinancialInfo(trainee);
+            const phone = trainee.parentPhone || trainee.phone || '';
+            const amountDue = info.remaining || info.net || 200;
 
-      {/* ⚡ Quick 1-Click Month Pay Action Bar (شريط التسديد الفوري بنقرة واحدة) */}
-      <div className="bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-indigo-500/15 border-2 border-emerald-400 dark:border-emerald-500/50 rounded-3xl p-4 flex flex-col md:flex-row items-center justify-between gap-3 shadow-md backdrop-blur-md">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center gap-1.5 shadow-sm">
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>شهر التحصيل المستهدف:</span>
-            </span>
-            <select
-              value={targetQuickMonth}
-              onChange={(e) => setTargetQuickMonth(e.target.value)}
-              className="bg-white dark:bg-slate-900 border-2 border-emerald-500 rounded-xl px-3 py-1.5 text-xs text-emerald-950 dark:text-emerald-200 font-black focus:outline-none shadow-xs cursor-pointer"
-            >
-              {dynamicMonthOptions.map((opt) => (
-                <option key={opt.key} value={opt.label}>
-                  📅 {opt.label} {opt.isCurrentCycle ? '(الشهر النشط حالياً)' : opt.isFuture ? '(تحصيل مسبق)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+            return (
+              <div
+                key={trainee.id}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 shadow-2xs space-y-2"
+              >
+                {/* Top Row: [Photo] [Student Name] [Pay / Receipt Action] */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
+                      {trainee.photoUrl ? (
+                        <img src={trainee.photoUrl} alt={trainee.fullName} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="font-black text-sm text-amber-600 dark:text-amber-400">
+                          {trainee.fullName.charAt(0)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-black text-sm text-slate-900 dark:text-white truncate">
+                        {trainee.fullName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {groups.find(g => g.id === trainee.groupId)?.name || trainee.groupName || '—'}
+                      </div>
+                    </div>
+                  </div>
 
-          {/* Live Month Collection Report (تقرير التحصيل للشهر المحدد) */}
-          <div className="flex items-center gap-2 flex-wrap bg-white/90 dark:bg-slate-900/90 px-3 py-1.5 rounded-2xl border border-emerald-400/50 dark:border-emerald-500/40 text-xs font-black shadow-xs">
-            <span className="text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-              <span>✅ المسدد لـ {targetQuickMonth.split(' ')[0]}:</span>
-              <span className="font-mono font-black">{groupSummary.paidCount} طالب</span>
-              <span className="font-mono text-[11px] text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-950/80 px-1.5 py-0.5 rounded-lg font-bold">
-                ({groupSummary.totalCollectedInGroup.toLocaleString()} ج.م)
-              </span>
-            </span>
-            <span className="text-slate-300 dark:text-slate-600">|</span>
-            <span className="text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-              <span>⏳ المتأخرات والمستحق:</span>
-              <span className="font-mono font-black">{groupSummary.dueCount} طالب</span>
-              <span className="font-mono text-[11px] text-amber-800 dark:text-amber-200 bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 rounded-lg font-bold">
-                ({groupSummary.totalRemainingInGroup.toLocaleString()} ج.م)
-              </span>
-            </span>
-            <span className="text-slate-300 dark:text-slate-600">|</span>
-            <span className="text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-              <span>🎯 نسبة السداد:</span>
-              <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">{groupSummary.collectionRate}%</span>
-            </span>
-          </div>
+                  {/* Right/End Primary Action */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {info.isExempt ? (
+                      <button
+                        onClick={() => handleOpenCollection(trainee)}
+                        className="px-2.5 py-1.5 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200 text-[11px] font-black cursor-pointer whitespace-nowrap"
+                      >
+                        معفى
+                      </button>
+                    ) : info.isPaidForTargetMonth ? (
+                      <>
+                        {info.latestPayment && (
+                          <button
+                            onClick={() => handlePrintReceiptForTrainee(trainee, info)}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>مسدد</span>
+                          </button>
+                        )}
+                        {info.latestPayment && (
+                          <button
+                            onClick={() => handleRequestDeletePayment(trainee, info.latestPayment)}
+                            disabled={deletingPaymentId === info.latestPayment?.id}
+                            className="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/40 cursor-pointer"
+                            title="إلغاء السداد"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => handleQuickPaySingle(trainee)}
+                          disabled={quickPayingStudentId === trainee.id}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50 whitespace-nowrap tabular-nums"
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>{quickPayingStudentId === trainee.id ? '...' : `سداد ${amountDue}`}</span>
+                        </button>
+                        <button
+                          onClick={() => handleOpenCollection(trainee)}
+                          className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                          title="تخصيص السداد"
+                        >
+                          <DollarSign className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-          <p className="text-xs text-slate-700 dark:text-slate-300 font-medium">
-            💡 اضغط زرار "⚡ سداد" أمام أي طالب لتسجيل دفعه فوراً بدون استمارات!
-          </p>
-        </div>
-
-        {groupSummary.dueCount > 0 && (
-          <button
-            onClick={handleQuickBatchPayGroup}
-            disabled={isQuickBatchPaying}
-            className="w-full md:w-auto px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-amber-300" />
-            <span>
-              {isQuickBatchPaying
-                ? 'جاري التسديد الجماعي...'
-                : `⚡ تسديد جميع غير المسددين لـ (${targetQuickMonth}) بنقرة واحدة (${groupSummary.dueCount} طالب)`}
-            </span>
-          </button>
+                {/* Sub-Row: Phone + WhatsApp · Status / Remaining */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {phone ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDirectWhatsApp(trainee)}
+                        className="inline-flex items-center gap-1 font-mono text-slate-600 dark:text-slate-300 hover:text-emerald-600 cursor-pointer tabular-nums"
+                        dir="ltr"
+                      >
+                        <Phone className="w-3 h-3 text-emerald-500 shrink-0" />
+                        <span>{phone}</span>
+                      </button>
+                    ) : (
+                      <span className="text-slate-400">بدون هاتف</span>
+                    )}
+                  </div>
+                  <div className="font-bold tabular-nums shrink-0">
+                    {info.isExempt ? (
+                      <span className="text-purple-600 dark:text-purple-400">إعفاء 0 ج.م</span>
+                    ) : info.isPaidForTargetMonth ? (
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        مدفوع {info.monthPaidAmount || info.net} ج.م
+                      </span>
+                    ) : info.isJoinedLater ? (
+                      <span className="text-sky-600 dark:text-sky-400">بدء: {info.joinMonthReadable}</span>
+                    ) : info.isNotDueYet ? (
+                      <span className="text-sky-600 dark:text-sky-400">غير مستحق بعد</span>
+                    ) : (
+                      <span className="text-amber-600 dark:text-amber-400">
+                        متبقي {amountDue} ج.م
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 dark:border-slate-700/80 pb-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all active:scale-95 ${
-              statusFilter === 'all'
-                ? 'bg-amber-500 text-slate-950 font-black shadow-md shadow-amber-500/20 ring-2 ring-amber-400'
-                : 'bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            جميع الطلاب ({groupTrainees.length})
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('paid')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 active:scale-95 ${
-              statusFilter === 'paid'
-                ? 'bg-emerald-600 text-white font-black shadow-md shadow-emerald-600/30 ring-2 ring-emerald-400'
-                : 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-white'
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>المسددون لـ {targetQuickMonth.split(' ')[0]} ({groupSummary.paidCount})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('notDueYet')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 active:scale-95 ${
-              statusFilter === 'notDueYet'
-                ? 'bg-sky-600 text-white font-black shadow-md shadow-sky-600/30 ring-2 ring-sky-400'
-                : 'bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-500/30 text-sky-800 dark:text-sky-400 hover:text-sky-900 dark:hover:text-white'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>غير مستحق حتى الآن ({groupSummary.notDueCount})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('due')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 active:scale-95 ${
-              statusFilter === 'due'
-                ? 'bg-amber-500 text-slate-950 font-black shadow-md shadow-amber-500/20 ring-2 ring-amber-400'
-                : 'bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-400 hover:text-amber-900 dark:hover:text-white'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>مستحق السداد ({groupSummary.dueCount})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('exempt')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 active:scale-95 ${
-              statusFilter === 'exempt'
-                ? 'bg-purple-600 text-white font-black shadow-md shadow-purple-600/30 ring-2 ring-purple-400'
-                : 'bg-purple-50 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-500/30 text-purple-800 dark:text-purple-400 hover:text-purple-900 dark:hover:text-white'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>المعفون والمنح ({groupSummary.exemptCount})</span>
-          </button>
-        </div>
-
-        <span className="text-xs text-slate-500 dark:text-slate-400 font-bold">
-          المعروض: {displayedTrainees.length} طالب
-        </span>
-      </div>
-
-      {/* Trainees Table / Roster */}
-      <div className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-3xl overflow-hidden shadow-xl backdrop-blur-xl">
+      {/* LAPTOP & DESKTOP VIEW (md+): Clean Structured Roster Table */}
+      <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-950/80 text-slate-700 dark:text-slate-400 uppercase border-b border-slate-200 dark:border-slate-700 font-black">
+            <thead className="bg-slate-50 dark:bg-slate-950/80 text-slate-700 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 font-black">
               <tr>
-                <th className="p-3.5">الطالب / الكود</th>
-                <th className="p-3.5">بيانات التواصل والواتساب</th>
-                <th className="p-3.5">الرسوم والمطلوب</th>
-                <th className="p-3.5">حالة السداد والاستحقاق</th>
-                <th className="p-3.5">آخر إيصال معتمد</th>
-                <th className="p-3.5 text-center">إجراءات التحصيل المالي</th>
+                <th className="p-3">الطالب</th>
+                <th className="p-3">التواصل</th>
+                <th className="p-3">الرسوم</th>
+                <th className="p-3">الحالة</th>
+                <th className="p-3">آخر إيصال</th>
+                <th className="p-3 text-center">إجراءات التحصيل</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {displayedTrainees.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-8 text-center text-slate-400">
-                    <Users className="w-10 h-10 text-slate-400 dark:text-slate-600 mx-auto mb-2" />
-                    <p className="font-bold text-sm text-slate-600 dark:text-slate-300">لا يوجد طلاب يطابقون خيارات البحث أو التصفية في هذه المجموعة</p>
+                    <Users className="w-9 h-9 text-slate-400 dark:text-slate-600 mx-auto mb-2" />
+                    <p className="font-bold text-sm text-slate-600 dark:text-slate-300">لا يوجد طلاب يطابقون خيارات البحث أو التصفية</p>
                   </td>
                 </tr>
               ) : (
@@ -1200,286 +1156,162 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
                   const hasParentPhone = Boolean(trainee.parentPhone || trainee.phone);
 
                   return (
-                    <tr key={trainee.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors">
+                    <tr key={trainee.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                       {/* Student Info */}
-                      <td className="p-3.5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700/70 border border-slate-200 dark:border-slate-600 flex items-center justify-center overflow-hidden shrink-0">
+                      <td className="p-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
                             {trainee.photoUrl ? (
                               <img src={trainee.photoUrl} alt={trainee.fullName} className="w-full h-full object-cover" />
                             ) : (
                               <span className="font-black text-amber-600 dark:text-amber-400">{trainee.fullName.charAt(0)}</span>
                             )}
                           </div>
-                          <div>
-                            <span className="font-black text-slate-900 dark:text-white block text-sm">{trainee.fullName}</span>
-                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                              <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400 font-bold bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-500/20">
-                                {trainee.code || 'بدون كود'}
-                              </span>
-                              <span className="text-[10px] text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-200 dark:border-indigo-500/20 font-bold">
-                                📍 {branches.find(b => b.id === (trainee.branchId || groups.find(g => g.id === trainee.groupId)?.branchId))?.name || (trainee.branchId === 'branch-1' ? 'فرع النجاح' : 'فرع بدر')}
-                              </span>
-                              <span className="text-[10px] text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/50 px-1.5 py-0.5 rounded font-bold">
-                                👥 {groups.find(g => g.id === trainee.groupId)?.name || trainee.groupName || 'مجموعة غير محددة'}
-                              </span>
-                              {info.joinMonthReadable && (
-                                <span className="text-[10px] text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-900/30 px-1.5 py-0.5 rounded border border-sky-200 dark:border-sky-700/40 font-bold">
-                                  📅 بدء: {info.joinMonthReadable}
-                                </span>
-                              )}
-                              {info.stoppedDate && (
-                                <span className="text-[10px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-900/30 px-1.5 py-0.5 rounded border border-rose-200 dark:border-rose-700/40 font-bold">
-                                  ⏸️ توقف: {info.stoppedDate}
-                                </span>
-                              )}
-                              {info.isExempt && (
-                                <span className="text-[10px] text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-500/20 font-bold">
-                                  معفى
-                                </span>
-                              )}
+                          <div className="min-w-0">
+                            <span className="font-black text-slate-900 dark:text-white block text-xs xl:text-sm truncate">{trainee.fullName}</span>
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
+                              <span className="font-mono text-amber-700 dark:text-amber-400 font-bold">{trainee.code || '—'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{groups.find(g => g.id === trainee.groupId)?.name || trainee.groupName || '—'}</span>
                             </div>
                           </div>
                         </div>
                       </td>
 
                       {/* Contacts & WhatsApp */}
-                      <td className="p-3.5">
-                        <div className="space-y-1">
+                      <td className="p-3">
+                        <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                            <Phone className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
-                            <span className="font-mono dir-ltr font-medium">{trainee.parentPhone || trainee.phone || 'غير مسجل'}</span>
+                            <Phone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span className="font-mono dir-ltr font-medium tabular-nums">{trainee.parentPhone || trainee.phone || 'غير مسجل'}</span>
                           </div>
                           {hasParentPhone && (
                             <button
                               onClick={() => handleDirectWhatsApp(trainee)}
-                              className="text-[10px] text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 font-bold flex items-center gap-1 transition-all"
-                              title="إرسال رسالة تذكير أو إيصال عبر واتساب"
+                              className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline font-bold flex items-center gap-1 cursor-pointer"
                             >
                               <Share2 className="w-3 h-3" />
-                              <span>مراسلة واتساب فورية</span>
+                              <span>واتساب</span>
                             </button>
                           )}
                         </div>
                       </td>
 
                       {/* Fees */}
-                      <td className="p-3.5">
+                      <td className="p-3 tabular-nums">
                         {info.isExempt ? (
-                          <div className="space-y-0.5">
-                            <div className="font-black text-purple-800 dark:text-purple-300">
-                              المطلوب: <span className="font-mono text-emerald-600 dark:text-emerald-400">0 ج.م</span>
-                            </div>
-                            <div className="text-[10px] text-purple-700 dark:text-purple-400 font-bold">
-                              (إعفاء كامل 100%)
-                            </div>
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                              المتبقي: 0 ج.م
-                            </div>
-                          </div>
+                          <span className="font-black text-purple-700 dark:text-purple-300">0 ج.م (معفى)</span>
                         ) : (
                           <div className="space-y-0.5">
                             <div className="font-bold text-slate-900 dark:text-white">
                               المطلوب: <span className="font-mono text-emerald-600 dark:text-emerald-400">{info.net} ج.م</span>
                             </div>
-                            {info.firstMonthProration?.isProrated && (
-                              <div className="text-[10px] text-amber-700 dark:text-amber-300 font-bold">
-                                أول شهر نسبي: {info.firstMonthAmount} ج.م ({info.firstMonthProration.attendedLectures}/{info.firstMonthProration.totalLectures} محاضرات)
-                              </div>
-                            )}
-                            {info.discount > 0 && (
-                              <div className="text-[10px] text-purple-700 dark:text-purple-400 font-bold">
-                                (خصم: {info.discount} ج.م)
-                              </div>
-                            )}
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                              المدفوع لـ {targetQuickMonth.split(' ')[0]}: {info.monthPaidAmount || 0} ج.م
-                            </div>
-                            <div className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">
-                              المتبقي: {info.monthRemainingAmount || 0} ج.م
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              مدفوع: {info.monthPaidAmount || 0} · متبقي: <span className="text-amber-700 dark:text-amber-400 font-bold">{info.monthRemainingAmount || 0} ج.م</span>
                             </div>
                           </div>
                         )}
                       </td>
 
                       {/* Status */}
-                      <td className="p-3.5">
+                      <td className="p-3">
                         {info.isExempt ? (
-                          <div className="space-y-1">
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-950/70 border border-purple-200 dark:border-purple-500/50 text-purple-800 dark:text-purple-300 text-[11px] font-black shadow-xs">
-                              <ShieldCheck className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                              <span>معفى رسمياً (0 ج.م)</span>
-                            </div>
-                            <span className="block text-[10px] text-purple-700 dark:text-purple-400 font-bold">
-                              {info.reasonLabel}
-                            </span>
-                          </div>
+                          <span className="text-xs font-black text-purple-700 dark:text-purple-300">معفى ({info.reasonLabel || 'منحة'})</span>
                         ) : info.isJoinedLater ? (
-                          <div className="space-y-1">
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-500/40 text-sky-800 dark:text-sky-300 text-[11px] font-bold shadow-xs">
-                              <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                              <span>التحق لاحقاً ℹ️</span>
-                            </div>
-                            <span className="block text-[10px] text-sky-700 dark:text-sky-400/90 font-bold mt-1">
-                              بدء الاشتراك: {info.joinMonthReadable}
-                            </span>
-                          </div>
+                          <span className="text-xs font-bold text-sky-700 dark:text-sky-300">التحق لاحقاً ({info.joinMonthReadable})</span>
                         ) : info.isPaidForTargetMonth ? (
-                          <div>
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold shadow-xs">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>مسدد {targetQuickMonth.split(' ')[0]} 🟢</span>
-                            </div>
-                            <span className="block text-[10px] text-emerald-700 dark:text-emerald-400/90 font-bold mt-1">
-                              تم سداد شهر {targetQuickMonth.split(' ')[0]} بالكامل ✓
-                            </span>
-                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700 dark:text-emerald-300">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>مسدد {targetQuickMonth.split(' ')[0]}</span>
+                          </span>
                         ) : info.isNotDueYet ? (
-                          <div>
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-500/40 text-sky-800 dark:text-sky-300 text-[11px] font-bold shadow-xs">
-                              <Clock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                              <span>غير مستحق السداد حتى الآن ℹ️</span>
-                            </div>
-                            <span className="block text-[10px] text-sky-700 dark:text-sky-400/90 font-bold mt-1">
-                              استحقاق 25 من {targetQuickMonth.split(' ')[0]}
-                            </span>
-                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 dark:text-sky-300">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>غير مستحق بعد</span>
+                          </span>
                         ) : (
-                          <div>
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-500/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold shadow-xs">
-                              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                              <span>
-                                {info.unpaidMonthNames && info.unpaidMonthNames.length > 1
-                                  ? `متأخرات (${info.shortUnpaidLabel}) — ${info.remaining} ج.م ⏳`
-                                  : `مستحق ${targetQuickMonth.split(' ')[0]} (${info.remaining || info.net} ج.م) ⏳`}
-                              </span>
-                            </div>
-                            <span className="block text-[10px] mt-1 font-bold">
-                              {info.unpaidMonthNames && info.unpaidMonthNames.length > 1 ? (
-                                <span className="text-rose-700 dark:text-rose-400">
-                                  غير مسدد: {info.shortUnpaidLabel} ⚠️
-                                </span>
-                              ) : (
-                                <span className="text-amber-700 dark:text-amber-400">
-                                  بانتظار سداد شهر {targetQuickMonth.split(' ')[0]} ⏳
-                                </span>
-                              )}
+                          <span className="inline-flex items-center gap-1 text-xs font-black text-amber-700 dark:text-amber-300">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {info.unpaidMonthNames && info.unpaidMonthNames.length > 1
+                                ? `متأخرات (${info.shortUnpaidLabel}) — ${info.remaining} ج.م`
+                                : `مستحق ${info.remaining || info.net} ج.م`}
                             </span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Latest Receipt */}
-                      <td className="p-3.5">
-                        {info.latestPayment ? (
-                          <div className="space-y-1">
-                            <button
-                              onClick={() => handlePrintReceiptForTrainee(trainee, info)}
-                              className="text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 font-mono font-bold text-xs flex items-center gap-1 bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-500/20 transition-all shadow-xs cursor-pointer"
-                              title="عرض وطباعة وإرسال سند القبض"
-                            >
-                              <Receipt className="w-3 h-3" />
-                              <span>#{info.latestPayment.receiptNumber || info.latestPayment.id}</span>
-                            </button>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">{info.latestPayment.date}</span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500 text-[11px] italic">
-                            {info.isExempt ? 'إعفاء بدون سند نقدي' : info.isJoinedLater ? 'غير مسجل بهذا الشهر' : 'لا يوجد سند سابق'}
                           </span>
                         )}
                       </td>
 
-                      {/* Action Buttons */}
-                      <td className="p-3.5 text-center">
-                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                          {info.isExempt ? (
-                            <>
-                              <button
-                                onClick={() => handleOpenCollection(trainee)}
-                                className="px-2.5 py-1.5 bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/70 dark:hover:bg-purple-900 border border-purple-200 dark:border-purple-500/40 text-purple-800 dark:text-purple-200 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-                                title="فحص أو تعديل الإعفاء المالي"
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                                <span>فحص الإعفاء (0 ج.م) 🛡️</span>
-                              </button>
-                            </>
-                          ) : info.isJoinedLater ? (
-                            <>
-                              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 dark:bg-sky-950/70 border border-sky-300 dark:border-sky-500/40 text-sky-800 dark:text-sky-300 rounded-xl text-xs font-black shadow-xs">
-                                <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                                <span>التحق لاحقاً ({info.joinMonthReadable}) ℹ️</span>
-                              </div>
+                      {/* Latest Receipt */}
+                      <td className="p-3">
+                        {info.latestPayment ? (
+                          <button
+                            onClick={() => handlePrintReceiptForTrainee(trainee, info)}
+                            className="text-amber-700 dark:text-amber-400 hover:underline font-mono font-bold text-xs flex items-center gap-1 cursor-pointer tabular-nums"
+                            title="عرض وطباعة سند القبض"
+                          >
+                            <Receipt className="w-3.5 h-3.5" />
+                            <span>#{info.latestPayment.receiptNumber || info.latestPayment.id}</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">—</span>
+                        )}
+                      </td>
 
-                              <button
-                                onClick={() => handleOpenCollection(trainee)}
-                                className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs transition-all cursor-pointer"
-                                title="تسجيل سداد مسبق أو تخصيص"
-                              >
-                                ⚙️
-                              </button>
-                            </>
+                      {/* Action Buttons */}
+                      <td className="p-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {info.isExempt ? (
+                            <button
+                              onClick={() => handleOpenCollection(trainee)}
+                              className="px-2.5 py-1.5 bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                            >
+                              تعديل الإعفاء
+                            </button>
                           ) : info.isPaidForTargetMonth ? (
                             <>
-                              <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300 rounded-xl text-xs font-black shadow-xs">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span>تم السداد 🟢</span>
-                              </div>
                               {info.latestPayment && (
                                 <button
                                   onClick={() => handlePrintReceiptForTrainee(trainee, info)}
-                                  className="p-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 rounded-xl text-xs font-bold transition-all flex items-center cursor-pointer"
-                                  title={`عرض وصل ${targetQuickMonth.split(' ')[0]}`}
+                                  className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  title="طباعة الإيصال"
                                 >
-                                  <Printer className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>إيصال</span>
                                 </button>
                               )}
                               {info.latestPayment && (
                                 <button
                                   onClick={() => handleRequestDeletePayment(trainee, info.latestPayment)}
                                   disabled={deletingPaymentId === info.latestPayment?.id}
-                                  className="p-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/40 rounded-xl text-xs font-bold transition-all flex items-center cursor-pointer"
-                                  title="إلغاء هذا السداد وإعادة الطالب كغير مسدد (في حال السداد بالخطأ)"
+                                  className="p-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/40 rounded-xl cursor-pointer"
+                                  title="إلغاء السداد"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </>
                           ) : (
                             <>
-                              {/* ⚡ ONE-CLICK FULL PAYMENT BUTTON */}
                               <button
                                 onClick={() => handleQuickPaySingle(trainee)}
                                 disabled={quickPayingStudentId === trainee.id}
-                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
-                                title={`تسجيل سداد ${targetQuickMonth} فوراً`}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-2xs flex items-center gap-1 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap tabular-nums"
                               >
                                 <Check className="w-3.5 h-3.5" />
                                 <span>
                                   {quickPayingStudentId === trainee.id
-                                    ? 'جاري السداد...'
+                                    ? 'جاري...'
                                     : `سداد (${info.remaining || info.net || 200} ج.م)`}
                                 </span>
                               </button>
 
-                              {/* ⚙️ GEAR ICON FOR CUSTOMIZATION (HALF MONTH / CUSTOM AMOUNT / NOTES) */}
                               <button
                                 onClick={() => handleOpenCollection(trainee)}
-                                className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 hover:dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-xl text-xs transition-all cursor-pointer"
+                                className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer"
                                 title="تخصيص السداد / نصف شهر / قسط جزئي"
                               >
-                                ⚙️
+                                <DollarSign className="w-3.5 h-3.5" />
                               </button>
-
-                              {(info.latestPayment || trainee.paidAmount > 0 || trainee.lastReceiptNumber) && (
-                                <button
-                                  onClick={() => handlePrintReceiptForTrainee(trainee, info)}
-                                  className="p-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 rounded-xl text-xs font-bold transition-all flex items-center cursor-pointer"
-                                  title={`طباعة وصل سابق (${info.latestPayment?.targetMonth || 'سند سابق'})`}
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                                </button>
-                              )}
                             </>
                           )}
                         </div>

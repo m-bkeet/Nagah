@@ -44,7 +44,7 @@ interface PortalItem {
 export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onClose }) => {
   const { showToast, settings } = useCenter();
   const menuRef = useRef<HTMLDivElement>(null);
-  const [domainMode, setDomainMode] = useState<'platform' | 'vercel'>('platform');
+  const [domainMode, setDomainMode] = useState<'platform' | 'vercel'>('vercel');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [platformOrigin, setPlatformOrigin] = useState<string>(() => {

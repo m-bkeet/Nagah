@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "{data/database.json,data/.session_secret,firebase-applet-config.json}",
+      "includeFiles": "{data/database.json,data/.session_secret,firebase-applet-config.json,server/assets/fonts/**,public/logo.png,public/icon-512.png}",
       "maxDuration": 10,
       "memory": 1024
     }
@@ -69,6 +69,7 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.js" },
     { "source": "/api", "destination": "/api/index.js" },
+    { "source": "/share/(.*)", "destination": "/api/index.js" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

@@ -712,6 +712,8 @@ interface PrintableInteractiveExamPaperProps {
   allowBlankPrint?: boolean;
   readOnly?: boolean;
   hideToolbar?: boolean;
+  openExplanationsOverride?: Record<string, boolean>;
+  onToggleExplanation?: (qId: string) => void;
 }
 
 export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPaperProps> = ({
@@ -746,7 +748,9 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
   reviewByQuestionId,
   allowBlankPrint = true,
   readOnly = false,
-  hideToolbar = false
+  hideToolbar = false,
+  openExplanationsOverride,
+  onToggleExplanation
 }) => {
   const [paperStyle, setPaperStyle] = useState<ExamPaperStyle>(defaultStyle);
   const [internalPaperLang, setInternalPaperLang] = useState<'en' | 'ar'>(defaultLanguage);
@@ -760,8 +764,11 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
   const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
   const [blankPrintMode, setBlankPrintMode] = useState<boolean>(false);
   const [openExplanations, setOpenExplanations] = useState<Record<string, boolean>>({});
+  const isExplanationOpen = (qId: string) => Boolean(openExplanations[qId] || openExplanationsOverride?.[qId]);
   const toggleQuestionExplanation = (qId: string) => {
-    setOpenExplanations(prev => ({ ...prev, [qId]: !prev[qId] }));
+    const next = !isExplanationOpen(qId);
+    setOpenExplanations(prev => ({ ...prev, [qId]: next }));
+    onToggleExplanation?.(qId);
   };
 
   // Default is strictly English (Languages / لغات), switchable instantly via EN | عربي toggle
@@ -1328,11 +1335,11 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                               <button
                                 type="button"
                                 onClick={() => toggleQuestionExplanation(q.id)}
-                                className="nagah-no-print px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
-                                title="إظهار شرح وتبسيط السؤال بالعربي"
+                                className="nagah-no-print px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                                title="إظهار ترجمة وتوضيح السؤال بالعربي"
                               >
-                                <HelpCircle className="w-3 h-3" />
-                                <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                                <HelpCircle className="w-3.5 h-3.5" />
+                                <span>{isExplanationOpen(q.id) ? 'إخفاء التوضيح' : '💡 ترجمة وتوضيح'}</span>
                               </button>
                             )}
                             {!blankPrintMode && isSubmitted && res && (
@@ -1343,9 +1350,9 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                             )}
                           </div>
                         </div>
-                        {!blankPrintMode && openExplanations[q.id] && (
-                          <div dir="rtl" className="nagah-no-print mt-1 p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
-                            <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                        {!blankPrintMode && isExplanationOpen(q.id) && (
+                          <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
+                            <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
                             {resolveArabicQuestionExplanation(q)}
                           </div>
                         )}
@@ -1437,17 +1444,17 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                           <button
                             type="button"
                             onClick={() => toggleQuestionExplanation(q.id)}
-                            className="nagah-no-print shrink-0 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
-                            title="إظهار شرح وتبسيط السؤال بالعربي"
+                            className="nagah-no-print shrink-0 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                            title="إظهار ترجمة وتوضيح السؤال بالعربي"
                           >
-                            <HelpCircle className="w-3 h-3" />
-                            <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                            <HelpCircle className="w-3.5 h-3.5" />
+                            <span>{isExplanationOpen(q.id) ? 'إخفاء التوضيح' : '💡 ترجمة وتوضيح'}</span>
                           </button>
                         )}
                       </div>
-                      {!blankPrintMode && openExplanations[q.id] && (
-                        <div dir="rtl" className="nagah-no-print p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
-                          <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                      {!blankPrintMode && isExplanationOpen(q.id) && (
+                        <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
+                          <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
                           {resolveArabicQuestionExplanation(q)}
                         </div>
                       )}
@@ -1651,17 +1658,17 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                           <button
                             type="button"
                             onClick={() => toggleQuestionExplanation(q.id)}
-                            className="nagah-no-print shrink-0 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
-                            title="إظهار شرح وتبسيط السؤال بالعربي"
+                            className="nagah-no-print shrink-0 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                            title="إظهار ترجمة وتوضيح السؤال بالعربي"
                           >
-                            <HelpCircle className="w-3 h-3" />
-                            <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                            <HelpCircle className="w-3.5 h-3.5" />
+                            <span>{isExplanationOpen(q.id) ? 'إخفاء التوضيح' : '💡 ترجمة وتوضيح'}</span>
                           </button>
                         )}
                       </div>
-                      {!blankPrintMode && openExplanations[q.id] && (
-                        <div dir="rtl" className="nagah-no-print p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
-                          <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                      {!blankPrintMode && isExplanationOpen(q.id) && (
+                        <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
+                          <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
                           {resolveArabicQuestionExplanation(q)}
                         </div>
                       )}
@@ -1790,11 +1797,11 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                           <button
                             type="button"
                             onClick={() => toggleQuestionExplanation(q.id)}
-                            className="nagah-no-print px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer transition-colors"
-                            title="إظهار شرح وتبسيط السؤال بالعربي"
+                            className="nagah-no-print px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                            title="إظهار ترجمة وتوضيح السؤال بالعربي"
                           >
-                            <HelpCircle className="w-3 h-3" />
-                            <span>{openExplanations[q.id] ? 'إخفاء الشرح' : '💡 شرح'}</span>
+                            <HelpCircle className="w-3.5 h-3.5" />
+                            <span>{isExplanationOpen(q.id) ? 'إخفاء التوضيح' : '💡 ترجمة وتوضيح'}</span>
                           </button>
                         )}
                         {!blankPrintMode && isSubmitted && res && (
@@ -1805,9 +1812,9 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                         )}
                       </div>
                     </div>
-                    {!blankPrintMode && openExplanations[q.id] && (
-                      <div dir="rtl" className="nagah-no-print p-2 rounded-lg bg-indigo-50/90 border border-indigo-200 text-[11px] font-semibold text-indigo-950 text-right leading-relaxed">
-                        <span className="font-black text-indigo-700">💡 شرح وتبسيط السؤال: </span>
+                    {!blankPrintMode && isExplanationOpen(q.id) && (
+                      <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
+                        <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
                         {resolveArabicQuestionExplanation(q)}
                       </div>
                     )}

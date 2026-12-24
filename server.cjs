@@ -24,9 +24,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 // server.ts
 var import_express7 = __toESM(require("express"), 1);
 var import_http = __toESM(require("http"), 1);
-var import_path11 = __toESM(require("path"), 1);
+var import_path12 = __toESM(require("path"), 1);
 var import_os9 = __toESM(require("os"), 1);
-var import_fs11 = __toESM(require("fs"), 1);
+var import_fs12 = __toESM(require("fs"), 1);
 var import_vite = require("vite");
 var import_genai2 = require("@google/genai");
 var import_pg = __toESM(require("pg"), 1);
@@ -374,10 +374,14 @@ function getDb() {
 }
 var collectionHashes = /* @__PURE__ */ new Map();
 var isQuotaExceeded = false;
+var isReadQuotaExceeded = false;
+var isWriteQuotaExceeded = false;
 var quotaExceededNoticeTime = 0;
 var lastQuotaErrorMessage = null;
 var networkBackoffUntil = 0;
 var quotaResetUntilMs = 0;
+var readQuotaResetUntilMs = 0;
+var writeQuotaResetUntilMs = 0;
 var QUOTA_BACKOFF_MS = 60 * 60 * 1e3;
 var NETWORK_BACKOFF_MS = 10 * 1e3;
 function computeNextPacificMidnightMs() {
@@ -429,6 +433,70 @@ var DOMAIN_HOURLY_PACING_LIMIT = {
   wall: 120,
   media: 60
 };
+var ROLE_QUOTA_SHARES = {
+  admin: { labelAr: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0648\u0627\u0644\u0645\u0646\u0635\u0629", sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
+  trainers: { labelAr: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (\u062D\u0633\u0628 \u0639\u062F\u062F \u0627\u0644\u0637\u0644\u0627\u0628)", sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
+  students: { labelAr: "\u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631", sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
+  emergency: { labelAr: "\u0627\u062D\u062A\u064A\u0627\u0637\u064A \u0627\u0644\u0637\u0648\u0627\u0631\u0626 \u0648\u0627\u0644\u0645\u0639\u0645\u0644", sharePct: 5, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
+};
+var rolePoolWritesToday = {
+  admin: 0,
+  trainers: 0,
+  students: 0,
+  emergency: 0
+};
+var trainerWritesToday = {};
+function computeDynamicTrainerQuotas(trainers = [], groups = [], trainees = []) {
+  const trainerPoolBudget = ROLE_QUOTA_SHARES.trainers.dailyWriteLimit;
+  const studentCounts = /* @__PURE__ */ new Map();
+  const activeGroups = Array.isArray(groups) ? groups : [];
+  const activeTrainees = Array.isArray(trainees) ? trainees : [];
+  const groupTrainerMap = /* @__PURE__ */ new Map();
+  activeGroups.forEach((g) => {
+    if (g?.id && g?.trainerId) groupTrainerMap.set(String(g.id), String(g.trainerId));
+  });
+  activeTrainees.forEach((t) => {
+    if (!t || t.status === "archived") return;
+    const tid = t.trainerId || (t.groupId ? groupTrainerMap.get(String(t.groupId)) : void 0);
+    if (tid) {
+      studentCounts.set(String(tid), (studentCounts.get(String(tid)) || 0) + 1);
+    }
+  });
+  const list = Array.isArray(trainers) ? trainers : [];
+  const totalWeighted = list.reduce((sum, tr) => sum + Math.max(5, studentCounts.get(String(tr.id)) || 0), 0) || 1;
+  return list.map((tr) => {
+    const id = String(tr.id || "");
+    const activeStudents = studentCounts.get(id) || 0;
+    const weight = Math.max(5, activeStudents);
+    const allocatedWrites = Math.max(150, Math.round(weight / totalWeighted * trainerPoolBudget));
+    const usedWrites = trainerWritesToday[id] || 0;
+    return {
+      trainerId: id,
+      trainerName: String(tr.name || tr.fullName || "\u0645\u062F\u0631\u0628"),
+      activeStudents,
+      sharePct: Number((weight / totalWeighted * 100).toFixed(1)),
+      allocatedWrites,
+      usedWrites,
+      remainingWrites: Math.max(0, allocatedWrites - usedWrites)
+    };
+  }).sort((a, b) => b.activeStudents - a.activeStudents);
+}
+function getRolePoolQuotaMetrics() {
+  checkDateRollover();
+  return Object.keys(ROLE_QUOTA_SHARES).map((pool) => {
+    const cfg = ROLE_QUOTA_SHARES[pool];
+    const used = rolePoolWritesToday[pool] || 0;
+    return {
+      pool,
+      labelAr: cfg.labelAr,
+      sharePct: cfg.sharePct,
+      dailyWriteLimit: cfg.dailyWriteLimit,
+      usedWrites: used,
+      remainingWrites: Math.max(0, cfg.dailyWriteLimit - used),
+      canBorrow: cfg.canBorrow
+    };
+  });
+}
 function getPacificDateKey(now = /* @__PURE__ */ new Date()) {
   try {
     const fmt = new Intl.DateTimeFormat("en-CA", {
@@ -545,7 +613,7 @@ loadQuotaStateFromDisk();
 function inferDomainFromDocId(docId) {
   const id = String(docId || "").toLowerCase();
   if (id.includes("point") || id.startsWith("pt_")) return "points";
-  if (id.includes("attendance")) return "attendance";
+  if (id.includes("attendance") || id === "devices" || id.includes("lab_")) return "attendance";
   if (id.includes("payment")) return "payments";
   if (id.includes("certificate") || id.includes("cert")) return "certificates";
   if (id.includes("grade") || id.includes("exam")) return "grades";
@@ -680,9 +748,14 @@ function checkDateRollover() {
     domainWritesThisHour = {};
     studentDailyActions = {};
     persistQuotaStateToDisk(true);
-    if (isQuotaExceeded) {
+    if (isQuotaExceeded || isReadQuotaExceeded || isWriteQuotaExceeded) {
       isQuotaExceeded = false;
+      isReadQuotaExceeded = false;
+      isWriteQuotaExceeded = false;
       quotaExceededNoticeTime = 0;
+      quotaResetUntilMs = 0;
+      readQuotaResetUntilMs = 0;
+      writeQuotaResetUntilMs = 0;
       lastQuotaErrorMessage = null;
       const db2 = getDb();
       if (db2) {
@@ -692,52 +765,82 @@ function checkDateRollover() {
     }
   }
 }
-function isFirestoreBlocked() {
+function isFirestoreReadBlocked() {
   checkDateRollover();
   const now = Date.now();
-  if (isQuotaExceeded) {
-    const unlockAt = quotaResetUntilMs > 0 ? quotaResetUntilMs : quotaExceededNoticeTime + QUOTA_BACKOFF_MS;
+  if (isReadQuotaExceeded) {
+    const unlockAt = readQuotaResetUntilMs > 0 ? readQuotaResetUntilMs : quotaExceededNoticeTime + QUOTA_BACKOFF_MS;
     if (now >= unlockAt) {
-      isQuotaExceeded = false;
-      quotaExceededNoticeTime = 0;
-      quotaResetUntilMs = 0;
-      lastQuotaErrorMessage = null;
-      const db2 = getDb();
-      if (db2) {
-        (0, import_firestore.enableNetwork)(db2).catch(() => {
-        });
-      }
+      isReadQuotaExceeded = false;
+      readQuotaResetUntilMs = 0;
+      isQuotaExceeded = isWriteQuotaExceeded;
     } else {
       return true;
     }
   }
-  if (networkBackoffUntil > now) {
-    return true;
+  if (networkBackoffUntil > now) return true;
+  return false;
+}
+function isFirestoreWriteBlocked() {
+  checkDateRollover();
+  const now = Date.now();
+  if (isWriteQuotaExceeded) {
+    const unlockAt = writeQuotaResetUntilMs > 0 ? writeQuotaResetUntilMs : quotaExceededNoticeTime + QUOTA_BACKOFF_MS;
+    if (now >= unlockAt) {
+      isWriteQuotaExceeded = false;
+      writeQuotaResetUntilMs = 0;
+      isQuotaExceeded = isReadQuotaExceeded;
+    } else {
+      return true;
+    }
   }
+  if (networkBackoffUntil > now) return true;
   return false;
 }
 function handleQuotaExceeded(err) {
   if (!err) return false;
   const errMsg = err?.message || String(err);
   const code = err?.code;
-  const isGoogleDailyQuotaExhausted = errMsg.includes("Free daily write units per project") || errMsg.includes("Free daily read units per project") || errMsg.includes("Free daily") || errMsg.includes("free tier database");
+  const isReadMetric = errMsg.includes("Free daily read units per project");
+  const isWriteMetric = errMsg.includes("Free daily write units per project");
+  const isGoogleDailyQuotaExhausted = isWriteMetric || isReadMetric || errMsg.includes("Free daily") || errMsg.includes("free tier database");
   const isNearDailyCap = writesCountToday >= DAILY_FREE_WRITES * 0.95 || readsCountToday >= DAILY_FREE_READS * 0.95;
   const isExhausted = isGoogleDailyQuotaExhausted || (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || code === 8 || code === 429 || code === "resource-exhausted") && isNearDailyCap;
   const isTransientBurst = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota limit exceeded") || code === 8 || code === 429 || code === "resource-exhausted";
   const isTransientNetwork = code === 5 || code === "not-found" || code === "unavailable" || errMsg.includes("NOT_FOUND") || errMsg.includes("Could not reach Cloud Firestore backend") || errMsg.includes("client is offline") || errMsg.includes("unavailable") || errMsg.includes("FIRESTORE_TIMEOUT") || errMsg.includes("AbortError") || errMsg.includes("TimeoutError");
   if (isExhausted) {
-    const wasAlreadyExceeded = isQuotaExceeded;
-    isQuotaExceeded = true;
+    const resetAt = computeNextPacificMidnightMs();
+    const wasAlreadyExceeded = isReadMetric ? isReadQuotaExceeded : isWriteMetric ? isWriteQuotaExceeded : isQuotaExceeded;
     quotaExceededNoticeTime = Date.now();
-    quotaResetUntilMs = computeNextPacificMidnightMs();
     lastQuotaErrorMessage = errMsg;
+    if (isReadMetric && !isWriteMetric) {
+      isReadQuotaExceeded = true;
+      readQuotaResetUntilMs = resetAt;
+      isQuotaExceeded = isReadQuotaExceeded && isWriteQuotaExceeded;
+      quotaResetUntilMs = resetAt;
+    } else if (isWriteMetric && !isReadMetric) {
+      isWriteQuotaExceeded = true;
+      writeQuotaResetUntilMs = resetAt;
+      isQuotaExceeded = isReadQuotaExceeded && isWriteQuotaExceeded;
+      quotaResetUntilMs = resetAt;
+    } else {
+      isQuotaExceeded = true;
+      isReadQuotaExceeded = true;
+      isWriteQuotaExceeded = true;
+      quotaResetUntilMs = resetAt;
+      readQuotaResetUntilMs = resetAt;
+      writeQuotaResetUntilMs = resetAt;
+    }
     if (!wasAlreadyExceeded) {
-      const resetIso = new Date(quotaResetUntilMs).toISOString();
-      console.warn(`[FirestoreStorage] Daily Firestore free-tier quota reached. Pausing remote sync until ${resetIso}; running smoothly from local disk & RAM.`);
-      const db2 = getDb();
-      if (db2) {
-        (0, import_firestore.disableNetwork)(db2).catch(() => {
-        });
+      const resetIso = new Date(resetAt).toISOString();
+      const kind = isReadMetric && !isWriteMetric ? "READ" : isWriteMetric && !isReadMetric ? "WRITE" : "DAILY";
+      console.warn(`[FirestoreStorage] Daily Firestore ${kind} free-tier quota reached (resets ${resetIso}); running smoothly from local disk & RAM.`);
+      if (isReadQuotaExceeded && isWriteQuotaExceeded) {
+        const db2 = getDb();
+        if (db2) {
+          (0, import_firestore.disableNetwork)(db2).catch(() => {
+          });
+        }
       }
     }
     return true;
@@ -779,6 +882,7 @@ var AUTO_CLOUD_SYNC_COLLECTIONS = /* @__PURE__ */ new Set([
   "payments"
 ]);
 var DELTA_DOC_TRAINEE_POINTS = "trainee_points_delta";
+var DELTA_DOC_POINTS_BATCH = "points_batch_delta";
 var DELTA_DOC_POINTS_TX = "pt_live_delta";
 var DELTA_DOC_TRAINEES = "trainees_live_delta";
 var DELTA_DOC_PAYMENTS = "payments_live_delta";
@@ -802,12 +906,16 @@ var cachedProfilesDelta = null;
 var lastProfilesDeltaReadAt = 0;
 var cachedNotifsDelta = null;
 var lastNotifsDeltaReadAt = 0;
-var SOCIAL_DELTA_CACHE_TTL_MS = 2500;
+var IS_SERVERLESS_STORAGE = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+var SOCIAL_DELTA_CACHE_TTL_MS = IS_SERVERLESS_STORAGE ? 15e3 : 6e4;
+var DELTA_PREWRITE_SKIP_MS = IS_SERVERLESS_STORAGE ? 0 : 15e3;
+var lastGradesDeltaSyncAt = 0;
+var lastAttendanceDeltaSyncAt = 0;
 function stripOversizedDataUri(val) {
   if (typeof val !== "string") return "";
   const trimmed = val.trim();
   if (!trimmed) return "";
-  if (trimmed.startsWith("data:") && trimmed.length > 48e3) return "";
+  if (trimmed.startsWith("data:") && trimmed.length > 4e3) return "";
   return trimmed;
 }
 function compactWallPostForDelta(post) {
@@ -881,7 +989,7 @@ function mergeWallPostSmart(existingPost, incomingPost) {
   };
 }
 async function readWallDeltaFromFirestore(force = false) {
-  if (isFirestoreBlocked()) return cachedWallDelta;
+  if (isFirestoreReadBlocked()) return cachedWallDelta;
   if (!force && cachedWallDelta && Date.now() - lastWallDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedWallDelta;
   }
@@ -900,19 +1008,25 @@ async function readWallDeltaFromFirestore(force = false) {
   return cachedWallDelta;
 }
 async function syncWallDeltaToFirestore(opts) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
-    const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
-    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
-      cachedWallDelta = {
-        wallSettings: remoteRes.data.wallSettings && typeof remoteRes.data.wallSettings === "object" ? remoteRes.data.wallSettings : cachedWallDelta?.wallSettings,
-        posts: Array.isArray(remoteRes.data.posts) ? [...remoteRes.data.posts] : [],
-        deletedPostIds: Array.isArray(remoteRes.data.deletedPostIds) ? [...remoteRes.data.deletedPostIds] : []
-      };
-    } else if (remoteRes.status === "not_found") {
-      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
-    } else {
-      cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+    const canReuseWallCache = Boolean(
+      cachedWallDelta && DELTA_PREWRITE_SKIP_MS > 0 && Date.now() - lastWallDeltaReadAt < DELTA_PREWRITE_SKIP_MS
+    );
+    if (!canReuseWallCache) {
+      const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
+      if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+        cachedWallDelta = {
+          wallSettings: remoteRes.data.wallSettings && typeof remoteRes.data.wallSettings === "object" ? remoteRes.data.wallSettings : cachedWallDelta?.wallSettings,
+          posts: Array.isArray(remoteRes.data.posts) ? [...remoteRes.data.posts] : [],
+          deletedPostIds: Array.isArray(remoteRes.data.deletedPostIds) ? [...remoteRes.data.deletedPostIds] : []
+        };
+      } else {
+        cachedWallDelta = cachedWallDelta || { posts: [], deletedPostIds: [] };
+      }
+    }
+    if (!cachedWallDelta) {
+      cachedWallDelta = { posts: [], deletedPostIds: [] };
     }
     if (opts.wallSettings) {
       cachedWallDelta.wallSettings = {
@@ -975,16 +1089,16 @@ async function syncWallDeltaToFirestore(opts) {
         found.deletedCommentIds = Array.from(/* @__PURE__ */ new Set([...found.deletedCommentIds || [], opts.deleteCommentId])).slice(0, 60);
       }
     }
-    if (cachedWallDelta.posts.length > 50) {
-      cachedWallDelta.posts = cachedWallDelta.posts.slice(0, 50);
+    if (cachedWallDelta.posts.length > 25) {
+      cachedWallDelta.posts = cachedWallDelta.posts.slice(0, 25);
     }
-    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 83e4) {
+    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 6e4) {
       cachedWallDelta.posts.pop();
     }
     cachedWallDelta.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     lastWallDeltaReadAt = Date.now();
     let ok = await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, "sync_deltas");
-    if (!ok && !isFirestoreBlocked()) {
+    if (!ok && !isFirestoreWriteBlocked()) {
       await new Promise((r) => setTimeout(r, 600));
       ok = await writeDeltaDoc(DELTA_DOC_WALL, cachedWallDelta, "sync_deltas");
     }
@@ -995,7 +1109,7 @@ async function syncWallDeltaToFirestore(opts) {
   }
 }
 async function syncWallPostsBatchToFirestore(opts) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_WALL);
     if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
@@ -1029,7 +1143,7 @@ async function syncWallPostsBatchToFirestore(opts) {
       const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
       if (pinDiff !== 0) return pinDiff;
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-    }).slice(0, 50);
+    }).slice(0, 25);
     if (opts.wallSettings) {
       const remTs = new Date(cachedWallDelta.wallSettings?.updatedAt || 0).getTime();
       const locTs = new Date(opts.wallSettings.updatedAt || 0).getTime();
@@ -1041,7 +1155,7 @@ async function syncWallPostsBatchToFirestore(opts) {
         };
       }
     }
-    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 83e4) {
+    while (cachedWallDelta.posts.length > 1 && JSON.stringify(cachedWallDelta).length > 6e4) {
       cachedWallDelta.posts.pop();
     }
     cachedWallDelta.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -1053,7 +1167,7 @@ async function syncWallPostsBatchToFirestore(opts) {
   }
 }
 async function readCertificatesDeltaFromFirestore(force = false) {
-  if (isFirestoreBlocked()) return cachedCertsDelta;
+  if (isFirestoreReadBlocked()) return cachedCertsDelta;
   if (!force && cachedCertsDelta && Date.now() - lastCertsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedCertsDelta;
   }
@@ -1070,7 +1184,7 @@ async function readCertificatesDeltaFromFirestore(force = false) {
   return cachedCertsDelta;
 }
 async function syncCertificateDeltaToFirestore(cert, deletedCertId) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_CERTIFICATES);
     if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
@@ -1108,7 +1222,7 @@ async function syncCertificateDeltaToFirestore(cert, deletedCertId) {
   }
 }
 async function readProfilesDeltaFromFirestore(force = false) {
-  if (isFirestoreBlocked()) return cachedProfilesDelta;
+  if (isFirestoreReadBlocked()) return cachedProfilesDelta;
   if (!force && cachedProfilesDelta && Date.now() - lastProfilesDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedProfilesDelta;
   }
@@ -1126,7 +1240,7 @@ async function readProfilesDeltaFromFirestore(force = false) {
   return cachedProfilesDelta;
 }
 async function syncProfileDeltaToFirestore(bucket, idOrKey, patch) {
-  if (isFirestoreBlocked() || !idOrKey) return false;
+  if (isFirestoreWriteBlocked() || !idOrKey) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_PROFILES);
     if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
@@ -1153,7 +1267,7 @@ async function syncProfileDeltaToFirestore(bucket, idOrKey, patch) {
   }
 }
 async function readNotificationsDeltaFromFirestore(force = false) {
-  if (isFirestoreBlocked()) return cachedNotifsDelta;
+  if (isFirestoreReadBlocked()) return cachedNotifsDelta;
   if (!force && cachedNotifsDelta && Date.now() - lastNotifsDeltaReadAt < SOCIAL_DELTA_CACHE_TTL_MS) {
     return cachedNotifsDelta;
   }
@@ -1173,7 +1287,7 @@ async function readNotificationsDeltaFromFirestore(force = false) {
   return cachedNotifsDelta;
 }
 async function syncNotificationDeltaToFirestore(opts) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_NOTIFICATIONS);
     if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
@@ -1236,6 +1350,9 @@ async function syncNotificationDeltaToFirestore(opts) {
   }
 }
 async function restReadDoc(docId, timeoutMs = 5e3) {
+  if (isFirestoreReadBlocked()) {
+    return { status: "error", error: new Error("Firestore read quota backoff active") };
+  }
   const projectId = firebaseConfig?.projectId || "booming-list-379600";
   const apiKey = firebaseConfig?.apiKey || "";
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
@@ -1277,14 +1394,16 @@ async function restReadDoc(docId, timeoutMs = 5e3) {
   }
 }
 async function readDeltaDocSafe(docId) {
-  if (isFirestoreBlocked()) return { status: "error" };
+  if (isFirestoreReadBlocked()) return { status: "error" };
   const res = await restReadDoc(docId, 5e3);
   if (res.status === "not_found") return { status: "not_found" };
   if (res.status === "error") return { status: "error" };
   const rawPayload = res.fields?.payload?.stringValue;
   if (!rawPayload) return { status: "not_found" };
   try {
-    return { status: "ok", data: JSON.parse(rawPayload) };
+    const enc = res.fields?.encoding?.stringValue || "plain";
+    const jsonStr = enc === "gzip+base64" ? import_zlib.default.gunzipSync(Buffer.from(rawPayload, "base64")).toString("utf8") : rawPayload;
+    return { status: "ok", data: JSON.parse(jsonStr) };
   } catch (parseErr) {
     console.warn(`[FirestoreStorage] Corrupted delta JSON in ${docId}:`, parseErr);
     return { status: "error" };
@@ -1296,12 +1415,21 @@ async function readDeltaDoc(docId) {
 }
 var cachedSyncMetaColVersions = {};
 var lastSyncMetaReadAt = 0;
-var SYNC_META_READ_CACHE_MS = 60 * 1e3;
+var lastSyncMetaWriteAt = 0;
+var SYNC_META_READ_CACHE_MS = 120 * 1e3;
+var SYNC_META_WRITE_COALESCE_MS = IS_SERVERLESS_STORAGE ? 0 : 30 * 1e3;
 async function updateSyncMetaHeartbeat(collections, labelOverride) {
-  if (isFirestoreBlocked()) return;
+  if (isFirestoreWriteBlocked()) return;
   const now = Date.now();
   const validCols = (collections || []).filter(Boolean);
-  if (now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
+  for (const c of validCols) {
+    cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
+  }
+  const isPointsDirect = labelOverride === "points_direct";
+  if (!isPointsDirect && SYNC_META_WRITE_COALESCE_MS > 0 && now - lastSyncMetaWriteAt < SYNC_META_WRITE_COALESCE_MS) {
+    return;
+  }
+  if (!isFirestoreReadBlocked() && now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
     try {
       const remoteMeta = await restReadDoc("sync_meta", 3e3);
       lastSyncMetaReadAt = now;
@@ -1325,9 +1453,6 @@ async function updateSyncMetaHeartbeat(collections, labelOverride) {
     } catch {
     }
   }
-  for (const c of validCols) {
-    cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
-  }
   const primaryLabel = labelOverride || validCols[validCols.length - 1] || "sync_deltas";
   try {
     await restWriteDoc("sync_meta", {
@@ -1337,6 +1462,7 @@ async function updateSyncMetaHeartbeat(collections, labelOverride) {
       updatedAt: { integerValue: String(now) },
       version: { integerValue: String(now) }
     }, 4500);
+    lastSyncMetaWriteAt = now;
     recordFirestoreWrite(1);
   } catch (metaErr) {
     if (!handleQuotaExceeded(metaErr)) {
@@ -1345,24 +1471,38 @@ async function updateSyncMetaHeartbeat(collections, labelOverride) {
   }
 }
 async function writeDeltaDoc(docId, payloadObj, collectionLabel, updateSyncMeta = true) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   const domain = inferDomainFromDocId(docId);
   try {
     const now = Date.now();
     const serialized = JSON.stringify(payloadObj);
-    const estUnits = Math.max(1, Math.ceil(serialized.length / 1024));
+    let payloadToStore = serialized;
+    let encoding = "plain";
+    if (Buffer.byteLength(serialized, "utf8") >= 2048) {
+      try {
+        const compressedB64 = import_zlib.default.gzipSync(Buffer.from(serialized, "utf8"), { level: 9 }).toString("base64");
+        if (compressedB64.length < serialized.length * 0.9) {
+          payloadToStore = compressedB64;
+          encoding = "gzip+base64";
+        }
+      } catch {
+      }
+    }
+    const storedBytes = Buffer.byteLength(payloadToStore, "utf8");
+    const estUnits = Math.max(1, Math.ceil(storedBytes / 1024));
     const gate = canWriteDomain(domain, estUnits);
     if (!gate.allowed) {
       console.warn(`[FirestoreQuotaPartition] Blocked ${docId} (${gate.reason}) to protect critical pools (points, attendance, payments, certificates).`);
       return false;
     }
     await restWriteDoc(docId, {
-      payload: { stringValue: serialized },
+      payload: { stringValue: payloadToStore },
+      encoding: { stringValue: encoding },
       isDelta: { booleanValue: true },
       updatedAt: { integerValue: String(now) }
     }, 6e3);
     recordFirestoreWrite(estUnits, domain);
-    if (updateSyncMeta && !isFirestoreBlocked()) {
+    if (updateSyncMeta && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat(["sync_deltas", docId], collectionLabel);
     }
     return true;
@@ -1376,16 +1516,45 @@ async function writeDeltaDoc(docId, payloadObj, collectionLabel, updateSyncMeta 
 var DIRECT_POINTS_PREFIX = "tpts_";
 var pendingDirectPointsTimers = /* @__PURE__ */ new Map();
 var pendingDirectPointsPayloads = /* @__PURE__ */ new Map();
-var lastPointsMetaHeartbeatMs = 0;
+var pendingPointsMetaDocIds = /* @__PURE__ */ new Set();
+var pendingPointsMetaTimer = null;
+function queuePointsMetaHeartbeat(docId, flushNow = false) {
+  pendingPointsMetaDocIds.add(docId);
+  if (isFirestoreWriteBlocked()) return;
+  if (flushNow) {
+    if (pendingPointsMetaTimer) {
+      clearTimeout(pendingPointsMetaTimer);
+      pendingPointsMetaTimer = null;
+    }
+    const batch = Array.from(pendingPointsMetaDocIds);
+    pendingPointsMetaDocIds.clear();
+    if (batch.length > 0) {
+      updateSyncMetaHeartbeat(["sync_deltas", ...batch], "points_direct").catch(() => {
+      });
+    }
+    return;
+  }
+  if (!pendingPointsMetaTimer) {
+    pendingPointsMetaTimer = setTimeout(() => {
+      pendingPointsMetaTimer = null;
+      const batch = Array.from(pendingPointsMetaDocIds);
+      pendingPointsMetaDocIds.clear();
+      if (batch.length > 0 && !isFirestoreWriteBlocked()) {
+        updateSyncMetaHeartbeat(["sync_deltas", ...batch], "points_direct").catch(() => {
+        });
+      }
+    }, 2e3);
+  }
+}
 function toSafeStudentDocId(traineeId) {
   const clean = String(traineeId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
   if (!clean) return null;
   return `${DIRECT_POINTS_PREFIX}${clean}`;
 }
-async function flushDirectStudentPoints(docId) {
+async function flushDirectStudentPoints(docId, flushMetaImmediately = false) {
   const entry = pendingDirectPointsPayloads.get(docId);
   pendingDirectPointsTimers.delete(docId);
-  if (!entry || isFirestoreBlocked()) return false;
+  if (!entry || isFirestoreWriteBlocked()) return false;
   pendingDirectPointsPayloads.delete(docId);
   const gate = canWriteDomain("points", 1);
   if (!gate.allowed) {
@@ -1405,12 +1574,7 @@ async function flushDirectStudentPoints(docId) {
       points: entry.p,
       updatedAt: entry.u
     };
-    const now = Date.now();
-    if (now - lastPointsMetaHeartbeatMs > 6e4 && !isFirestoreBlocked()) {
-      lastPointsMetaHeartbeatMs = now;
-      updateSyncMetaHeartbeat(["sync_deltas", docId], "points_direct").catch(() => {
-      });
-    }
+    queuePointsMetaHeartbeat(docId, flushMetaImmediately);
     return true;
   } catch (err) {
     if (!handleQuotaExceeded(err)) {
@@ -1420,7 +1584,7 @@ async function flushDirectStudentPoints(docId) {
   }
 }
 async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   if (!Array.isArray(affectedTrainees) || affectedTrainees.length === 0) {
     return true;
   }
@@ -1433,6 +1597,9 @@ async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []
         }
       }
     }
+    const isCloudContainer = Boolean(
+      process.env.NODE_ENV === "production" || process.env.K_SERVICE || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
     const immediateFlushIds = [];
     for (const t of affectedTrainees) {
       if (!t || !t.id) continue;
@@ -1459,18 +1626,19 @@ async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []
       if (pendingDirectPointsTimers.has(docId)) {
         clearTimeout(pendingDirectPointsTimers.get(docId));
       }
-      if (affectedTrainees.length === 1) {
-        const timer = setTimeout(() => {
-          flushDirectStudentPoints(docId).catch(() => {
-          });
-        }, 1500);
-        pendingDirectPointsTimers.set(docId, timer);
-      } else {
+      if (isCloudContainer || affectedTrainees.length > 1) {
         immediateFlushIds.push(docId);
+      } else {
+        const timer = setTimeout(() => {
+          flushDirectStudentPoints(docId, false).catch(() => {
+          });
+        }, 1e3);
+        pendingDirectPointsTimers.set(docId, timer);
       }
     }
     if (immediateFlushIds.length > 0) {
-      const results = await Promise.all(immediateFlushIds.map((docId) => flushDirectStudentPoints(docId)));
+      const results = await Promise.all(immediateFlushIds.map((docId) => flushDirectStudentPoints(docId, false)));
+      queuePointsMetaHeartbeat(immediateFlushIds[immediateFlushIds.length - 1], true);
       return results.some(Boolean);
     }
     return true;
@@ -1480,7 +1648,7 @@ async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []
   }
 }
 async function syncTraineeDeltaToFirestore(trainee) {
-  if (isFirestoreBlocked() || !trainee || !trainee.id) return false;
+  if (isFirestoreWriteBlocked() || !trainee || !trainee.id) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
     let baseList = [];
@@ -1523,7 +1691,7 @@ async function syncTraineeDeltaToFirestore(trainee) {
   }
 }
 async function removeTraineeDeltaFromFirestore(traineeId) {
-  if (isFirestoreBlocked() || !traineeId) return false;
+  if (isFirestoreWriteBlocked() || !traineeId) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
     if (remoteRes.status !== "ok" || !Array.isArray(remoteRes.data)) {
@@ -1545,7 +1713,7 @@ async function removeTraineeDeltaFromFirestore(traineeId) {
   }
 }
 async function syncPaymentDeltaToFirestore(payment, deletedPaymentId) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
     const remoteRes = await readDeltaDocSafe(DELTA_DOC_PAYMENTS);
     if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
@@ -1586,7 +1754,7 @@ async function syncPaymentDeltaToFirestore(payment, deletedPaymentId) {
   }
 }
 async function syncTraineesBaseSnapshotToFirestore(allTrainees) {
-  if (isFirestoreBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
+  if (isFirestoreWriteBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
   try {
     const cleanTrainees = allTrainees.filter((t) => t && t.id && !/__VERIFY_TEST_/i.test(String(t.fullName || "")));
     return await saveCollectionToFirestore("trainees", cleanTrainees, true, true);
@@ -1596,20 +1764,26 @@ async function syncTraineesBaseSnapshotToFirestore(allTrainees) {
   }
 }
 async function syncAttendanceDeltaToFirestore(records = [], deletedIds = []) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   if ((!records || records.length === 0) && (!deletedIds || deletedIds.length === 0)) return true;
   try {
-    const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
-    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
-      cachedAttendanceDelta = {
-        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
-        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
-      };
-    } else if (remoteRes.status === "not_found") {
-      cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
-    } else if (!cachedAttendanceDelta) {
-      return false;
+    const canReuseAttCache = Boolean(
+      cachedAttendanceDelta && DELTA_PREWRITE_SKIP_MS > 0 && Date.now() - lastAttendanceDeltaSyncAt < DELTA_PREWRITE_SKIP_MS
+    );
+    if (!canReuseAttCache) {
+      const remoteRes = await readDeltaDocSafe(DELTA_DOC_ATTENDANCE);
+      if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+        cachedAttendanceDelta = {
+          items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+          deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+        };
+      } else if (remoteRes.status === "not_found") {
+        cachedAttendanceDelta = cachedAttendanceDelta || { items: [], deletedIds: [] };
+      } else if (!cachedAttendanceDelta) {
+        return false;
+      }
     }
+    if (!cachedAttendanceDelta) return false;
     for (const delId of deletedIds || []) {
       if (!delId) continue;
       cachedAttendanceDelta.items = cachedAttendanceDelta.items.filter((a) => a && a.id !== delId);
@@ -1625,34 +1799,60 @@ async function syncAttendanceDeltaToFirestore(records = [], deletedIds = []) {
       cachedAttendanceDelta.items.unshift(rec);
       cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.filter((id) => id !== rec.id);
     }
-    if (cachedAttendanceDelta.items.length > 400) {
-      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 400);
+    if (cachedAttendanceDelta.items.length > 150) {
+      cachedAttendanceDelta.items = cachedAttendanceDelta.items.slice(0, 150);
     }
-    if (cachedAttendanceDelta.deletedIds.length > 300) {
-      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 300);
+    if (cachedAttendanceDelta.deletedIds.length > 150) {
+      cachedAttendanceDelta.deletedIds = cachedAttendanceDelta.deletedIds.slice(0, 150);
     }
+    lastAttendanceDeltaSyncAt = Date.now();
     return await writeDeltaDoc(DELTA_DOC_ATTENDANCE, cachedAttendanceDelta, "sync_deltas");
   } catch (err) {
     handleQuotaExceeded(err);
     return false;
   }
 }
+function compactExamResultForDelta(er) {
+  if (!er || typeof er !== "object") return er;
+  const cleanEr = { ...er };
+  if (typeof cleanEr.mediaUrl === "string" && cleanEr.mediaUrl.startsWith("data:")) delete cleanEr.mediaUrl;
+  if (typeof cleanEr.imageData === "string") delete cleanEr.imageData;
+  if (typeof cleanEr.rawSubmission === "string" && cleanEr.rawSubmission.length > 2e3) delete cleanEr.rawSubmission;
+  if (Array.isArray(cleanEr.questionResults)) {
+    cleanEr.questionResults = cleanEr.questionResults.map(
+      (q) => q && typeof q === "object" ? {
+        questionId: q.questionId || q.id,
+        isCorrect: q.isCorrect,
+        pointsEarned: q.pointsEarned ?? q.earnedPoints,
+        maxPoints: q.maxPoints ?? q.points,
+        studentAnswer: typeof q.studentAnswer === "string" ? q.studentAnswer.slice(0, 240) : q.studentAnswer
+      } : q
+    );
+  }
+  return cleanEr;
+}
 async function syncGradesDeltaToFirestore(opts) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   try {
-    const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
-    if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
-      cachedGradesDelta = {
-        sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
-        examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
-        deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
-        deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
-      };
-    } else if (remoteRes.status === "not_found") {
-      cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
-    } else if (!cachedGradesDelta) {
-      return false;
+    const canReuseGradesCache = Boolean(
+      cachedGradesDelta && DELTA_PREWRITE_SKIP_MS > 0 && Date.now() - lastGradesDeltaSyncAt < DELTA_PREWRITE_SKIP_MS
+    );
+    if (!canReuseGradesCache) {
+      const remoteRes = await readDeltaDocSafe(DELTA_DOC_GRADES);
+      if (remoteRes.status === "ok" && remoteRes.data && typeof remoteRes.data === "object") {
+        cachedGradesDelta = {
+          sessionGrades: Array.isArray(remoteRes.data.sessionGrades) ? [...remoteRes.data.sessionGrades] : [],
+          examResults: Array.isArray(remoteRes.data.examResults) ? [...remoteRes.data.examResults] : [],
+          deletedSessionGradeIds: Array.isArray(remoteRes.data.deletedSessionGradeIds) ? [...remoteRes.data.deletedSessionGradeIds] : [],
+          deletedExamResultIds: Array.isArray(remoteRes.data.deletedExamResultIds) ? [...remoteRes.data.deletedExamResultIds] : []
+        };
+      } else if (remoteRes.status === "not_found") {
+        cachedGradesDelta = cachedGradesDelta || { sessionGrades: [], examResults: [], deletedSessionGradeIds: [], deletedExamResultIds: [] };
+      } else if (!cachedGradesDelta) {
+        return false;
+      }
     }
+    if (!cachedGradesDelta) return false;
     for (const delId of opts.deletedSessionGradeIds || []) {
       if (!delId) continue;
       cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.filter((g) => g && g.id !== delId);
@@ -1677,36 +1877,35 @@ async function syncGradesDeltaToFirestore(opts) {
     }
     for (const er of opts.examResults || []) {
       if (!er || !er.id) continue;
-      const cleanEr = { ...er };
-      if (typeof cleanEr.mediaUrl === "string" && cleanEr.mediaUrl.startsWith("data:")) delete cleanEr.mediaUrl;
+      const cleanEr = compactExamResultForDelta(er);
       cachedGradesDelta.examResults = cachedGradesDelta.examResults.filter(
         (r) => r && r.id !== cleanEr.id && !(r.examId === cleanEr.examId && r.traineeId === cleanEr.traineeId)
       );
       cachedGradesDelta.examResults.unshift(cleanEr);
       cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.filter((id) => id !== cleanEr.id);
     }
-    if (cachedGradesDelta.sessionGrades.length > 140) {
+    if (cachedGradesDelta.sessionGrades.length > 60) {
       try {
         const baseSg = await loadCollectionFromFirestore("sessionGrades");
         const sgArr = Array.isArray(baseSg) ? baseSg : [];
         const sgMap = new Map(sgArr.filter(Boolean).map((g) => [g.id, g]));
-        for (const item of cachedGradesDelta.sessionGrades.slice(100)) {
+        for (const item of cachedGradesDelta.sessionGrades.slice(40)) {
           if (item && item.id) sgMap.set(item.id, item);
         }
         const savedBaseSg = await saveCollectionToFirestore("sessionGrades", Array.from(sgMap.values()), false, true);
         if (savedBaseSg) {
-          cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 100);
+          cachedGradesDelta.sessionGrades = cachedGradesDelta.sessionGrades.slice(0, 40);
         }
       } catch {
       }
     }
-    if (cachedGradesDelta.examResults.length > 60) {
+    if (cachedGradesDelta.examResults.length > 30) {
       try {
         const baseEr = await loadCollectionFromFirestore("examResults");
         const erArr = Array.isArray(baseEr) ? baseEr : [];
         const erMap = new Map(erArr.filter(Boolean).map((r) => [r.id, r]));
         let addedAny = false;
-        for (const item of cachedGradesDelta.examResults.slice(45)) {
+        for (const item of cachedGradesDelta.examResults.slice(20)) {
           if (item && item.id) {
             const prev = erMap.get(item.id);
             const itemTs = new Date(item.lastModifiedAt || item.updatedAt || item.submittedAt || 0).getTime();
@@ -1719,17 +1918,18 @@ async function syncGradesDeltaToFirestore(opts) {
         }
         const savedBaseEr = addedAny ? await saveCollectionToFirestore("examResults", Array.from(erMap.values()), false, true) : true;
         if (savedBaseEr) {
-          cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 45);
+          cachedGradesDelta.examResults = cachedGradesDelta.examResults.slice(0, 20);
         }
       } catch {
       }
     }
-    if (cachedGradesDelta.deletedSessionGradeIds.length > 120) {
-      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 120);
+    if (cachedGradesDelta.deletedSessionGradeIds.length > 80) {
+      cachedGradesDelta.deletedSessionGradeIds = cachedGradesDelta.deletedSessionGradeIds.slice(0, 80);
     }
-    if (cachedGradesDelta.deletedExamResultIds.length > 120) {
-      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 120);
+    if (cachedGradesDelta.deletedExamResultIds.length > 80) {
+      cachedGradesDelta.deletedExamResultIds = cachedGradesDelta.deletedExamResultIds.slice(0, 80);
     }
+    lastGradesDeltaSyncAt = Date.now();
     return await writeDeltaDoc(DELTA_DOC_GRADES, cachedGradesDelta, "sync_deltas");
   } catch (err) {
     handleQuotaExceeded(err);
@@ -1737,7 +1937,7 @@ async function syncGradesDeltaToFirestore(opts) {
   }
 }
 async function loadLiveDeltasFromFirestore(changedDocs) {
-  if (isFirestoreBlocked()) {
+  if (isFirestoreReadBlocked()) {
     return {
       traineePointsOverrides: null,
       ptDelta: null,
@@ -1752,8 +1952,10 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
     };
   }
   const shouldLoad = (docId) => !changedDocs || changedDocs.has(docId);
-  const [tp, pt, tr, pay, att, grd, wall, certs, profs, notifs] = await Promise.all([
+  const changedDirectPointDocIds = changedDocs ? Array.from(changedDocs).filter((k) => k.startsWith(DIRECT_POINTS_PREFIX)).slice(0, 60) : [];
+  const [tp, tpBatch, pt, tr, pay, att, grd, wall, certs, profs, notifs, directPointDocs] = await Promise.all([
     shouldLoad(DELTA_DOC_TRAINEE_POINTS) ? readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_POINTS_BATCH) ? readDeltaDoc(DELTA_DOC_POINTS_BATCH).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_POINTS_TX) ? readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_TRAINEES) ? readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_PAYMENTS) ? readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null) : Promise.resolve(null),
@@ -1762,10 +1964,66 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
     shouldLoad(DELTA_DOC_WALL) ? readWallDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_CERTIFICATES) ? readCertificatesDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_PROFILES) ? readProfilesDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
-    shouldLoad(DELTA_DOC_NOTIFICATIONS) ? readNotificationsDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null)
+    shouldLoad(DELTA_DOC_NOTIFICATIONS) ? readNotificationsDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
+    changedDirectPointDocIds.length > 0 ? Promise.all(
+      changedDirectPointDocIds.map(async (docId) => {
+        try {
+          const res = await restReadDoc(docId, 3500);
+          if (res.status === "ok" && res.fields?.payload?.stringValue) {
+            return JSON.parse(res.fields.payload.stringValue);
+          }
+        } catch {
+        }
+        return null;
+      })
+    ) : Promise.resolve([])
   ]);
-  if (tp && typeof tp === "object" && !Array.isArray(tp)) cachedTraineePointsDelta = tp;
-  if (Array.isArray(pt)) cachedPtDelta = pt;
+  let mergedTp = tp && typeof tp === "object" && !Array.isArray(tp) ? { ...tp } : null;
+  let mergedPt = Array.isArray(pt) ? [...pt] : null;
+  if (tpBatch && typeof tpBatch === "object" && tpBatch.items && typeof tpBatch.items === "object") {
+    const batchIso = tpBatch.ts ? new Date(Number(tpBatch.ts)).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+    if (!mergedTp) mergedTp = {};
+    for (const [tid, tuple] of Object.entries(tpBatch.items)) {
+      const pts = Array.isArray(tuple) ? Number(tuple[0]) : Number(tuple?.p ?? tuple ?? 0);
+      if (Number.isFinite(pts)) {
+        const existingTs = mergedTp[tid]?.updatedAt ? new Date(mergedTp[tid].updatedAt).getTime() : 0;
+        const nextTs = tpBatch.ts ? Number(tpBatch.ts) : Date.now();
+        if (nextTs >= existingTs) {
+          mergedTp[tid] = { totalPoints: pts, points: pts, updatedAt: batchIso };
+        }
+      }
+    }
+  }
+  if (Array.isArray(directPointDocs) && directPointDocs.length > 0) {
+    for (const dp of directPointDocs) {
+      if (!dp || !dp.id || typeof dp.p !== "number") continue;
+      if (!mergedTp) mergedTp = {};
+      const existingTs = mergedTp[dp.id]?.updatedAt ? new Date(mergedTp[dp.id].updatedAt).getTime() : 0;
+      const nextTs = dp.u ? new Date(dp.u).getTime() : Date.now();
+      if (nextTs >= existingTs) {
+        mergedTp[dp.id] = {
+          totalPoints: dp.p,
+          points: dp.p,
+          updatedAt: String(dp.u || (/* @__PURE__ */ new Date()).toISOString())
+        };
+      }
+      if (dp.tx && dp.tx.id) {
+        if (!mergedPt) mergedPt = [];
+        if (!mergedPt.some((x) => x && x.id === dp.tx.id)) {
+          mergedPt.unshift({
+            id: dp.tx.id,
+            traineeId: dp.id,
+            points: Number(dp.tx.p || 0),
+            reason: dp.tx.r || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A",
+            date: dp.tx.d || dp.u || (/* @__PURE__ */ new Date()).toISOString(),
+            createdAt: dp.tx.d || dp.u || (/* @__PURE__ */ new Date()).toISOString()
+          });
+        }
+      }
+    }
+  }
+  if (mergedTp) cachedTraineePointsDelta = mergedTp;
+  if (Array.isArray(mergedPt)) cachedPtDelta = mergedPt;
   if (Array.isArray(tr)) cachedTraineesDelta = tr;
   if (pay && typeof pay === "object") {
     cachedPaymentsDelta = {
@@ -1788,8 +2046,8 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
     };
   }
   return {
-    traineePointsOverrides: tp && typeof tp === "object" && !Array.isArray(tp) ? tp : null,
-    ptDelta: Array.isArray(pt) ? pt : null,
+    traineePointsOverrides: mergedTp,
+    ptDelta: Array.isArray(mergedPt) ? mergedPt : null,
     traineesDelta: Array.isArray(tr) ? tr : null,
     paymentsDelta: shouldLoad(DELTA_DOC_PAYMENTS) ? cachedPaymentsDelta : null,
     attendanceDelta: shouldLoad(DELTA_DOC_ATTENDANCE) ? cachedAttendanceDelta : null,
@@ -1919,14 +2177,14 @@ async function restWriteDoc(docId, fields, timeoutMs = 8e3) {
     clearTimeout(timer);
   }
 }
-async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMeta = true, forceManual = false) {
+async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMeta = true, forceManual = false, bypassQuotaPartition = false) {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return true;
   }
   if (!forceManual && !AUTO_CLOUD_SYNC_COLLECTIONS.has(collectionName)) {
     return true;
   }
-  if (isFirestoreBlocked()) {
+  if (isFirestoreWriteBlocked()) {
     return false;
   }
   const items = sanitizeForFirestore(collectionName, rawItems);
@@ -1954,7 +2212,7 @@ async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMet
     }
     const storedBytes = Buffer.byteLength(payloadToStore, "utf8");
     const estUnits = payloadToStore.length < CHUNK_SIZE ? Math.max(1, Math.ceil(storedBytes / 1024)) : Math.ceil(storedBytes / 1024) + 1;
-    if (!forceManual) {
+    if (!bypassQuotaPartition) {
       const gate = canWriteDomain(domain, estUnits);
       if (!gate.allowed) {
         console.warn(`[FirestoreQuotaPartition] Skipped collection ${collectionName} (${gate.reason}) to protect critical daily budgets.`);
@@ -1990,7 +2248,7 @@ async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMet
       }, 8e3);
       recordFirestoreWrite(estUnits + 1, domain);
     }
-    if (updateSyncMeta && !isFirestoreBlocked()) {
+    if (updateSyncMeta && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat([collectionName], collectionName);
     }
     collectionHashes.set(collectionName, newHash);
@@ -2016,7 +2274,7 @@ async function saveCollectionToFirestore(collectionName, rawItems, updateSyncMet
   }
 }
 var collectionReadCache = /* @__PURE__ */ new Map();
-var COLLECTION_READ_CACHE_MS = 2 * 60 * 1e3;
+var COLLECTION_READ_CACHE_MS = 15 * 60 * 1e3;
 async function loadCollectionFromFirestore(collectionName, forceFresh = false) {
   if (TRANSIENT_COLLECTIONS.has(collectionName)) {
     return null;
@@ -2026,7 +2284,7 @@ async function loadCollectionFromFirestore(collectionName, forceFresh = false) {
   if (!forceFresh && cached && now - cached.ts < COLLECTION_READ_CACHE_MS) {
     return cached.data;
   }
-  if (isFirestoreBlocked()) {
+  if (isFirestoreReadBlocked()) {
     return cached ? cached.data : null;
   }
   try {
@@ -2109,7 +2367,7 @@ var CORE_COLLECTIONS = [
 ];
 var CORE_COLLECTION_SET = new Set(CORE_COLLECTIONS);
 async function saveFullDbToFirestore(dbData, immediate = false, forceManual = false) {
-  if (!forceManual || isFirestoreBlocked() || !dbData) return;
+  if (!forceManual || isFirestoreWriteBlocked() || !dbData) return;
   pendingDbData = dbData;
   const executeSync = async () => {
     const current = pendingDbData;
@@ -2117,7 +2375,7 @@ async function saveFullDbToFirestore(dbData, immediate = false, forceManual = fa
     const actuallyWrittenCols = [];
     const tasks = CORE_COLLECTIONS.filter((k) => current[k] !== void 0).map(async (k) => {
       const prevHash = collectionHashes.get(k);
-      const ok = await saveCollectionToFirestore(k, current[k], false, true);
+      const ok = await saveCollectionToFirestore(k, current[k], false, true, true);
       if (ok && collectionHashes.get(k) !== prevHash) {
         actuallyWrittenCols.push(k);
       }
@@ -2125,10 +2383,10 @@ async function saveFullDbToFirestore(dbData, immediate = false, forceManual = fa
     });
     const results = await Promise.all(tasks);
     const anyWritten = results.some((r) => r === true);
-    if (actuallyWrittenCols.length > 0 && !isFirestoreBlocked()) {
+    if (actuallyWrittenCols.length > 0 && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat(actuallyWrittenCols, actuallyWrittenCols[actuallyWrittenCols.length - 1]);
-    } else if (anyWritten && !isFirestoreBlocked()) {
-      const existingMeta = await getSyncMeta().catch(() => null);
+    } else if (anyWritten && !isFirestoreWriteBlocked()) {
+      const existingMeta = !isFirestoreReadBlocked() ? await getSyncMeta().catch(() => null) : null;
       if (!existingMeta || !existingMeta.colVersions || Object.keys(existingMeta.colVersions).length === 0) {
         const presentCols = CORE_COLLECTIONS.filter((k) => current[k] !== void 0);
         await updateSyncMetaHeartbeat(presentCols, "full_sync");
@@ -2211,7 +2469,7 @@ var cachedSyncMetaResult = null;
 var cachedSyncMetaAt = 0;
 var GET_SYNC_META_CACHE_MS = 60 * 1e3;
 async function getSyncMeta() {
-  if (isFirestoreBlocked()) return cachedSyncMetaResult;
+  if (isFirestoreReadBlocked()) return cachedSyncMetaResult;
   const now = Date.now();
   if (cachedSyncMetaResult && now - cachedSyncMetaAt < GET_SYNC_META_CACHE_MS) {
     return cachedSyncMetaResult;
@@ -2249,7 +2507,7 @@ async function getSyncMeta() {
   return cachedSyncMetaResult;
 }
 async function loadFullDbFromFirestore() {
-  if (isFirestoreBlocked()) return null;
+  if (isFirestoreReadBlocked()) return null;
   const collections = CORE_COLLECTIONS;
   const result = {};
   let loadedCount = 0;
@@ -2544,19 +2802,21 @@ async function saveMediaToFirestore(filename, buffer, mimeType) {
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || !buffer || buffer.length === 0) return false;
   if (knownCloudMediaSet.has(docId)) return true;
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   if (buffer.length > MAX_CLOUD_MEDIA_BYTES) {
     console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > 1.5 MB cap). Keeping locally.`);
     return false;
   }
-  try {
-    const existing = await restReadDoc(docId, 3500);
-    if (existing.status === "ok" && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
-      knownCloudMediaSet.add(docId);
-      missingMediaNegCache.delete(docId);
-      return true;
+  if (!isFirestoreReadBlocked()) {
+    try {
+      const existing = await restReadDoc(docId, 3500);
+      if (existing.status === "ok" && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
+        knownCloudMediaSet.add(docId);
+        missingMediaNegCache.delete(docId);
+        return true;
+      }
+    } catch {
     }
-  } catch {
   }
   const estUnits = Math.max(1, Math.ceil(buffer.length * 1.37 / 1024));
   const gate = canWriteDomain("media", estUnits);
@@ -2634,7 +2894,7 @@ async function saveMediaToFirestore(filename, buffer, mimeType) {
   }
 }
 async function saveMediaPartToFirestore(filename, partNumber, totalParts, chunkBase64) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || partNumber < 1 || partNumber > MAX_CLOUD_MEDIA_PARTS || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) {
     return false;
@@ -2664,7 +2924,7 @@ async function saveMediaPartToFirestore(filename, partNumber, totalParts, chunkB
   }
 }
 async function finalizeSplitMediaInFirestore(filename, mimeType, totalParts, byteLength) {
-  if (isFirestoreBlocked()) return false;
+  if (isFirestoreWriteBlocked()) return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) return false;
   if (!canWriteDomain("media", 1).allowed) return false;
@@ -2696,7 +2956,7 @@ async function finalizeSplitMediaInFirestore(filename, mimeType, totalParts, byt
 }
 async function loadMediaFromFirestore(filename) {
   const docId = toMediaFirestoreDocId(filename);
-  if (!docId || isFirestoreBlocked()) return null;
+  if (!docId || isFirestoreReadBlocked()) return null;
   const negTs = missingMediaNegCache.get(docId);
   if (negTs && Date.now() - negTs < 2 * 60 * 1e3) {
     return null;
@@ -2752,6 +3012,331 @@ async function loadMediaFromFirestore(filename) {
     handleQuotaExceeded(err);
     return null;
   }
+}
+var LAB_CLOUD_DOC_ID = "devices";
+var LAB_CLOUD_READ_CACHE_MS = 2500;
+var LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
+var LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1e3;
+var LAB_RECENT_PULSE_TTL_MS = 180 * 1e3;
+var LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1e3;
+var cachedLabCloudState = null;
+var lastLabCloudReadAt = 0;
+var lastLabCloudWriteAt = 0;
+var lastLabCloudWriteByKey = {};
+function shouldSyncLabToCloud() {
+  return IS_SERVERLESS_STORAGE;
+}
+function createEmptyLabCloudState() {
+  return {
+    __nagahLabCloud: 1,
+    devices: [],
+    quickQuestion: null,
+    quickQuestionUpdatedAt: 0,
+    externalActivity: null,
+    externalActivityUpdatedAt: 0,
+    nagahHoot: null,
+    nagahHootUpdatedAt: 0,
+    assignments: [],
+    assignmentsUpdatedAt: 0,
+    labStatus: {},
+    activeCeremony: null,
+    labExamProgress: {},
+    recentPulseStudents: [],
+    leftStudents: {},
+    lastResetAt: 0,
+    updatedAt: 0
+  };
+}
+function compactDeviceForLabCloud(d) {
+  if (!d || typeof d !== "object") return null;
+  const copy = {
+    id: d.id || d.deviceId,
+    deviceId: d.deviceId || d.id,
+    name: d.name || d.deviceId || d.id,
+    branchId: d.branchId || "branch-1",
+    groupId: d.groupId || "",
+    ipAddress: d.ipAddress || "",
+    isOnline: Boolean(d.isOnline),
+    status: d.status || (d.isOnline ? "online" : "idle"),
+    assignedUser: d.assignedUser || "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)",
+    lastHeartbeat: d.lastHeartbeat || (/* @__PURE__ */ new Date(0)).toISOString(),
+    loggedInAt: d.loggedInAt || null,
+    leftAt: typeof d.leftAt === "number" ? d.leftAt : void 0,
+    sessionHourSlot: d.sessionHourSlot || null,
+    overtimeSince: d.overtimeSince,
+    overtimeExamActive: Boolean(d.overtimeExamActive),
+    overtimeGraceStartedAt: d.overtimeGraceStartedAt,
+    examInProgress: Boolean(d.examInProgress),
+    activeExamId: d.activeExamId || null,
+    currentTraineeId: d.currentTraineeId || null,
+    currentTraineeCode: d.currentTraineeCode || null,
+    currentTraineeName: d.currentTraineeName || null,
+    ackedActivityId: d.ackedActivityId || void 0,
+    ackedActivityVersion: typeof d.ackedActivityVersion === "number" ? d.ackedActivityVersion : void 0,
+    ackedAt: typeof d.ackedAt === "number" ? d.ackedAt : void 0,
+    ackedQuestionId: d.ackedQuestionId || void 0,
+    ackedHootRoomId: d.ackedHootRoomId || void 0
+  };
+  const photo = typeof d.currentTraineePhoto === "string" ? d.currentTraineePhoto.trim() : "";
+  if (photo && !(photo.startsWith("data:") && photo.length > 1200)) {
+    copy.currentTraineePhoto = photo;
+  }
+  return copy;
+}
+function compactQuestionForLabCloud(q) {
+  if (!q || typeof q !== "object") return null;
+  const compact = {
+    id: q.id,
+    version: Number(q.version || q.createdAt || 1),
+    type: q.type,
+    questionText: typeof q.questionText === "string" ? q.questionText.slice(0, 1200) : "",
+    correctAnswer: q.correctAnswer || "",
+    correctAnswers: Array.isArray(q.correctAnswers) ? q.correctAnswers : [],
+    defaultPoints: Number(q.defaultPoints ?? 10) || 10,
+    revealed: Boolean(q.revealed),
+    closed: Boolean(q.closed),
+    options: Array.isArray(q.options) ? q.options : [],
+    answers: q.answers && typeof q.answers === "object" ? q.answers : {},
+    createdAt: Number(q.createdAt || Date.now()),
+    updatedAt: Number(q.updatedAt || q.createdAt || Date.now())
+  };
+  if (typeof q.questionImage === "string" && q.questionImage.length > 0 && q.questionImage.length <= 12e4) {
+    compact.questionImage = q.questionImage;
+  }
+  return compact;
+}
+function compactExternalActivityForLabCloud(act) {
+  if (!act || typeof act !== "object") return null;
+  return {
+    ...act,
+    version: Number(act.version || act.updatedAt || 1),
+    participants: Array.isArray(act.participants) ? act.participants.slice(0, 100) : []
+  };
+}
+function compactNagahHootForLabCloud(nh) {
+  if (!nh || typeof nh !== "object") return null;
+  if (!nh.isActive) {
+    return nh.updatedAt ? { isActive: false, roomId: nh.roomId || "", updatedAt: Number(nh.updatedAt || 0) } : null;
+  }
+  return {
+    ...nh,
+    questions: Array.isArray(nh.questions) ? nh.questions.slice(0, 60) : [],
+    players: nh.players && typeof nh.players === "object" ? nh.players : {},
+    answeredThisQuestion: nh.answeredThisQuestion && typeof nh.answeredThisQuestion === "object" ? nh.answeredThisQuestion : {}
+  };
+}
+function sanitizeLabDevicesList(devicesList, lastResetAt, leftStudents) {
+  const byDevId = /* @__PURE__ */ new Map();
+  for (const rawDev of Array.isArray(devicesList) ? devicesList : []) {
+    const dev = compactDeviceForLabCloud(rawDev);
+    if (!dev || !dev.deviceId) continue;
+    const key = String(dev.deviceId).trim();
+    const codeUpper = dev.currentTraineeCode ? String(dev.currentTraineeCode).trim().toUpperCase() : "";
+    const loggedMs = dev.loggedInAt ? new Date(dev.loggedInAt).getTime() : 0;
+    const hbMs = dev.lastHeartbeat ? new Date(dev.lastHeartbeat).getTime() : 0;
+    const leftAtMs = Number(dev.leftAt || 0);
+    const recordedLeftMs = codeUpper ? Number(leftStudents[codeUpper] || 0) : 0;
+    if (lastResetAt > 0 && loggedMs > 0 && loggedMs < lastResetAt || recordedLeftMs > 0 && loggedMs > 0 && loggedMs < recordedLeftMs || leftAtMs > 0 && leftAtMs >= hbMs && leftAtMs >= loggedMs) {
+      dev.isOnline = false;
+      dev.status = "idle";
+      dev.currentTraineeId = null;
+      dev.currentTraineeCode = null;
+      dev.currentTraineeName = null;
+      dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+      dev.ackedActivityId = void 0;
+      dev.ackedActivityVersion = void 0;
+    }
+    const prev = byDevId.get(key);
+    if (!prev) {
+      byDevId.set(key, dev);
+    } else {
+      const prevTs = Math.max(
+        prev.lastHeartbeat ? new Date(prev.lastHeartbeat).getTime() : 0,
+        Number(prev.leftAt || 0)
+      );
+      const curTs = Math.max(hbMs, leftAtMs);
+      if (curTs >= prevTs) {
+        byDevId.set(key, dev);
+      }
+    }
+  }
+  const bestSeatByTrainee = /* @__PURE__ */ new Map();
+  for (const [key, dev] of byDevId.entries()) {
+    const tKey = dev.currentTraineeId ? String(dev.currentTraineeId) : dev.currentTraineeCode ? `c:${String(dev.currentTraineeCode).toUpperCase()}` : "";
+    if (!tKey) continue;
+    const ts = Math.max(
+      dev.loggedInAt ? new Date(dev.loggedInAt).getTime() : 0,
+      dev.lastHeartbeat ? new Date(dev.lastHeartbeat).getTime() : 0
+    );
+    const best = bestSeatByTrainee.get(tKey);
+    if (!best || ts > best.ts) {
+      bestSeatByTrainee.set(tKey, { key, ts });
+    }
+  }
+  for (const [key, dev] of byDevId.entries()) {
+    const tKey = dev.currentTraineeId ? String(dev.currentTraineeId) : dev.currentTraineeCode ? `c:${String(dev.currentTraineeCode).toUpperCase()}` : "";
+    if (!tKey) continue;
+    const winner = bestSeatByTrainee.get(tKey);
+    if (winner && winner.key !== key) {
+      dev.isOnline = false;
+      dev.status = "idle";
+      dev.currentTraineeId = null;
+      dev.currentTraineeCode = null;
+      dev.currentTraineeName = null;
+      dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+    }
+  }
+  return Array.from(byDevId.values()).slice(0, 60);
+}
+function normalizeLabCloudPayload(raw) {
+  if (!raw) return createEmptyLabCloudState();
+  if (Array.isArray(raw)) {
+    return {
+      ...createEmptyLabCloudState(),
+      devices: sanitizeLabDevicesList(raw, 0, {})
+    };
+  }
+  if (typeof raw === "object") {
+    const now = Date.now();
+    const lastResetAt = Number(raw.lastResetAt || 0);
+    const leftStudents = {};
+    if (raw.leftStudents && typeof raw.leftStudents === "object") {
+      for (const [k, v] of Object.entries(raw.leftStudents)) {
+        const ts = Number(v || 0);
+        if (k && ts > 0 && now - ts <= LAB_LEFT_STUDENT_TTL_MS) {
+          leftStudents[String(k).trim().toUpperCase()] = ts;
+        }
+      }
+    }
+    const devices = sanitizeLabDevicesList(raw.devices || [], lastResetAt, leftStudents);
+    const pulses = Array.isArray(raw.recentPulseStudents) ? raw.recentPulseStudents.filter((p) => p && p.studentCode && Number(p.lastSeenAt || 0) >= now - LAB_RECENT_PULSE_TTL_MS).slice(0, 60) : [];
+    const assignments = Array.isArray(raw.assignments) ? raw.assignments.filter((a) => a && (!a.expiresAt || Number(a.expiresAt) > now)).slice(0, 20) : [];
+    return {
+      __nagahLabCloud: 1,
+      devices,
+      quickQuestion: raw.quickQuestion || null,
+      quickQuestionUpdatedAt: Number(raw.quickQuestionUpdatedAt || raw.quickQuestion?.updatedAt || 0),
+      externalActivity: raw.externalActivity || null,
+      externalActivityUpdatedAt: Number(raw.externalActivityUpdatedAt || raw.externalActivity?.updatedAt || 0),
+      nagahHoot: raw.nagahHoot || null,
+      nagahHootUpdatedAt: Number(raw.nagahHootUpdatedAt || raw.nagahHoot?.updatedAt || 0),
+      assignments,
+      assignmentsUpdatedAt: Number(raw.assignmentsUpdatedAt || 0),
+      labStatus: raw.labStatus && typeof raw.labStatus === "object" ? raw.labStatus : {},
+      activeCeremony: raw.activeCeremony || null,
+      labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === "object" ? raw.labExamProgress : {},
+      recentPulseStudents: pulses,
+      leftStudents,
+      lastResetAt,
+      updatedAt: Number(raw.updatedAt || 0)
+    };
+  }
+  return createEmptyLabCloudState();
+}
+async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ_CACHE_MS) {
+  if (!IS_SERVERLESS_STORAGE) return null;
+  const now = Date.now();
+  if (!force && cachedLabCloudState && now - lastLabCloudReadAt < maxAgeMs) {
+    return cachedLabCloudState;
+  }
+  if (isFirestoreReadBlocked()) {
+    return cachedLabCloudState;
+  }
+  try {
+    const res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+    lastLabCloudReadAt = Date.now();
+    if (res.status === "ok") {
+      cachedLabCloudState = normalizeLabCloudPayload(res.data);
+      return cachedLabCloudState;
+    }
+    if (res.status === "not_found") {
+      cachedLabCloudState = createEmptyLabCloudState();
+      return cachedLabCloudState;
+    }
+    return cachedLabCloudState;
+  } catch {
+    return cachedLabCloudState;
+  }
+}
+async function patchLabCloudState(mutator, opts) {
+  if (!IS_SERVERLESS_STORAGE) return false;
+  if (isFirestoreWriteBlocked()) return false;
+  const now = Date.now();
+  const minInterval = opts?.forceWrite ? 0 : Math.max(0, Number(opts?.minWriteIntervalMs || 0));
+  const throttleKey = opts?.throttleKey || "__global";
+  const lastWriteForKey = opts?.throttleKey ? lastLabCloudWriteByKey[throttleKey] || 0 : lastLabCloudWriteAt;
+  if (minInterval > 0 && now - lastWriteForKey < minInterval) {
+    return false;
+  }
+  const mustPullFresh = Boolean(opts?.forceWrite) || !cachedLabCloudState || now - lastLabCloudReadAt > LAB_CLOUD_PREWRITE_REFRESH_MS;
+  const current = await loadLabCloudState(mustPullFresh, opts?.forceWrite ? 0 : LAB_CLOUD_PREWRITE_REFRESH_MS) || createEmptyLabCloudState();
+  const draft = {
+    __nagahLabCloud: 1,
+    devices: Array.isArray(current.devices) ? current.devices.map((d) => ({ ...d })) : [],
+    quickQuestion: current.quickQuestion ? { ...current.quickQuestion, answers: { ...current.quickQuestion.answers || {} } } : null,
+    quickQuestionUpdatedAt: Number(current.quickQuestionUpdatedAt || 0),
+    externalActivity: current.externalActivity ? { ...current.externalActivity } : null,
+    externalActivityUpdatedAt: Number(current.externalActivityUpdatedAt || 0),
+    nagahHoot: current.nagahHoot ? JSON.parse(JSON.stringify(current.nagahHoot)) : null,
+    nagahHootUpdatedAt: Number(current.nagahHootUpdatedAt || 0),
+    assignments: Array.isArray(current.assignments) ? current.assignments.map((a) => ({ ...a })) : [],
+    assignmentsUpdatedAt: Number(current.assignmentsUpdatedAt || 0),
+    labStatus: current.labStatus && typeof current.labStatus === "object" ? { ...current.labStatus } : {},
+    activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
+    labExamProgress: current.labExamProgress && typeof current.labExamProgress === "object" ? JSON.parse(JSON.stringify(current.labExamProgress)) : {},
+    recentPulseStudents: Array.isArray(current.recentPulseStudents) ? current.recentPulseStudents.map((p) => ({ ...p })) : [],
+    leftStudents: current.leftStudents && typeof current.leftStudents === "object" ? { ...current.leftStudents } : {},
+    lastResetAt: Number(current.lastResetAt || 0),
+    updatedAt: Number(current.updatedAt || 0)
+  };
+  mutator(draft);
+  const pruneNow = Date.now();
+  const cleanLeft = {};
+  for (const [k, v] of Object.entries(draft.leftStudents || {})) {
+    const ts = Number(v || 0);
+    if (k && ts > 0 && pruneNow - ts <= LAB_LEFT_STUDENT_TTL_MS) {
+      cleanLeft[String(k).trim().toUpperCase()] = ts;
+    }
+  }
+  draft.leftStudents = cleanLeft;
+  draft.devices = sanitizeLabDevicesList(draft.devices, Number(draft.lastResetAt || 0), cleanLeft).filter((d) => {
+    const hb = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
+    if (d.isOnline || d.currentTraineeId) return true;
+    return hb === 0 || pruneNow - hb <= LAB_CLOUD_DEVICE_STALE_MS;
+  });
+  draft.quickQuestion = compactQuestionForLabCloud(draft.quickQuestion);
+  draft.quickQuestionUpdatedAt = draft.quickQuestion ? Number(draft.quickQuestion.updatedAt || pruneNow) : Number(draft.quickQuestionUpdatedAt || pruneNow);
+  draft.externalActivity = compactExternalActivityForLabCloud(draft.externalActivity);
+  draft.externalActivityUpdatedAt = draft.externalActivity ? Number(draft.externalActivity.updatedAt || pruneNow) : Number(draft.externalActivityUpdatedAt || pruneNow);
+  draft.nagahHoot = compactNagahHootForLabCloud(draft.nagahHoot);
+  draft.nagahHootUpdatedAt = draft.nagahHoot ? Number(draft.nagahHoot.updatedAt || pruneNow) : Number(draft.nagahHootUpdatedAt || 0);
+  draft.assignments = Array.isArray(draft.assignments) ? draft.assignments.filter((a) => a && (!a.expiresAt || Number(a.expiresAt) > pruneNow)).slice(0, 20) : [];
+  draft.recentPulseStudents = draft.recentPulseStudents.filter((p) => p && p.studentCode && Number(p.lastSeenAt || 0) >= pruneNow - LAB_RECENT_PULSE_TTL_MS).slice(0, 60);
+  const cleanProgress = {};
+  for (const [examId, mapObj] of Object.entries(draft.labExamProgress || {})) {
+    if (!mapObj || typeof mapObj !== "object") continue;
+    const entries = Object.entries(mapObj).filter(([, v]) => v && Number(v.updatedAt || 0) >= pruneNow - 6 * 3600 * 1e3).sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0)).slice(0, 40);
+    if (entries.length > 0) {
+      cleanProgress[examId] = Object.fromEntries(entries);
+    }
+  }
+  draft.labExamProgress = cleanProgress;
+  if (draft.activeCeremony && pruneNow - Number(draft.activeCeremony.timestamp || 0) > 48e4) {
+    draft.activeCeremony = null;
+  }
+  draft.updatedAt = pruneNow;
+  draft.__nagahLabCloud = 1;
+  let ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, "devices", false);
+  if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
+    ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, "devices", false);
+  }
+  if (ok) {
+    cachedLabCloudState = draft;
+    lastLabCloudReadAt = pruneNow;
+    lastLabCloudWriteAt = pruneNow;
+    lastLabCloudWriteByKey[throttleKey] = pruneNow;
+  }
+  return ok;
 }
 
 // server/mediaStorage.ts
@@ -6602,7 +7187,7 @@ var initialData = {
   settings: {
     centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
     centerSubtitle: "Nagah M-S",
-    logoUrl: "/logo.svg",
+    logoUrl: "/logo.png",
     defaultCurrency: "\u062C\u0646\u064A\u0647 \u0645\u0635\u0631\u064A",
     traineeCodePrefix: "A",
     autoCodeLength: 3,
@@ -7286,7 +7871,7 @@ var DatabaseManager = class {
       this.dirtyFlushRetryCount = 0;
       return;
     }
-    if (this.dirtyFlushRetryCount >= 12 || isFirestoreBlocked()) {
+    if (this.dirtyFlushRetryCount >= 12 || isFirestoreWriteBlocked()) {
       return;
     }
     const isServerlessRuntime4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
@@ -7308,7 +7893,7 @@ var DatabaseManager = class {
     const isEphemeralServerless = Boolean(
       process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV
     );
-    if (immediate || isEphemeralServerless) {
+    if (isEphemeralServerless) {
       if (this.dirtyFlushTimer) {
         clearTimeout(this.dirtyFlushTimer);
         this.dirtyFlushTimer = null;
@@ -7316,6 +7901,7 @@ var DatabaseManager = class {
       const res = await this.flushDirtyCollectionsToCloud();
       return res.failed.length === 0;
     }
+    const coalesceMs = immediate ? 2500 : 12e3;
     if (this.dirtyFlushTimer) {
       clearTimeout(this.dirtyFlushTimer);
     }
@@ -7323,7 +7909,7 @@ var DatabaseManager = class {
       this.dirtyFlushTimer = null;
       this.flushDirtyCollectionsToCloud().catch(() => {
       });
-    }, 4e3);
+    }, coalesceMs);
     return true;
   }
   async flushDirtyCollectionsToCloud() {
@@ -7356,7 +7942,7 @@ var DatabaseManager = class {
       for (const col of toFlush) {
         if (memData[col] === void 0) continue;
         try {
-          const ok = await saveCollectionToFirestore(col, memData[col], false, true);
+          const ok = await saveCollectionToFirestore(col, memData[col], false, true, false);
           if (ok) {
             flushed.push(col);
           } else {
@@ -7411,15 +7997,19 @@ var DatabaseManager = class {
   async ensureHydrated(force = false) {
     const now = Date.now();
     const isServerlessRuntime4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    if (isFirestoreBlocked()) {
+    if (isFirestoreReadBlocked()) {
+      if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
+        this.flushDirtyCollectionsToCloud().catch(() => {
+        });
+      }
       this.isFirestoreHydrated = true;
       return;
     }
     if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 3e3) {
       return;
     }
-    const CACHE_TTL_MS = isServerlessRuntime4 ? 5 * 60 * 1e3 : 10 * 60 * 1e3;
-    if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && now - this.lastHydrationTime < CACHE_TTL_MS) {
+    const CACHE_TTL_MS2 = isServerlessRuntime4 ? 10 * 60 * 1e3 : 15 * 60 * 1e3;
+    if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && now - this.lastHydrationTime < CACHE_TTL_MS2) {
       return;
     }
     if (this.hydrationPromise) {
@@ -7429,7 +8019,7 @@ var DatabaseManager = class {
     this.hydrationPromise = (async () => {
       this.lastHydrationTime = Date.now();
       try {
-        if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreBlocked()) {
+        if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
           await this.flushDirtyCollectionsToCloud().catch(() => {
           });
         }
@@ -7446,7 +8036,7 @@ var DatabaseManager = class {
         if (this.hasLocalDbFile || this.isFirestoreHydrated) {
           let changedDocs;
           if (!force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
-            const deltaKeys = Object.keys(meta.colVersions).filter((k) => k.endsWith("_delta"));
+            const deltaKeys = Object.keys(meta.colVersions).filter((k) => k.endsWith("_delta") || k.startsWith("tpts_"));
             const syncDeltasVer = Number(meta.colVersions.sync_deltas || 0);
             if (deltaKeys.length > 0) {
               changedDocs = /* @__PURE__ */ new Set();
@@ -7459,6 +8049,24 @@ var DatabaseManager = class {
                 changedDocs.add("wall_live_delta");
                 changedDocs.add("certificates_live_delta");
               }
+            }
+          } else if (meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
+            const directPointKeys = Object.keys(meta.colVersions).filter((k) => k.startsWith("tpts_"));
+            if (directPointKeys.length > 0) {
+              changedDocs = /* @__PURE__ */ new Set([
+                "trainee_points_delta",
+                "points_batch_delta",
+                "pt_live_delta",
+                "trainees_live_delta",
+                "payments_live_delta",
+                "attendance_live_delta",
+                "grades_live_delta",
+                "wall_live_delta",
+                "certificates_live_delta",
+                "profiles_live_delta",
+                "notifications_live_delta",
+                ...directPointKeys
+              ]);
             }
           }
           const [deltas, remoteDeletedIds] = await Promise.all([
@@ -7703,24 +8311,26 @@ var DatabaseManager = class {
           }
           const hasIncompleteVersions = !meta?.colVersions || Object.keys(meta.colVersions).length === 0;
           if (!this.hasSyncedDeltasSinceBoot || force && hasIncompleteVersions) {
-            const criticalBootCols = [
+            const lightweightBootCols = [
               "exams",
               "questions",
-              "certificates",
               "groups",
               "courses",
               "trainers",
               "assignments",
-              "homeworkSubmissions",
               "interactiveSessions",
-              "settings",
-              "examResults"
+              "settings"
             ];
-            for (const col of criticalBootCols) {
+            for (const col of lightweightBootCols) {
               const remoteColVer = Number(meta?.colVersions?.[col] || 0);
               if (remoteColVer > this.lastRemoteSyncMetaTime || !remoteColVer && !this.hasLocalDbFile) {
                 changedCoreCols.add(col);
               }
+            }
+          }
+          if (isServerlessRuntime4 && this.hasLocalDbFile && !force) {
+            for (const heavyCol of ["examResults", "homeworkSubmissions", "attendance", "trainees", "certificates", "payments"]) {
+              changedCoreCols.delete(heavyCol);
             }
           }
           const targetedCols = Array.from(changedCoreCols);
@@ -9140,22 +9750,11 @@ function loadOrCreateSessionSecret() {
     }
   }
   const isServerlessRuntime4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-  let projectSeed = "booming-list-379600:ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
-  try {
-    const cfgPath = import_path4.default.join(process.cwd(), "firebase-applet-config.json");
-    if (import_fs4.default.existsSync(cfgPath)) {
-      const cfg = JSON.parse(import_fs4.default.readFileSync(cfgPath, "utf-8"));
-      if (cfg?.projectId && cfg?.firestoreDatabaseId) {
-        projectSeed = `${cfg.projectId}:${cfg.firestoreDatabaseId}:${cfg.appId || ""}`;
-      }
-    }
-  } catch {
-  }
+  const privateEnvEntropy = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || "";
   if (isServerlessRuntime4 && !process.env.SESSION_SECRET) {
-    console.warn("[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets.");
+    console.warn("[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets for stable multi-instance sessions.");
   }
-  const envSeed = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || process.env.VERCEL_PROJECT_ID || process.env.VERCEL_URL || "";
-  const generated = isServerlessRuntime4 ? import_crypto4.default.createHmac("sha256", envSeed || projectSeed).update(`${projectSeed}:${process.env.VERCEL_PROJECT_ID || ""}`).digest("hex") + import_crypto4.default.createHmac("sha256", `${projectSeed}:${envSeed}`).update(`nagah_salt_v2:${process.env.VERCEL_GIT_REPO_ID || "serverless"}`).digest("hex") : import_crypto4.default.randomBytes(48).toString("hex");
+  const generated = isServerlessRuntime4 && privateEnvEntropy.length >= 16 ? import_crypto4.default.createHmac("sha256", privateEnvEntropy).update(`nagah_session_v3:${process.env.VERCEL_PROJECT_ID || "prod"}`).digest("hex") + import_crypto4.default.createHmac("sha256", `nagah_salt_v3:${privateEnvEntropy}`).update(process.env.VERCEL_GIT_REPO_ID || "serverless_v3").digest("hex") : import_crypto4.default.randomBytes(48).toString("hex");
   for (const p of secretCandidates) {
     try {
       const dir = import_path4.default.dirname(p);
@@ -9909,6 +10508,26 @@ var labBrowseControl = {
   zoom: 100,
   updatedAt: 0
 };
+var labRaisedHands = /* @__PURE__ */ new Map();
+var labEphemeralMessages = [];
+var labStudentScreens = /* @__PURE__ */ new Map();
+function broadcastRaisedHandsToTrainers() {
+  const list = Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt);
+  broadcastLabEvent("lab:raised_hands", list, "trainer");
+}
+function sendToStudentByCode(studentCode, event, data2) {
+  const target = String(studentCode || "").trim().toUpperCase();
+  if (!target) return;
+  const payload = JSON.stringify({ event, data: data2, ts: Date.now() });
+  clients.forEach((c) => {
+    if (c.role === "student" && (c.studentCode || "").toUpperCase() === target && c.ws.readyState === import_ws.WebSocket.OPEN) {
+      try {
+        c.ws.send(payload);
+      } catch {
+      }
+    }
+  });
+}
 var stateProvider = null;
 var cupCatalogProvider = null;
 var examProgressHandler = null;
@@ -9950,6 +10569,7 @@ var nagahHootRoom = {
   highlightedWordIndices: [],
   answerKeyColor: "#fde047",
   laserPos: null,
+  stageStartedAt: 0,
   updatedAt: 0
 };
 var nhTimerInterval = null;
@@ -10126,6 +10746,7 @@ function triggerRevealAnswerServer() {
   if (!nagahHootRoom.isActive || nagahHootRoom.stage !== "question") return;
   nagahHootRoom.stage = "reveal_answer";
   nagahHootRoom.timerSeconds = 0;
+  nagahHootRoom.stageStartedAt = Date.now();
   nagahHootRoom.updatedAt = Date.now();
   broadcastNagahHootState();
   if (nagahHootRoom.autoAdvance) {
@@ -10140,11 +10761,13 @@ function openAnswerPhaseServer(qIndex) {
   const q = r.questions[qIndex];
   if (!q) return;
   const limit = Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15;
+  const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
   r.stage = "question";
   r.timerSeconds = limit;
-  r.questionStartedAt = Date.now();
-  r.updatedAt = Date.now();
+  r.questionStartedAt = nowTs;
+  r.stageStartedAt = nowTs;
+  r.updatedAt = nowTs;
   broadcastNagahHootState();
   const bots = Object.values(r.players).filter((p) => p.isBot);
   bots.forEach((bot) => {
@@ -10153,7 +10776,7 @@ function openAnswerPhaseServer(qIndex) {
       if (!r.isActive || r.stage !== "question" || r.currentQuestionIndex !== qIndex) return;
       const optCount = Math.max(2, q.options.length);
       const chosen = Math.random() < 0.72 ? q.correctIndex : Math.floor(Math.random() * optCount);
-      applyPlayerAnswerServer(bot.id, chosen);
+      applyPlayerAnswerServer(bot.id, { optionIndex: chosen });
     }, delayMs);
   });
   if (r.gameMode !== "trainer_paced") {
@@ -10178,10 +10801,12 @@ function startReadOptionsPhaseServer(qIndex) {
   const q = r.questions[qIndex];
   if (!q) return;
   const readOptsSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
+  const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
   r.stage = "read_options";
   r.timerSeconds = readOptsSec;
-  r.updatedAt = Date.now();
+  r.stageStartedAt = nowTs;
+  r.updatedAt = nowTs;
   broadcastNagahHootState();
   if (r.gameMode !== "trainer_paced") {
     nhTimerInterval = setInterval(() => {
@@ -10206,6 +10831,7 @@ function startQuestionServer(qIndex) {
   if (!q) {
     r.stage = "podium";
     finalizeMatchCupStandingsIfNeeded();
+    r.stageStartedAt = Date.now();
     r.updatedAt = Date.now();
     broadcastNagahHootState();
     return;
@@ -10225,9 +10851,11 @@ function startQuestionServer(qIndex) {
     return;
   }
   const readQSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
+  const nowTs = Date.now();
   r.stage = "read_question";
   r.timerSeconds = readQSec;
-  r.updatedAt = Date.now();
+  r.stageStartedAt = nowTs;
+  r.updatedAt = nowTs;
   broadcastNagahHootState();
   if (r.gameMode !== "trainer_paced") {
     nhTimerInterval = setInterval(() => {
@@ -10265,10 +10893,12 @@ function advanceFromRevealOrLeaderboard() {
     if (r.currentQuestionIndex >= r.questions.length - 1) {
       r.stage = "podium";
       finalizeMatchCupStandingsIfNeeded();
+      r.stageStartedAt = Date.now();
       r.updatedAt = Date.now();
       broadcastNagahHootState();
     } else {
       r.stage = "leaderboard";
+      r.stageStartedAt = Date.now();
       r.updatedAt = Date.now();
       broadcastNagahHootState();
       if (r.autoAdvance) {
@@ -10283,6 +10913,7 @@ function advanceFromRevealOrLeaderboard() {
     } else {
       r.stage = "podium";
       finalizeMatchCupStandingsIfNeeded();
+      r.stageStartedAt = Date.now();
       r.updatedAt = Date.now();
       broadcastNagahHootState();
     }
@@ -10371,6 +11002,264 @@ function applyPlayerAnswerServer(playerKey, payload) {
   } else {
     broadcastNagahHootState();
   }
+  return true;
+}
+function syncNagahHootClockIfNeeded(nowMs = Date.now()) {
+  const r = nagahHootRoom;
+  if (!r.isActive || r.gameMode === "trainer_paced") return false;
+  let mutated = false;
+  let guard = 0;
+  while (guard++ < 12) {
+    const startMs = Number(r.stageStartedAt || r.updatedAt || 0);
+    if (!startMs) break;
+    const elapsedMs = Math.max(0, nowMs - startMs);
+    if (r.stage === "get_ready") {
+      if (elapsedMs >= 2e3) {
+        const q = r.questions[0];
+        if (!q) {
+          r.stage = "podium";
+          r.stageStartedAt = startMs + 2e3;
+          r.updatedAt = r.stageStartedAt;
+        } else {
+          r.currentQuestionIndex = 0;
+          r.answeredThisQuestion = {};
+          r.answerBreakdown = [0, 0, 0, 0];
+          r.highlightedWordIndices = [];
+          r.laserPos = null;
+          if (!r.phasedModeEnabled) {
+            const ansSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15);
+            r.stage = "question";
+            r.timerSeconds = ansSec;
+            r.questionStartedAt = startMs + 2e3;
+            r.stageStartedAt = startMs + 2e3;
+          } else {
+            const readQSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
+            r.stage = "read_question";
+            r.timerSeconds = readQSec;
+            r.stageStartedAt = startMs + 2e3;
+          }
+          r.updatedAt = r.stageStartedAt;
+        }
+        mutated = true;
+        continue;
+      }
+      break;
+    }
+    if (r.stage === "read_question") {
+      const durSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
+      const durMs = durSec * 1e3;
+      if (elapsedMs >= durMs) {
+        const readOptsSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
+        r.stage = "read_options";
+        r.timerSeconds = readOptsSec;
+        r.stageStartedAt = startMs + durMs;
+        r.updatedAt = r.stageStartedAt;
+        mutated = true;
+        continue;
+      }
+      const nextTimer = Math.max(1, Math.ceil((durMs - elapsedMs) / 1e3));
+      if (nextTimer !== r.timerSeconds) r.timerSeconds = nextTimer;
+      break;
+    }
+    if (r.stage === "read_options") {
+      const durSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
+      const durMs = durSec * 1e3;
+      if (elapsedMs >= durMs) {
+        const q = r.questions[r.currentQuestionIndex];
+        const ansSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(q?.timeLimit) || r.defaultTimeLimit || 15);
+        r.stage = "question";
+        r.timerSeconds = ansSec;
+        r.questionStartedAt = startMs + durMs;
+        r.stageStartedAt = startMs + durMs;
+        r.updatedAt = r.stageStartedAt;
+        mutated = true;
+        continue;
+      }
+      const nextTimer = Math.max(1, Math.ceil((durMs - elapsedMs) / 1e3));
+      if (nextTimer !== r.timerSeconds) r.timerSeconds = nextTimer;
+      break;
+    }
+    if (r.stage === "question") {
+      const q = r.questions[r.currentQuestionIndex];
+      const durSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(q?.timeLimit) || r.defaultTimeLimit || 15);
+      const durMs = durSec * 1e3;
+      if (elapsedMs >= durMs) {
+        r.stage = "reveal_answer";
+        r.timerSeconds = 0;
+        r.stageStartedAt = startMs + durMs;
+        r.updatedAt = r.stageStartedAt;
+        mutated = true;
+        continue;
+      }
+      const nextTimer = Math.max(1, Math.ceil((durMs - elapsedMs) / 1e3));
+      if (nextTimer !== r.timerSeconds) r.timerSeconds = nextTimer;
+      break;
+    }
+    if (r.stage === "reveal_answer" && r.autoAdvance) {
+      if (elapsedMs >= 3800) {
+        if (r.currentQuestionIndex >= r.questions.length - 1) {
+          r.stage = "podium";
+          finalizeMatchCupStandingsIfNeeded();
+        } else {
+          r.stage = "leaderboard";
+        }
+        r.stageStartedAt = startMs + 3800;
+        r.updatedAt = r.stageStartedAt;
+        mutated = true;
+        continue;
+      }
+      break;
+    }
+    if (r.stage === "leaderboard" && r.autoAdvance) {
+      if (elapsedMs >= 3200) {
+        const nextIdx = r.currentQuestionIndex + 1;
+        const nextQ = r.questions[nextIdx];
+        const nextStart = startMs + 3200;
+        if (!nextQ) {
+          r.stage = "podium";
+          finalizeMatchCupStandingsIfNeeded();
+          r.stageStartedAt = nextStart;
+          r.updatedAt = nextStart;
+        } else {
+          r.currentQuestionIndex = nextIdx;
+          r.answeredThisQuestion = {};
+          r.answerBreakdown = [0, 0, 0, 0];
+          r.highlightedWordIndices = [];
+          r.laserPos = null;
+          Object.values(r.players).forEach((p) => {
+            p.lastAnswerIndex = void 0;
+            p.lastEarnedPoints = void 0;
+            p.lastAnswerCorrect = void 0;
+          });
+          if (!r.phasedModeEnabled) {
+            const ansSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(nextQ.timeLimit) || r.defaultTimeLimit || 15);
+            r.stage = "question";
+            r.timerSeconds = ansSec;
+            r.questionStartedAt = nextStart;
+            r.stageStartedAt = nextStart;
+          } else {
+            const readQSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
+            r.stage = "read_question";
+            r.timerSeconds = readQSec;
+            r.stageStartedAt = nextStart;
+          }
+          r.updatedAt = nextStart;
+        }
+        mutated = true;
+        continue;
+      }
+      break;
+    }
+    break;
+  }
+  return mutated;
+}
+function exportNagahHootSnapshot() {
+  const r = nagahHootRoom;
+  if (!r.isActive) {
+    return r.updatedAt ? { isActive: false, roomId: r.roomId || "", updatedAt: r.updatedAt } : null;
+  }
+  return {
+    isActive: true,
+    roomId: r.roomId,
+    pin: r.pin,
+    title: r.title,
+    subject: r.subject,
+    grade: r.grade,
+    courseId: r.courseId,
+    courseName: r.courseName,
+    groupId: r.groupId,
+    groupName: r.groupName,
+    track: r.track,
+    stage: r.stage,
+    assistLevel: r.assistLevel,
+    gameMode: r.gameMode,
+    phasedModeEnabled: r.phasedModeEnabled,
+    phaseDurations: r.phaseDurations,
+    maxStarsPerMatch: r.maxStarsPerMatch,
+    autoAdvance: r.autoAdvance,
+    defaultTimeLimit: r.defaultTimeLimit,
+    currentQuestionIndex: r.currentQuestionIndex,
+    timerSeconds: r.timerSeconds,
+    questionStartedAt: r.questionStartedAt,
+    stageStartedAt: r.stageStartedAt,
+    questions: (r.questions || []).slice(0, 60),
+    players: r.players || {},
+    answeredThisQuestion: r.answeredThisQuestion || {},
+    answerBreakdown: Array.isArray(r.answerBreakdown) ? r.answerBreakdown : [0, 0, 0, 0],
+    highlightedWordIndices: Array.isArray(r.highlightedWordIndices) ? r.highlightedWordIndices : [],
+    answerKeyColor: r.answerKeyColor || "#fde047",
+    laserPos: r.laserPos || null,
+    matchRecorded: Boolean(r.matchRecorded),
+    updatedAt: r.updatedAt || Date.now()
+  };
+}
+function importNagahHootSnapshot(snap) {
+  if (!snap || typeof snap !== "object") return false;
+  const remoteUpdated = Number(snap.updatedAt || 0);
+  const localUpdated = Number(nagahHootRoom.updatedAt || 0);
+  if (remoteUpdated < localUpdated) return false;
+  if (!snap.isActive) {
+    if (nagahHootRoom.isActive || remoteUpdated > localUpdated) {
+      clearNagahHootTimers();
+      nagahHootRoom.isActive = false;
+      nagahHootRoom.stage = "lobby";
+      nagahHootRoom.roomId = "";
+      nagahHootRoom.players = {};
+      nagahHootRoom.answeredThisQuestion = {};
+      nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
+      nagahHootRoom.stageStartedAt = 0;
+      nagahHootRoom.updatedAt = remoteUpdated;
+      return true;
+    }
+    return false;
+  }
+  const sameRoom = snap.roomId && snap.roomId === nagahHootRoom.roomId;
+  const mergedPlayers = { ...snap.players || {} };
+  if (sameRoom) {
+    for (const [k, lp] of Object.entries(nagahHootRoom.players || {})) {
+      if (!mergedPlayers[k]) {
+        mergedPlayers[k] = lp;
+      } else if ((lp.answeredCount || 0) > (mergedPlayers[k].answeredCount || 0)) {
+        mergedPlayers[k] = lp;
+      }
+    }
+  }
+  nagahHootRoom = {
+    ...nagahHootRoom,
+    isActive: true,
+    roomId: String(snap.roomId || nagahHootRoom.roomId || ""),
+    pin: String(snap.pin || nagahHootRoom.pin || "849 201"),
+    title: String(snap.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631"),
+    subject: String(snap.subject || ""),
+    grade: String(snap.grade || ""),
+    courseId: snap.courseId,
+    courseName: snap.courseName,
+    groupId: snap.groupId,
+    groupName: snap.groupName,
+    track: snap.track === "arabic" ? "arabic" : "languages",
+    stage: snap.stage || "lobby",
+    assistLevel: snap.assistLevel || "exam_open",
+    gameMode: snap.gameMode || "balanced",
+    phasedModeEnabled: typeof snap.phasedModeEnabled === "boolean" ? snap.phasedModeEnabled : true,
+    phaseDurations: snap.phaseDurations || { readQuestion: 15, readOptions: 15, answer: 15, reveal: 15 },
+    maxStarsPerMatch: Number(snap.maxStarsPerMatch || DEFAULT_MAX_STARS_PER_MATCH),
+    autoAdvance: Boolean(snap.autoAdvance),
+    defaultTimeLimit: Number(snap.defaultTimeLimit) || 20,
+    currentQuestionIndex: Number(snap.currentQuestionIndex) || 0,
+    timerSeconds: Number(snap.timerSeconds) || 0,
+    questionStartedAt: Number(snap.questionStartedAt) || 0,
+    stageStartedAt: Number(snap.stageStartedAt) || Number(snap.questionStartedAt) || remoteUpdated,
+    questions: Array.isArray(snap.questions) ? snap.questions : [],
+    players: mergedPlayers,
+    answeredThisQuestion: sameRoom && Number(snap.currentQuestionIndex || 0) === nagahHootRoom.currentQuestionIndex ? { ...nagahHootRoom.answeredThisQuestion || {}, ...snap.answeredThisQuestion || {} } : snap.answeredThisQuestion || {},
+    answerBreakdown: Array.isArray(snap.answerBreakdown) ? snap.answerBreakdown : [0, 0, 0, 0],
+    highlightedWordIndices: Array.isArray(snap.highlightedWordIndices) ? snap.highlightedWordIndices : [],
+    answerKeyColor: snap.answerKeyColor || "#fde047",
+    laserPos: snap.laserPos || null,
+    matchRecorded: Boolean(snap.matchRecorded),
+    updatedAt: remoteUpdated
+  };
   return true;
 }
 function getNagahHootStateForApi() {
@@ -10542,6 +11431,7 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
       answerKeyColor: nagahHootRoom.answerKeyColor || "#fde047",
       laserPos: null,
       matchRecorded: false,
+      stageStartedAt: Date.now(),
       updatedAt: Date.now()
     };
     broadcastNagahHootState();
@@ -10642,6 +11532,7 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
     nagahHootRoom.matchRecorded = false;
     nagahHootRoom.currentQuestionIndex = 0;
     nagahHootRoom.stage = "get_ready";
+    nagahHootRoom.stageStartedAt = Date.now();
     nagahHootRoom.updatedAt = Date.now();
     broadcastNagahHootState();
     nhPhaseTimeout = setTimeout(() => {
@@ -10760,6 +11651,7 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
     nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
     nagahHootRoom.laserPos = null;
     nagahHootRoom.highlightedWordIndices = [];
+    nagahHootRoom.stageStartedAt = 0;
     nagahHootRoom.updatedAt = Date.now();
     broadcastNagahHootState();
     return true;
@@ -10991,7 +11883,14 @@ function initLabWebSocket(server) {
         labStatus: snapshot.labStatus,
         nagahhootState: sanitizeNagahHootState(meta.role),
         browseControl: labBrowseControl,
-        stats: getLabWsStats(meta.branchId)
+        stats: getLabWsStats(meta.branchId),
+        ...meta.role === "trainer" ? {
+          raisedHands: Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt),
+          labMessages: labEphemeralMessages.slice(-40),
+          studentScreens: Array.from(labStudentScreens.values())
+        } : {
+          handRaised: meta.studentCode ? labRaisedHands.has(meta.studentCode) : false
+        }
       },
       ts: Date.now()
     });
@@ -11029,6 +11928,10 @@ function initLabWebSocket(server) {
         }
         return;
       }
+      if (msg.event === "trainer:broadcast_hint" && msg.data) {
+        broadcastLabEvent("lab:question_hint", msg.data);
+        return;
+      }
       if (msg.event === "nagahhoot:join" && msg.data) {
         const d = msg.data;
         const rawCode = String(d.traineeCode || meta.studentCode || "").trim().toUpperCase();
@@ -11051,7 +11954,152 @@ function initLabWebSocket(server) {
         });
         return;
       }
+      if (msg.event === "student:raise_hand" && msg.data) {
+        const code = String(msg.data.studentCode || meta.studentCode || "").trim().toUpperCase();
+        const name = String(msg.data.studentName || meta.studentName || code || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+        if (!code) return;
+        if (!meta.studentCode) meta.studentCode = code;
+        if (!meta.studentName) meta.studentName = name;
+        const raised = Boolean(msg.data.raised);
+        if (raised) {
+          labRaisedHands.set(code, {
+            studentCode: code,
+            studentName: name,
+            reason: String(msg.data.reason || "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629").trim().slice(0, 120),
+            raisedAt: Date.now(),
+            branchId: meta.branchId
+          });
+        } else {
+          labRaisedHands.delete(code);
+        }
+        broadcastRaisedHandsToTrainers();
+        safeSend(ws, { event: "lab:hand_status", data: { raised }, ts: Date.now() });
+        return;
+      }
+      if (msg.event === "student:help_message" && msg.data) {
+        const code = String(msg.data.studentCode || meta.studentCode || "").trim().toUpperCase();
+        const name = String(msg.data.studentName || meta.studentName || code || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+        const text = String(msg.data.text || "").trim().slice(0, 500);
+        const screenshot = typeof msg.data.screenshot === "string" && msg.data.screenshot.startsWith("data:image/") && msg.data.screenshot.length < 25e5 ? msg.data.screenshot : void 0;
+        if (!code || !text && !screenshot) return;
+        if (!meta.studentCode) meta.studentCode = code;
+        if (!meta.studentName) meta.studentName = name;
+        const entry = {
+          id: `lm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          fromRole: "student",
+          studentCode: code,
+          studentName: name,
+          text: text || "\u{1F4F8} \u0644\u0642\u0637\u0629 \u0634\u0627\u0634\u0629 \u0644\u0644\u0645\u0633\u0627\u0639\u062F\u0629",
+          screenshot,
+          createdAt: Date.now(),
+          branchId: meta.branchId,
+          acked: false
+        };
+        labEphemeralMessages.push(entry);
+        if (labEphemeralMessages.length > 60) {
+          labEphemeralMessages.splice(0, labEphemeralMessages.length - 60);
+        }
+        if (screenshot) {
+          labStudentScreens.set(code, {
+            studentCode: code,
+            studentName: name,
+            frame: screenshot,
+            isLive: false,
+            updatedAt: Date.now(),
+            branchId: meta.branchId
+          });
+          broadcastLabEvent("lab:student_screen_frame", labStudentScreens.get(code), "trainer");
+        }
+        broadcastLabEvent("lab:student_message", entry, "trainer");
+        safeSend(ws, { event: "lab:message_sent", data: entry, ts: Date.now() });
+        return;
+      }
+      if (msg.event === "student:screen_frame" && msg.data) {
+        const code = String(msg.data.studentCode || meta.studentCode || "").trim().toUpperCase();
+        const name = String(msg.data.studentName || meta.studentName || code || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+        const frame = typeof msg.data.frame === "string" ? msg.data.frame : "";
+        if (!code || !frame.startsWith("data:image/") || frame.length > 25e5) return;
+        const preview = {
+          studentCode: code,
+          studentName: name,
+          frame,
+          isLive: Boolean(msg.data.isLive),
+          updatedAt: Date.now(),
+          branchId: meta.branchId
+        };
+        labStudentScreens.set(code, preview);
+        broadcastLabEvent("lab:student_screen_frame", preview, "trainer");
+        return;
+      }
+      if (msg.event === "student:screen_stop") {
+        const code = String(msg.data?.studentCode || meta.studentCode || "").trim().toUpperCase();
+        if (code && labStudentScreens.has(code)) {
+          labStudentScreens.delete(code);
+          broadcastLabEvent("lab:student_screen_stop", { studentCode: code }, "trainer");
+        }
+        return;
+      }
       if (!meta.authenticated || meta.role !== "trainer") {
+        return;
+      }
+      if (msg.event === "trainer:ack_hand" && msg.data?.studentCode) {
+        const code = String(msg.data.studentCode).trim().toUpperCase();
+        labRaisedHands.delete(code);
+        const replyText = String(msg.data.reply || "").trim().slice(0, 300);
+        if (replyText) {
+          const replyEntry = {
+            id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            fromRole: "trainer",
+            studentCode: code,
+            studentName: String(msg.data.studentName || code).slice(0, 60),
+            text: replyText,
+            createdAt: Date.now(),
+            branchId: meta.branchId,
+            acked: true
+          };
+          labEphemeralMessages.push(replyEntry);
+          if (labEphemeralMessages.length > 60) labEphemeralMessages.shift();
+          sendToStudentByCode(code, "lab:trainer_reply", replyEntry);
+          broadcastLabEvent("lab:student_message", replyEntry, "trainer");
+        }
+        sendToStudentByCode(code, "lab:hand_status", { raised: false, acked: true, reply: replyText || "\u062A\u0645 \u0627\u0644\u0627\u0633\u062A\u0644\u0627\u0645 \u{1F44D}" });
+        broadcastRaisedHandsToTrainers();
+        return;
+      }
+      if (msg.event === "trainer:reply_student" && msg.data?.studentCode) {
+        const code = String(msg.data.studentCode).trim().toUpperCase();
+        const text = String(msg.data.text || "").trim().slice(0, 400);
+        if (!code || !text) return;
+        const replyEntry = {
+          id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          fromRole: "trainer",
+          studentCode: code,
+          studentName: String(msg.data.studentName || code).slice(0, 60),
+          text,
+          createdAt: Date.now(),
+          branchId: meta.branchId,
+          acked: true
+        };
+        labEphemeralMessages.push(replyEntry);
+        if (labEphemeralMessages.length > 60) labEphemeralMessages.shift();
+        sendToStudentByCode(code, "lab:trainer_reply", replyEntry);
+        broadcastLabEvent("lab:student_message", replyEntry, "trainer");
+        return;
+      }
+      if (msg.event === "trainer:request_student_screen" && msg.data?.studentCode) {
+        const code = String(msg.data.studentCode).trim().toUpperCase();
+        sendToStudentByCode(code, "lab:request_screen_share", {
+          trainerName: String(msg.data.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").slice(0, 60),
+          ts: Date.now()
+        });
+        return;
+      }
+      if (msg.event === "trainer:clear_lab_inbox") {
+        labRaisedHands.clear();
+        labEphemeralMessages.length = 0;
+        labStudentScreens.clear();
+        broadcastRaisedHandsToTrainers();
+        broadcastLabEvent("lab:inbox_cleared", {}, "trainer");
         return;
       }
       if (msg.event.startsWith("nagahhoot:")) {
@@ -11098,6 +12146,14 @@ function initLabWebSocket(server) {
     });
     ws.on("close", () => {
       clients.delete(meta);
+      if (meta.role === "student" && meta.studentCode) {
+        if (labRaisedHands.delete(meta.studentCode)) {
+          broadcastRaisedHandsToTrainers();
+        }
+        if (labStudentScreens.delete(meta.studentCode)) {
+          broadcastLabEvent("lab:student_screen_stop", { studentCode: meta.studentCode }, "trainer");
+        }
+      }
       broadcastLabStatsByBranch();
     });
     ws.on("error", () => {
@@ -24535,8 +25591,17 @@ async function getSystemQuotaStatus(forceRefresh = false) {
   const diffMs = Math.max(0, nextReset.getTime() - now.getTime());
   const resetCountdownHours = Math.floor(diffMs / (1e3 * 60 * 60));
   const resetCountdownMinutes = Math.floor(diffMs % (1e3 * 60 * 60) / (1e3 * 60));
+  const rawDbForQuota = db.getData() || {};
+  const roleAllocations = getRolePoolQuotaMetrics();
+  const trainerQuotas = computeDynamicTrainerQuotas(
+    rawDbForQuota.trainers || [],
+    rawDbForQuota.groups || [],
+    rawDbForQuota.trainees || []
+  );
   const firestoreMetrics = {
     ...firestoreRaw,
+    roleAllocations,
+    trainerQuotas,
     resetCountdownHours,
     resetCountdownMinutes,
     storageUsageNote: "\u0633\u0639\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0643\u0641\u064A \u0644\u0623\u0643\u062B\u0631 \u0645\u0646 50,000 \u0637\u0627\u0644\u0628"
@@ -25702,13 +26767,16 @@ apiRouter.get("/settings", (req, res) => {
     const rawSettings = {
       ...data2.settings || {
         centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        logoUrl: "/logo.svg",
+        logoUrl: "/logo.png",
         academicYear: "2026/2027",
         primaryPhone: "01001500686",
         vodafoneCash: "01001500686",
         instapay: "m_bkeet@instapay"
       }
     };
+    if (!rawSettings.logoUrl || /\/logo\.svg(\?.*)?$/i.test(String(rawSettings.logoUrl))) {
+      rawSettings.logoUrl = "/logo.png";
+    }
     const isAdminUser = req.user && ["super_admin", "admin"].includes(req.user.role);
     if (!isAdminUser) {
       delete rawSettings.adminPasscode;
@@ -26083,8 +27151,16 @@ apiRouter.post(["/restore", "/restore-backup", "/system/restore"], requireRole([
           if (!item || !item.id) continue;
           const idKey = String(item.id);
           const existing = map.get(idKey);
-          if (!existing || getTs(item) > getTs(existing)) {
-            map.set(idKey, existing ? { ...existing, ...item } : item);
+          const incTs = getTs(item);
+          const extTs = existing ? getTs(existing) : 0;
+          const isTraineePointsUpgrade = key === "trainees" && existing && incTs >= extTs && Number(item.totalPoints ?? item.points ?? 0) > Number(existing.totalPoints ?? existing.points ?? 0);
+          if (!existing || incTs > extTs || isTraineePointsUpgrade) {
+            if (key === "trainees" && existing) {
+              const bestPts = incTs > extTs ? Number(item.totalPoints ?? item.points ?? 0) : Math.max(Number(existing.totalPoints ?? existing.points ?? 0), Number(item.totalPoints ?? item.points ?? 0));
+              map.set(idKey, { ...existing, ...item, totalPoints: bestPts, points: bestPts });
+            } else {
+              map.set(idKey, existing ? { ...existing, ...item } : item);
+            }
             addedOrUpdated++;
             changedKeys.add(key);
           }
@@ -26150,7 +27226,7 @@ apiRouter.post("/settings/reset", requireRole(["super_admin", "admin"]), (req, r
       const data2 = db.getData();
       data2.settings = {
         centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        logoUrl: "/logo.svg",
+        logoUrl: "/logo.png",
         academicYear: "2026/2027",
         primaryPhone: "01001500686",
         vodafoneCash: "01001500686",
@@ -26578,7 +27654,7 @@ apiRouter.get("/branches", async (req, res) => {
 });
 apiRouter.post("/branches", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const { name, code, address, phone, managerName } = req.body;
+    const { name, code, address, phone, managerName, mapUrl } = req.body;
     if (!name || !code) return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0641\u0631\u0639 \u0648\u0627\u0644\u0643\u0648\u062F \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
     const id = "branch-" + Date.now();
     const newBranch = {
@@ -26587,6 +27663,7 @@ apiRouter.post("/branches", requireRole(STAFF_ROLES), async (req, res) => {
       address: address || "",
       phone: phone || "",
       managerName: managerName || "",
+      mapUrl: typeof mapUrl === "string" ? mapUrl.trim() : "",
       status: "active",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -26599,13 +27676,14 @@ apiRouter.post("/branches", requireRole(STAFF_ROLES), async (req, res) => {
 apiRouter.put("/branches/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, code, address, phone, managerName, status } = req.body;
+    const { name, code, address, phone, managerName, mapUrl, status } = req.body;
     const update = {};
     if (name) update.name = name;
     if (code) update.code = code;
     if (address !== void 0) update.address = address;
     if (phone !== void 0) update.phone = phone;
     if (managerName !== void 0) update.managerName = managerName;
+    if (mapUrl !== void 0) update.mapUrl = typeof mapUrl === "string" ? mapUrl.trim() : "";
     if (status) update.status = status;
     const updated = await BranchRepo.update(id, update);
     res.json({ success: true, branch: updated });
@@ -26635,6 +27713,7 @@ apiRouter.post("/branches/:id/duplicate", requireRole(STAFF_ROLES), async (req, 
       address: branch.address,
       phone: branch.phone,
       managerName: branch.managerName,
+      mapUrl: branch.mapUrl || "",
       status: "active",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -28938,8 +30017,15 @@ apiRouter.get("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
 });
 apiRouter.post("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = req.body;
+    const data2 = { ...req.body || {} };
     if (!data2.name || !data2.phone) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    if (typeof data2.photoUrl === "string" && data2.photoUrl.startsWith("data:image/")) {
+      const extracted = extractBase64ToMediaDetailed(data2.photoUrl, 1024);
+      if (extracted.url) data2.photoUrl = extracted.url;
+      if (extracted.filename && extracted.buffer && extracted.mimeType) {
+        await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
+      }
+    }
     const formattedData = await resolveTrainerCodeAndPrefix(data2);
     const id = "trainer-" + Date.now();
     const created = await TrainerRepo.create(id, { ...formattedData, status: formattedData.status || "active" });
@@ -28951,7 +30037,15 @@ apiRouter.post("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
 apiRouter.put("/trainers/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const formattedData = await resolveTrainerCodeAndPrefix(req.body, id);
+    const incoming = { ...req.body || {} };
+    if (typeof incoming.photoUrl === "string" && incoming.photoUrl.startsWith("data:image/")) {
+      const extracted = extractBase64ToMediaDetailed(incoming.photoUrl, 1024);
+      if (extracted.url) incoming.photoUrl = extracted.url;
+      if (extracted.filename && extracted.buffer && extracted.mimeType) {
+        await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
+      }
+    }
+    const formattedData = await resolveTrainerCodeAndPrefix(incoming, id);
     const updated = await TrainerRepo.update(id, formattedData);
     db.recalculateTrainerFinances(id);
     res.json({ success: true, trainer: stripTrainerSecrets(updated) });
@@ -35302,6 +36396,13 @@ apiRouter.post("/interactive-sessions/broadcast-ceremony", requireRole(LAB_OPERA
       timestamp: Date.now()
     };
     masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    if (shouldSyncLabToCloud()) {
+      const cSnap = masterBroadcast.activeCeremony;
+      await patchLabCloudState((state2) => {
+        state2.activeCeremony = cSnap;
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
     broadcastLabEvent("lab:ceremony", masterBroadcast.activeCeremony, "student");
     const devices = db.getData().devices || [];
     devices.forEach((d) => {
@@ -36418,9 +37519,15 @@ apiRouter.post("/devices/force-ceremony", requireRole(LAB_OPERATIONAL_ROLES), (r
     count++;
   });
   db.save();
+  if (shouldSyncLabToCloud() && !isAct) {
+    patchLabCloudState((state2) => {
+      state2.activeCeremony = null;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   res.json({ success: true, count, active: isAct });
 });
-apiRouter.post("/interactive-sessions/broadcast-external", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/interactive-sessions/broadcast-external", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { title, platform, url, gamePin } = req.body;
   if (!url) return res.status(400).json({ error: "\u0631\u0627\u0628\u0637 \u0627\u0644\u0645\u0646\u0635\u0629 \u0627\u0644\u062E\u0627\u0631\u062C\u064A\u0629 \u0645\u0637\u0644\u0648\u0628" });
   const mode = req.body?.mode === "assignment" ? "assignment" : "live";
@@ -36438,6 +37545,12 @@ apiRouter.post("/interactive-sessions/broadcast-external", requireRole(LAB_OPERA
   activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.externalActivity = sessionObj;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   broadcastLabEvent("lab:external_activity", sessionObj);
   const devices = db.getData().devices || [];
   let count = 0;
@@ -36766,7 +37879,189 @@ setInterval(() => {
     console.warn("[hourly-lab-rollover] error:", err);
   }
 }, HOURLY_ROLLOVER_INTERVAL_MS);
-apiRouter.get("/devices", (req, res) => {
+var LAB_ONLINE_FRESH_MS = 65 * 1e3;
+var LAB_RECONNECTING_WINDOW_MS = 180 * 1e3;
+var LAB_HEARTBEAT_WRITE_INTERVAL_MS = 45 * 1e3;
+var labCloudLastResetAt = 0;
+var labCloudLocalExternalClearedAt = 0;
+var labCloudLocalQuestionClearedAt = 0;
+var labLeftStudentsCache = /* @__PURE__ */ new Map();
+function isStudentLeftOrResetLocal(codeUpper, refTimestampMs) {
+  if (!refTimestampMs) return false;
+  if (labCloudLastResetAt > 0 && refTimestampMs < labCloudLastResetAt) return true;
+  if (codeUpper) {
+    const leftAt = labLeftStudentsCache.get(codeUpper) || 0;
+    if (leftAt > 0 && refTimestampMs < leftAt) return true;
+  }
+  return false;
+}
+async function hydrateLocalLabFromCloud(force = false) {
+  if (!shouldSyncLabToCloud()) return;
+  try {
+    const cloud = await loadLabCloudState(force);
+    if (!cloud) return;
+    const dbData = db.getData();
+    const lastResetAt = Number(cloud.lastResetAt || 0);
+    if (lastResetAt > labCloudLastResetAt) {
+      labCloudLastResetAt = lastResetAt;
+    }
+    if (cloud.leftStudents && typeof cloud.leftStudents === "object") {
+      for (const [k, v] of Object.entries(cloud.leftStudents)) {
+        const cu = String(k).trim().toUpperCase();
+        const ts = Number(v || 0);
+        if (cu && ts > (labLeftStudentsCache.get(cu) || 0)) {
+          labLeftStudentsCache.set(cu, ts);
+        }
+      }
+    }
+    if (Array.isArray(cloud.devices)) {
+      const mergedMap = /* @__PURE__ */ new Map();
+      for (const localDev of Array.isArray(dbData.devices) ? dbData.devices : []) {
+        const key = String(localDev?.deviceId || localDev?.id || "").trim();
+        if (key) mergedMap.set(key, localDev);
+      }
+      for (const remoteDev of cloud.devices) {
+        const key = String(remoteDev?.deviceId || remoteDev?.id || "").trim();
+        if (!key) continue;
+        const localDev = mergedMap.get(key);
+        const rHb = remoteDev.lastHeartbeat ? new Date(remoteDev.lastHeartbeat).getTime() : 0;
+        const rLeft = Number(remoteDev.leftAt || 0);
+        const rTs = Math.max(rHb, rLeft);
+        const lHb = localDev?.lastHeartbeat ? new Date(localDev.lastHeartbeat).getTime() : 0;
+        const lLeft = Number(localDev?.leftAt || 0);
+        const lTs = Math.max(lHb, lLeft);
+        const rLog = remoteDev.loggedInAt ? new Date(remoteDev.loggedInAt).getTime() : 0;
+        const remoteCode = remoteDev.currentTraineeCode ? String(remoteDev.currentTraineeCode).trim().toUpperCase() : "";
+        const remoteCleared = !remoteDev.currentTraineeId || isStudentLeftOrResetLocal(remoteCode, Math.max(rLog, rHb));
+        if (remoteCleared && (!localDev || rTs >= lTs || isStudentLeftOrResetLocal(String(localDev?.currentTraineeCode || "").toUpperCase(), localDev?.loggedInAt ? new Date(localDev.loggedInAt).getTime() : 0))) {
+          mergedMap.set(key, {
+            ...localDev || {},
+            ...remoteDev,
+            isOnline: false,
+            status: "idle",
+            currentTraineeId: void 0,
+            currentTraineeCode: void 0,
+            currentTraineeName: void 0,
+            currentTraineePhoto: void 0,
+            ackedActivityId: void 0,
+            ackedActivityVersion: void 0,
+            assignedUser: "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)"
+          });
+        } else if (!localDev || rTs >= lTs) {
+          const mergedDev = { ...localDev || {}, ...remoteDev };
+          if (remoteDev.currentTraineeId === null) mergedDev.currentTraineeId = void 0;
+          if (remoteDev.currentTraineeCode === null) mergedDev.currentTraineeCode = void 0;
+          if (remoteDev.currentTraineeName === null) mergedDev.currentTraineeName = void 0;
+          if (localDev?.ackedActivityVersion && (!remoteDev.ackedActivityVersion || Number(localDev.ackedActivityVersion) > Number(remoteDev.ackedActivityVersion)) && mergedDev.currentTraineeId === localDev.currentTraineeId) {
+            mergedDev.ackedActivityId = localDev.ackedActivityId;
+            mergedDev.ackedActivityVersion = localDev.ackedActivityVersion;
+            mergedDev.ackedAt = localDev.ackedAt;
+          }
+          mergedMap.set(key, mergedDev);
+        }
+      }
+      const bestSeatByTrainee = /* @__PURE__ */ new Map();
+      for (const [k, dev] of mergedMap.entries()) {
+        const tId = dev?.currentTraineeId ? String(dev.currentTraineeId) : "";
+        if (!tId) continue;
+        const ts = Math.max(
+          dev.loggedInAt ? new Date(dev.loggedInAt).getTime() : 0,
+          dev.lastHeartbeat ? new Date(dev.lastHeartbeat).getTime() : 0
+        );
+        const prevBest = bestSeatByTrainee.get(tId);
+        if (!prevBest || ts > prevBest.ts) {
+          bestSeatByTrainee.set(tId, { key: k, ts });
+        }
+      }
+      for (const [k, dev] of mergedMap.entries()) {
+        const tId = dev?.currentTraineeId ? String(dev.currentTraineeId) : "";
+        if (!tId) continue;
+        const best = bestSeatByTrainee.get(tId);
+        if (best && best.key !== k) {
+          clearLabDeviceAssignment(dev);
+        }
+      }
+      dbData.devices = Array.from(mergedMap.values());
+    }
+    if (cloud.quickQuestion !== void 0) {
+      const rQTs = Number(cloud.quickQuestionUpdatedAt || cloud.quickQuestion?.updatedAt || cloud.quickQuestion?.createdAt || 0);
+      const lQTs = Math.max(
+        Number(activeLabQuickQuestion?.updatedAt || activeLabQuickQuestion?.createdAt || 0),
+        labCloudLocalQuestionClearedAt
+      );
+      if (rQTs >= lQTs) {
+        activeLabQuickQuestion = cloud.quickQuestion || null;
+      }
+    }
+    if (cloud.externalActivity !== void 0) {
+      const rActTs = Number(cloud.externalActivityUpdatedAt || cloud.externalActivity?.updatedAt || 0);
+      const lActTs = Math.max(
+        Number(activeLabExternalActivity?.updatedAt || 0),
+        labCloudLocalExternalClearedAt
+      );
+      if (rActTs >= lActTs) {
+        activeLabExternalActivity = cloud.externalActivity || null;
+        masterBroadcast.activeExternalSession = cloud.externalActivity || null;
+      }
+    }
+    if (Array.isArray(cloud.assignments) && cloud.assignments.length > 0) {
+      if (!Array.isArray(dbData.labAssignments)) dbData.labAssignments = [];
+      const byPin = /* @__PURE__ */ new Map();
+      for (const a of dbData.labAssignments) {
+        const k = String(a?.id || `${a?.platform}:${a?.gamePin}`);
+        if (k) byPin.set(k, a);
+      }
+      for (const a of cloud.assignments) {
+        const k = String(a?.id || `${a?.platform}:${a?.gamePin}`);
+        const prev = k ? byPin.get(k) : null;
+        if (!prev || Number(a?.updatedAt || 0) >= Number(prev?.updatedAt || 0)) {
+          if (k) byPin.set(k, a);
+        }
+      }
+      dbData.labAssignments = Array.from(byPin.values()).slice(0, 40);
+    }
+    if (cloud.nagahHoot) {
+      importNagahHootSnapshot(cloud.nagahHoot);
+    }
+    if (cloud.labStatus && typeof cloud.labStatus === "object") {
+      Object.assign(activeLabStatus, cloud.labStatus);
+    }
+    if (cloud.activeCeremony !== void 0) {
+      masterBroadcast.activeCeremony = cloud.activeCeremony || null;
+    }
+    if (cloud.labExamProgress && typeof cloud.labExamProgress === "object") {
+      for (const [examId, mapObj] of Object.entries(cloud.labExamProgress)) {
+        if (!mapObj || typeof mapObj !== "object") continue;
+        if (!labExamLiveProgress[examId]) labExamLiveProgress[examId] = {};
+        for (const [code, entry] of Object.entries(mapObj)) {
+          const prev = labExamLiveProgress[examId][code];
+          if (!prev || Number(entry?.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+            labExamLiveProgress[examId][code] = entry;
+          }
+        }
+      }
+    }
+    if (Array.isArray(cloud.recentPulseStudents)) {
+      for (const p of cloud.recentPulseStudents) {
+        if (!p?.studentCode) continue;
+        const codeUpper = String(p.studentCode).trim().toUpperCase();
+        const seenAt = Number(p.lastSeenAt || Date.now());
+        if (isStudentLeftOrResetLocal(codeUpper, seenAt)) continue;
+        const prev = recentPulseStudents.get(codeUpper);
+        if (!prev || seenAt > prev.lastSeenAt) {
+          recentPulseStudents.set(codeUpper, {
+            studentCode: codeUpper,
+            studentName: String(p.studentName || codeUpper).trim(),
+            lastSeenAt: seenAt
+          });
+        }
+      }
+    }
+  } catch {
+  }
+}
+apiRouter.get("/devices", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   let devices = db.getData().devices || [];
   const now = Date.now();
   let rolledOverAny = false;
@@ -36777,21 +38072,51 @@ apiRouter.get("/devices", (req, res) => {
   devices = devices.filter((d) => !d.id?.startsWith("dev-auto-"));
   const traineesList = db.getData().trainees || [];
   const traineeByIdMap = new Map(traineesList.map((t) => [t.id, t]));
+  const isCloudMode = shouldSyncLabToCloud();
   devices.forEach((d) => {
+    const codeUpper = d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : "";
+    const loggedMs = d.loggedInAt ? new Date(d.loggedInAt).getTime() : 0;
+    const hbMs = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
+    const hbAgeMs = hbMs > 0 ? Math.max(0, now - hbMs) : Infinity;
+    if (d.currentTraineeId && isStudentLeftOrResetLocal(codeUpper, Math.max(loggedMs, hbMs))) {
+      clearLabDeviceAssignment(d);
+      d.connectionStatus = "offline";
+      rolledOverAny = true;
+      return;
+    }
     const evalRes = evaluateDeviceRolloverState(d, now);
     const expired = evalRes.action === "expire";
-    const isRecent = !expired && Boolean(d.currentTraineeId);
-    d.isOnline = isRecent;
-    if (!isRecent) {
+    if (expired || !d.currentTraineeId) {
       if (d.currentTraineeId) rolledOverAny = true;
       clearLabDeviceAssignment(d);
+      d.isOnline = false;
+      d.connectionStatus = "offline";
     } else {
       const liveT = traineeByIdMap.get(d.currentTraineeId);
       if (liveT) {
         d.currentTraineeCode = liveT.code || d.currentTraineeCode;
         d.currentTraineeName = liveT.fullName || d.currentTraineeName;
         d.assignedUser = liveT.fullName || d.assignedUser;
+        d.groupId = liveT.groupId || d.groupId || "";
         d.currentTraineePhoto = liveT.photoUrl || liveT.photo || d.currentTraineePhoto || "";
+      }
+      if (isCloudMode) {
+        if (hbAgeMs <= LAB_ONLINE_FRESH_MS) {
+          d.isOnline = true;
+          d.status = "online";
+          d.connectionStatus = "online";
+        } else if (hbAgeMs <= LAB_RECONNECTING_WINDOW_MS) {
+          d.isOnline = true;
+          d.status = "reconnecting";
+          d.connectionStatus = "reconnecting";
+        } else {
+          d.isOnline = false;
+          d.status = "offline";
+          d.connectionStatus = "offline";
+        }
+      } else {
+        d.isOnline = true;
+        d.connectionStatus = hbAgeMs <= LAB_ONLINE_FRESH_MS ? "online" : "reconnecting";
       }
     }
     if (!d.lastScreenshotUrl) {
@@ -36805,15 +38130,28 @@ apiRouter.get("/devices", (req, res) => {
   }
   res.json(devices);
 });
-apiRouter.post("/devices/clear-all", requireRole(STAFF_ROLES), (req, res) => {
+apiRouter.post("/devices/clear-all", requireRole(STAFF_ROLES), async (req, res) => {
+  const resetTs = Date.now();
+  labCloudLastResetAt = resetTs;
   db.getData().devices = [];
+  recentPulseStudents.clear();
   db.saveLocalOnly().catch(() => {
   });
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.devices = [];
+      state2.recentPulseStudents = [];
+      state2.lastResetAt = resetTs;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   res.json({ success: true, message: "\u062A\u0645 \u0645\u0633\u062D \u0648\u062D\u0630\u0641 \u062C\u0645\u064A\u0639 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D" });
 });
-apiRouter.post("/agent/leave", (req, res) => {
+apiRouter.post("/agent/leave", async (req, res) => {
   const { deviceId, studentCode, traineeId } = req.body || {};
   const codeUpper = String(studentCode || "").trim().toUpperCase();
+  const leaveTs = Date.now();
+  const leftCodes = new Set(codeUpper ? [codeUpper] : []);
   const devices = db.getData().devices || [];
   let changed = false;
   devices.forEach((dev) => {
@@ -36821,42 +38159,110 @@ apiRouter.post("/agent/leave", (req, res) => {
     const matchTrainee = traineeId && dev.currentTraineeId === traineeId || codeUpper && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === codeUpper;
     if (matchDevice || matchTrainee) {
       if (dev.currentTraineeCode) {
-        recentPulseStudents.delete(String(dev.currentTraineeCode).trim().toUpperCase());
+        const dc = String(dev.currentTraineeCode).trim().toUpperCase();
+        recentPulseStudents.delete(dc);
+        leftCodes.add(dc);
       }
       dev.isOnline = false;
       dev.status = "idle";
+      dev.connectionStatus = "offline";
+      dev.leftAt = leaveTs;
       dev.currentTraineeName = void 0;
       dev.currentTraineeId = void 0;
       dev.currentTraineeCode = void 0;
+      dev.ackedActivityId = void 0;
+      dev.ackedActivityVersion = void 0;
       dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
       dev.lastHeartbeat = (/* @__PURE__ */ new Date(0)).toISOString();
       changed = true;
     }
   });
-  if (codeUpper) {
-    recentPulseStudents.delete(codeUpper);
-  }
+  leftCodes.forEach((c) => {
+    recentPulseStudents.delete(c);
+    labLeftStudentsCache.set(c, leaveTs);
+  });
   if (changed) {
     db.saveLocalOnly().catch(() => {
+    });
+  }
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      if (!state2.leftStudents || typeof state2.leftStudents !== "object") state2.leftStudents = {};
+      leftCodes.forEach((c) => {
+        state2.leftStudents[c] = leaveTs;
+      });
+      state2.devices = (state2.devices || []).map((dev) => {
+        const matchDevice = deviceId && (dev.deviceId === deviceId || dev.id === deviceId);
+        const matchTrainee = traineeId && dev.currentTraineeId === traineeId || codeUpper && dev.currentTraineeCode && String(dev.currentTraineeCode).toUpperCase() === codeUpper;
+        if (matchDevice || matchTrainee) {
+          return {
+            ...dev,
+            isOnline: false,
+            status: "idle",
+            leftAt: leaveTs,
+            currentTraineeName: null,
+            currentTraineeId: null,
+            currentTraineeCode: null,
+            ackedActivityId: void 0,
+            ackedActivityVersion: void 0,
+            assignedUser: "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)",
+            lastHeartbeat: (/* @__PURE__ */ new Date(0)).toISOString()
+          };
+        }
+        return dev;
+      });
+      state2.recentPulseStudents = (state2.recentPulseStudents || []).filter(
+        (p) => !leftCodes.has(String(p?.studentCode || "").toUpperCase())
+      );
+    }, { forceWrite: true }).catch(() => {
     });
   }
   broadcastLabEvent("lab:stats", { connectedStudents: getAllConnectedLabStudentsEnriched() });
   res.json({ success: true, message: "Device disconnected successfully" });
 });
-apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const requestedBranchId = typeof req.body?.branchId === "string" ? req.body.branchId.trim() : "";
+  const resetTs = Date.now();
+  labCloudLastResetAt = resetTs;
   const devices = db.getData().devices || [];
   devices.forEach((d) => {
     if (requestedBranchId && requestedBranchId !== "all" && d.branchId && d.branchId !== requestedBranchId) return;
     clearLabDeviceAssignment(d);
     d.status = "idle";
+    d.connectionStatus = "offline";
+    d.leftAt = resetTs;
+    d.ackedActivityId = void 0;
+    d.ackedActivityVersion = void 0;
     d.lastHeartbeat = (/* @__PURE__ */ new Date(0)).toISOString();
   });
   recentPulseStudents.clear();
   clearLabConnectedStudents(requestedBranchId || void 0);
   db.saveLocalOnly().catch(() => {
   });
-  broadcastLabEvent("lab:hourly_reset", { manualReset: true, ts: Date.now() });
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.lastResetAt = resetTs;
+      state2.devices = (state2.devices || []).map((d) => {
+        if (requestedBranchId && requestedBranchId !== "all" && d.branchId && d.branchId !== requestedBranchId) return d;
+        return {
+          ...d,
+          isOnline: false,
+          status: "idle",
+          leftAt: resetTs,
+          currentTraineeId: null,
+          currentTraineeCode: null,
+          currentTraineeName: null,
+          ackedActivityId: void 0,
+          ackedActivityVersion: void 0,
+          assignedUser: "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)",
+          lastHeartbeat: (/* @__PURE__ */ new Date(0)).toISOString()
+        };
+      });
+      state2.recentPulseStudents = [];
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
+  broadcastLabEvent("lab:hourly_reset", { manualReset: true, ts: resetTs });
   broadcastLabEvent("lab:stats", { connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || void 0) });
   db.logAudit({
     userId: "admin",
@@ -38108,6 +39514,10 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         d.isOnline = false;
       }
     });
+    const traineeCodeUpper = String(trainee.code || "").trim().toUpperCase();
+    if (traineeCodeUpper) {
+      labLeftStudentsCache.delete(traineeCodeUpper);
+    }
     let registeredDevice = db.getData().devices.find(
       (d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
     );
@@ -38119,6 +39529,11 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || "";
       registeredDevice.isOnline = true;
       registeredDevice.status = "online";
+      registeredDevice.connectionStatus = "online";
+      registeredDevice.leftAt = void 0;
+      registeredDevice.ackedActivityId = void 0;
+      registeredDevice.ackedActivityVersion = void 0;
+      registeredDevice.ackedAt = void 0;
       registeredDevice.currentTraineeId = trainee.id;
       registeredDevice.currentTraineeCode = trainee.code || "";
       registeredDevice.currentTraineeName = trainee.fullName;
@@ -38142,6 +39557,7 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         ipAddress: ipAddress || "",
         isOnline: true,
         status: "online",
+        connectionStatus: "online",
         currentTraineeId: trainee.id,
         currentTraineeCode: trainee.code || "",
         currentTraineeName: trainee.fullName,
@@ -38157,7 +39573,51 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     }
     await db.saveLocalOnly();
     if (trainee.code) {
-      markStudentRecentlySeen(String(trainee.code).trim().toUpperCase(), trainee.fullName);
+      markStudentRecentlySeen(traineeCodeUpper, trainee.fullName);
+    }
+    if (shouldSyncLabToCloud()) {
+      const deviceSnapshot = { ...registeredDevice };
+      await patchLabCloudState((state2) => {
+        if (traineeCodeUpper && state2.leftStudents) {
+          delete state2.leftStudents[traineeCodeUpper];
+        }
+        const list = (state2.devices || []).map((d) => {
+          if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+            return {
+              ...d,
+              currentTraineeId: null,
+              currentTraineeCode: null,
+              currentTraineeName: null,
+              assignedUser: "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)",
+              isOnline: false,
+              status: "idle"
+            };
+          }
+          return d;
+        });
+        const idx = list.findIndex((d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId));
+        if (idx >= 0) {
+          list[idx] = { ...list[idx], ...deviceSnapshot };
+        } else {
+          list.push(deviceSnapshot);
+        }
+        state2.devices = list;
+        if (traineeCodeUpper) {
+          const rest = (state2.recentPulseStudents || []).filter(
+            (p) => String(p?.studentCode || "").toUpperCase() !== traineeCodeUpper
+          );
+          rest.push({
+            studentCode: traineeCodeUpper,
+            studentName: trainee.fullName,
+            branchId: trainee.branchId || "branch-1",
+            groupId: trainee.groupId || "",
+            deviceId: resolvedDeviceId,
+            lastSeenAt: Date.now()
+          });
+          state2.recentPulseStudents = rest;
+        }
+      }, { forceWrite: true }).catch(() => {
+      });
     }
     broadcastLabEvent("lab:stats", { connectedStudents: getAllConnectedLabStudentsEnriched() });
     const stats = getTraineeRankAndStats(trainee.id);
@@ -38379,11 +39839,15 @@ function markStudentRecentlySeen(studentCode, studentName) {
     studentName: String(studentName || existing?.studentName || codeUpper).trim(),
     lastSeenAt: Date.now()
   });
-  const cutoff = Date.now() - 75 * 1e3;
+  const cutoff = Date.now() - LAB_RECENT_PULSE_TTL_WINDOW_MS();
   recentPulseStudents.forEach((val, key) => {
     if (val.lastSeenAt < cutoff) recentPulseStudents.delete(key);
   });
 }
+function LAB_RECENT_PULSE_TTL_WINDOW_MS() {
+  return LAB_RECENT_PULSE_TTL_FALLBACK_MS;
+}
+var LAB_RECENT_PULSE_TTL_FALLBACK_MS = 180 * 1e3;
 function getAllConnectedLabStudentsEnriched(branchId) {
   const dbData = db.getData();
   const normalizedBranch = branchId && branchId !== "all" && branchId !== "global" ? String(branchId).trim() : "";
@@ -38408,6 +39872,7 @@ function getAllConnectedLabStudentsEnriched(branchId) {
   const upsert = (rawCode, rawName, ts, explicitBranch) => {
     const codeUpper = String(rawCode || "").trim().toUpperCase();
     if (!codeUpper) return;
+    if (isStudentLeftOrResetLocal(codeUpper, ts)) return;
     const matched = traineeByCode.get(codeUpper);
     const gid = matched ? String(matched.groupId || matched.currentGroupId || "") : "";
     const resolvedBranch = String(
@@ -38428,7 +39893,7 @@ function getAllConnectedLabStudentsEnriched(branchId) {
     });
   };
   getLabConnectedStudents(normalizedBranch || void 0).forEach((c) => upsert(c.studentCode, c.studentName, c.connectedAt, c.branchId));
-  const cutoff = Date.now() - 60 * 1e3;
+  const cutoff = Date.now() - LAB_RECENT_PULSE_TTL_FALLBACK_MS;
   recentPulseStudents.forEach((v) => {
     if (v.lastSeenAt >= cutoff) upsert(v.studentCode, v.studentName, v.lastSeenAt);
   });
@@ -38572,46 +40037,166 @@ var activeLabStatus = {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   }
 };
-apiRouter.get("/kiosk/pulse", (req, res) => {
+apiRouter.get("/kiosk/pulse", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const branchId = req.query.branchId || "global";
   const qDeviceId = String(req.query.deviceId || "").trim();
   const qStudentCode = String(req.query.studentCode || "").trim().toUpperCase();
   const clientInExam = req.query.inExam === "1" || req.query.inExam === "true";
   const clientExamId = String(req.query.examId || "").trim();
+  const clientLoggedInAt = Number(req.query.loggedInAt || 0);
+  const ackActivityId = String(req.query.ackActivityId || "").trim();
+  const ackVersion = Number(req.query.ackVersion || 0);
+  const ackQuestionId = String(req.query.ackQuestionId || "").trim();
+  const ackHootRoomId = String(req.query.ackHootRoomId || "").trim();
   let sessionExpired = false;
   let sessionNotice = null;
-  if (qStudentCode) {
+  let needsImmediateCloudWrite = false;
+  if (qStudentCode && clientLoggedInAt > 0 && isStudentLeftOrResetLocal(qStudentCode, clientLoggedInAt)) {
+    sessionExpired = true;
+  }
+  if (qStudentCode && !sessionExpired) {
     markStudentRecentlySeen(qStudentCode);
   }
-  if (qDeviceId || qStudentCode) {
-    const devices = db.getData().devices || [];
-    const matchedDev = devices.find(
+  if ((qDeviceId || qStudentCode) && !sessionExpired) {
+    if (!Array.isArray(db.getData().devices)) db.getData().devices = [];
+    const devices = db.getData().devices;
+    let matchedDev = devices.find(
       (d) => qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId) || qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
     );
-    if (matchedDev) {
+    if (qStudentCode && (!matchedDev || !matchedDev.currentTraineeId)) {
+      const traineesList = db.getData().trainees || [];
+      const liveTrainee = findTraineeMatch(traineesList, qStudentCode);
+      if (liveTrainee) {
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const resolvedDevId = qDeviceId || `PC-${liveTrainee.code || liveTrainee.id}`;
+        if (!matchedDev) {
+          matchedDev = {
+            id: resolvedDevId,
+            deviceId: resolvedDevId,
+            name: resolvedDevId,
+            branchId: liveTrainee.branchId || "branch-1",
+            groupId: liveTrainee.groupId || "",
+            ipAddress: "",
+            isOnline: true,
+            status: "online",
+            connectionStatus: "online",
+            currentTraineeId: liveTrainee.id,
+            currentTraineeCode: liveTrainee.code || qStudentCode,
+            currentTraineeName: liveTrainee.fullName,
+            currentTraineePhoto: liveTrainee.photoUrl || liveTrainee.photo || "",
+            assignedUser: liveTrainee.fullName,
+            lastHeartbeat: nowIso,
+            loggedInAt: clientLoggedInAt > 0 ? new Date(clientLoggedInAt).toISOString() : nowIso,
+            sessionHourSlot: getCairoHourSlotKey(/* @__PURE__ */ new Date()),
+            overtimeExamActive: false,
+            examInProgress: clientInExam
+          };
+          devices.push(matchedDev);
+        } else {
+          matchedDev.isOnline = true;
+          matchedDev.status = "online";
+          matchedDev.connectionStatus = "online";
+          matchedDev.leftAt = void 0;
+          matchedDev.branchId = liveTrainee.branchId || matchedDev.branchId || "branch-1";
+          matchedDev.groupId = liveTrainee.groupId || matchedDev.groupId || "";
+          matchedDev.currentTraineeId = liveTrainee.id;
+          matchedDev.currentTraineeCode = liveTrainee.code || qStudentCode;
+          matchedDev.currentTraineeName = liveTrainee.fullName;
+          matchedDev.currentTraineePhoto = liveTrainee.photoUrl || liveTrainee.photo || "";
+          matchedDev.assignedUser = liveTrainee.fullName;
+          matchedDev.lastHeartbeat = nowIso;
+          if (!matchedDev.loggedInAt) {
+            matchedDev.loggedInAt = clientLoggedInAt > 0 ? new Date(clientLoggedInAt).toISOString() : nowIso;
+          }
+          if (!matchedDev.sessionHourSlot) {
+            matchedDev.sessionHourSlot = getCairoHourSlotKey(/* @__PURE__ */ new Date());
+          }
+        }
+        needsImmediateCloudWrite = true;
+      }
+    }
+    if (matchedDev && matchedDev.currentTraineeId) {
       if (req.query.inExam !== void 0) {
+        const prevInExam = Boolean(matchedDev.examInProgress);
         matchedDev.examInProgress = clientInExam || isStudentCurrentlyInAssessment(matchedDev.currentTraineeId, qStudentCode);
         if (clientInExam && clientExamId) {
           matchedDev.activeExamId = clientExamId;
         } else if (!clientInExam && !matchedDev.examInProgress) {
           matchedDev.activeExamId = void 0;
         }
+        if (prevInExam !== matchedDev.examInProgress) {
+          needsImmediateCloudWrite = true;
+        }
+      }
+      if (ackActivityId && (matchedDev.ackedActivityId !== ackActivityId || Number(matchedDev.ackedActivityVersion || 0) !== ackVersion)) {
+        matchedDev.ackedActivityId = ackActivityId;
+        matchedDev.ackedActivityVersion = ackVersion || 1;
+        matchedDev.ackedAt = Date.now();
+        needsImmediateCloudWrite = true;
+      }
+      if (ackQuestionId && matchedDev.ackedQuestionId !== ackQuestionId) {
+        matchedDev.ackedQuestionId = ackQuestionId;
+        needsImmediateCloudWrite = true;
+      }
+      if (ackHootRoomId && matchedDev.ackedHootRoomId !== ackHootRoomId) {
+        matchedDev.ackedHootRoomId = ackHootRoomId;
+        needsImmediateCloudWrite = true;
       }
       const evalRes = evaluateDeviceRolloverState(matchedDev, Date.now(), clientInExam);
       if (evalRes.action === "expire") {
         clearLabDeviceAssignment(matchedDev);
+        matchedDev.connectionStatus = "offline";
         db.saveLocalOnly().catch(() => {
         });
         sessionExpired = true;
       } else {
         matchedDev.isOnline = true;
+        matchedDev.status = "online";
+        matchedDev.connectionStatus = "online";
         matchedDev.lastHeartbeat = (/* @__PURE__ */ new Date()).toISOString();
         if (evalRes.action !== "ok" || evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300) {
           sessionNotice = evalRes;
         }
+        if (shouldSyncLabToCloud()) {
+          const hbSnap = { ...matchedDev };
+          const hbKey = `hb:${String(matchedDev.deviceId || matchedDev.id || qStudentCode)}`;
+          const syncWritePromise = patchLabCloudState((state2) => {
+            const idx = (state2.devices || []).findIndex(
+              (d) => d && (d.deviceId === hbSnap.deviceId || d.id === hbSnap.id)
+            );
+            if (idx >= 0) {
+              state2.devices[idx] = { ...state2.devices[idx], ...hbSnap };
+            } else {
+              state2.devices.push(hbSnap);
+            }
+            if (qStudentCode) {
+              const rest = (state2.recentPulseStudents || []).filter(
+                (p) => String(p?.studentCode || "").toUpperCase() !== qStudentCode
+              );
+              rest.push({
+                studentCode: qStudentCode,
+                studentName: String(hbSnap.currentTraineeName || qStudentCode),
+                branchId: hbSnap.branchId || "branch-1",
+                groupId: hbSnap.groupId || "",
+                deviceId: String(hbSnap.deviceId || hbSnap.id || ""),
+                lastSeenAt: Date.now()
+              });
+              state2.recentPulseStudents = rest;
+            }
+          }, {
+            forceWrite: needsImmediateCloudWrite,
+            minWriteIntervalMs: needsImmediateCloudWrite ? 0 : LAB_HEARTBEAT_WRITE_INTERVAL_MS,
+            throttleKey: hbKey
+          }).catch(() => false);
+          if (needsImmediateCloudWrite) {
+            await syncWritePromise;
+          }
+        }
       }
     }
   }
+  syncNagahHootClockIfNeeded();
   const labStatus = activeLabStatus[branchId] || activeLabStatus["global"] || {
     isOpen: true,
     trainerName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
@@ -38638,6 +40223,9 @@ apiRouter.get("/kiosk/pulse", (req, res) => {
     masterBroadcast.activeCeremony = null;
   }
   const activeCeremony = masterBroadcast.activeCeremony || null;
+  const assignmentsList = Array.isArray(db.getData().labAssignments) ? db.getData().labAssignments : [];
+  const nowTs = Date.now();
+  const activeAssignments = assignmentsList.filter((a) => !a.expiresAt || Number(a.expiresAt) > nowTs).slice(0, 20);
   let studentPoints = null;
   if (qStudentCode) {
     const allTrainees = db.getData().trainees || [];
@@ -38662,6 +40250,7 @@ apiRouter.get("/kiosk/pulse", (req, res) => {
     labStatus,
     quickQuestion,
     externalActivity,
+    assignments: activeAssignments,
     activeCeremony,
     studentPoints,
     lastPointsAwarded: masterBroadcast.lastPointsAwarded || null,
@@ -38686,7 +40275,8 @@ registerNagahHootCatalogProvider(() => ({
   groups: db.getData().groups || [],
   courses: db.getData().courses || []
 }));
-apiRouter.get("/lab/status", (req, res) => {
+apiRouter.get("/lab/status", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const branchId = req.query.branchId || "global";
   const status = activeLabStatus[branchId] || activeLabStatus["global"] || {
     isOpen: true,
@@ -38696,7 +40286,7 @@ apiRouter.get("/lab/status", (req, res) => {
   };
   res.json({ success: true, ...status });
 });
-apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { isOpen, branchId = "global", trainerName = "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641", roomName = "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A" } = req.body;
   const statusObj = {
     isOpen: Boolean(isOpen),
@@ -38719,10 +40309,21 @@ apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => 
     db.saveLocalOnly();
   } catch (e) {
   }
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.labStatus[branchId] = statusObj;
+      state2.labStatus["global"] = statusObj;
+      state2.devices = (state2.devices || []).map(
+        (d) => !branchId || branchId === "global" || d.branchId === branchId ? { ...d, status: isOpen ? "active" : "locked" } : d
+      );
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   broadcastLabEvent("lab:status", statusObj);
   res.json({ success: true, ...statusObj });
 });
-apiRouter.get("/lab/quick-question", (req, res) => {
+apiRouter.get("/lab/quick-question", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
   const isTeacher = isStaffUser(req) || req.user?.role === "trainer";
   let dataToSend = activeLabQuickQuestion;
@@ -38882,12 +40483,14 @@ apiRouter.post("/ai/snip-question", requireRole(LAB_OPERATIONAL_ROLES), async (r
     });
   }
 });
-apiRouter.post("/lab/quick-question/broadcast", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/lab/quick-question/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { type, questionText, questionImage, correctAnswer, correctAnswers, defaultPoints, options } = req.body || {};
   const safeImg = typeof questionImage === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(questionImage.trim()) ? questionImage.trim().slice(0, 4e5) : void 0;
   const normalizedCorrects = Array.isArray(correctAnswers) ? correctAnswers.map((k) => String(k).trim()).filter(Boolean) : correctAnswer ? [String(correctAnswer).trim()] : [];
+  const qNow = Date.now();
   activeLabQuickQuestion = {
-    id: "q-" + Date.now(),
+    id: "q-" + qNow,
+    version: qNow,
     type: type === "true_false" ? "true_false" : "choices",
     questionText: typeof questionText === "string" ? questionText.slice(0, 1200) : "",
     questionImage: safeImg,
@@ -38898,19 +40501,41 @@ apiRouter.post("/lab/quick-question/broadcast", requireRole(LAB_OPERATIONAL_ROLE
     closed: false,
     options: Array.isArray(options) ? options : [],
     answers: {},
-    createdAt: Date.now()
+    createdAt: qNow,
+    updatedAt: qNow
   };
+  let cloudSynced = false;
+  if (shouldSyncLabToCloud()) {
+    const qSnap = activeLabQuickQuestion;
+    cloudSynced = await patchLabCloudState((state2) => {
+      state2.quickQuestion = qSnap;
+      state2.quickQuestionUpdatedAt = qNow;
+    }, { forceWrite: true }).catch(() => false);
+  }
   broadcastLabQuestion(activeLabQuickQuestion);
-  res.json({ success: true, question: activeLabQuickQuestion });
+  res.json({ success: true, question: activeLabQuickQuestion, cloudSynced });
 });
-apiRouter.post("/lab/quick-question/close", requireRole(LAB_OPERATIONAL_ROLES), (_req, res) => {
+apiRouter.post("/lab/quick-question/close", requireRole(LAB_OPERATIONAL_ROLES), async (_req, res) => {
+  await hydrateLocalLabFromCloud();
   if (activeLabQuickQuestion) {
     activeLabQuickQuestion.closed = true;
+    activeLabQuickQuestion.updatedAt = Date.now();
+    if (shouldSyncLabToCloud()) {
+      const qSnap = activeLabQuickQuestion;
+      await patchLabCloudState((state2) => {
+        if (state2.quickQuestion && state2.quickQuestion.id === qSnap.id) {
+          state2.quickQuestion.closed = true;
+          state2.quickQuestion.updatedAt = Date.now();
+        }
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
     broadcastLabQuestion(activeLabQuickQuestion);
   }
   res.json({ success: true, question: activeLabQuickQuestion });
 });
 apiRouter.post("/lab/quick-question/reveal", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  await hydrateLocalLabFromCloud();
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0633\u0624\u0627\u0644 \u0646\u0634\u0637 \u0644\u0643\u0634\u0641 \u0625\u062C\u0627\u0628\u062A\u0647" });
   }
@@ -38929,6 +40554,7 @@ apiRouter.post("/lab/quick-question/reveal", requireRole(LAB_OPERATIONAL_ROLES),
   activeLabQuickQuestion.correctAnswer = finalCorrectList[0] || "";
   activeLabQuickQuestion.revealed = true;
   activeLabQuickQuestion.closed = true;
+  activeLabQuickQuestion.updatedAt = Date.now();
   const targetSet = new Set(finalCorrectList.map((k) => k.trim().toLowerCase()));
   const correctStudentIds = [];
   Object.values(activeLabQuickQuestion.answers).forEach((ans) => {
@@ -38955,6 +40581,14 @@ apiRouter.post("/lab/quick-question/reveal", requireRole(LAB_OPERATIONAL_ROLES),
       console.warn("Auto award points error:", e);
     }
   }
+  if (shouldSyncLabToCloud() && activeLabQuickQuestion) {
+    const qSnap = activeLabQuickQuestion;
+    await patchLabCloudState((state2) => {
+      state2.quickQuestion = qSnap;
+      state2.quickQuestionUpdatedAt = Date.now();
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   broadcastLabQuestion(activeLabQuickQuestion);
   res.json({
     success: true,
@@ -38964,12 +40598,22 @@ apiRouter.post("/lab/quick-question/reveal", requireRole(LAB_OPERATIONAL_ROLES),
     awardedTo: correctStudentIds
   });
 });
-apiRouter.post("/lab/quick-question/clear", requireRole(LAB_OPERATIONAL_ROLES), (_req, res) => {
+apiRouter.post("/lab/quick-question/clear", requireRole(LAB_OPERATIONAL_ROLES), async (_req, res) => {
+  const clearTs = Date.now();
+  labCloudLocalQuestionClearedAt = clearTs;
   activeLabQuickQuestion = null;
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.quickQuestion = null;
+      state2.quickQuestionUpdatedAt = clearTs;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   broadcastLabQuestion(null);
   res.json({ success: true });
 });
-apiRouter.post("/lab/quick-question/answer", (req, res) => {
+apiRouter.post("/lab/quick-question/answer", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const { studentCode, studentId, studentName, answer } = req.body || {};
   if (!activeLabQuickQuestion) {
     return res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0633\u0624\u0627\u0644 \u0646\u0634\u0637 \u062D\u0627\u0644\u064A\u0627\u064B" });
@@ -38990,6 +40634,18 @@ apiRouter.post("/lab/quick-question/answer", (req, res) => {
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   };
   activeLabQuickQuestion.answers[key] = ansObj;
+  if (shouldSyncLabToCloud()) {
+    const qId = activeLabQuickQuestion.id;
+    await patchLabCloudState((state2) => {
+      if (state2.quickQuestion && state2.quickQuestion.id === qId) {
+        if (!state2.quickQuestion.answers || typeof state2.quickQuestion.answers !== "object") {
+          state2.quickQuestion.answers = {};
+        }
+        state2.quickQuestion.answers[key] = ansObj;
+      }
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   broadcastLabEvent("lab:question_answer", { questionId: activeLabQuickQuestion.id, answer: ansObj }, "trainer");
   res.json({ success: true, isCorrect, revealed: activeLabQuickQuestion.revealed });
 });
@@ -39072,26 +40728,38 @@ function saveExternalAssignmentRecord(act) {
   } catch {
   }
 }
-apiRouter.get("/lab/assignments", (_req, res) => {
+apiRouter.get("/lab/assignments", async (_req, res) => {
+  await hydrateLocalLabFromCloud();
   const dbData = db.getData();
   const list = Array.isArray(dbData.labAssignments) ? dbData.labAssignments : [];
   const now = Date.now();
   const active = list.filter((a) => !a.expiresAt || Number(a.expiresAt) > now);
   res.json({ success: true, assignments: active });
 });
-apiRouter.get("/lab/active-activity", (_req, res) => {
+apiRouter.get("/lab/active-activity", async (_req, res) => {
+  await hydrateLocalLabFromCloud();
   const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
   res.json({ success: true, activity: external });
 });
-apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear } = req.body || {};
   if (clear || !url && !gamePin && !examId) {
+    const clearTs = Date.now();
+    labCloudLocalExternalClearedAt = clearTs;
     activeLabExternalActivity = null;
     masterBroadcast.activeExternalSession = null;
     saveActiveBroadcastToDisk(null);
+    let cloudSynced2 = false;
+    if (shouldSyncLabToCloud()) {
+      cloudSynced2 = await patchLabCloudState((state2) => {
+        state2.externalActivity = null;
+        state2.externalActivityUpdatedAt = clearTs;
+      }, { forceWrite: true }).catch(() => false);
+    }
     broadcastLabEvent("lab:external_activity", null);
     console.log("[LIVE_BROADCAST] Cleared active external session.");
-    return res.json({ success: true, activity: null });
+    return res.json({ success: true, activity: null, cloudSynced: cloudSynced2 });
   }
   const effectivePlatform = platform || (examId ? "NagahExam" : "Kahoot");
   const effectivePin = gamePin ? String(gamePin).trim() : examId ? String(examId).trim() : "";
@@ -39099,8 +40767,14 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
   const sanitizedTargetIds = Array.isArray(targetStudentIds) ? Array.from(new Set(targetStudentIds.map((id) => String(id || "").trim()).filter(Boolean))) : [];
   const cleanExamId = examId ? String(examId).trim() : void 0;
   const sameExamActive = cleanExamId && activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === cleanExamId;
+  const nowTs = Date.now();
+  const prevVersion = Number(activeLabExternalActivity?.version || 0);
+  const nextVersion = Math.max(prevVersion + 1, nowTs);
   const sessionObj = {
-    id: sameExamActive && activeLabExternalActivity?.id ? activeLabExternalActivity.id : `ext-${Date.now()}`,
+    id: sameExamActive && activeLabExternalActivity?.id ? activeLabExternalActivity.id : `ext-${nowTs}`,
+    version: nextVersion,
+    publishedAt: sameExamActive && activeLabExternalActivity?.publishedAt ? activeLabExternalActivity.publishedAt : nowTs,
+    lifecycleStatus: "published",
     title: title || (cleanExamId ? activityMode === "makeup" ? "\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0639\u0648\u064A\u0636\u064A \u0644\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0645\u062A\u0628\u0642\u064A\u0646" : "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A" : activityMode === "assignment" ? `\u062A\u0643\u0644\u064A\u0641 ${effectivePlatform} (\u0645\u0641\u062A\u0648\u062D 3 \u0623\u064A\u0627\u0645)` : activityMode === "makeup" ? `\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0639\u0648\u064A\u0636\u064A ${effectivePlatform}` : `\u0645\u0633\u0627\u0628\u0642\u0629 ${effectivePlatform} \u0627\u0644\u062D\u064A\u0629`),
     platform: effectivePlatform,
     url: url || (cleanExamId ? `/?view=interactive-exam&examId=${cleanExamId}${practiceMode ? "&practiceMode=1" : ""}` : effectivePlatform === "Kahoot" ? effectivePin ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}` : "https://kahoot.it" : effectivePlatform === "Quizizz" ? "https://quizizz.com/join" : "https://www.classpoint.app"),
@@ -39110,7 +40784,7 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
     mode: activityMode,
     practiceMode: Boolean(practiceMode),
     targetStudentIds: sanitizedTargetIds.length > 0 ? sanitizedTargetIds : void 0,
-    expiresAt: activityMode === "assignment" ? Date.now() + 3 * 24 * 60 * 60 * 1e3 : void 0,
+    expiresAt: activityMode === "assignment" ? nowTs + 3 * 24 * 60 * 60 * 1e3 : void 0,
     participants: sameExamActive && Array.isArray(activeLabExternalActivity?.participants) ? activeLabExternalActivity.participants : [],
     timeAdjustmentMinutes: sameExamActive ? activeLabExternalActivity?.timeAdjustmentMinutes || 0 : 0,
     timeSyncId: sameExamActive ? activeLabExternalActivity?.timeSyncId : void 0,
@@ -39119,7 +40793,7 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
     pushedToStudents: sameExamActive && activeLabExternalActivity?.pushedToStudents ? activeLabExternalActivity.pushedToStudents : {},
     shuffleQuestions: shuffleQuestions !== false,
     shuffleOptions: shuffleOptions !== false,
-    updatedAt: Date.now()
+    updatedAt: nowTs
   };
   activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
@@ -39127,11 +40801,24 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
   saveActiveBroadcastToDisk(sessionObj);
   if (activityMode === "assignment") saveExternalAssignmentRecord(sessionObj);
   upsertExternalActivityWallPost(sessionObj);
+  let cloudSynced = false;
+  if (shouldSyncLabToCloud()) {
+    const assignmentsToSync = Array.isArray(db.getData().labAssignments) ? db.getData().labAssignments : [];
+    cloudSynced = await patchLabCloudState((state2) => {
+      state2.externalActivity = sessionObj;
+      state2.externalActivityUpdatedAt = nowTs;
+      if (activityMode === "assignment") {
+        state2.assignments = assignmentsToSync;
+        state2.assignmentsUpdatedAt = nowTs;
+      }
+    }, { forceWrite: true }).catch(() => false);
+  }
   broadcastLabEvent("lab:external_activity", sessionObj);
   console.log(`[LIVE_BROADCAST] Active broadcast pushed live: ${sessionObj.platform} (${activityMode}) PIN: ${sessionObj.examId || sessionObj.gamePin}`);
-  res.json({ success: true, activity: activeLabExternalActivity });
+  res.json({ success: true, activity: activeLabExternalActivity, cloudSynced });
 });
-apiRouter.post("/lab/active-activity/send-to-student", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/lab/active-activity/send-to-student", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const { examId, title, groupId, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions, practiceMode } = req.body || {};
   const cleanExamId = String(examId || activeLabExternalActivity?.examId || "").trim();
   const cleanId = String(studentId || "").trim();
@@ -39145,6 +40832,9 @@ apiRouter.post("/lab/active-activity/send-to-student", requireRole(LAB_OPERATION
   if (!activeLabExternalActivity || String(activeLabExternalActivity.examId || "") !== cleanExamId) {
     activeLabExternalActivity = {
       id: `ext-${now}`,
+      version: now,
+      publishedAt: now,
+      lifecycleStatus: "published",
       title: String(title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A").trim(),
       platform: "NagahExam",
       url: `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}${effectivePractice ? "&practiceMode=1" : ""}`,
@@ -39173,15 +40863,24 @@ apiRouter.post("/lab/active-activity/send-to-student", requireRole(LAB_OPERATION
       const currentTargets = Array.isArray(activeLabExternalActivity.targetStudentIds) ? activeLabExternalActivity.targetStudentIds.map(String) : [];
       activeLabExternalActivity.targetStudentIds = Array.from(/* @__PURE__ */ new Set([...currentTargets, ...identifiers]));
     }
+    activeLabExternalActivity.version = Math.max(Number(activeLabExternalActivity.version || 0) + 1, now);
     activeLabExternalActivity.updatedAt = now;
   }
   masterBroadcast.activeExternalSession = activeLabExternalActivity;
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   saveActiveBroadcastToDisk(activeLabExternalActivity);
+  if (shouldSyncLabToCloud()) {
+    const actSnap = activeLabExternalActivity;
+    await patchLabCloudState((state2) => {
+      state2.externalActivity = actSnap;
+      state2.externalActivityUpdatedAt = now;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   broadcastLabEvent("lab:external_activity", activeLabExternalActivity);
   broadcastLabEvent("lab:exam_push", {
     examId: cleanExamId,
-    title: activeLabExternalActivity.title,
+    title: activeLabExternalActivity?.title,
     studentId: cleanId,
     studentCode: cleanCode,
     studentName: cleanName,
@@ -39189,7 +40888,8 @@ apiRouter.post("/lab/active-activity/send-to-student", requireRole(LAB_OPERATION
   }, "student");
   res.json({ success: true, activity: activeLabExternalActivity });
 });
-apiRouter.post("/lab/active-activity/adjust-time", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/lab/active-activity/adjust-time", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const { examId, deltaMinutes } = req.body || {};
   const delta = Math.max(-30, Math.min(60, Math.round(Number(deltaMinutes) || 0)));
   if (!delta) return res.status(400).json({ success: false, error: "\u062D\u062F\u062F \u0639\u062F\u062F \u0627\u0644\u062F\u0642\u0627\u0626\u0642 \u0627\u0644\u0645\u0631\u0627\u062F \u0625\u0636\u0627\u0641\u062A\u0647\u0627 \u0623\u0648 \u062A\u0642\u0644\u064A\u0644\u0647\u0627" });
@@ -39200,9 +40900,18 @@ apiRouter.post("/lab/active-activity/adjust-time", requireRole(LAB_OPERATIONAL_R
     activeLabExternalActivity.timeSyncId = now;
     activeLabExternalActivity.timeSyncDeltaMinutes = delta;
     activeLabExternalActivity.timeSyncAt = now;
+    activeLabExternalActivity.version = Math.max(Number(activeLabExternalActivity.version || 0) + 1, now);
     activeLabExternalActivity.updatedAt = now;
     masterBroadcast.activeExternalSession = activeLabExternalActivity;
     saveActiveBroadcastToDisk(activeLabExternalActivity);
+    if (shouldSyncLabToCloud()) {
+      const actSnap = activeLabExternalActivity;
+      await patchLabCloudState((state2) => {
+        state2.externalActivity = actSnap;
+        state2.externalActivityUpdatedAt = now;
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
     broadcastLabEvent("lab:external_activity", activeLabExternalActivity);
   }
   const totalAdjustmentMinutes = Number(activeLabExternalActivity?.timeAdjustmentMinutes) || delta;
@@ -39221,11 +40930,35 @@ apiRouter.post("/lab/active-activity/adjust-time", requireRole(LAB_OPERATIONAL_R
     activity: activeLabExternalActivity
   });
 });
-apiRouter.post("/lab/exam-progress", (req, res) => {
+apiRouter.post("/lab/active-activity/broadcast-hint", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const { examId, questionId, questionNumber, hintText } = req.body || {};
+  const cleanExamId = String(examId || activeLabExternalActivity?.examId || "").trim();
+  const now = Date.now();
+  broadcastLabEvent("lab:question_hint", {
+    examId: cleanExamId,
+    questionId: String(questionId || ""),
+    questionNumber: Number(questionNumber) || void 0,
+    hintText: String(hintText || ""),
+    ts: now
+  });
+  res.json({ success: true, examId: cleanExamId, questionId, hintText });
+});
+apiRouter.post("/lab/exam-progress", async (req, res) => {
   const entry = recordLiveExamProgress(req.body || {});
+  if (shouldSyncLabToCloud() && entry?.examId && entry?.studentCode) {
+    const eId = String(entry.examId);
+    const sCode = String(entry.studentCode).trim().toUpperCase();
+    await patchLabCloudState((state2) => {
+      if (!state2.labExamProgress || typeof state2.labExamProgress !== "object") state2.labExamProgress = {};
+      if (!state2.labExamProgress[eId]) state2.labExamProgress[eId] = {};
+      state2.labExamProgress[eId][sCode] = entry;
+    }, { minWriteIntervalMs: entry.status === "submitted" ? 0 : 12e3, throttleKey: `prog:${eId}:${sCode}` }).catch(() => {
+    });
+  }
   res.json({ success: true, entry });
 });
-apiRouter.get("/lab/active-activity/live-monitor", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.get("/lab/active-activity/live-monitor", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const examId = String(req.query.examId || activeLabExternalActivity?.examId || "").trim();
   const activeExamId = String(activeLabExternalActivity?.examId || "").trim();
   const requestedBranchId = String(
@@ -39276,7 +41009,8 @@ apiRouter.get("/lab/find-student", requireRole(LAB_OPERATIONAL_ROLES), (req, res
   }));
   res.json({ success: true, students: results });
 });
-apiRouter.post("/lab/active-activity/join", (req, res) => {
+apiRouter.post("/lab/active-activity/join", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const { studentCode, studentName, activityId } = req.body || {};
   const code = String(studentCode || "").trim().toUpperCase();
   const name = String(studentName || code || "\u0645\u062A\u062F\u0631\u0628").trim();
@@ -39298,12 +41032,19 @@ apiRouter.post("/lab/active-activity/join", (req, res) => {
     upsertExternalActivityWallPost(target);
     if (activeLabExternalActivity && target.id === activeLabExternalActivity.id) {
       activeLabExternalActivity = target;
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState((state2) => {
+          state2.externalActivity = target;
+        }, { forceWrite: true }).catch(() => {
+        });
+      }
       broadcastLabEvent("lab:external_activity", target);
     }
   }
   res.json({ success: true, activity: target });
 });
-apiRouter.post("/lab/active-activity/report-result", (req, res) => {
+apiRouter.post("/lab/active-activity/report-result", async (req, res) => {
+  await hydrateLocalLabFromCloud();
   const { studentCode, studentName, score, rank, activityId } = req.body || {};
   const code = String(studentCode || "").trim().toUpperCase();
   const name = String(studentName || code || "\u0645\u062A\u062F\u0631\u0628").trim();
@@ -39331,12 +41072,27 @@ apiRouter.post("/lab/active-activity/report-result", (req, res) => {
       reportedAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   }
-  target.updatedAt = Date.now();
+  const nowTs = Date.now();
+  target.updatedAt = nowTs;
   if (target.mode === "assignment") saveExternalAssignmentRecord(target);
   upsertExternalActivityWallPost(target);
   if (activeLabExternalActivity && target.id === activeLabExternalActivity.id) {
     activeLabExternalActivity = target;
     broadcastLabEvent("lab:external_activity", target);
+  }
+  if (shouldSyncLabToCloud()) {
+    const assignmentsToSync = Array.isArray(db.getData().labAssignments) ? db.getData().labAssignments : [];
+    await patchLabCloudState((state2) => {
+      if (activeLabExternalActivity && target.id === activeLabExternalActivity.id) {
+        state2.externalActivity = target;
+        state2.externalActivityUpdatedAt = nowTs;
+      }
+      if (target.mode === "assignment") {
+        state2.assignments = assignmentsToSync;
+        state2.assignmentsUpdatedAt = nowTs;
+      }
+    }, { forceWrite: true }).catch(() => {
+    });
   }
   res.json({ success: true, activity: target });
 });
@@ -41530,16 +43286,22 @@ apiRouter.get("/nagahhoot/cup-standings", (_req, res) => {
     res.status(500).json({ success: false, error: error.message || "\u0641\u0634\u0644 \u062A\u062D\u0645\u064A\u0644 \u062A\u0631\u062A\u064A\u0628 \u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632" });
   }
 });
-apiRouter.get("/nagahhoot/state", (req, res) => {
+apiRouter.get("/nagahhoot/state", async (req, res) => {
+  await hydrateLocalLabFromCloud();
+  syncNagahHootClockIfNeeded();
   const isTrainer = req.query.role === "trainer" && (isStaffUser(req) || req.user?.role === "trainer");
   const role = req.query.role === "student" ? "student" : isTrainer || isStaffUser(req) || req.user?.role === "trainer" ? "trainer" : "student";
   res.json({ success: true, state: getNagahHootStateForRole(role) });
 });
-apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const rawEvent = String(req.body?.event || "").trim();
     const event = rawEvent.startsWith("nagahhoot:") ? rawEvent : `nagahhoot:${rawEvent}`;
     const branchId = String(req.body?.branchId || req.body?.data?.branchId || req.user?.branchId || "global");
+    if (event !== "nagahhoot:host_open" && event !== "nagahhoot:close") {
+      await hydrateLocalLabFromCloud(true);
+      syncNagahHootClockIfNeeded();
+    }
     const handled = handleNagahHootHostCommand(event, req.body?.data || {}, branchId);
     if (!handled && event !== "nagahhoot:close") {
       return res.status(400).json({
@@ -41548,24 +43310,54 @@ apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), (req, 
         state: getNagahHootStateForRole("trainer")
       });
     }
+    if (shouldSyncLabToCloud()) {
+      const nhSnap = exportNagahHootSnapshot();
+      await patchLabCloudState((state2) => {
+        state2.nagahHoot = nhSnap;
+        state2.nagahHootUpdatedAt = Date.now();
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
     res.json({ success: true, state: getNagahHootStateForRole("trainer") });
   } catch (err) {
     res.status(500).json({ success: false, error: err?.message || "\u062E\u0637\u0623 \u0641\u064A \u062A\u0634\u063A\u064A\u0644 \u063A\u0631\u0641\u0629 \u0646\u062C\u0627\u062D \u0647\u0648\u062A" });
   }
 });
-apiRouter.post("/lab/nagahhoot/join", (req, res) => {
+apiRouter.post("/lab/nagahhoot/join", async (req, res) => {
   try {
+    await hydrateLocalLabFromCloud(true);
+    syncNagahHootClockIfNeeded();
     const result = handleNagahHootPlayerJoin(req.body || {});
     if (!result) {
       return res.status(400).json({ success: false, error: "\u0627\u0644\u063A\u0631\u0641\u0629 \u063A\u064A\u0631 \u0646\u0634\u0637\u0629 \u062D\u0627\u0644\u064A\u0627\u064B" });
+    }
+    if (shouldSyncLabToCloud()) {
+      const snap = exportNagahHootSnapshot();
+      const playerObj = snap?.players?.[result.playerKey];
+      await patchLabCloudState((state2) => {
+        if (state2.nagahHoot?.isActive && snap) {
+          if (!state2.nagahHoot.players || typeof state2.nagahHoot.players !== "object") {
+            state2.nagahHoot.players = {};
+          }
+          if (playerObj) state2.nagahHoot.players[result.playerKey] = playerObj;
+          state2.nagahHoot.updatedAt = Date.now();
+          state2.nagahHootUpdatedAt = state2.nagahHoot.updatedAt;
+        } else {
+          state2.nagahHoot = snap;
+          state2.nagahHootUpdatedAt = Date.now();
+        }
+      }, { forceWrite: true }).catch(() => {
+      });
     }
     res.json({ success: true, playerKey: result.playerKey, state: result.state });
   } catch (err) {
     res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u0646\u0636\u0645\u0627\u0645 \u0644\u063A\u0631\u0641\u0629 \u0646\u062C\u0627\u062D \u0647\u0648\u062A" });
   }
 });
-apiRouter.post("/lab/nagahhoot/answer", (req, res) => {
+apiRouter.post("/lab/nagahhoot/answer", async (req, res) => {
   try {
+    await hydrateLocalLabFromCloud(true);
+    syncNagahHootClockIfNeeded();
     const body = req.body || {};
     const playerKey = String(body.playerId || body.traineeCode || "").trim();
     const ok = handleNagahHootPlayerAnswer(playerKey, {
@@ -41574,6 +43366,32 @@ apiRouter.post("/lab/nagahhoot/answer", (req, res) => {
       pairs: body.pairs && typeof body.pairs === "object" ? body.pairs : void 0,
       order: Array.isArray(body.order) ? body.order.map(String) : void 0
     });
+    if (ok && shouldSyncLabToCloud()) {
+      const snap = exportNagahHootSnapshot();
+      await patchLabCloudState((state2) => {
+        if (state2.nagahHoot?.isActive && snap && state2.nagahHoot.roomId === snap.roomId) {
+          const upperKey = state2.nagahHoot.players?.[playerKey] ? playerKey : playerKey.toUpperCase();
+          if (snap.players?.[upperKey]) {
+            if (!state2.nagahHoot.players) state2.nagahHoot.players = {};
+            state2.nagahHoot.players[upperKey] = snap.players[upperKey];
+          }
+          if (snap.answeredThisQuestion?.[upperKey] !== void 0) {
+            if (!state2.nagahHoot.answeredThisQuestion) state2.nagahHoot.answeredThisQuestion = {};
+            state2.nagahHoot.answeredThisQuestion[upperKey] = snap.answeredThisQuestion[upperKey];
+          }
+          state2.nagahHoot.answerBreakdown = snap.answerBreakdown;
+          state2.nagahHoot.stage = snap.stage;
+          state2.nagahHoot.stageStartedAt = snap.stageStartedAt;
+          state2.nagahHoot.timerSeconds = snap.timerSeconds;
+          state2.nagahHoot.updatedAt = Date.now();
+          state2.nagahHootUpdatedAt = state2.nagahHoot.updatedAt;
+        } else {
+          state2.nagahHoot = snap;
+          state2.nagahHootUpdatedAt = Date.now();
+        }
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
     res.json({ success: ok, state: getNagahHootStateForRole("student") });
   } catch (err) {
     res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0625\u062C\u0627\u0628\u0629" });
@@ -42969,17 +44787,704 @@ apiRouter.post("/system/flush-pending-sync", requireRole(STAFF_ROLES), async (_r
   }
 });
 
+// server/ogPreviewService.ts
+var import_fs11 = __toESM(require("fs"), 1);
+var import_path11 = __toESM(require("path"), 1);
+var cachedResvgCtor = void 0;
+async function getResvgCtor() {
+  if (cachedResvgCtor !== void 0) return cachedResvgCtor;
+  try {
+    const mod = await import("@resvg/resvg-js");
+    cachedResvgCtor = mod?.Resvg || mod?.default?.Resvg || null;
+  } catch (err) {
+    console.warn("[OgPreview] Native @resvg/resvg-js unavailable, using fallback image:", err);
+    cachedResvgCtor = null;
+  }
+  return cachedResvgCtor;
+}
+var PNG_CACHE = /* @__PURE__ */ new Map();
+var MAX_CACHE_ENTRIES = 40;
+var CACHE_TTL_MS = 10 * 60 * 1e3;
+var cachedFontFiles = null;
+var cachedCenterLogoDataUri = null;
+function getFontFiles() {
+  if (cachedFontFiles) return cachedFontFiles;
+  const candidates = [
+    import_path11.default.join(process.cwd(), "server", "assets", "fonts", "NotoKufiArabic-Bold.ttf"),
+    import_path11.default.join(process.cwd(), "server", "assets", "fonts", "NotoNaskhArabic-Bold.ttf"),
+    import_path11.default.join(process.cwd(), "server", "assets", "fonts", "NotoNaskhArabic-Regular.ttf"),
+    import_path11.default.join(process.cwd(), "server", "assets", "fonts", "NotoSans-Bold.ttf"),
+    "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
+  ];
+  const found = [];
+  for (const p of candidates) {
+    try {
+      if (import_fs11.default.existsSync(p) && !found.includes(p)) {
+        found.push(p);
+      }
+    } catch {
+    }
+  }
+  cachedFontFiles = found;
+  return found;
+}
+function getCenterLogoDataUri() {
+  if (cachedCenterLogoDataUri !== null) return cachedCenterLogoDataUri;
+  const logoCandidates = [
+    import_path11.default.join(process.cwd(), "public", "logo.png"),
+    import_path11.default.join(process.cwd(), "dist", "logo.png"),
+    import_path11.default.join(process.cwd(), "public", "icon-192.png")
+  ];
+  for (const p of logoCandidates) {
+    try {
+      if (import_fs11.default.existsSync(p)) {
+        const b64 = import_fs11.default.readFileSync(p).toString("base64");
+        cachedCenterLogoDataUri = `data:image/png;base64,${b64}`;
+        return cachedCenterLogoDataUri;
+      }
+    } catch {
+    }
+  }
+  cachedCenterLogoDataUri = "";
+  return "";
+}
+function escapeXml(raw) {
+  return String(raw ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function escapeHtmlAttr(raw) {
+  return escapeXml(raw).replace(/\r?\n/g, " ").trim();
+}
+function cleanParam(raw, maxLen = 120) {
+  return String(raw ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, maxLen);
+}
+function truncateText(text, maxChars) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= maxChars) return clean;
+  return clean.slice(0, maxChars - 1).trimEnd() + "\u2026";
+}
+function wrapLines(text, maxCharsPerLine, maxLines) {
+  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (words.length === 0) return [];
+  const lines = [];
+  let current = "";
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (candidate.length <= maxCharsPerLine) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine - 1) + "\u2026" : w;
+      if (lines.length >= maxLines - 1) break;
+    }
+  }
+  if (current && lines.length < maxLines) lines.push(current);
+  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
+    lines[maxLines - 1] = truncateText(lines[maxLines - 1], maxCharsPerLine);
+  }
+  return lines;
+}
+function getCache(key) {
+  const hit = PNG_CACHE.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    PNG_CACHE.delete(key);
+    return null;
+  }
+  return { buf: hit.buf, mime: hit.mime };
+}
+function setCache(key, buf, mime) {
+  if (PNG_CACHE.size >= MAX_CACHE_ENTRIES) {
+    const firstKey = PNG_CACHE.keys().next().value;
+    if (firstKey) PNG_CACHE.delete(firstKey);
+  }
+  PNG_CACHE.set(key, { buf, mime, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+async function renderSvgToPng(svg) {
+  const ResvgCtor = await getResvgCtor();
+  if (!ResvgCtor) {
+    const fallbackPath = import_path11.default.join(process.cwd(), "public", "icon-512.png");
+    if (import_fs11.default.existsSync(fallbackPath)) {
+      return import_fs11.default.readFileSync(fallbackPath);
+    }
+    throw new Error("Resvg unavailable");
+  }
+  const fontFiles = getFontFiles();
+  const resvg = new ResvgCtor(svg, {
+    fitTo: { mode: "width", value: 1200 },
+    font: {
+      fontFiles,
+      loadSystemFonts: fontFiles.length === 0,
+      defaultFontFamily: "Noto Kufi Arabic"
+    }
+  });
+  return Buffer.from(resvg.render().asPng());
+}
+function tryExtractSafeDataImage(dataUri) {
+  if (typeof dataUri !== "string") return null;
+  const match = dataUri.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\r\n]+)$/);
+  if (!match) return null;
+  const mime = match[1] === "image/jpg" ? "image/jpeg" : match[1];
+  const rawB64 = match[2].replace(/\s+/g, "");
+  if (rawB64.length > 56e5) return null;
+  try {
+    const buf = Buffer.from(rawB64, "base64");
+    if (buf.length < 100) return null;
+    return { buf, mime };
+  } catch {
+    return null;
+  }
+}
+function getPublicOriginFromReq(req) {
+  const protoHeader = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  const hostHeader = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  if (hostHeader && !hostHeader.startsWith("localhost") && !hostHeader.startsWith("127.0.0.1")) {
+    return `${protoHeader === "http" ? "http" : "https"}://${hostHeader}`;
+  }
+  if (process.env.APP_URL) {
+    return String(process.env.APP_URL).replace(/\/+$/, "");
+  }
+  if (hostHeader) {
+    return `${protoHeader}://${hostHeader}`;
+  }
+  return "https://ngah.vercel.app";
+}
+function findCertificateRecord(serialInput) {
+  const clean = cleanParam(serialInput, 120);
+  if (!clean) return null;
+  const target = clean.toLowerCase();
+  const data2 = db.getData() || {};
+  const centerName = data2.settings?.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const certs = Array.isArray(data2.certificates) ? data2.certificates : [];
+  const foundCert = certs.find(
+    (c) => c && (String(c.serialNumber || "").trim().toLowerCase() === target || String(c.certificateNumber || "").trim().toLowerCase() === target || String(c.id || "").trim().toLowerCase() === target)
+  );
+  if (foundCert) {
+    const trainee = (Array.isArray(data2.trainees) ? data2.trainees : []).find(
+      (t) => t && (t.id === foundCert.traineeId || foundCert.traineeCode && t.code === foundCert.traineeCode)
+    );
+    const title = foundCert.certificateTitle || foundCert.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
+    const isMedal = foundCert.type === "excellence" || String(title).includes("\u0648\u0633\u0627\u0645");
+    return {
+      serialNumber: foundCert.serialNumber || foundCert.certificateNumber || foundCert.id || clean,
+      traineeName: foundCert.traineeName || trainee?.fullName || trainee?.name || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632",
+      courseName: foundCert.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
+      grade: foundCert.grade || "\u0645\u0645\u062A\u0627\u0632",
+      certificateTitle: title,
+      issueDate: foundCert.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+      isMedal,
+      centerName
+    };
+  }
+  const posts = Array.isArray(data2.wallPosts) ? data2.wallPosts : [];
+  const foundPost = posts.find((p) => {
+    const cd = p?.certificateData;
+    if (!cd) return false;
+    return String(cd.serialNumber || "").trim().toLowerCase() === target || String(cd.id || "").trim().toLowerCase() === target || String(p.id || "").trim().toLowerCase() === target;
+  });
+  if (foundPost?.certificateData) {
+    const cd = foundPost.certificateData;
+    const title = cd.certificateTitle || cd.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
+    const isMedal = cd.certificateType === "excellence" || String(title).includes("\u0648\u0633\u0627\u0645");
+    return {
+      serialNumber: cd.serialNumber || clean,
+      traineeName: cd.traineeName || foundPost.authorName || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632",
+      courseName: cd.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
+      grade: cd.grade || "\u0645\u0645\u062A\u0627\u0632",
+      certificateTitle: title,
+      issueDate: cd.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+      isMedal,
+      centerName
+    };
+  }
+  const attestations = Array.isArray(data2.trainerAttestations) ? data2.trainerAttestations : [];
+  const foundAtt = attestations.find(
+    (a) => a && (String(a.attestationNumber || "").trim().toLowerCase() === target || String(a.id || "").trim().toLowerCase() === target)
+  );
+  if (foundAtt) {
+    return {
+      serialNumber: foundAtt.attestationNumber || clean,
+      traineeName: foundAtt.trainerName || "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
+      courseName: foundAtt.specialty || "\u0634\u0647\u0627\u062F\u0629 \u062E\u0628\u0631\u0629 \u0648\u0627\u0639\u062A\u0645\u0627\u062F \u062A\u062F\u0631\u064A\u0628",
+      grade: "\u0645\u0639\u062A\u0645\u062F \u0631\u0633\u0645\u064A\u0627\u064B",
+      certificateTitle: "\u0625\u0641\u0627\u062F\u0629 \u0627\u0639\u062A\u0645\u0627\u062F \u0645\u062F\u0631\u0628 \u0631\u0633\u0645\u064A\u0629",
+      issueDate: foundAtt.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+      isMedal: false,
+      centerName
+    };
+  }
+  return null;
+}
+function findWallPostRecord(postIdInput) {
+  const clean = cleanParam(postIdInput, 120);
+  if (!clean) return null;
+  const data2 = db.getData() || {};
+  const posts = Array.isArray(data2.wallPosts) ? data2.wallPosts : [];
+  return posts.find((p) => p && String(p.id || "").trim() === clean) || null;
+}
+function findReceiptRecord(receiptInput) {
+  const clean = cleanParam(receiptInput, 120);
+  if (!clean) return null;
+  const target = clean.toLowerCase();
+  const data2 = db.getData() || {};
+  const payments = Array.isArray(data2.payments) ? data2.payments : [];
+  return payments.find(
+    (p) => p && (String(p.receiptNumber || "").trim().toLowerCase() === target || String(p.id || "").trim().toLowerCase() === target)
+  ) || null;
+}
+function buildCertificateCardSvg(cert) {
+  const logoUri = getCenterLogoDataUri();
+  const accent = cert.isMedal ? "#b45309" : "#0f766e";
+  const accentSoft = cert.isMedal ? "#fef3c7" : "#ccfbf1";
+  const ribbonText = cert.isMedal ? "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632 \u0648\u062A\u0641\u0648\u0642 \u0645\u0639\u062A\u0645\u062F" : truncateText(cert.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629", 42);
+  const studentName = truncateText(cert.traineeName || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632", 36);
+  const courseName = truncateText(cert.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629", 54);
+  const centerName = truncateText(cert.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A", 48);
+  const gradeText = truncateText(cert.grade || "\u0645\u0645\u062A\u0627\u0632", 28);
+  const serialText = truncateText(cert.serialNumber || "", 34);
+  const dateText = truncateText(cert.issueDate || "", 20);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fffdf5"/>
+      <stop offset="100%" stop-color="#fef7e0"/>
+    </linearGradient>
+    <linearGradient id="goldBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#b45309"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="navyTop" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect x="24" y="24" width="1152" height="582" rx="26" fill="none" stroke="url(#goldBar)" stroke-width="8"/>
+  <rect x="42" y="42" width="1116" height="546" rx="18" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="10 6" opacity="0.75"/>
+
+  <!-- Top Header Ribbon -->
+  <rect x="42" y="42" width="1116" height="116" rx="16" fill="url(#navyTop)"/>
+  ${logoUri ? `<rect x="1034" y="58" width="84" height="84" rx="18" fill="#ffffff" stroke="#f59e0b" stroke-width="3"/>
+  <image href="${logoUri}" x="1042" y="66" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : ""}
+  <text x="995" y="96" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${escapeXml(centerName)}</text>
+  <text x="995" y="133" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="19" fill="#fbbf24">\u0648\u062B\u064A\u0642\u0629 \u0631\u0633\u0645\u064A\u0629 \u0645\u0648\u062B\u0642\u0629 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B</text>
+
+  <!-- Verified Pill on Left -->
+  <rect x="74" y="76" width="230" height="48" rx="24" fill="#10b981"/>
+  <text x="189" y="108" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#ffffff">\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u2713</text>
+
+  <!-- Certificate Ribbon Badge -->
+  <rect x="360" y="182" width="480" height="56" rx="28" fill="${accentSoft}" stroke="${accent}" stroke-width="2.5"/>
+  <text x="600" y="219" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="28" font-weight="700" fill="${accent}">${escapeXml(ribbonText)}</text>
+
+  <!-- Honoree Name -->
+  <text x="600" y="280" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" fill="#475569">\u062A\u064F\u0645\u0646\u062D \u0628\u0643\u0644 \u0641\u062E\u0631 \u0648\u062A\u0642\u062F\u064A\u0631 \u0625\u0644\u0649 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 / \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u0629</text>
+  <text x="600" y="346" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="48" font-weight="700" fill="#0f172a">${escapeXml(studentName)}</text>
+  <rect x="340" y="366" width="520" height="4" rx="2" fill="url(#goldBar)"/>
+
+  <!-- Course & Grade -->
+  <text x="600" y="424" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="28" font-weight="700" fill="#1e293b">${escapeXml(courseName)}</text>
+  <text x="600" y="468" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="23" font-weight="700" fill="${accent}">\u0627\u0644\u062A\u0642\u062F\u064A\u0631: ${escapeXml(gradeText)}</text>
+
+  <!-- Bottom Metadata Strip -->
+  <rect x="72" y="502" width="1056" height="62" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="1095" y="541" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#334155">\u0631\u0642\u0645 \u0627\u0644\u062A\u0648\u062B\u064A\u0642: ${escapeXml(serialText)}</text>
+  <text x="105" y="541" text-anchor="start" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#475569">\u0627\u0644\u062A\u0627\u0631\u064A\u062E: ${escapeXml(dateText)}</text>
+</svg>`;
+}
+function buildWallPostCardSvg(post) {
+  const logoUri = getCenterLogoDataUri();
+  const centerName = truncateText(post.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A", 44);
+  const author = truncateText(post.authorName || centerName, 38);
+  const tagText = truncateText(post.tag || "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643", 24);
+  const lines = wrapLines(post.content || "\u0645\u0646\u0634\u0648\u0631 \u062C\u062F\u064A\u062F \u0639\u0644\u0649 \u0645\u0646\u0635\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0644\u0644\u062A\u0641\u0648\u0642 \u0648\u0627\u0644\u0623\u0646\u0634\u0637\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629", 44, 4);
+  const linesSvg = lines.map(
+    (line, i) => `<text x="1100" y="${308 + i * 54}" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="33" font-weight="700" fill="#0f172a">${escapeXml(line)}</text>`
+  ).join("\n  ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="postBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f0fdf4"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="emeraldHead" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#postBg)"/>
+  <rect x="28" y="28" width="1144" height="574" rx="28" fill="#ffffff" stroke="#a7f3d0" stroke-width="4"/>
+
+  <rect x="28" y="28" width="1144" height="126" rx="26" fill="url(#emeraldHead)"/>
+  ${logoUri ? `<rect x="1044" y="48" width="86" height="86" rx="20" fill="#ffffff"/>
+  <image href="${logoUri}" x="1052" y="56" width="70" height="70" preserveAspectRatio="xMidYMid meet"/>` : ""}
+  <text x="1010" y="90" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="31" font-weight="700" fill="#ffffff">${escapeXml(author)}</text>
+  <text x="1010" y="128" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#d1fae5">${escapeXml(centerName)} \u2022 ${escapeXml(tagText)}</text>
+
+  <rect x="64" y="66" width="184" height="48" rx="24" fill="#fbbf24"/>
+  <text x="156" y="98" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" font-weight="700" fill="#0f172a">\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643</text>
+
+  <rect x="64" y="190" width="1072" height="316" rx="20" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
+  ${linesSvg}
+
+  <text x="1100" y="564" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#047857">\u0627\u0636\u063A\u0637 \u0639\u0644\u0649 \u0627\u0644\u0631\u0627\u0628\u0637 \u0644\u0639\u0631\u0636 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0643\u0627\u0645\u0644\u0627\u064B \u0648\u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u0645\u0639\u0647</text>
+</svg>`;
+}
+function buildReceiptCardSvg(receipt) {
+  const logoUri = getCenterLogoDataUri();
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f8fafc"/>
+  <rect x="32" y="32" width="1136" height="566" rx="28" fill="#ffffff" stroke="#10b981" stroke-width="6"/>
+  <rect x="32" y="32" width="1136" height="120" rx="24" fill="#0f172a"/>
+  ${logoUri ? `<rect x="1040" y="50" width="84" height="84" rx="18" fill="#ffffff"/>
+  <image href="${logoUri}" x="1048" y="58" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : ""}
+  <text x="1005" y="94" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${escapeXml(truncateText(receipt.centerName, 44))}</text>
+  <text x="1005" y="130" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#34d399">\u0625\u064A\u0635\u0627\u0644 \u0633\u062F\u0627\u062F \u0631\u0633\u0645\u064A \u0645\u0648\u062B\u0642 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B \u2713</text>
+
+  <text x="600" y="250" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="34" font-weight="700" fill="#0f172a">${escapeXml(truncateText(receipt.traineeName, 40))}</text>
+  <rect x="380" y="290" width="440" height="90" rx="20" fill="#ecfdf5" stroke="#10b981" stroke-width="3"/>
+  <text x="600" y="349" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="42" font-weight="700" fill="#047857">${escapeXml(String(receipt.amount || 0))} \u062C.\u0645</text>
+
+  <text x="600" y="454" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#334155">\u0631\u0642\u0645 \u0627\u0644\u0625\u064A\u0635\u0627\u0644: ${escapeXml(truncateText(receipt.receiptNumber, 36))}</text>
+  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" fill="#64748b">\u062A\u0627\u0631\u064A\u062E \u0627\u0644\u0625\u0635\u062F\u0627\u0631: ${escapeXml(truncateText(receipt.date, 24))}</text>
+</svg>`;
+}
+function buildDefaultCardSvg(centerName) {
+  const logoUri = getCenterLogoDataUri();
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="defBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#defBg)"/>
+  <rect x="28" y="28" width="1144" height="574" rx="28" fill="none" stroke="#f59e0b" stroke-width="5"/>
+  ${logoUri ? `<rect x="520" y="96" width="160" height="160" rx="34" fill="#ffffff" stroke="#f59e0b" stroke-width="4"/>
+  <image href="${logoUri}" x="536" y="112" width="128" height="128" preserveAspectRatio="xMidYMid meet"/>` : ""}
+  <text x="600" y="346" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="46" font-weight="700" fill="#ffffff">${escapeXml(truncateText(centerName, 44))}</text>
+  <text x="600" y="416" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="26" fill="#fbbf24">\u0645\u0646\u0635\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0648\u062B\u0642\u0629</text>
+  <rect x="350" y="472" width="500" height="58" rx="29" fill="#f59e0b"/>
+  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#0f172a">\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u2022 \u0628\u0648\u0627\u0628\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631</text>
+</svg>`;
+}
+async function generateOgImageBuffer(kind, idParam) {
+  const cleanId = cleanParam(idParam, 120);
+  const cacheKey = `${kind}:${cleanId}`;
+  const cached = getCache(cacheKey);
+  if (cached) return cached;
+  const data2 = db.getData() || {};
+  const centerName = data2.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  let result;
+  if (kind === "cert") {
+    const cert = findCertificateRecord(cleanId);
+    const svg = buildCertificateCardSvg(
+      cert || {
+        serialNumber: cleanId || "CERT-NAGAH",
+        traineeName: "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629",
+        courseName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        grade: "\u0645\u0648\u062B\u0642\u0629 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B",
+        certificateTitle: "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629",
+        issueDate: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+        isMedal: false,
+        centerName
+      }
+    );
+    result = { buf: await renderSvgToPng(svg), mime: "image/png" };
+  } else if (kind === "post") {
+    const post = findWallPostRecord(cleanId);
+    if (post) {
+      const rawImg = post.imageUrl || (post.attachment?.mimeType?.startsWith("image/") ? post.attachment?.url : "");
+      const decodedImg = tryExtractSafeDataImage(rawImg);
+      if (decodedImg) {
+        result = decodedImg;
+      } else if (post.type === "certificate" && post.certificateData) {
+        const cd = post.certificateData;
+        const title = cd.certificateTitle || cd.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
+        const svg = buildCertificateCardSvg({
+          serialNumber: cd.serialNumber || cleanId,
+          traineeName: cd.traineeName || post.authorName || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632",
+          courseName: cd.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
+          grade: cd.grade || "\u0645\u0645\u062A\u0627\u0632",
+          certificateTitle: title,
+          issueDate: cd.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+          isMedal: cd.certificateType === "excellence" || String(title).includes("\u0648\u0633\u0627\u0645"),
+          centerName
+        });
+        result = { buf: await renderSvgToPng(svg), mime: "image/png" };
+      } else {
+        const svg = buildWallPostCardSvg({
+          authorName: post.authorName || centerName,
+          content: post.content || post.title || "\u0645\u0646\u0634\u0648\u0631 \u0645\u0645\u064A\u0632 \u0639\u0644\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643",
+          tag: post.tag || "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643",
+          centerName
+        });
+        result = { buf: await renderSvgToPng(svg), mime: "image/png" };
+      }
+    } else {
+      result = { buf: await renderSvgToPng(buildDefaultCardSvg(centerName)), mime: "image/png" };
+    }
+  } else if (kind === "receipt") {
+    const rec = findReceiptRecord(cleanId);
+    const trainee = rec ? (Array.isArray(data2.trainees) ? data2.trainees : []).find((t) => t && t.id === rec.traineeId) : null;
+    const svg = buildReceiptCardSvg({
+      receiptNumber: rec?.receiptNumber || cleanId || "REC",
+      traineeName: rec?.traineeName || trainee?.fullName || "\u0645\u062A\u062F\u0631\u0628 \u0628\u0627\u0644\u0645\u0631\u0643\u0632",
+      amount: Number(rec?.amount || 0),
+      date: rec?.date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+      centerName
+    });
+    result = { buf: await renderSvgToPng(svg), mime: "image/png" };
+  } else {
+    result = { buf: await renderSvgToPng(buildDefaultCardSvg(centerName)), mime: "image/png" };
+  }
+  setCache(cacheKey, result.buf, result.mime);
+  return result;
+}
+function resolveOgMetaForRequest(req) {
+  const origin = getPublicOriginFromReq(req);
+  const data2 = db.getData() || {};
+  const centerName = data2.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const qVerify = cleanParam(req.query?.verify || req.query?.serial || req.query?.attestation, 120);
+  const qReceipt = cleanParam(req.query?.verifyReceipt, 120);
+  const qPost = cleanParam(req.query?.post, 120);
+  const shareCertMatch = req.path.match(/^\/share\/cert\/([^/]+)$/i);
+  const sharePostMatch = req.path.match(/^\/share\/post\/([^/]+)$/i);
+  const shareReceiptMatch = req.path.match(/^\/share\/receipt\/([^/]+)$/i);
+  const certSerial = qVerify || (shareCertMatch ? cleanParam(decodeURIComponent(shareCertMatch[1]), 120) : "");
+  const postId = qPost || (sharePostMatch ? cleanParam(decodeURIComponent(sharePostMatch[1]), 120) : "");
+  const receiptNo = qReceipt || (shareReceiptMatch ? cleanParam(decodeURIComponent(shareReceiptMatch[1]), 120) : "");
+  if (certSerial) {
+    const cert = findCertificateRecord(certSerial);
+    const title = cert ? `${cert.isMedal ? "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632" : "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631"}: ${cert.traineeName} \u2014 ${centerName}` : `\u062A\u0648\u062B\u064A\u0642 \u0634\u0647\u0627\u062F\u0629 \u0631\u0633\u0645\u064A\u0629 (${certSerial}) \u2014 ${centerName}`;
+    const description = cert ? `\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0648\u0645\u0648\u062B\u0642\u0629 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B \u0641\u064A ${cert.courseName} \u0628\u062A\u0642\u062F\u064A\u0631 (${cert.grade}) \u2022 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0645\u0631\u062C\u0639\u064A: ${cert.serialNumber}` : `\u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0631\u0633\u0645\u064A \u0645\u0646 \u0635\u062D\u0629 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u0635\u0627\u062F\u0631\u0629 \u0645\u0646 ${centerName}.`;
+    return {
+      title,
+      description,
+      imageUrl: `${origin}/api/og/image/cert/${encodeURIComponent(certSerial)}.png`,
+      imageType: "image/png",
+      imageWidth: 1200,
+      imageHeight: 630,
+      pageUrl: `${origin}${req.originalUrl || req.url}`,
+      siteName: centerName
+    };
+  }
+  if (postId) {
+    const post = findWallPostRecord(postId);
+    const isCertPost = post?.type === "certificate" && post?.certificateData;
+    const title = isCertPost ? `\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631: ${post.certificateData.traineeName} \u2014 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643` : post ? `${post.authorName || centerName} \u0639\u0644\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643` : `\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u2014 ${centerName}`;
+    const description = isCertPost ? `\u062A\u0647\u0646\u0626\u0629 \u0628\u062A\u0641\u0648\u0642 ${post.certificateData.traineeName} \u0641\u064A ${post.certificateData.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"} \u2014 ${centerName}` : truncateText(post?.content || `\u0634\u0627\u0647\u062F \u0623\u062D\u062F\u062B \u0625\u0646\u062C\u0627\u0632\u0627\u062A \u0648\u0645\u0646\u0634\u0648\u0631\u0627\u062A \u0637\u0644\u0627\u0628 ${centerName} \u0639\u0644\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643.`, 155);
+    return {
+      title,
+      description,
+      imageUrl: `${origin}/api/og/image/post/${encodeURIComponent(postId)}.png`,
+      imageType: "image/png",
+      imageWidth: 1200,
+      imageHeight: 630,
+      pageUrl: `${origin}${req.originalUrl || req.url}`,
+      siteName: centerName
+    };
+  }
+  if (receiptNo) {
+    const rec = findReceiptRecord(receiptNo);
+    const title = `\u0625\u064A\u0635\u0627\u0644 \u0633\u062F\u0627\u062F \u0645\u0648\u062B\u0642 (${receiptNo}) \u2014 ${centerName}`;
+    const description = rec ? `\u0625\u064A\u0635\u0627\u0644 \u0633\u062F\u0627\u062F \u0631\u0633\u0645\u064A \u0645\u0639\u062A\u0645\u062F \u0644\u0644\u0637\u0627\u0644\u0628 ${rec.traineeName || ""} \u0628\u0645\u0628\u0644\u063A ${rec.amount || 0} \u062C.\u0645.` : `\u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0631\u0633\u0645\u064A \u0645\u0646 \u0635\u062D\u0629 \u0625\u064A\u0635\u0627\u0644 \u0627\u0644\u0633\u062F\u0627\u062F \u0627\u0644\u0635\u0627\u062F\u0631 \u0645\u0646 ${centerName}.`;
+    return {
+      title,
+      description,
+      imageUrl: `${origin}/api/og/image/receipt/${encodeURIComponent(receiptNo)}.png`,
+      imageType: "image/png",
+      imageWidth: 1200,
+      imageHeight: 630,
+      pageUrl: `${origin}${req.originalUrl || req.url}`,
+      siteName: centerName
+    };
+  }
+  return null;
+}
+function injectOgMetaIntoHtml(html, meta) {
+  const safeTitle = escapeHtmlAttr(meta.title);
+  const safeDesc = escapeHtmlAttr(meta.description);
+  const safeImg = escapeHtmlAttr(meta.imageUrl);
+  const safeUrl = escapeHtmlAttr(meta.pageUrl);
+  const safeSite = escapeHtmlAttr(meta.siteName);
+  const dynamicTags = `
+    <title>${safeTitle}</title>
+    <meta name="description" content="${safeDesc}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:locale" content="ar_AR" />
+    <meta property="og:url" content="${safeUrl}" />
+    <meta property="og:site_name" content="${safeSite}" />
+    <meta property="og:title" content="${safeTitle}" />
+    <meta property="og:description" content="${safeDesc}" />
+    <meta property="og:image" content="${safeImg}" />
+    <meta property="og:image:secure_url" content="${safeImg}" />
+    <meta property="og:image:type" content="${escapeHtmlAttr(meta.imageType)}" />
+    <meta property="og:image:width" content="${meta.imageWidth}" />
+    <meta property="og:image:height" content="${meta.imageHeight}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${safeTitle}" />
+    <meta name="twitter:description" content="${safeDesc}" />
+    <meta name="twitter:image" content="${safeImg}" />`;
+  let out = html.replace(/<title>[\s\S]*?<\/title>/i, "").replace(/<meta\s+name="description"[^>]*>/gi, "").replace(/<meta\s+property="og:[^"]+"[^>]*>/gi, "").replace(/<meta\s+name="twitter:[^"]+"[^>]*>/gi, "");
+  return out.replace(/<head([^>]*)>/i, `<head$1>${dynamicTags}`);
+}
+function buildShareLandingHtml(meta, spaDestinationPath) {
+  const safeTitle = escapeHtmlAttr(meta.title);
+  const safeDesc = escapeHtmlAttr(meta.description);
+  const safeImg = escapeHtmlAttr(meta.imageUrl);
+  const safeUrl = escapeHtmlAttr(meta.pageUrl);
+  const safeSite = escapeHtmlAttr(meta.siteName);
+  const safeDest = spaDestinationPath.startsWith("/") && !spaDestinationPath.startsWith("//") ? spaDestinationPath : "/";
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle}</title>
+  <meta name="description" content="${safeDesc}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:locale" content="ar_AR" />
+  <meta property="og:url" content="${safeUrl}" />
+  <meta property="og:site_name" content="${safeSite}" />
+  <meta property="og:title" content="${safeTitle}" />
+  <meta property="og:description" content="${safeDesc}" />
+  <meta property="og:image" content="${safeImg}" />
+  <meta property="og:image:secure_url" content="${safeImg}" />
+  <meta property="og:image:type" content="${escapeHtmlAttr(meta.imageType)}" />
+  <meta property="og:image:width" content="${meta.imageWidth}" />
+  <meta property="og:image:height" content="${meta.imageHeight}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${safeTitle}" />
+  <meta name="twitter:description" content="${safeDesc}" />
+  <meta name="twitter:image" content="${safeImg}" />
+</head>
+<body style="font-family:Tahoma,Arial,sans-serif;text-align:center;padding:40px;background:#f8fafc;color:#0f172a;">
+  <img src="${safeImg}" alt="${safeTitle}" style="max-width:600px;width:100%;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,0.12);margin-bottom:20px;" />
+  <h1 style="font-size:20px;margin:0 0 8px;">${safeTitle}</h1>
+  <p style="font-size:14px;color:#475569;margin:0 0 20px;">${safeDesc}</p>
+  <a href="${escapeHtmlAttr(safeDest)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;">\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629 \u0627\u0644\u0622\u0646</a>
+  <script>window.location.replace(${JSON.stringify(safeDest)});</script>
+</body>
+</html>`;
+}
+function registerOgPreviewRoutes(app2) {
+  app2.get(["/api/og/image/cert/:serial.png", "/api/og/image/cert/:serial"], async (req, res) => {
+    try {
+      await db.ensureHydrated(false).catch(() => {
+      });
+      const { buf, mime } = await generateOgImageBuffer("cert", req.params.serial || "");
+      res.setHeader("Content-Type", mime);
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.send(buf);
+    } catch {
+      res.sendFile(import_path11.default.join(process.cwd(), "public", "icon-512.png"));
+    }
+  });
+  app2.get(["/api/og/image/post/:postId.png", "/api/og/image/post/:postId"], async (req, res) => {
+    try {
+      await db.ensureHydrated(false).catch(() => {
+      });
+      const { buf, mime } = await generateOgImageBuffer("post", req.params.postId || "");
+      res.setHeader("Content-Type", mime);
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.send(buf);
+    } catch {
+      res.sendFile(import_path11.default.join(process.cwd(), "public", "icon-512.png"));
+    }
+  });
+  app2.get(["/api/og/image/receipt/:receiptNo.png", "/api/og/image/receipt/:receiptNo"], async (req, res) => {
+    try {
+      await db.ensureHydrated(false).catch(() => {
+      });
+      const { buf, mime } = await generateOgImageBuffer("receipt", req.params.receiptNo || "");
+      res.setHeader("Content-Type", mime);
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.send(buf);
+    } catch {
+      res.sendFile(import_path11.default.join(process.cwd(), "public", "icon-512.png"));
+    }
+  });
+  app2.get(["/api/og/image/default.png", "/api/og/image/default"], async (_req, res) => {
+    try {
+      const { buf, mime } = await generateOgImageBuffer("default", "home");
+      res.setHeader("Content-Type", mime);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.send(buf);
+    } catch {
+      res.sendFile(import_path11.default.join(process.cwd(), "public", "icon-512.png"));
+    }
+  });
+  app2.get("/share/cert/:serial", async (req, res) => {
+    await db.ensureHydrated(false).catch(() => {
+    });
+    const meta = resolveOgMetaForRequest(req);
+    const serial = cleanParam(req.params.serial || "", 120);
+    const code = cleanParam(req.query?.code || "", 60);
+    const dest = `/?verify=${encodeURIComponent(serial)}${code ? `&code=${encodeURIComponent(code)}` : ""}`;
+    if (!meta) return res.redirect(dest);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return res.send(buildShareLandingHtml(meta, dest));
+  });
+  app2.get("/share/post/:postId", async (req, res) => {
+    await db.ensureHydrated(false).catch(() => {
+    });
+    const meta = resolveOgMetaForRequest(req);
+    const postId = cleanParam(req.params.postId || "", 120);
+    const dest = `/?post=${encodeURIComponent(postId)}`;
+    if (!meta) return res.redirect(dest);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return res.send(buildShareLandingHtml(meta, dest));
+  });
+  app2.get("/share/receipt/:receiptNo", async (req, res) => {
+    await db.ensureHydrated(false).catch(() => {
+    });
+    const meta = resolveOgMetaForRequest(req);
+    const receiptNo = cleanParam(req.params.receiptNo || "", 120);
+    const code = cleanParam(req.query?.code || "", 60);
+    const dest = `/?verifyReceipt=${encodeURIComponent(receiptNo)}${code ? `&code=${encodeURIComponent(code)}` : ""}`;
+    if (!meta) return res.redirect(dest);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return res.send(buildShareLandingHtml(meta, dest));
+  });
+}
+
 // server.ts
 var logErrorLimiter = createRateLimiter(20, 60 * 1e3);
 var { Pool } = import_pg.default;
 var app = (0, import_express7.default)();
-var PORT = 3e3;
+var envPort = Number(process.env.PORT);
+var nginxPort = Number(process.env.NGINX_PORT);
+var defaultAppPort = Number(process.env.DEFAULT_APP_PORT) || 3e3;
+var PORT = envPort && nginxPort && envPort === nginxPort ? defaultAppPort : envPort || defaultAppPort;
 process.on("unhandledRejection", (reason) => {
   const msg = reason?.message || String(reason);
   if (msg.includes("RESOURCE_EXHAUSTED") || msg.includes("Quota limit exceeded") || reason && reason.code === 8) {
     return;
   }
   console.warn("[Server] Unhandled rejection notice:", msg);
+});
+process.on("uncaughtException", (err) => {
+  const msg = err?.message || String(err);
+  if (msg.includes("EPIPE") || msg.includes("ECONNRESET") || msg.includes("ERR_STREAM_WRITE_AFTER_END") || msg.includes("RESOURCE_EXHAUSTED")) {
+    return;
+  }
+  console.error("[Server] Caught exception (kept process alive):", msg);
 });
 var PWA_PUBLIC_PATHS = /* @__PURE__ */ new Set([
   "/manifest.json",
@@ -43020,17 +45525,17 @@ app.use((req, res, next) => {
   next();
 });
 function getStaticFilePath(filename) {
-  const inPublic = import_path11.default.join(process.cwd(), "public", filename);
-  if (import_fs11.default.existsSync(inPublic)) return inPublic;
-  const inDist = import_path11.default.join(process.cwd(), "dist", filename);
-  if (import_fs11.default.existsSync(inDist)) return inDist;
-  return import_path11.default.join(process.cwd(), filename);
+  const inPublic = import_path12.default.join(process.cwd(), "public", filename);
+  if (import_fs12.default.existsSync(inPublic)) return inPublic;
+  const inDist = import_path12.default.join(process.cwd(), "dist", filename);
+  if (import_fs12.default.existsSync(inDist)) return inDist;
+  return import_path12.default.join(process.cwd(), filename);
 }
 app.get("/.well-known/assetlinks.json", (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Access-Control-Allow-Origin", "*");
   const assetlinksPath = getStaticFilePath(".well-known/assetlinks.json");
-  if (import_fs11.default.existsSync(assetlinksPath)) {
+  if (import_fs12.default.existsSync(assetlinksPath)) {
     res.sendFile(assetlinksPath);
   } else {
     res.json([]);
@@ -43088,12 +45593,14 @@ app.get("/apple-touch-icon.png", (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.sendFile(getStaticFilePath("apple-touch-icon.png"));
 });
-app.use(import_express7.default.static(import_path11.default.join(process.cwd(), "public"), { index: false }));
+app.use(import_express7.default.static(import_path12.default.join(process.cwd(), "public"), { index: false }));
 app.use(import_express7.default.json({ limit: "100mb" }));
 app.use(import_express7.default.urlencoded({ extended: true, limit: "100mb" }));
+registerOgPreviewRoutes(app);
+app.set("etag", "weak");
 app.use("/api", async (req, res, next) => {
   if (req.method === "GET" && !req.url.includes("/export") && !req.url.includes("/backup")) {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Cache-Control", "no-cache, must-revalidate");
   }
   const urlPath = req.url || "";
   const isLocalOnlyRoute = urlPath.startsWith("/health") || urlPath.startsWith("/lab/") || urlPath.startsWith("/devices") || urlPath.startsWith("/kiosk/") || urlPath.startsWith("/agent/") || urlPath.startsWith("/classroom/") || urlPath.startsWith("/rtc/") || urlPath.startsWith("/system/quota") || urlPath.startsWith("/audit-logs") || urlPath.startsWith("/backup") || urlPath.startsWith("/notifications") || urlPath.startsWith("/public/exams/") || urlPath.startsWith("/public/trainees/") || urlPath.startsWith("/student/messages/");
@@ -43111,16 +45618,16 @@ app.post("/api/log-error", logErrorLimiter, import_express7.default.json({ limit
   try {
     const safeError = String(req.body?.error || "").slice(0, 1e3).replace(/[\r\n]+/g, " ");
     const safeInfo = String(req.body?.info || "").slice(0, 1e3).replace(/[\r\n]+/g, " ");
-    const logPath = import_path11.default.join(import_os9.default.tmpdir(), "nagah-crash-log.txt");
+    const logPath = import_path12.default.join(import_os9.default.tmpdir(), "nagah-crash-log.txt");
     try {
-      if (import_fs11.default.existsSync(logPath) && import_fs11.default.statSync(logPath).size > 2 * 1024 * 1024) {
-        import_fs11.default.truncateSync(logPath, 0);
+      if (import_fs12.default.existsSync(logPath) && import_fs12.default.statSync(logPath).size > 2 * 1024 * 1024) {
+        import_fs12.default.truncateSync(logPath, 0);
       }
     } catch {
     }
     const logLine = `[${(/* @__PURE__ */ new Date()).toISOString()}] ${safeError} | ${safeInfo}
 `;
-    import_fs11.default.appendFileSync(logPath, logLine, "utf-8");
+    import_fs12.default.appendFileSync(logPath, logLine, "utf-8");
   } catch {
   }
   res.sendStatus(200);
@@ -43305,13 +45812,42 @@ app.use("/api", (req, res) => {
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await (0, import_vite.createServer)({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: null
+      },
       appType: "spa"
+    });
+    app.get("/", async (req, res, next) => {
+      if (req.query?.verify || req.query?.verifyReceipt || req.query?.post || req.query?.serial || req.query?.attestation) {
+        try {
+          await db.ensureHydrated(false).catch(() => {
+          });
+          const meta = resolveOgMetaForRequest(req);
+          if (meta) {
+            const rawHtml = import_fs12.default.readFileSync(import_path12.default.join(process.cwd(), "index.html"), "utf-8");
+            const transformed = await vite.transformIndexHtml(req.originalUrl, injectOgMetaIntoHtml(rawHtml, meta));
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+            return res.send(transformed);
+          }
+        } catch {
+        }
+      }
+      next();
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = import_fs11.default.existsSync(import_path11.default.join(process.cwd(), "dist", "index.html")) ? import_path11.default.join(process.cwd(), "dist") : process.cwd();
+    const candidateDirs = [
+      import_path12.default.join(process.cwd(), "dist"),
+      typeof __dirname !== "undefined" ? __dirname : "",
+      process.cwd()
+    ].filter(Boolean);
+    const distPath = candidateDirs.find((dir) => import_fs12.default.existsSync(import_path12.default.join(dir, "index.html"))) || import_path12.default.join(process.cwd(), "dist");
+    const cachedIndexHtml = import_fs12.default.existsSync(import_path12.default.join(distPath, "index.html")) ? import_fs12.default.readFileSync(import_path12.default.join(distPath, "index.html"), "utf-8") : "";
     app.use(import_express7.default.static(distPath, {
+      index: false,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith("index.html") || filePath.endsWith("sw.js")) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -43320,7 +45856,7 @@ async function startServer() {
         }
       }
     }));
-    app.get("*", (req, res) => {
+    app.get("*", async (req, res) => {
       if (req.path.startsWith("/api") || req.originalUrl.startsWith("/api")) {
         return res.status(404).json({
           success: false,
@@ -43331,11 +45867,37 @@ async function startServer() {
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
-      res.sendFile(import_path11.default.join(distPath, "index.html"));
+      if (cachedIndexHtml && (req.query?.verify || req.query?.verifyReceipt || req.query?.post || req.query?.serial || req.query?.attestation)) {
+        try {
+          await db.ensureHydrated(false).catch(() => {
+          });
+          const meta = resolveOgMetaForRequest(req);
+          if (meta) {
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            return res.send(injectOgMetaIntoHtml(cachedIndexHtml, meta));
+          }
+        } catch {
+        }
+      }
+      res.sendFile(import_path12.default.join(distPath, "index.html"));
     });
   }
   const server = import_http.default.createServer(app);
   initLabWebSocket(server);
+  server.on("error", (err) => {
+    console.error("[Server] Fatal HTTP server error:", err?.message || err);
+    process.exit(1);
+  });
+  const gracefulShutdown = () => {
+    try {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2e3).unref();
+    } catch {
+      process.exit(0);
+    }
+  };
+  process.once("SIGTERM", gracefulShutdown);
+  process.once("SIGINT", gracefulShutdown);
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Nagah Core Production Server + Lab WebSocket running on port ${PORT}`);
   });

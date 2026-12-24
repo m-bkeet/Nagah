@@ -172,6 +172,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [draggingStepWord, setDraggingStepWord] = useState<string | null>(null);
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(false);
   const [userExplanationsOpen, setUserExplanationsOpen] = useState<Record<string, boolean>>({});
+  const [externalOpenExplanations, setExternalOpenExplanations] = useState<Record<string, boolean>>({});
   const [cheatWarningsCount, setCheatWarningsCount] = useState<number>(0);
   const [showCheatWarningModal, setShowCheatWarningModal] = useState<boolean>(false);
   const [timeNoticeBanner, setTimeNoticeBanner] = useState<{ text: string; isAdd: boolean } | null>(null);
@@ -685,6 +686,21 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           const ext = event === 'lab:init' ? data.externalActivity : data;
           if (ext && String(ext.examId || '') === String(examId)) {
             setPracticeModeOverride(Boolean(ext.practiceMode));
+          }
+        } else if (event === 'lab:question_hint' && data) {
+          const targetExamId = String(data.examId || '').trim();
+          if (!targetExamId || targetExamId === String(examId)) {
+            const qId = String(data.questionId || '');
+            if (qId) {
+              setUserExplanationsOpen(prev => ({ ...prev, [qId]: true }));
+              setExternalOpenExplanations(prev => ({ ...prev, [qId]: true }));
+            }
+            try { audioService.playChime(); } catch {}
+            setTimeNoticeBanner({
+              isAdd: true,
+              text: `💡 أرسل المدرب توضيحاً للسؤال ${data.questionNumber ? `#${data.questionNumber}` : ''}: "${data.hintText || 'اضغط على زر التوضيح لمشاهدة مفتاح الحل'}"`
+            });
+            window.setTimeout(() => setTimeNoticeBanner(null), 8000);
           }
         }
       }
@@ -1974,6 +1990,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   isPreviewMode={isPreviewMode}
                   strict15Marks={Boolean(examData?.strict15)}
                   defaultStyle={examData?.paperStyle || (/prep|إعدادي|اعدادي/i.test(resolvedGradeKey) ? 'review_violet' : 'nagah_official')}
+                  openExplanationsOverride={externalOpenExplanations}
+                  onToggleExplanation={(qId) => setExternalOpenExplanations(prev => ({ ...prev, [qId]: !prev[qId] }))}
                 />
               </div>
 

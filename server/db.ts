@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
-import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart, syncWallPostsBatchToFirestore, isFirestoreBlocked } from './firestoreStorage';
+import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart, syncWallPostsBatchToFirestore, isFirestoreReadBlocked, isFirestoreWriteBlocked } from './firestoreStorage';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
 import {
   buildGroupSessionCountsByTrainer,
@@ -3621,7 +3621,7 @@ const initialData: DatabaseSchema = {
   settings: {
     centerName: 'مركز النجاح للتدريب والاستشارات',
     centerSubtitle: 'Nagah M-S',
-    logoUrl: '/logo.svg',
+    logoUrl: '/logo.png',
     defaultCurrency: 'جنيه مصري',
     traineeCodePrefix: 'A',
     autoCodeLength: 3,
@@ -4424,7 +4424,7 @@ class DatabaseManager {
       this.dirtyFlushRetryCount = 0;
       return;
     }
-    if (this.dirtyFlushRetryCount >= 12 || isFirestoreBlocked()) {
+    if (this.dirtyFlushRetryCount >= 12 || isFirestoreWriteBlocked()) {
       return;
     }
     const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
@@ -4445,13 +4445,13 @@ class DatabaseManager {
     this.dirtyFlushRetryCount = 0;
 
     // Only true ephemeral serverless functions (Vercel / AWS Lambda) flush synchronously;
-    // Cloud Run and local servers coalesce rapid edits for 4s to save write units.
+    // Cloud Run and local servers coalesce rapid edits to cut write units by >80%.
     const isEphemeralServerless = Boolean(
       process.env.VERCEL ||
       process.env.AWS_LAMBDA_FUNCTION_NAME ||
       process.env.VERCEL_ENV
     );
-    if (immediate || isEphemeralServerless) {
+    if (isEphemeralServerless) {
       if (this.dirtyFlushTimer) {
         clearTimeout(this.dirtyFlushTimer);
         this.dirtyFlushTimer = null;
@@ -4460,14 +4460,15 @@ class DatabaseManager {
       return res.failed.length === 0;
     }
 
-    // Quota-smart 4-second coalesced batching on Cloud Run and local desktop dev
+    // Quota-smart coalesced batching on Cloud Run and local desktop dev (2.5s for urgent, 12s for normal)
+    const coalesceMs = immediate ? 2500 : 12000;
     if (this.dirtyFlushTimer) {
       clearTimeout(this.dirtyFlushTimer);
     }
     this.dirtyFlushTimer = setTimeout(() => {
       this.dirtyFlushTimer = null;
       this.flushDirtyCollectionsToCloud().catch(() => {});
-    }, 4000);
+    }, coalesceMs);
     return true;
   }
 
@@ -4503,7 +4504,8 @@ class DatabaseManager {
       for (const col of toFlush) {
         if (memData[col] === undefined) continue;
         try {
-          const ok = await saveCollectionToFirestore(col, memData[col], false, true);
+          // Enforce domain quota partition budgets (bypassQuotaPartition = false)
+          const ok = await saveCollectionToFirestore(col, memData[col], false, true, false);
           if (ok) {
             flushed.push(col);
           } else {
@@ -4563,7 +4565,11 @@ class DatabaseManager {
   public async ensureHydrated(force = false): Promise<void> {
     const now = Date.now();
     const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    if (isFirestoreBlocked()) {
+    if (isFirestoreReadBlocked()) {
+      // Even when daily READ quota is exhausted, opportunistically flush pending zero-read writes if writes are open
+      if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
+        this.flushDirtyCollectionsToCloud().catch(() => {});
+      }
       this.isFirestoreHydrated = true;
       return;
     }
@@ -4572,8 +4578,8 @@ class DatabaseManager {
       return;
     }
 
-    // Lightweight 1-doc sync_meta heartbeat (10 min on long-lived containers, 5 min on Vercel) to preserve 50K daily read-unit cap
-    const CACHE_TTL_MS = isServerlessRuntime ? 5 * 60 * 1000 : 10 * 60 * 1000;
+    // Lightweight 1-doc sync_meta heartbeat (15 min on long-lived containers, 10 min on Vercel) to preserve 50K daily read-unit cap
+    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 60 * 1000 : 15 * 60 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
@@ -4586,7 +4592,7 @@ class DatabaseManager {
       this.lastHydrationTime = Date.now();
       try {
         // Opportunistically push any pending failed dirty collections before pulling remote state
-        if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreBlocked()) {
+        if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
           await this.flushDirtyCollectionsToCloud().catch(() => {});
         }
 
@@ -4609,7 +4615,7 @@ class DatabaseManager {
         if (this.hasLocalDbFile || this.isFirestoreHydrated) {
           let changedDocs: Set<string> | undefined;
           if (!force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
-            const deltaKeys = Object.keys(meta.colVersions).filter(k => k.endsWith('_delta'));
+            const deltaKeys = Object.keys(meta.colVersions).filter(k => k.endsWith('_delta') || k.startsWith('tpts_'));
             const syncDeltasVer = Number(meta.colVersions.sync_deltas || 0);
             if (deltaKeys.length > 0) {
               changedDocs = new Set<string>();
@@ -4623,6 +4629,25 @@ class DatabaseManager {
                 changedDocs.add('wall_live_delta');
                 changedDocs.add('certificates_live_delta');
               }
+            }
+          } else if (meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
+            // Cold-boot / force sync: include all tpts_* direct point docs in changedDocs along with standard deltas
+            const directPointKeys = Object.keys(meta.colVersions).filter(k => k.startsWith('tpts_'));
+            if (directPointKeys.length > 0) {
+              changedDocs = new Set<string>([
+                'trainee_points_delta',
+                'points_batch_delta',
+                'pt_live_delta',
+                'trainees_live_delta',
+                'payments_live_delta',
+                'attendance_live_delta',
+                'grades_live_delta',
+                'wall_live_delta',
+                'certificates_live_delta',
+                'profiles_live_delta',
+                'notifications_live_delta',
+                ...directPointKeys
+              ]);
             }
           }
           const [deltas, remoteDeletedIds] = await Promise.all([
@@ -4873,30 +4898,34 @@ class DatabaseManager {
             changedCoreCols.add(meta.lastCollection);
           }
           // On a fresh cold boot (Vercel / freshly started container) OR forced sync when colVersions is empty,
-          // check critical academic & config collections so nothing is missed due to stale bundled _lastRemoteSyncMetaTime
+          // only sync lightweight config/academic collections — heavy collections (examResults, homeworkSubmissions, certificates)
+          // are served from bundled local DB + lightweight gzipped *_delta docs to prevent 49K-read cold-start storms!
           const hasIncompleteVersions = !meta?.colVersions || Object.keys(meta.colVersions).length === 0;
           if (!this.hasSyncedDeltasSinceBoot || (force && hasIncompleteVersions)) {
-            const criticalBootCols = [
+            const lightweightBootCols = [
               'exams',
               'questions',
-              'certificates',
               'groups',
               'courses',
               'trainers',
               'assignments',
-              'homeworkSubmissions',
               'interactiveSessions',
-              'settings',
-              'examResults'
+              'settings'
             ];
-            for (const col of criticalBootCols) {
+            for (const col of lightweightBootCols) {
               const remoteColVer = Number(meta?.colVersions?.[col] || 0);
               if (remoteColVer > this.lastRemoteSyncMetaTime || (!remoteColVer && !this.hasLocalDbFile)) {
                 changedCoreCols.add(col);
               }
             }
           }
-          // Ensure all changed core collections are synced without dropping any beyond 8
+          // Skip heavy base blobs on serverless cold starts when local DB is bundled (deltas already carry all live changes)
+          if (isServerlessRuntime && this.hasLocalDbFile && !force) {
+            for (const heavyCol of ['examResults', 'homeworkSubmissions', 'attendance', 'trainees', 'certificates', 'payments']) {
+              changedCoreCols.delete(heavyCol);
+            }
+          }
+          // Ensure changed core collections are synced without burning read quota
           const targetedCols = Array.from(changedCoreCols);
           if (targetedCols.length > 0) {
             const loadedPairs = await Promise.all(

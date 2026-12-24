@@ -1615,11 +1615,22 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     }
   };
 
-  const getWallShareUrl = () => {
-    const origin = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  const getWallShareOrigin = () => {
+    return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
       ? 'https://ngah.vercel.app'
       : window.location.origin;
-    return `${origin}/`;
+  };
+
+  const getWallShareUrl = () => `${getWallShareOrigin()}/`;
+
+  const getPostShareUrl = (post: WallPost) => {
+    const origin = getWallShareOrigin();
+    const cert = post.certificateData;
+    if (post.type === 'certificate' && cert?.serialNumber) {
+      const codeParam = cert.traineeCode ? `?code=${encodeURIComponent(cert.traineeCode)}` : '';
+      return `${origin}/share/cert/${encodeURIComponent(cert.serialNumber)}${codeParam}`;
+    }
+    return `${origin}/share/post/${encodeURIComponent(post.id)}`;
   };
 
   const handleShareUrl = (url: string, label = 'تم نسخ رابط النجاح بوك') => {
@@ -1631,6 +1642,18 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       copyTextSafe(fullUrl, label);
     }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || posts.length === 0) return;
+    const sharedPostId = new URLSearchParams(window.location.search).get('post');
+    if (!sharedPostId) return;
+    const el = document.getElementById(`nagah-post-${sharedPostId}`);
+    if (el) {
+      setTimeout(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 250);
+    }
+  }, [posts.length]);
 
   const filteredPosts = posts.filter(p => {
     if (feedFilter === 'certificates') return p.type === 'certificate';
@@ -1652,38 +1675,56 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     : (localAvatarUrl || currentUser?.photo || '');
   const canEditAvatar = mode === 'trainer' || mode === 'student' || mode === 'parent';
 
-  const profileHeaderCard = mode !== 'public' ? (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden h-full flex flex-col justify-between">
-      {/* Cover Area */}
-      <div className={`relative ${fullWidth ? 'h-32 sm:h-40' : 'h-28 sm:h-36'} w-full bg-gradient-to-l ${theme.gradient} overflow-hidden shrink-0`}>
-        {wallSettings.coverImage && (
+  const totalCertPosts = posts.filter(p => p.type === 'certificate').length;
+  const totalMediaPosts = posts.filter(p => Boolean(p.imageUrl || p.attachment)).length;
+  const latestCertPosts = posts.filter(p => p.type === 'certificate' && p.certificateData).slice(0, 4);
+
+  const profileHeaderCard = (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl lg:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+      {/* Luxury Cover Banner */}
+      <div className={`relative h-28 sm:h-32 lg:h-36 w-full bg-gradient-to-l ${theme.gradient} overflow-hidden shrink-0`}>
+        {wallSettings.coverImage ? (
           <img
             src={wallSettings.coverImage}
-            alt="غلاف الصفحة"
+            alt="غلاف بوابة النجاح بوك"
             className="w-full h-full object-cover"
           />
+        ) : (
+          <div
+            className="absolute inset-0 opacity-20"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 20% 20%, rgba(251,191,36,0.55), transparent 45%), radial-gradient(circle at 85% 75%, rgba(255,255,255,0.35), transparent 42%)'
+            }}
+          />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />
+        {/* Champagne Gold Luxury Accent Hairline */}
+        <div className="absolute bottom-0 inset-x-0 h-[2px] bg-gradient-to-l from-transparent via-amber-400/80 to-transparent" />
 
-        {/* Top actions on cover */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+        {/* Top Minimal Action Bar on Cover */}
+        <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2">
           {onBackHome ? (
             <button
               type="button"
               onClick={onBackHome}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/75 text-white backdrop-blur-md text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/80 text-white backdrop-blur-md text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors border border-white/15 whitespace-nowrap"
             >
               <Home className="w-3.5 h-3.5" />
               <span>الرئيسية</span>
             </button>
-          ) : <div />}
+          ) : (
+            <span className="px-2.5 py-1 rounded-xl bg-slate-950/45 text-amber-200 backdrop-blur-md text-[11px] font-black border border-amber-400/30 whitespace-nowrap">
+              بوابة النجاح بوك
+            </span>
+          )}
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleShareUrl(getWallShareUrl(), 'تم نسخ رابط النجاح بوك للمشاركة')}
               title="مشاركة رابط النجاح بوك"
-              className="px-2.5 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/75 text-white backdrop-blur-md text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/80 text-white backdrop-blur-md text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors border border-white/15 whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>مشاركة</span>
@@ -1698,100 +1739,119 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   setDraftCoverImg(wallSettings.coverImage || '');
                   setShowCustomizeModal(true);
                 }}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/75 text-white backdrop-blur-md text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-2.5 py-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/80 text-white backdrop-blur-md text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors border border-white/15 whitespace-nowrap"
               >
                 <Palette className="w-3.5 h-3.5" />
-                <span>تخصيص</span>
+                <span className="hidden sm:inline">تخصيص</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Avatar & Profile Info Row */}
-      <div className="px-4 sm:px-5 pb-4 flex items-end justify-between gap-3 -mt-9 relative z-10">
-        <div className="flex items-end gap-3 min-w-0">
-          <div className="relative shrink-0">
-            <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white dark:bg-slate-900 border-4 border-white dark:border-slate-900 shadow-lg overflow-hidden flex items-center justify-center ring-2 ${theme.ring}`}>
-              {profileAvatar ? (
-                <img
-                  src={profileAvatar}
-                  alt={profileTitle}
-                  onError={handleLogoError}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400">
-                  {profileTitle.charAt(0)}
-                </span>
+      {/* Identity Block */}
+      <div className="px-4 pb-4 -mt-9 relative z-10">
+        <div className="flex items-end justify-between gap-3">
+          <div className="flex items-end gap-3 min-w-0">
+            <div className="relative shrink-0">
+              <div className={`w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-2xl bg-white dark:bg-slate-900 border-[3px] border-white dark:border-slate-900 shadow-lg overflow-hidden flex items-center justify-center ring-2 ${theme.ring}`}>
+                {profileAvatar ? (
+                  <img
+                    src={profileAvatar}
+                    alt={profileTitle}
+                    onError={handleLogoError}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400">
+                    {profileTitle.charAt(0)}
+                  </span>
+                )}
+              </div>
+              {canEditAvatar && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isUploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    title="تغيير صورتك الشخصية"
+                    className="absolute -bottom-1 -left-1 w-7 h-7 rounded-full bg-slate-900/90 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-md cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarFileChange}
+                    className="hidden"
+                  />
+                </>
               )}
             </div>
-            {canEditAvatar && (
-              <>
-                <button
-                  type="button"
-                  disabled={isUploadingAvatar}
-                  onClick={() => avatarInputRef.current?.click()}
-                  title="تغيير صورتك الشخصية"
-                  className="absolute -bottom-1 -left-1 w-7 h-7 rounded-full bg-slate-900/90 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-md cursor-pointer transition-colors disabled:opacity-60"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                </button>
-                <input
-                  ref={avatarInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleAvatarFileChange}
-                  className="hidden"
-                />
-              </>
-            )}
+            <div className="min-w-0 pt-10">
+              <h2 className="text-sm sm:text-base xl:text-lg font-black text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                <span className="truncate">{profileTitle}</span>
+                {(mode === 'admin' || mode === 'trainer' || mode === 'public') && (
+                  <CheckCircle2 className={`w-4 h-4 shrink-0 ${theme.accent}`} />
+                )}
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                {profileSubtitle.replace(/\bICT\b/gi, 'تكنولوجيا المعلومات')}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 pb-0.5 pt-10 sm:pt-11">
-            <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-              <span className="truncate">{profileTitle}</span>
-              {(mode === 'admin' || mode === 'trainer') && (
-                <CheckCircle2 className={`w-4 h-4 shrink-0 ${theme.accent}`} />
-              )}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {profileSubtitle}
-            </p>
-          </div>
+
+          {typeof currentUser?.points === 'number' && mode === 'student' && (
+            <div className="shrink-0 text-center pb-0.5">
+              <div className="text-sm font-black font-mono text-amber-600 dark:text-amber-400 leading-tight flex items-center gap-1 tabular-nums">
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                <span>{currentUser.points}</span>
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">نقطة</span>
+            </div>
+          )}
         </div>
 
-        {typeof currentUser?.points === 'number' && mode === 'student' && (
-          <div className="shrink-0 text-center pb-0.5">
-            <div className="text-sm font-black font-mono text-amber-600 dark:text-amber-400 leading-tight flex items-center gap-1">
-              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-              <span>{currentUser.points}</span>
-            </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">نقطة</span>
+        {/* Clean Unboxed Community Stats Strip */}
+        <div className="mt-3.5 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 divide-x divide-x-reverse divide-slate-100 dark:divide-slate-800 text-center">
+          <div className="px-1">
+            <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums">{posts.length}</div>
+            <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400">منشور</div>
           </div>
-        )}
+          <div className="px-1">
+            <div className="text-sm sm:text-base font-black text-amber-600 dark:text-amber-400 tabular-nums">{totalCertPosts}</div>
+            <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400">شهادة موثقة</div>
+          </div>
+          <div className="px-1">
+            <div className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{totalMediaPosts}</div>
+            <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400">مشروع وملف</div>
+          </div>
+        </div>
       </div>
     </div>
-  ) : null;
+  );
 
   const honorBoardSection = champions.length > 0 ? (
-    <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs h-full flex flex-col justify-between">
-      <div className="flex items-center justify-between mb-3 px-0.5">
+    <section className="bg-white dark:bg-slate-900 rounded-2xl lg:rounded-3xl border border-amber-200/80 dark:border-amber-500/25 p-3.5 sm:p-4 shadow-xs flex flex-col">
+      <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100 dark:border-slate-800">
         <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-          <Trophy className="w-5 h-5 text-amber-500" />
-          <span>لوحة الشرف</span>
+          <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500 shrink-0" />
+          <span>منصة أوائل المركز</span>
         </h3>
-        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-          أوائل المركز
+        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+          الأعلى تميزاً
         </span>
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch flex-1">
+      {/* Horizontal Podium on Mobile / Vertical Executive List on Laptop & Wide Desktop Sidebar */}
+      <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 sm:gap-2.5">
         {champions.slice(0, 3).map((champ) => {
-          const rankBg = champ.rank === 1
-            ? 'bg-gradient-to-b from-amber-50 to-amber-100/60 dark:from-amber-500/15 dark:to-amber-500/5 border-amber-300 dark:border-amber-500/40'
+          const rankSurface = champ.rank === 1
+            ? 'bg-gradient-to-b lg:bg-gradient-to-l from-amber-50 via-amber-50/60 to-white dark:from-amber-500/15 dark:to-slate-900 border-amber-300/90 dark:border-amber-500/40'
             : champ.rank === 2
-            ? 'bg-gradient-to-b from-slate-50 to-slate-100/70 dark:from-slate-800/80 dark:to-slate-900 border-slate-300 dark:border-slate-600/60'
-            : 'bg-gradient-to-b from-orange-50 to-orange-100/60 dark:from-orange-500/15 dark:to-orange-500/5 border-orange-300 dark:border-orange-500/35';
+            ? 'bg-slate-50/90 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/70'
+            : 'bg-orange-50/60 dark:bg-orange-500/10 border-orange-200/80 dark:border-orange-500/30';
           const rankLabel = champ.rank === 1 ? 'المركز الأول' : champ.rank === 2 ? 'المركز الثاني' : 'المركز الثالث';
           const rankColor = champ.rank === 1
             ? 'text-amber-700 dark:text-amber-300'
@@ -1802,26 +1862,172 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           return (
             <div
               key={champ.id || champ.code || champ.rank}
-              className={`rounded-2xl border p-2.5 sm:p-3.5 text-center flex flex-col items-center justify-center gap-1.5 min-w-0 ${rankBg}`}
+              className={`rounded-xl lg:rounded-2xl border p-2.5 sm:p-3 flex flex-col lg:flex-row items-center lg:justify-between text-center lg:text-right gap-1.5 lg:gap-3 min-w-0 transition-colors ${rankSurface}`}
             >
-              <span className={`text-[10px] sm:text-xs font-black ${rankColor}`}>
-                {rankLabel}
-              </span>
-              <div className="my-0.5">
-                <ChampionAvatar champion={champ} />
+              <div className="flex flex-col lg:flex-row items-center gap-1.5 lg:gap-2.5 min-w-0">
+                <div className="shrink-0">
+                  <ChampionAvatar champion={champ} />
+                </div>
+                <div className="min-w-0">
+                  <span className={`block text-[10px] font-black ${rankColor}`}>
+                    {rankLabel}
+                  </span>
+                  <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white line-clamp-1">
+                    {champ.name.split(' ').slice(0, 2).join(' ')}
+                  </p>
+                  {champ.groupName && (
+                    <p className="hidden lg:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {champ.groupName}
+                    </p>
+                  )}
+                </div>
               </div>
-              <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white line-clamp-1 w-full px-1">
-                {champ.name.split(' ').slice(0, 2).join(' ')}
-              </p>
-              <span className="text-xs sm:text-sm font-mono font-black text-amber-600 dark:text-amber-400 tabular-nums">
+              <div className="shrink-0 text-xs sm:text-sm font-mono font-black text-amber-600 dark:text-amber-400 tabular-nums">
                 {champ.points} ★
-              </span>
+              </div>
             </div>
           );
         })}
       </div>
     </section>
   ) : null;
+
+  const latestCertsSpotlight = latestCertPosts.length > 0 ? (
+    <section className="hidden 2xl:flex flex-col bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-xs space-y-3">
+      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+        <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+          <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>أحدث الشهادات الموثقة</span>
+        </h3>
+        <button
+          type="button"
+          onClick={() => setFeedFilter('certificates')}
+          className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+        >
+          عرض الكل
+        </button>
+      </div>
+      <div className="space-y-2.5">
+        {latestCertPosts.map((cp) => (
+          <button
+            key={cp.id}
+            type="button"
+            onClick={() => {
+              const el = document.getElementById(`nagah-post-${cp.id}`);
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              else setFeedFilter('certificates');
+            }}
+            className="w-full text-right p-2.5 rounded-xl bg-slate-50/80 hover:bg-emerald-50/60 dark:bg-slate-800/50 dark:hover:bg-emerald-500/10 border border-slate-200/70 dark:border-slate-800 transition-colors cursor-pointer flex items-center gap-2.5"
+          >
+            <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <Medal className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-black text-slate-900 dark:text-white truncate">
+                {cp.certificateData?.traineeName || cp.authorName}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {cp.certificateData?.courseName || cp.certificateData?.awardTitle || 'شهادة تقدير معتمدة'}
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+    </section>
+  ) : null;
+
+  const composerAndFilterBlock = (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl lg:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3 sm:p-4 shadow-xs space-y-3">
+      <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 flex items-center justify-center">
+          {profileAvatar && mode !== 'public' ? (
+            <img src={profileAvatar} alt="" onError={handleLogoError} className="w-full h-full object-cover" />
+          ) : (
+            <img src={effectiveCenterLogo} alt="" onError={handleLogoError} className="w-full h-full object-contain p-1" />
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreateModal(true)}
+          className="flex-1 min-w-0 text-right px-3.5 sm:px-4 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 text-xs sm:text-sm font-medium transition-colors cursor-pointer truncate"
+        >
+          {mode === 'admin'
+            ? 'اكتب إعلاناً أو شارك إنجازاً جديداً...'
+            : 'شارك مشروعك أو إنجازك في النجاح بوك...'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowCreateModal(true)}
+          className={`px-3.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black shrink-0 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shadow-xs ${theme.button}`}
+        >
+          <Plus className="w-4 h-4" />
+          <span>نشر</span>
+        </button>
+      </div>
+
+      {/* Quick Media Bar */}
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => postImageInputRef.current?.click()}
+          className="py-2 px-2 rounded-xl bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <ImageIcon className="w-4 h-4 shrink-0" />
+          <span>صورة</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => postVideoInputRef.current?.click()}
+          className="py-2 px-2 rounded-xl bg-sky-50/80 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <Film className="w-4 h-4 shrink-0" />
+          <span>فيديو</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => postDocInputRef.current?.click()}
+          className="py-2 px-2 rounded-xl bg-amber-50/80 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <Presentation className="w-4 h-4 shrink-0" />
+          <span>ملف / عرض</span>
+        </button>
+      </div>
+
+      {/* Clean Segmented Filter Bar */}
+      <div className="flex items-center gap-2">
+        <div className="flex-1 grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl">
+          {[
+            { id: 'all', label: `الكل (${posts.length})` },
+            { id: 'certificates', label: `الشهادات (${totalCertPosts})` },
+            { id: 'media', label: 'المشاريع' },
+            { id: savedPostIds.length > 0 ? 'saved' : 'posts', label: savedPostIds.length > 0 ? `المحفوظات (${savedPostIds.length})` : 'المشاركات' }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFeedFilter(tab.id as any)}
+              className={`py-1.5 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer truncate ${
+                feedFilter === tab.id
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={isRefreshing}
+          onClick={() => fetchPosts(true)}
+          title="تحديث المنشورات"
+          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer transition-colors disabled:opacity-60"
+        >
+          <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -1836,10 +2042,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         }
       }}
       onDrop={handleWallDrop}
-      className={`w-full ${fullWidth ? 'max-w-none' : 'max-w-2xl mx-auto'} space-y-4 pb-8 relative`}
+      className={`w-full ${fullWidth ? 'max-w-[1440px] mx-auto' : 'max-w-2xl mx-auto'} pb-8 relative`}
       dir="rtl"
     >
-      {/* Hidden File Pickers for Image / Video / PDF-PowerPoint */}
+      {/* Hidden File Pickers for Image / Video / Document */}
       <input
         ref={postImageInputRef}
         type="file"
@@ -1871,166 +2077,41 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               أفلت الملف لنشره على النجاح بوك
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              صورة · فيديو · ملف PDF · عرض PowerPoint
+              صورة · فيديو · مستند · عرض تقديمي
             </p>
           </div>
         </div>
       )}
 
-      {/* 1. PROFILE COVER + TOP 3 HONOR BOARD (Balanced 2-column row on wide desktops) */}
-      {mode !== 'public' ? (
-        fullWidth && honorBoardSection ? (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-            <div className="xl:col-span-5">{profileHeaderCard}</div>
-            <div className="xl:col-span-7">{honorBoardSection}</div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {profileHeaderCard}
-            {honorBoardSection}
-          </div>
-        )
-      ) : (
-        <>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>النجاح بوك</span>
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={isRefreshing}
-                onClick={() => fetchPosts(true)}
-                title="تحديث المنشورات من السحابة"
-                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleShareUrl(getWallShareUrl(), 'تم نسخ رابط النجاح بوك للمشاركة')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs ${theme.button}`}
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>مشاركة</span>
-              </button>
+      {/* 3-SCREEN ADAPTIVE PORTAL GRID:
+          - Mobile (< lg): Clean stacked single-column flow
+          - 14" Laptop (lg..xl): 2-column executive layout (Right 4-col sticky Profile + Podium | Left 8-col Composer + Feed)
+          - 19"-24" Wide Desktop (2xl+): 3-column luxury magazine portal (Right 3-col Profile | Center 6-col Feed | Left 3-col Honor Podium + Latest Certs) */}
+      <div className={fullWidth ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 2xl:gap-6 items-start' : 'space-y-4'}>
+        {/* RIGHT COLUMN (Identity & On-Laptop Honor Podium) */}
+        <aside className={fullWidth ? 'lg:col-span-4 2xl:col-span-3 space-y-4 lg:sticky lg:top-4' : 'space-y-4'}>
+          {profileHeaderCard}
+          {/* On Mobile & 14" Laptop, Honor Podium sits cleanly right here; on 2xl Desktop it moves to the dedicated Left Column */}
+          {honorBoardSection && (
+            <div className={fullWidth ? '2xl:hidden' : ''}>
+              {honorBoardSection}
             </div>
-          </div>
-          {honorBoardSection}
-        </>
-      )}
+          )}
+        </aside>
 
-      {/* 2. COMPOSER BAR + MULTI-MEDIA ATTACHMENTS + FILTER TABS */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 flex items-center justify-center">
-            {profileAvatar && mode !== 'public' ? (
-              <img src={profileAvatar} alt="" onError={handleLogoError} className="w-full h-full object-cover" />
-            ) : (
-              <img src={effectiveCenterLogo} alt="" onError={handleLogoError} className="w-full h-full object-contain p-1" />
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="flex-1 min-w-[180px] text-right px-4 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 text-xs sm:text-sm font-medium transition-colors cursor-pointer truncate"
-          >
-            {mode === 'admin'
-              ? 'انشر إعلاناً أو الصق Ctrl+V ملفاً أو صورة...'
-              : 'شارك مشروعك أو الصق Ctrl+V صورة / PDF / PowerPoint...'}
-          </button>
+        {/* CENTER / MAIN EDITORIAL FEED COLUMN */}
+        <div className={fullWidth ? 'lg:col-span-8 2xl:col-span-6 space-y-4 min-w-0' : 'space-y-4 min-w-0'}>
+          {composerAndFilterBlock}
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => postImageInputRef.current?.click()}
-              title="رفع صورة أو لقطة شاشة"
-              className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <ImageIcon className="w-4 h-4" />
-              <span className="hidden sm:inline">صورة</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => postVideoInputRef.current?.click()}
-              title="رفع فيديو للمشروع"
-              className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Film className="w-4 h-4" />
-              <span className="hidden sm:inline">فيديو</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => postDocInputRef.current?.click()}
-              title="رفع ملف PDF أو عرض PowerPoint"
-              className="px-2.5 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 dark:bg-orange-500/15 dark:hover:bg-orange-500/25 text-orange-700 dark:text-orange-300 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Presentation className="w-4 h-4" />
-              <span className="hidden sm:inline">ملف / بوربوينت</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black shrink-0 cursor-pointer flex items-center gap-1 whitespace-nowrap ${theme.button}`}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>نشر</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Clean segmented filter + paste tip + live refresh */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex-1 min-w-[240px] flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl overflow-x-auto">
-            {[
-              { id: 'all', label: `الكل (${posts.length})` },
-              { id: 'certificates', label: `الشهادات (${posts.filter(p => p.type === 'certificate').length})` },
-              { id: 'media', label: 'مشاريع وملفات' },
-              { id: 'posts', label: 'المشاركات' },
-              ...(savedPostIds.length > 0 ? [{ id: 'saved', label: `المحفوظات (${savedPostIds.length})` }] : [])
-            ].map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFeedFilter(tab.id as any)}
-                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  feedFilter === tab.id
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden md:inline text-[11px] text-slate-400 dark:text-slate-500">
-              يدعم اللصق المباشر <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px]">Ctrl+V</kbd> لملف أو صورة
-            </span>
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={() => fetchPosts(true)}
-              title="تحديث فوري من السحابة"
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. FEED POSTS — Zero-Gap 2-Column Balanced Stacks on Desktop (fullWidth) */}
-      {isLoading ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
-          جاري تحميل المنشورات والشهادات...
-        </div>
-      ) : filteredPosts.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
-          لا توجد منشورات في هذا القسم حالياً
-        </div>
-      ) : (() => {
+          {isLoading ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
+              جاري تحميل المنشورات والشهادات...
+            </div>
+          ) : filteredPosts.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
+              لا توجد منشورات في هذا القسم حالياً
+            </div>
+          ) : (() => {
         const renderPostCard = (post: WallPost) => {
           const isOfficial = post.authorRole === 'admin';
           const isCert = post.type === 'certificate' && post.certificateData;
@@ -2051,6 +2132,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           return (
             <article
               key={post.id}
+              id={`nagah-post-${post.id}`}
               className={`bg-white dark:bg-slate-900 rounded-2xl border shadow-xs flex flex-col relative ${
                 post.pinned
                   ? 'border-amber-300 dark:border-amber-500/40 ring-1 ring-amber-400/20'
@@ -2177,8 +2259,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         onClick={() => {
                           setOpenMenuPostId(null);
                           copyTextSafe(
-                            verifyFullUrl || `${getWallShareUrl()}#${post.id}`,
-                            'تم نسخ رابط المنشور'
+                            getPostShareUrl(post),
+                            'تم نسخ رابط المنشور مع المعاينة'
                           );
                         }}
                         className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold flex items-center gap-2.5 cursor-pointer text-right"
@@ -2441,7 +2523,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleShareUrl(cert?.verifyUrl || '/', 'تم نسخ رابط المنشور')}
+                  onClick={() => handleShareUrl(getPostShareUrl(post), 'تم نسخ رابط المنشور مع صورة المعاينة')}
                   className="py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                 >
                   <Share2 className="w-4 h-4" />
@@ -2513,29 +2595,22 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           );
         };
 
-        if (!fullWidth || filteredPosts.length === 1) {
-          return <div className="space-y-4">{filteredPosts.map(renderPostCard)}</div>;
-        }
-
-        const rightColPosts = filteredPosts.filter((_, idx) => idx % 2 === 0);
-        const leftColPosts = filteredPosts.filter((_, idx) => idx % 2 === 1);
-
         return (
-          <>
-            <div className="space-y-4 lg:hidden">
-              {filteredPosts.map(renderPostCard)}
-            </div>
-            <div className="hidden lg:grid lg:grid-cols-2 gap-4 xl:gap-5 items-start">
-              <div className="space-y-4 xl:space-y-5 min-w-0">
-                {rightColPosts.map(renderPostCard)}
-              </div>
-              <div className="space-y-4 xl:space-y-5 min-w-0">
-                {leftColPosts.map(renderPostCard)}
-              </div>
-            </div>
-          </>
+          <div className="space-y-4 2xl:space-y-5">
+            {filteredPosts.map(renderPostCard)}
+          </div>
         );
       })()}
+        </div>
+
+        {/* LEFT COLUMN — WIDE DESKTOP (19"-24" / 2xl+) ONLY: Royal Honor Podium + Latest Certificates */}
+        {fullWidth && (honorBoardSection || latestCertsSpotlight) && (
+          <aside className="hidden 2xl:block 2xl:col-span-3 space-y-4 2xl:sticky 2xl:top-4">
+            {honorBoardSection}
+            {latestCertsSpotlight}
+          </aside>
+        )}
+      </div>
 
       {/* FULLSCREEN LIGHTBOX MODAL FOR IMAGES, DOCUMENTS, AND CERTIFICATES */}
       <WallLightboxModal lightbox={lightbox} onClose={() => setLightbox(null)} />

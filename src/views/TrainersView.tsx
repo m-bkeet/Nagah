@@ -55,6 +55,7 @@ export const TrainersView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'createdAt' | 'name' | 'specialty' | 'dues'>('createdAt');
+  const [brokenPhotoIds, setBrokenPhotoIds] = useState<Record<string, boolean>>({});
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -160,18 +161,59 @@ export const TrainersView: React.FC = () => {
 
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 5 ميجابايت', 'warning');
+    if (!file.type.startsWith('image/')) {
+      showToast('يرجى اختيار ملف صورة صالح', 'warning');
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 10 ميجابايت', 'warning');
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      const base64 = event.target?.result as string;
-      setFormData((prev: any) => ({ ...prev, photoUrl: base64 }));
-      showToast('تم اختيار ورفع صورة المدرب بنجاح', 'success');
+      const rawDataUrl = event.target?.result as string;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 420;
+          let targetW = img.width || maxDim;
+          let targetH = img.height || maxDim;
+          if (targetW > maxDim || targetH > maxDim) {
+            const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+            targetW = Math.max(1, Math.round(targetW * ratio));
+            targetH = Math.max(1, Math.round(targetH * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, targetW, targetH);
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            const compressed = canvas.toDataURL('image/jpeg', 0.84);
+            setFormData((prev: any) => ({ ...prev, photoUrl: compressed }));
+            if (activeTrainer?.id) {
+              setBrokenPhotoIds((prev) => ({ ...prev, [activeTrainer.id]: false }));
+            }
+            showToast('تم تجهيز وضغط صورة المدرب بنجاح — اضغط حفظ التعديلات', 'success');
+            return;
+          }
+        } catch {
+          // fallback below
+        }
+        setFormData((prev: any) => ({ ...prev, photoUrl: rawDataUrl }));
+        showToast('تم اختيار صورة المدرب بنجاح', 'success');
+      };
+      img.onerror = () => {
+        showToast('تعذر قراءة الصورة المختارة، جرب صورة أخرى', 'error');
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -535,156 +577,97 @@ export const TrainersView: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-xs dark:shadow-md backdrop-blur-md">
-        <div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <GraduationCap className="w-5 h-5 text-blue-500 dark:text-blue-400" />
-            إدارة المدربين ومستحقاتهم المالية
-            <span className="text-xs bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 px-2 py-0.5 rounded-full font-mono font-bold">
-              {trainers.length} مدرب
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 rounded-2xl shadow-xs backdrop-blur-md">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <GraduationCap className="w-5 h-5 text-blue-500 dark:text-blue-400 shrink-0" />
+            <span className="truncate">إدارة المدربين ومستحقاتهم</span>
+            <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+              ({trainers.length})
             </span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
             حساب العمولات ونسب الدورات، صرف المستحقات، وجدولة المحاضرات
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Sorting Dropdown */}
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-800 dark:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500/20 font-bold"
-            title="ترتيب المدربين"
-          >
-            <option value="createdAt">ترتيب: تاريخ الإنشاء</option>
-            <option value="name">ترتيب: اسم المدرب</option>
-            <option value="specialty">ترتيب: التخصص</option>
-            <option value="dues">ترتيب: المستحقات المالية</option>
-          </select>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+          {/* Search & Sort Row */}
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-lg sm:rounded-xl px-2.5 py-2 text-[11px] sm:text-xs text-amber-800 dark:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500/20 font-bold"
+              title="ترتيب المدربين"
+            >
+              <option value="createdAt">الأحدث</option>
+              <option value="name">حسب الاسم</option>
+              <option value="specialty">حسب التخصص</option>
+              <option value="dues">حسب المستحقات</option>
+            </select>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="بحث باسم المدرب، التخصص..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pr-9 pl-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            />
-          </div>
-
-          <button
-            onClick={() => { setActiveTrainer(null); setIsTrainerPortalModalOpen(true); }}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
-          >
-            <GraduationCap className="w-4 h-4" />
-            <span>بوابة المدرب (فتح ونشر وتنزيل)</span>
-          </button>
-
-          <button
-            onClick={() => setIsAttestationsModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-100 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs border border-amber-200 dark:border-amber-500/40 shadow-xs transition-all cursor-pointer"
-            title="إصدار وعرض الإفادات والشهادات الرسمية للمدربين"
-          >
-            <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-            <span>إفادات وشهادات المدربين 📜</span>
-          </button>
-          <button
-            onClick={() => setIsShareModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs shadow-xs transition-all border border-slate-200 dark:border-slate-700 cursor-pointer"
-          >
-            <Share2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-            <span>رابط التسجيل والباركود</span>
-          </button>
-          <button
-            onClick={handleOpenAddCollectorModal}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة حساب تحصيل / محاسب 💰</span>
-          </button>
-          <button
-            onClick={handleOpenAddModal}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة مدرب جديد</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Top Trainer Portal Hub Banner */}
-      <div className="bg-gradient-to-r from-indigo-50 via-white to-blue-50 dark:from-indigo-950/80 dark:via-slate-900 dark:to-blue-950/80 border border-indigo-200 dark:border-indigo-500/40 rounded-2xl p-4 shadow-xs dark:shadow-xl backdrop-blur-md">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25 shrink-0">
-              <GraduationCap className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-black text-slate-900 dark:text-slate-100">بوابة المدرب الذكية (PWA & Web)</h3>
-                <span className="text-[10px] bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 px-2.5 py-0.5 rounded-full font-bold border border-indigo-200 dark:border-indigo-500/30">
-                  رابط عام مباشر بدون حساب جوجل
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                تسجيل الحضور، تقييم الواجبات، تحصيل الاشتراكات، والمحصل المالي (ACC) يدخل من نفس بوابة المدرب بكوده أو هاتفه
-              </p>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
+              <input
+                type="text"
+                placeholder="بحث..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl pr-8 pl-2.5 py-2 text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
             </div>
           </div>
 
-          {/* 5 Dedicated Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          {/* Compact Action Buttons */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
             <button
-              onClick={handleFixAllTrainerCodes}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-600/30 hover:bg-purple-100 dark:hover:bg-purple-600 text-purple-700 dark:text-purple-200 dark:hover:text-white font-bold text-xs border border-purple-200 dark:border-purple-500/40 shadow-xs transition-all cursor-pointer"
-              title="تعديل وتوحيد كل أكواد المدربين تسلسلياً (DR01, ENG01, MR01, TR01)"
+              onClick={handleOpenAddModal}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
             >
-              <Award className="w-4 h-4 text-purple-600 dark:text-purple-300" />
-              <span>توحيد الأكواد (DR, ENG...)</span>
-            </button>
-
-            <button
-              onClick={() => handleOpenTrainerPortal(null)}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
-              title="فتح بوابة المدرب في تبويب جديد"
-            >
-              <ExternalLink className="w-4 h-4" />
-              <span>فتح البوابة</span>
-            </button>
-
-            <button
-              onClick={() => handleCopyTrainerPortalLink(null)}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-200 hover:text-indigo-900 dark:hover:text-white font-bold text-xs border border-indigo-200 dark:border-indigo-500/30 shadow-xs transition-all cursor-pointer"
-              title="نشر ونسخ رابط البوابة العام"
-            >
-              <Share2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>نشر / نسخ الرابط</span>
-            </button>
-
-            <button
-              onClick={() => {
-                if (trainers.length > 0) {
-                  handleSendTrainerPortalWhatsApp(trainers[0]);
-                } else {
-                  showToast('يرجى تسجيل مدرب أولاً لإرسال الرابط', 'warning');
-                }
-              }}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
-              title="إرسال رابط البوابة للمدرب عبر واتساب"
-            >
-              <Send className="w-4 h-4" />
-              <span>إرسال الرابط</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">إضافة مدرب</span>
             </button>
 
             <button
               onClick={() => { setActiveTrainer(null); setIsTrainerPortalModalOpen(true); }}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all cursor-pointer"
-              title="تنزيل وتثبيت تطبيق بوابة المدرب على الكمبيوتر والموبايل"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
             >
-              <Smartphone className="w-4 h-4" />
-              <span>تنزيل التطبيق (كمبيوتر وموبايل)</span>
+              <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">بوابة المدرب</span>
+            </button>
+
+            <button
+              onClick={() => setIsAttestationsModalOpen(true)}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-100 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-[11px] sm:text-xs border border-amber-200 dark:border-amber-500/40 transition-all cursor-pointer"
+              title="إصدار وعرض الإفادات والشهادات الرسمية للمدربين"
+            >
+              <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">إفادات المدربين</span>
+            </button>
+
+            <button
+              onClick={() => setIsShareModalOpen(true)}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-[11px] sm:text-xs border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">رابط التسجيل</span>
+            </button>
+
+            <button
+              onClick={() => handleCopyTrainerPortalLink(null)}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] sm:text-xs border border-indigo-200 dark:border-indigo-500/30 transition-all cursor-pointer whitespace-nowrap"
+              title="نسخ رابط بوابة المدرب"
+            >
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">نسخ رابط البوابة</span>
+            </button>
+
+            <button
+              onClick={handleOpenAddCollectorModal}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">حساب تحصيل</span>
             </button>
           </div>
         </div>
@@ -704,6 +687,7 @@ export const TrainersView: React.FC = () => {
           sortedTrainers.map((tr) => {
             const branch = tr.branchId === 'all' ? { id: 'all', name: 'جميع الفروع' } : branches.find((b) => b.id === tr.branchId);
             const isCollector = tr.portalRole === 'collector' || String(tr.code || '').toUpperCase().startsWith('ACC');
+            const hasValidPhoto = Boolean(tr.photoUrl && !brokenPhotoIds[tr.id]);
 
             return (
               <div
@@ -718,10 +702,11 @@ export const TrainersView: React.FC = () => {
                   {/* Top info */}
                   <div className="flex items-start justify-between gap-3 mb-2.5">
                     <div className="flex items-center gap-3">
-                      {tr.photoUrl ? (
+                      {hasValidPhoto ? (
                         <img
                           src={tr.photoUrl}
                           alt={tr.name}
+                          onError={() => setBrokenPhotoIds((prev) => ({ ...prev, [tr.id]: true }))}
                           className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs shrink-0"
                         />
                       ) : (
@@ -1259,6 +1244,7 @@ export const TrainersView: React.FC = () => {
                     <img
                       src={formData.photoUrl}
                       alt="صورة المدرب"
+                      onError={() => setFormData((prev: any) => ({ ...prev, photoUrl: '' }))}
                       className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-500/50 shadow-md"
                     />
                   ) : (

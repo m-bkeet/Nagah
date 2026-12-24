@@ -624,9 +624,9 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
     { title: 'وسام الانضباط والحضور المبكر', stars: 5, points: 20, reason: 'تقديراً لالتزامه النموذجي بالمواعيد، وحسن السمت والمشاركة الفعالة' }
   ];
 
-  // Direct verification URL linked to this certificate
+  // Direct OpenGraph-enabled verification URL (shows certificate preview image on WhatsApp & Facebook)
   const publicBase = getPublicBaseUrl();
-  const verifyUrl = `${publicBase}/?verify=${encodeURIComponent(serialNumber)}&code=${encodeURIComponent(traineeCode)}`;
+  const verifyUrl = `${publicBase}/share/cert/${encodeURIComponent(serialNumber)}${traineeCode ? `?code=${encodeURIComponent(traineeCode)}` : ''}`;
 
   const handleCopyVerifyLink = () => {
     try {
@@ -817,7 +817,7 @@ export const LectureExcellenceCertificateModal: React.FC<LectureExcellenceCertif
   // Build rich congratulatory text
   const buildShareMessage = () => {
     const publicBase = getPublicBaseUrl();
-    const verifyUrl = `${publicBase}/?verify=${serialNumber}&code=${currentTrainee?.code || ''}`;
+    const verifyUrl = `${publicBase}/share/cert/${encodeURIComponent(serialNumber)}${currentTrainee?.code ? `?code=${encodeURIComponent(currentTrainee.code)}` : ''}`;
     const studentPortalUrl = `${publicBase}/?view=student_portal`;
     const studentCodeText = currentTrainee?.code ? `🪪 كود الدخول للبوابة: *${currentTrainee.code}*\n` : '';
     return `🌟🏆 تهانينا الحارة من مركز النجاح للتدريب والاستشارات! 🏆🌟\n\n` +

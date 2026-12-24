@@ -183,6 +183,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    try {
+      window.dispatchEvent(new Event('nagah-before-logout'));
+    } catch {}
     setUser(null);
     setToken(null);
     localStorage.removeItem(STORAGE_KEY_USER);

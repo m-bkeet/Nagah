@@ -1193,84 +1193,81 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   return (
     <div className="fixed inset-0 w-full h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased dir-rtl select-none">
       
-      {/* Clean Single-Line Mobile-Friendly Header */}
-      <header className="shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-1.5 shadow-xs w-full safe-top backdrop-blur-md">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      {/* Slim Adaptive Top Header */}
+      <header className="h-14 shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 xl:px-6 shadow-xs w-full safe-top backdrop-blur-md flex items-center">
+        <div className="max-w-5xl xl:max-w-[1400px] w-full mx-auto flex items-center justify-between gap-2">
           
           {/* Brand Logo & Name */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                 title="الرئيسية"
               >
                 <ArrowRight className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">الرئيسية</span>
+                <span className="hidden lg:inline">الرئيسية</span>
               </button>
             )}
-            <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-contain shrink-0 bg-white p-0.5 border border-slate-200 dark:border-slate-700" />
+            <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-8 h-8 rounded-xl object-contain shrink-0 bg-white p-0.5 border border-slate-200 dark:border-slate-700" />
             <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-tight truncate">النجاح للتدريب والاستشارات</h1>
-              <p className="text-[9px] text-indigo-600 dark:text-indigo-400 font-bold truncate hidden sm:block">بوابة ولي الأمر</p>
+              <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-tight truncate">بوابة ولي الأمر</h1>
+              <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold truncate hidden sm:block">مركز النجاح للتدريب والاستشارات</p>
             </div>
           </div>
 
-          {/* Action Header Buttons (Compact on mobile, zero wrapping) */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Direct Action Icons (Compact ? help, zero clutter) */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <ThemeQuickSwitcher />
             <button
               type="button"
               onClick={() => setShowGuideModal(true)}
-              className="hidden sm:flex px-2 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 items-center gap-1 text-[10px] font-bold shrink-0 cursor-pointer"
-              title="كتيب التعليمات"
+              className="w-8 h-8 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center shrink-0 cursor-pointer"
+              title="دليل وتعليمات ولي الأمر"
+              aria-label="المساعدة"
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">التعليمات</span>
-            </button>
-            <button
-              onClick={handleShareApp}
-              className="hidden sm:flex p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-700 dark:text-amber-400 items-center gap-1 text-[10px] font-bold border border-slate-200 dark:border-transparent shrink-0 cursor-pointer"
-              title="مشاركة"
-            >
-              <Share2 className="w-3.5 h-3.5" />
+              <HelpCircle className="w-4 h-4" />
             </button>
 
             {children.length > 0 && (
               <>
                 <button
-                  onClick={() => setIsChatOpen(true)}
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-700 relative shrink-0 cursor-pointer"
-                  title="المحادثات"
+                  onClick={() => setActiveTab('messages')}
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border border-slate-200 dark:border-slate-700 relative shrink-0 cursor-pointer"
+                  title="الرسائل والمحادثات"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full border border-white dark:border-slate-900"></span>
+                  <MessageSquare className="w-4 h-4" />
+                  {parentMessages.length > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-emerald-600 text-white text-[9px] font-black rounded-full flex items-center justify-center tabular-nums">
+                      {parentMessages.length > 9 ? '9+' : parentMessages.length}
+                    </span>
+                  )}
                 </button>
 
                 <button
                   onClick={() => setIsNotificationsOpen(true)}
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
                   title="التنبيهات"
                 >
-                  <Bell className="w-3.5 h-3.5" />
+                  <Bell className="w-4 h-4" />
                 </button>
 
                 <button
                   onClick={handleOpenParentProfile}
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 flex items-center gap-1 shrink-0 cursor-pointer"
                   title="حسابي"
                 >
-                  <User className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline text-[10px] font-bold">حسابي</span>
+                  <User className="w-4 h-4" />
+                  <span className="hidden md:inline text-xs font-bold">حسابي</span>
                 </button>
 
                 <button
                   onClick={handleLogout}
-                  className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30 shrink-0 cursor-pointer"
+                  className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30 shrink-0 cursor-pointer"
                   title="خروج"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-4 h-4" />
                 </button>
               </>
             )}
@@ -1279,30 +1276,28 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       </header>
 
       {/* 2. SCROLLABLE MIDDLE BODY */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar pb-24 md:pb-8">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar pb-20 md:pb-8">
         {/* Connectivity & Emergency Offline Warning Banner */}
         {children.length > 0 && (!isOnline || isOfflineFallback) && (
-          <div className="bg-gradient-to-r from-indigo-700 via-indigo-600 to-indigo-700 border-b border-indigo-500/40 text-white font-bold text-xs py-2 px-4 shadow-md flex items-center justify-between transition-all">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 animate-pulse shrink-0 text-amber-400" />
-              <span>⚠️ وضع الطوارئ نشط: أنت تعمل دون اتصال بالإنترنت حالياً. تم تحميل آخر بيانات مسجلة محلياً لولي الأمر ومتابعة الأبناء.</span>
-            </div>
+          <div className="bg-indigo-700 border-b border-indigo-500/40 text-white font-bold text-xs py-2 px-4 flex items-center justify-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-300" />
+            <span>وضع عدم الاتصال نشط — تم تحميل آخر بيانات محفوظة محلياً.</span>
           </div>
         )}
 
-        {/* 2. MAIN CONTAINER */}
-        <main className="max-w-4xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 space-y-3.5 sm:space-y-5">
+        {/* 2. ADAPTIVE 3-DEVICE MAIN CONTAINER (Mobile -> 14" Laptop -> 20-24" Desktop) */}
+        <main className="max-w-5xl xl:max-w-[1400px] mx-auto px-2.5 sm:px-4 md:px-5 xl:px-7 py-3 sm:py-4 xl:py-5 space-y-3.5 sm:space-y-4">
 
         {/* LOGIN SCREEN (If not logged in) */}
         {children.length === 0 ? (
-          <div className="max-w-md mx-auto my-8 p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-2xl space-y-6">
+          <div className="max-w-md mx-auto my-6 sm:my-10 p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-3xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center shadow-xs">
+              <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center shadow-xs">
                 <Users className="w-8 h-8" />
               </div>
-              <h2 className="text-xl font-black text-slate-900 dark:text-white">تسجيل دخول بوابة ولي الأمر المحمية</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                للدخول <strong>أول مرة</strong>: أدخل كود الطالب فوق ورقم الهاتف المسجل تحت (أو رقم الهاتف فوق وكود الطالب تحت).
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">دخول ولي الأمر</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                أدخل كود الطالب ورقم الهاتف المسجل (أو كلمة المرور الخاصة بكم)
               </p>
             </div>
 
@@ -1613,108 +1608,145 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               return (
                 <div className="space-y-3.5 sm:space-y-5">
                   
-                  {/* Stats Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                  {/* Stats Grid (2x2 on mobile, 4-col across 14" laptop & desktop) */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3.5 xl:gap-4 tabular-nums">
+                    <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
                       <div className="flex items-center justify-between text-indigo-600 dark:text-indigo-400">
                         <Clock className="w-4 h-4" />
-                        <span className="text-[10px] font-black bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 px-2 py-0.5 rounded-full">نسبة الحضور</span>
+                        <span className="text-[10px] font-black bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-lg">الحضور</span>
                       </div>
-                      <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white">
+                      <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
                         {selectedChild.totalAttendance > 0 
                           ? `${Math.round((selectedChild.attendanceCount / selectedChild.totalAttendance) * 100)}%` 
                           : '100%'}
                       </p>
-                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">حضر {selectedChild.attendanceCount} من أصل {selectedChild.totalAttendance || 1} محاضرة</p>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400">{selectedChild.attendanceCount} / {selectedChild.totalAttendance || 1} محاضرة</p>
                     </div>
 
-                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                    <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
                       <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
                         <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
-                        <span className="text-[10px] font-black bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 px-2 py-0.5 rounded-full">رصيد النقاط</span>
+                        <span className="text-[10px] font-black bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-lg">النقاط</span>
                       </div>
-                      <p className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-400">{selectedChild.totalPoints || selectedChild.points || 0}</p>
-                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">نجمة مكافأة وتميز</p>
+                      <p className="text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400">{selectedChild.totalPoints || selectedChild.points || 0}</p>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400">نجمة تميز</p>
                     </div>
 
-                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                    <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
                       <div className="flex items-center justify-between text-rose-600 dark:text-rose-400">
                         <Award className="w-4 h-4 text-rose-500" />
-                        <span className="text-[10px] font-black bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 px-2 py-0.5 rounded-full">الأوسمة والشارات</span>
+                        <span className="text-[10px] font-black bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2 py-0.5 rounded-lg">الأوسمة</span>
                       </div>
-                      <p className="text-lg sm:text-2xl font-black text-rose-600 dark:text-rose-400">{selectedChild.badges?.length || 0}</p>
-                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">وسام تكريم مكتسب</p>
+                      <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400">{selectedChild.badges?.length || 0}</p>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400">وسام تكريم</p>
                     </div>
 
-                    <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                    <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
                       <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
                         <DollarSign className="w-4 h-4 text-emerald-500" />
-                        <span className="text-[10px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full">المتبقي</span>
+                        <span className="text-[10px] font-black bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-lg">المتبقي</span>
                       </div>
-                      <p className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                      <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
                         {isSuspended ? '0 ج.م' : `${childLedger.totalDue || 0} ج.م`}
                       </p>
-                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                         {isSuspended
-                          ? 'حساب متوقف / معفي من السداد 🛑'
+                          ? 'حساب متوقف'
                           : childLedger.unpaidMonthKeys.length > 0
-                          ? `عن: ${childLedger.unpaidMonthKeys.slice(0, 2).map(formatShortArabicMonthName).join(' + ')}`
-                          : 'الاشتراك مسدد بالكامل ✅'}
+                          ? childLedger.unpaidMonthKeys.slice(0, 2).map(formatShortArabicMonthName).join(' + ')
+                          : 'مسدد بالكامل ✓'}
                       </p>
                     </div>
                   </div>
 
-                  {/* Learning Journey Progress Strip */}
-                  {!isSuspended && (() => {
-                    const attPct = selectedChild.totalAttendance > 0
-                      ? Math.min(100, Math.round((selectedChild.attendanceCount / selectedChild.totalAttendance) * 100))
-                      : 100;
-                    const assignedCnt = (selectedChild.assignments || []).length;
-                    const recapsCnt = (selectedChild.recaps || []).length;
-                    const avgScore = (selectedChild as any).latestSessionSummary?.examScore
-                      ? Math.round((selectedChild as any).latestSessionSummary.examScore)
-                      : attPct;
-                    const journeyPct = Math.min(100, Math.round((attPct * 0.6) + (avgScore * 0.4)));
-                    return (
-                      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <TrendingUp className="w-4 h-4 text-indigo-500" />
-                            <span>تقدم رحلة التعلم والإنجاز الدراسي</span>
-                          </span>
-                          <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
-                            <span className="text-slate-600 dark:text-slate-300">الحضور: {attPct}%</span>
-                            <span className="text-slate-400">·</span>
-                            <span className="text-slate-600 dark:text-slate-300">ملخصات: {recapsCnt}</span>
-                            <span className="text-slate-400">·</span>
-                            <span className="text-amber-600 dark:text-amber-400">تكليفات نشطة: {assignedCnt}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-black">
-                              {journeyPct}%
-                            </span>
+                  {/* Adaptive 2-Column Dashboard Grid (1-col Mobile / 7-5 14" Laptop / 8-4 Desktop) */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-start">
+                    {/* Side Column (Schedule, Latest Session, Trainer) */}
+                    <div className="lg:col-span-5 xl:col-span-4 space-y-4">
+                      {!isSuspended && selectedChild.groupDetails && (
+                        <NextLectureWidget groupDetails={selectedChild.groupDetails} variant="parent" />
+                      )}
+
+                      <LatestSessionSummaryCard
+                        traineeId={selectedChild.id}
+                        initialSummary={(selectedChild as any).latestSessionSummary as TraineeSessionSummary | undefined}
+                        portalRole="parent"
+                        studentName={selectedChild.fullName}
+                      />
+
+                      {selectedChild.trainer && (
+                        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shadow-xs">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="relative w-11 h-11 rounded-2xl overflow-hidden bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
+                              <UserCheck className="w-5 h-5" />
+                              {selectedChild.trainer.photoUrl && (
+                                <img
+                                  src={selectedChild.trainer.photoUrl}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold">المدرب المباشر</span>
+                              <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">{selectedChild.trainer.name}</h3>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{selectedChild.trainer.specialty || 'مدرب معتمد'}</p>
+                            </div>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('messages');
+                              setChatRecipientType('trainer');
+                            }}
+                            className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-xs font-bold flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>مراسلة</span>
+                          </button>
                         </div>
-                        <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-indigo-600 to-emerald-500 rounded-full transition-all"
-                            style={{ width: `${Math.max(5, journeyPct)}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })()}
+                      )}
+                    </div>
 
-                  {/* Next Lecture Widget (Only for Active Enrolled Students) */}
-                  {!isSuspended && selectedChild.groupDetails && (
-                    <NextLectureWidget groupDetails={selectedChild.groupDetails} variant="parent" />
-                  )}
-
-                  {/* Live Interconnectivity Card: Latest Session Attendance, Grade & Encouraging Point Awards */}
-                  <LatestSessionSummaryCard
-                    traineeId={selectedChild.id}
-                    initialSummary={(selectedChild as any).latestSessionSummary as TraineeSessionSummary | undefined}
-                    portalRole="parent"
-                    studentName={selectedChild.fullName}
-                  />
+                    {/* Primary Column (Journey, Homework, Exams, Badges, Certificates) */}
+                    <div className="lg:col-span-7 xl:col-span-8 space-y-4">
+                      {!isSuspended && (() => {
+                        const attPct = selectedChild.totalAttendance > 0
+                          ? Math.min(100, Math.round((selectedChild.attendanceCount / selectedChild.totalAttendance) * 100))
+                          : 100;
+                        const assignedCnt = (selectedChild.assignments || []).length;
+                        const recapsCnt = (selectedChild.recaps || []).length;
+                        const avgScore = (selectedChild as any).latestSessionSummary?.examScore
+                          ? Math.round((selectedChild as any).latestSessionSummary.examScore)
+                          : attPct;
+                        const journeyPct = Math.min(100, Math.round((attPct * 0.6) + (avgScore * 0.4)));
+                        return (
+                          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <TrendingUp className="w-4 h-4 text-indigo-500" />
+                                <span>تقدم الإنجاز الدراسي</span>
+                              </span>
+                              <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
+                                <span className="text-slate-600 dark:text-slate-300">ملخصات: {recapsCnt}</span>
+                                <span className="text-slate-400">·</span>
+                                <span className="text-amber-600 dark:text-amber-400">واجبات: {assignedCnt}</span>
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-black">
+                                  {journeyPct}%
+                                </span>
+                              </div>
+                            </div>
+                            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-indigo-600 to-emerald-500 rounded-full transition-all"
+                                style={{ width: `${Math.max(5, journeyPct)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                   {/* Direct Lecture Recap & Homework Alert for Parent */}
                   {isSuspended ? (
@@ -1837,42 +1869,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                     </div>
                   )}
 
-                {/* Trainer Info Card */}
-                {selectedChild.trainer && (
-                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shadow-sm">
-                    <div className="flex items-center gap-3">
-                      <div className="relative w-12 h-12 rounded-2xl overflow-hidden bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
-                        <UserCheck className="w-6 h-6" />
-                        {selectedChild.trainer.photoUrl && (
-                          <img
-                            src={selectedChild.trainer.photoUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            className="absolute inset-0 w-full h-full object-cover"
-                          />
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold">المُحاضر / المدرب المباشر</span>
-                        <h3 className="text-sm font-black text-slate-900 dark:text-white">{selectedChild.trainer.name}</h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{selectedChild.trainer.specialty || 'مدرب معتمد بالمركز'}</p>
-                      </div>
-                    </div>
-                    
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('messages');
-                        setChatRecipientType('trainer');
-                      }}
-                      className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>مراسلة المدرب</span>
-                    </button>
-                  </div>
-                )}
+                  {/* Trainer card moved into adaptive side column above */}
 
                 {/* Badges Display */}
                 {selectedChild.badges && selectedChild.badges.length > 0 && (
@@ -1975,6 +1972,8 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                     </div>
                   </div>
                 )}
+                    </div>
+                  </div>
               </div>
               );
             })()}
@@ -3450,52 +3449,33 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       </footer>
       </div>
 
-      {/* Mobile Bottom Navigation Bar for Parents (Includes النجاح بوك) */}
+      {/* Mobile Bottom Navigation Bar (5 ergonomic >=44px touch targets) */}
       {children.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex justify-around py-1.5 px-1 shadow-lg md:hidden safe-bottom select-none">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all cursor-pointer ${activeTab === 'overview' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <TrendingUp className="w-4 h-4" />
-            <span className="text-[10px]">المتابعة</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('nagah_book')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all cursor-pointer ${activeTab === 'nagah_book' ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <Globe className="w-4 h-4" />
-            <span className="text-[10px]">النجاح بوك</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('recap')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all cursor-pointer ${activeTab === 'recap' ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span className="text-[10px]">الواجبات</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('exams')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all cursor-pointer ${activeTab === 'exams' ? 'text-purple-600 dark:text-purple-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <Award className="w-4 h-4" />
-            <span className="text-[10px]">الاختبارات</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('finance')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all cursor-pointer ${activeTab === 'finance' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <DollarSign className="w-4 h-4" />
-            <span className="text-[10px]">المصروفات</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('messages')}
-            className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all cursor-pointer ${activeTab === 'messages' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span className="text-[10px]">الرسائل</span>
-          </button>
-        </div>
+        <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex items-stretch justify-around px-1 py-1 shadow-lg md:hidden safe-bottom select-none">
+          {[
+            { id: 'overview', label: 'المتابعة', icon: TrendingUp, activeCls: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15' },
+            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/15' },
+            { id: 'recap', label: 'الواجبات', icon: BookOpen, activeCls: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/15' },
+            { id: 'exams', label: 'الاختبارات', icon: Award, activeCls: 'text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/15' },
+            { id: 'finance', label: 'المصروفات', icon: DollarSign, activeCls: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15' }
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === (item.id as any);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id as any)}
+                className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[46px] rounded-xl transition-colors cursor-pointer ${
+                  active ? `${item.activeCls} font-black` : 'text-slate-500 dark:text-slate-400 font-semibold'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] leading-none">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
 
       {/* Session Celebration Overlay for Parent */}

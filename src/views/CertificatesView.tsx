@@ -760,25 +760,25 @@ export const CertificatesView: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-3xl shadow-xs backdrop-blur-md">
-        <div>
-          <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Award className="w-5 h-5 text-amber-500" />
-            <span>إدارة نماذج والشهادات المعتمدة (Certificate Studio)</span>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 sm:p-5 rounded-2xl shadow-xs backdrop-blur-md">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Award className="w-5 h-5 text-amber-500 shrink-0" />
+            <span className="truncate">إدارة الشهادات والنماذج المعتمدة</span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            إصدار شهادات التقدير والتفوق في المحاضرات، ونماذج الشهادات المعتمدة بـ QR والباركود الذكي
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
+            إصدار شهادات التقدير والتفوق في المحاضرات ونماذج الشهادات الموثقة بالباركود
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Prominent Lecture Excellence Certificate Button */}
           <button
             onClick={() => setIsLectureModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all active:scale-95 cursor-pointer ring-2 ring-amber-400/40"
+            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] sm:text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
           >
-            <Crown className="w-4 h-4 text-slate-950" />
-            <span>+ شهادة تفوق في محاضرة 🎖️</span>
+            <Crown className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+            <span className="truncate">شهادة تفوق في محاضرة</span>
           </button>
 
           <button
@@ -787,10 +787,10 @@ export const CertificatesView: React.FC = () => {
               if (!top3CourseId && courses[0]?.id) setTop3CourseId(courses[0].id);
               setIsTop3ModalOpen(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
           >
-            <Star className="w-4 h-4 text-amber-300" />
-            <span>🏆 أوائل المجموعة (Top 3)</span>
+            <Star className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+            <span className="truncate">أوائل المجموعة</span>
           </button>
 
           <button
@@ -798,54 +798,54 @@ export const CertificatesView: React.FC = () => {
               setEditingTemplate(undefined);
               setIsVisualBuilderOpen(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow transition-all active:scale-95 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg sm:rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
           >
-            <Palette className="w-4 h-4" />
-            <span>+ تصميم شهادة مرئي</span>
+            <Palette className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">تصميم مرئي</span>
           </button>
 
           <button
             onClick={() => setIsAddTemplateModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg sm:rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-[11px] sm:text-xs border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
           >
-            <LayoutTemplate className="w-4 h-4 text-indigo-500" />
-            <span>نموذج نصي عادي</span>
+            <LayoutTemplate className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="truncate">نموذج نصي</span>
           </button>
 
           <button
             onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs shadow transition-all cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-amber-400 dark:text-amber-600" />
-            <span>إصدار شهادة دورة</span>
+            <Plus className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600 shrink-0" />
+            <span className="truncate">شهادة دورة</span>
           </button>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
+      <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <button
           onClick={() => setActiveTab('certificates')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'certificates'
               ? 'bg-amber-500 text-slate-950 shadow-xs font-black'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800/80'
           }`}
         >
-          <FileCheck className="w-3.5 h-3.5" />
-          <span>الشهادات الصادرة ({certificates.length})</span>
+          <FileCheck className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">الشهادات ({certificates.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('templates')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'templates'
               ? 'bg-amber-500 text-slate-950 shadow-xs font-black'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800/80'
           }`}
         >
-          <LayoutTemplate className="w-3.5 h-3.5" />
-          <span>نماذج وقوالب الشهادات ({templates.length})</span>
+          <LayoutTemplate className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">القوالب ({templates.length})</span>
         </button>
       </div>
 
