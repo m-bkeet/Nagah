@@ -661,31 +661,257 @@ export function resolveArabicQuestionExplanation(q: {
     return 'النسخ الاحتياطي (Backup) هو حفظ نسخة إضافية من ملفاتك لحمايتها من الضياع عند تعطل الجهاز.';
   }
 
-  // Smart word-by-word Arabic glossary breakdown if question is in English
-  const words = String(q?.questionText || '').match(/[A-Za-z][A-Za-z'’-]{2,}/g) || [];
-  const meanings: string[] = [];
-  const seen = new Set<string>();
-  for (const w of words) {
-    const k = w.toLowerCase();
-    if (seen.has(k)) continue;
-    const ar = lookupEnglishWordArabicMeaning(w);
-    if (ar) {
-      seen.add(k);
-      meanings.push(`${w} (${ar})`);
-    }
-    if (meanings.length >= 6) break;
-  }
-
-  if (meanings.length > 0) {
-    return `معاني أهم كلمات السؤال: ${meanings.join(' • ')}${Array.isArray(q?.keywords) && q.keywords.length > 0 ? ` — مفاتيح الحل: ${q.keywords.join(', ')}` : ''}.`;
+  // Never dump random isolated function words (which/what/following/two/used...) as a fake explanation.
+  const storedTranslation = String((q as any)?.translationAr || (q as any)?.questionTranslationAr || '').trim();
+  if (storedTranslation && /[\u0600-\u06FF]/.test(storedTranslation)) {
+    return `ترجمة السؤال: ${storedTranslation}`;
   }
 
   if (Array.isArray(q?.keywords) && q.keywords.length > 0) {
-    return `ركز على الكلمات المفتاحية التالية للوصول للإجابة الصحيحة: ${q.keywords.join(' • ')}`;
+    return `ركّز في فهم السؤال على المصطلحات المفتاحية الملوّنة: ${q.keywords.join(' • ')}.`;
   }
 
-  return 'اقرأ الكلمات الملوّنة أو قف بالماوس على أي كلمة إنجليزية لإظهار معناها بالعربي فوراً ومساعدتك على فهم السؤال بسهولة.';
+  return 'اضغط «ترجمة وشرح السؤال بالكامل» لعرض الترجمة الكاملة للسؤال وتوضيح فكرته مع تلوين الكلمات المفتاحية الهامة.';
 }
+
+/**
+ * Highlights important keywords (both Arabic & English) inside a translated Arabic sentence/explanation.
+ */
+export function renderHighlightedArabicWithKeywords(
+  text: string,
+  extraKeywords?: string[]
+): React.ReactNode {
+  const raw = String(text || '');
+  if (!raw) return raw;
+  const terms = new Set<string>();
+  const colors = new Map<string, string>();
+  const palette = [
+    'bg-amber-200/80 dark:bg-amber-500/30 text-amber-950 dark:text-amber-200 border-b-2 border-amber-500',
+    'bg-emerald-200/80 dark:bg-emerald-500/30 text-emerald-950 dark:text-emerald-200 border-b-2 border-emerald-500',
+    'bg-sky-200/80 dark:bg-sky-500/30 text-sky-950 dark:text-sky-200 border-b-2 border-sky-500',
+    'bg-purple-200/80 dark:bg-purple-500/30 text-purple-950 dark:text-purple-200 border-b-2 border-purple-500'
+  ];
+
+  (extraKeywords || []).forEach((kw, idx) => {
+    const clean = String(kw || '').trim();
+    if (clean.length >= 2) {
+      const k = clean.toLowerCase();
+      terms.add(k);
+      colors.set(k, palette[idx % palette.length]);
+    }
+  });
+
+  KEYWORD_GROUPS.forEach((grp) => {
+    grp.terms.forEach((t) => {
+      const k = t.toLowerCase();
+      if (!terms.has(k) && k.length >= 3) {
+        terms.add(k);
+        colors.set(k, grp.colorClass);
+      }
+    });
+  });
+
+  const sorted = Array.from(terms).sort((a, b) => b.length - a.length);
+  if (sorted.length === 0) return raw;
+  const pattern = sorted
+    .map((t) => (/^[a-z0-9\s\-]+$/i.test(t) ? `\\b${escapeRegex(t)}\\b` : escapeRegex(t)))
+    .join('|');
+  try {
+    const regex = new RegExp(`(${pattern})`, 'gi');
+    const parts = raw.split(regex);
+    if (parts.length <= 1) return raw;
+    return parts.map((part, idx) => {
+      const cls = colors.get(part.toLowerCase());
+      if (!cls) return <React.Fragment key={idx}>{part}</React.Fragment>;
+      return (
+        <span key={idx} className={`${cls} font-black px-1 rounded mx-0.5`}>
+          {part}
+        </span>
+      );
+    });
+  } catch {
+    return raw;
+  }
+}
+
+const CLIENT_EXPLAIN_CACHE_KEY = 'nagah_q_explain_cache_v2';
+function readLocalExplainCache(key: string): { translationAr: string; explanationAr: string; keywords: string[] } | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = localStorage.getItem(CLIENT_EXPLAIN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.[key] || null;
+  } catch {
+    return null;
+  }
+}
+function writeLocalExplainCache(key: string, val: { translationAr: string; explanationAr: string; keywords: string[] }) {
+  try {
+    if (typeof window === 'undefined') return;
+    const raw = localStorage.getItem(CLIENT_EXPLAIN_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const keys = Object.keys(parsed);
+    if (keys.length > 250) {
+      delete parsed[keys[0]];
+    }
+    parsed[key] = val;
+    localStorage.setItem(CLIENT_EXPLAIN_CACHE_KEY, JSON.stringify(parsed));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Displays a full-sentence Arabic translation + complete Arabic explanation with highlighted keywords.
+ * Automatically checks stored explanation -> built-in curriculum rules -> local cache -> server AI/translation endpoint.
+ */
+export const SmartQuestionTranslationBox: React.FC<{
+  question: {
+    id?: string;
+    questionText?: string;
+    options?: string[];
+    correctAnswer?: string;
+    explanation?: string;
+    keywords?: string[];
+    translationAr?: string;
+    questionTranslationAr?: string;
+  };
+  showAnswer?: boolean;
+  autoFetch?: boolean;
+  compact?: boolean;
+}> = ({ question, showAnswer = false, autoFetch = false, compact = false }) => {
+  const qText = String(question?.questionText || '').trim();
+  const isMostlyEnglish = /[A-Za-z]{4,}/.test(qText);
+  const storedExplain = String(question?.explanation || '').trim();
+  const hasRichStoredArabic = storedExplain.length > 18 && /[\u0600-\u06FF]/.test(storedExplain);
+  const ruleExplain = resolveArabicQuestionExplanation(question);
+  const isFallbackPrompt = ruleExplain.startsWith('اضغط ') || ruleExplain.startsWith('ركّز في فهم السؤال');
+  const cacheKey = `${qText.toLowerCase().slice(0, 220)}||${showAnswer ? 'ans' : 'hint'}`;
+
+  const [fetched, setFetched] = React.useState<{ translationAr: string; explanationAr: string; keywords: string[] } | null>(
+    () => readLocalExplainCache(cacheKey)
+  );
+  const [loading, setLoading] = React.useState(false);
+
+  const runFetch = React.useCallback(async () => {
+    if (!qText || loading) return;
+    const cached = readLocalExplainCache(cacheKey);
+    if (cached) {
+      setFetched(cached);
+      return;
+    }
+    setLoading(true);
+    try {
+      const resp = await fetch('/api/exams/explain-question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionText: qText,
+          options: question?.options || [],
+          correctAnswer: showAnswer ? question?.correctAnswer || '' : '',
+          showAnswer
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      if (data?.success && (data.translationAr || data.explanationAr)) {
+        const entry = {
+          translationAr: String(data.translationAr || '').trim(),
+          explanationAr: String(data.explanationAr || '').trim(),
+          keywords: Array.isArray(data.keywords) ? data.keywords : []
+        };
+        setFetched(entry);
+        writeLocalExplainCache(cacheKey, entry);
+      }
+    } catch {
+      // silent
+    } finally {
+      setLoading(false);
+    }
+  }, [qText, cacheKey, question?.options, question?.correctAnswer, showAnswer, loading]);
+
+  React.useEffect(() => {
+    const cached = readLocalExplainCache(cacheKey);
+    setFetched(cached);
+    if (autoFetch && !cached && isMostlyEnglish && (isFallbackPrompt || !hasRichStoredArabic)) {
+      runFetch();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, autoFetch]);
+
+  const combinedKeywords = React.useMemo(
+    () => Array.from(new Set([...(question?.keywords || []), ...(fetched?.keywords || [])])),
+    [question?.keywords, fetched?.keywords]
+  );
+
+  const finalTranslation =
+    fetched?.translationAr ||
+    String(question?.translationAr || question?.questionTranslationAr || '').trim();
+
+  const finalExplanation =
+    fetched?.explanationAr ||
+    (hasRichStoredArabic ? storedExplain : !isFallbackPrompt ? ruleExplain : '');
+
+  return (
+    <div
+      dir="rtl"
+      className={`rounded-2xl bg-gradient-to-l from-amber-50/95 via-white to-indigo-50/90 dark:from-amber-950/30 dark:via-slate-900 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2 text-right ${
+        compact ? 'p-3' : 'p-3.5 sm:p-4'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+          <span>💡 الترجمة الكاملة والشرح والتوضيح</span>
+        </span>
+        {isMostlyEnglish && (!finalTranslation || !finalExplanation) && (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={(e) => {
+              e.stopPropagation();
+              runFetch();
+            }}
+            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
+          >
+            {loading ? 'جاري الترجمة والشرح...' : 'ترجمة وشرح السؤال بالكامل'}
+          </button>
+        )}
+      </div>
+
+      {finalTranslation && (
+        <div className="bg-white/90 dark:bg-slate-950/70 border border-indigo-200/70 dark:border-indigo-800/50 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
+          <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 ml-1.5">الترجمة الكاملة:</span>
+          {renderHighlightedArabicWithKeywords(finalTranslation, combinedKeywords)}
+        </div>
+      )}
+
+      {finalExplanation ? (
+        <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed">
+          <span className="text-[11px] font-black text-amber-800 dark:text-amber-300 ml-1.5">الشرح والتوضيح:</span>
+          {renderHighlightedArabicWithKeywords(finalExplanation, combinedKeywords)}
+        </p>
+      ) : (
+        <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
+          {loading ? 'جاري ترجمة السؤال بالكامل وتوضيح فكرته...' : ruleExplain}
+        </p>
+      )}
+
+      {combinedKeywords.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+          <span className="text-[10px] font-black text-slate-500 dark:text-slate-400">مفاتيح الفهم:</span>
+          {combinedKeywords.slice(0, 6).map((kw, i) => (
+            <span
+              key={`${kw}-${i}`}
+              className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700/50 text-[10px] font-black"
+            >
+              {kw}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 /**
  * Software Anti-Shoulder-Surfing Privacy Screen Overlay.

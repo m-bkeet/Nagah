@@ -486,6 +486,9 @@ apiRouter.post('/system/portal-control', requireRole(LAB_OPERATIONAL_ROLES), (re
       updatedAt: updated.updatedAt
     };
     activeLabStatus['global'] = statusObj;
+    if (!portals.lab) {
+      clearLiveSessionArtifactsOnLabClose(Date.now());
+    }
     broadcastLabEvent('lab:status', statusObj);
   }
   broadcastLabEvent('portal:control', getPortalControlState(false));
@@ -978,7 +981,7 @@ apiRouter.post('/system/compact-database', requireRole(['super_admin', 'admin'])
 apiRouter.get('/live-lectures/:groupId', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { groupId } = req.params;
   const liveMap = (db.getData() as any).liveLectures || {};
-  const session = liveMap[groupId] || {
+  const session = sanitizeLiveLecture(liveMap[groupId]) || {
     groupId,
     trainerName: '',
     title: '',
@@ -1088,7 +1091,7 @@ apiRouter.post('/live-lectures/:groupId/chat', async (req: AuthenticatedRequest,
 apiRouter.get('/public/live-lecture/:groupId', (req: Request, res: Response) => {
   const { groupId } = req.params;
   const liveMap = (db.getData() as any).liveLectures || {};
-  const session = liveMap[groupId] || null;
+  const session = sanitizeLiveLecture(liveMap[groupId] || null);
   res.json({ success: true, liveLecture: session });
 });
 
@@ -2028,7 +2031,9 @@ apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res:
   return res.json({ success: true, verified: true });
 });
 
-// Unified hidden dual-PIN resolver: admin PIN -> Admin login, lab/trainer PIN -> Lab screen
+// Unified hidden dual-PIN resolver:
+//   2026 (or ADMIN_PASSCODE)   -> Admin login portal
+//   1234 (or TRAINER_PASSCODE) -> Interactive Lab host
 apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, (req: Request, res: Response) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== 'string') {
@@ -2046,8 +2051,10 @@ apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, (req: Request,
     return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
   };
   const input = normalizeDigits(passcode);
-  const adminPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
-  const labPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
+  const settingsObj = db.getData().settings || {};
+  const adminPin = normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
+  const labPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
+
   if (safeEq(input, adminPin)) {
     return res.json({ success: true, verified: true, target: 'admin' });
   }
@@ -2915,15 +2922,26 @@ apiRouter.put('/trainees/:id', requireRole(STAFF_ROLES), async (req: Request, re
 // GET & POST /api/classpoint-code for ClassPoint integration
 apiRouter.get('/classpoint-code', (req: Request, res: Response) => {
   const memData = db.getData() as any;
-  const code = memData.classPointCode || '';
-  res.json({ success: true, classPointCode: code });
+  const rawCode = String(memData.classPointCode || '').trim();
+  const updatedAt = Number(memData.classPointCodeUpdatedAt || 0);
+  const isExpired = !updatedAt || Date.now() - updatedAt > LIVE_BROADCAST_TTL_MS;
+  if (!rawCode || !isLabCurrentlyOpen() || isExpired) {
+    if (rawCode && (!isLabCurrentlyOpen() || isExpired)) {
+      memData.classPointCode = '';
+      memData.classPointCodeUpdatedAt = 0;
+      db.saveLocalOnly();
+    }
+    return res.json({ success: true, classPointCode: '' });
+  }
+  res.json({ success: true, classPointCode: rawCode });
 });
 
-apiRouter.post('/classpoint-code', (req: Request, res: Response) => {
+apiRouter.post('/classpoint-code', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { code } = req.body || {};
   const cleanCode = String(code || '').trim();
   const memData = db.getData() as any;
   memData.classPointCode = cleanCode;
+  memData.classPointCodeUpdatedAt = cleanCode ? Date.now() : 0;
   db.saveImmediate();
 
   try {
@@ -4239,7 +4257,8 @@ apiRouter.post('/trainers/attestations', requireRole(STAFF_ROLES), async (req: R
     const rawHost = String(req.get('host') || '').trim();
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : '';
     const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    const baseVerifyUrl = safeHost ? `${proto}://${safeHost}` : 'https://ngah.vercel.app';
+    const isEphemeralAiStudioHost = !safeHost || safeHost.includes('ais-dev-') || safeHost.includes('ais-pre-');
+    const baseVerifyUrl = isEphemeralAiStudioHost ? 'https://ngah.vercel.app' : `${proto}://${safeHost}`;
 
     const newAttestation: any = {
       id: 'trcert-' + Date.now(),
@@ -8831,7 +8850,7 @@ ${lessonConcepts.map((c, i) => `  ${i + 1}. ${c.nameEn} (${c.nameAr})`).join('\n
 });
 
 // AI Homework & Exam Image Scanner and Auto-Grader
-apiRouter.post(['/ai/grade-scan', '/ai/grade-homework-scan'], async (req: Request, res: Response) => {
+apiRouter.post(['/ai/grade-scan', '/ai/grade-homework-scan'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { imageBase64, mimeType, answerKey, examOrHomeworkTitle, maxScore, courseId, courseName } = req.body;
     if (!imageBase64) {
@@ -8905,7 +8924,7 @@ apiRouter.post(['/ai/grade-scan', '/ai/grade-homework-scan'], async (req: Reques
 });
 
 // Confirm and Add Graded Homework / Exam to Student Record
-apiRouter.post(['/ai/grade-scan/confirm', '/ai/grade-homework-scan/confirm'], async (req: Request, res: Response) => {
+apiRouter.post(['/ai/grade-scan/confirm', '/ai/grade-homework-scan/confirm'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const {
       traineeId,
@@ -9640,7 +9659,7 @@ apiRouter.post('/assignments/generate-testcases', requireRole(LAB_OPERATIONAL_RO
 });
 
 // AI Auto-Grade Code Submission
-apiRouter.post('/homeworks/auto-grade-code', async (req: Request, res: Response) => {
+apiRouter.post('/homeworks/auto-grade-code', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { taskTitle, taskDescription, studentCode, studentNotes, maxGrade, testCases } = req.body;
     if (!studentCode) {
@@ -12066,9 +12085,10 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
     if (certDirtyCols.length > 0) {
       await db.markCollectionsDirty(certDirtyCols, true).catch(() => false);
     }
-    if ((req.body?.awardedBadge || newCert.awardType === 'excellence') && Array.isArray(data.trainees)) {
-      const tr = data.trainees.find((t: any) => t.id === newCert.traineeId);
-      const latestPt = Array.isArray(data.pointTransactions) ? data.pointTransactions[0] : undefined;
+    const currentDbData = db.getData();
+    if ((req.body?.awardedBadge || newCert.awardType === 'excellence') && Array.isArray(currentDbData.trainees)) {
+      const tr = currentDbData.trainees.find((t: any) => t.id === newCert.traineeId);
+      const latestPt = Array.isArray(currentDbData.pointTransactions) ? currentDbData.pointTransactions[0] : undefined;
       if (tr) {
         await syncPointsDeltaToFirestore([tr], latestPt ? [latestPt] : []).catch(() => false);
       }
@@ -12829,6 +12849,135 @@ apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'فشل تحميل المنشورات' });
+  }
+});
+
+// GET /api/wall/my-rank?code=XXX - Privacy-safe personal rank lookup (in-memory, zero extra Firestore reads)
+apiRouter.get('/wall/my-rank', (req: Request, res: Response) => {
+  try {
+    const rawCode = typeof req.query.code === 'string' ? req.query.code : '';
+    const normalizedCode = rawCode
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim()
+      .toUpperCase()
+      .slice(0, 32);
+
+    if (!normalizedCode) {
+      return res.status(400).json({ success: false, found: false, error: 'يرجى إدخال كود الطالب أولاً' });
+    }
+
+    const trainees: any[] = Array.isArray(db.getData().trainees) ? db.getData().trainees : [];
+    const getTraineePoints = (t: any): number => {
+      const p = Number(t?.points ?? t?.totalPoints ?? t?.stars ?? 0);
+      return Number.isFinite(p) ? p : 0;
+    };
+    const normalizeGroupKey = (v: any): string =>
+      String(v || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\u064B-\u065F\u0670]/g, '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/\s+/g, ' ');
+
+    const active = trainees
+      .filter((t: any) => t && t.fullName && t.status !== 'withdrawn' && t.status !== 'stopped' && !t.isSuspended)
+      .sort((a: any, b: any) => getTraineePoints(b) - getTraineePoints(a));
+
+    const target = active.find((t: any) => {
+      const c1 = String(t.code || '').trim().toUpperCase();
+      const c2 = String(t.studentCode || '').trim().toUpperCase();
+      return (c1 && c1 === normalizedCode) || (c2 && c2 === normalizedCode);
+    });
+
+    if (!target) {
+      return res.status(404).json({ success: false, found: false, error: 'لم يتم العثور على هذا الكود ضمن المتدربين النشطين' });
+    }
+
+    const myPoints = getTraineePoints(target);
+    // Competition ranking: students tied on the exact same score share the higher fair rank
+    const higherCount = active.filter((t: any) => getTraineePoints(t) > myPoints).length;
+    const platformRank = higherCount + 1;
+    const platformTotal = active.length;
+    const percentile = platformTotal > 0
+      ? Math.max(1, Math.min(100, Math.round((platformRank / platformTotal) * 100)))
+      : 100;
+
+    // Group / Class rank
+    const myGroupRaw = String(target.groupName || '').trim();
+    const myGroupKey = normalizeGroupKey(myGroupRaw);
+    const groupPeers = myGroupKey
+      ? active.filter((t: any) => normalizeGroupKey(t.groupName) === myGroupKey)
+      : [];
+    const groupHigherCount = groupPeers.filter((t: any) => getTraineePoints(t) > myPoints).length;
+    const groupRank = groupPeers.length > 0 ? groupHigherCount + 1 : 1;
+    const groupTotal = groupPeers.length || 1;
+
+    // Positive milestone calculations (never discouraging!)
+    const thirdPoints = active.length >= 3 ? getTraineePoints(active[2]) : 0;
+    const pointsToTop3 = platformRank <= 3 ? 0 : Math.max(1, thirdPoints - myPoints + 1);
+    const milestoneStep = 50;
+    const nextMilestone = Math.max(milestoneStep, (Math.floor(myPoints / milestoneStep) + 1) * milestoneStep);
+    const prevMilestone = Math.max(0, nextMilestone - milestoneStep);
+    const pointsToNextMilestone = Math.max(1, nextMilestone - myPoints);
+    const milestoneProgress = Math.max(12, Math.min(100, Math.round(((myPoints - prevMilestone) / milestoneStep) * 100)));
+
+    let tier: 'gold_champion' | 'silver_explorer' | 'bronze_star' | 'rising_star' | 'bright_learner' = 'bright_learner';
+    let badgeTitle = 'نجم يتألق في رحلته';
+    let cheerMessage = 'كل خطوة تتقدمها تصنع فرقاً كبيراً! واصل المحاولة والتعلم وستصل للقمة قريباً.';
+
+    if (platformRank === 1) {
+      tier = 'gold_champion';
+      badgeTitle = 'بطل المنصة الذهبي';
+      cheerMessage = 'ما شاء الله عليك! أنت تتصدر المنصة بجدك وإبداعك، استمر في إلهام زملائك!';
+    } else if (platformRank === 2) {
+      tier = 'silver_explorer';
+      badgeTitle = 'مستكشف التميز الفضي';
+      cheerMessage = 'أداء رائع جداً! أنت على بعد خطوات بسيطة من الصدارة الذهبية — فخورون بك!';
+    } else if (platformRank === 3) {
+      tier = 'bronze_star';
+      badgeTitle = 'النجم الصاعد البرونزي';
+      cheerMessage = 'أهلاً بك على منصة التتويج! مجهودك الجميل أوصلك للأوائل الثلاثة بكل جدارة!';
+    } else if (platformRank <= 10 || percentile <= 30) {
+      tier = 'rising_star';
+      badgeTitle = 'بطل صاعد قريب من القمة';
+      cheerMessage = 'تقدمك مميز جداً وتقترب بثبات من منصة التتويج! كل نشاط ومشاركة تقرّبك أكثر.';
+    } else if (groupRank <= 3 && groupTotal >= 3) {
+      tier = 'rising_star';
+      badgeTitle = 'نجم لامع في مجموعته';
+      cheerMessage = 'رائع! أنت من أوائل مجموعتك! استمر بهذا الحماس الجميل نحو القمة.';
+    }
+
+    const displayName = String(target.fullName || '').trim().split(/\s+/).slice(0, 2).join(' ');
+
+    return res.json({
+      success: true,
+      found: true,
+      rank: {
+        displayName,
+        code: target.code || target.studentCode || normalizedCode,
+        points: myPoints,
+        platformRank,
+        platformTotal,
+        percentile,
+        groupName: myGroupRaw || 'مجموعتك التدريبية',
+        groupRank,
+        groupTotal,
+        pointsToTop3,
+        nextMilestone,
+        pointsToNextMilestone,
+        milestoneProgress,
+        tier,
+        badgeTitle,
+        cheerMessage,
+        photoUrl: target.photoUrl || target.photo || '',
+        photoDriveFileId: target.photoDriveFileId || ''
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, found: false, error: 'تعذر عرض الترتيب حالياً' });
   }
 });
 
@@ -14271,8 +14420,14 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
         labCloudLocalExternalClearedAt
       );
       if (rActTs >= lActTs) {
-        activeLabExternalActivity = cloud.externalActivity || null;
-        masterBroadcast.activeExternalSession = cloud.externalActivity || null;
+        const nextExt = cloud.externalActivity && isExternalActivityFresh(cloud.externalActivity)
+          ? cloud.externalActivity
+          : null;
+        activeLabExternalActivity = nextExt;
+        masterBroadcast.activeExternalSession = nextExt;
+        if (!nextExt && cloud.externalActivity) {
+          saveActiveBroadcastToDisk(null);
+        }
       }
     }
 
@@ -15329,7 +15484,7 @@ async function buildStudentPortalPayload(trainee: any, mustChangePassword: boole
   const labSchedules = realLabSchedules.length > 0 ? realLabSchedules : buildGroupScheduleSummary(group);
   const latestSessionSummary = buildTraineeSessionSummary(trainee.id, trainee.code);
 
-  const activeLiveLecture = trainee.groupId ? ((db.getData() as any).liveLectures || {})[trainee.groupId] || null : null;
+  const activeLiveLecture = trainee.groupId ? sanitizeLiveLecture(((db.getData() as any).liveLectures || {})[trainee.groupId] || null) : null;
 
   return {
     success: true,
@@ -15865,7 +16020,7 @@ async function closeoutFinishedLectureAttendance(targetGroupId?: string) {
 }
 
 // Route to evaluate and closeout finished lecture attendance
-apiRouter.post('/lab/evaluate-lecture-attendance', async (req: Request, res: Response) => {
+apiRouter.post('/lab/evaluate-lecture-attendance', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { groupId } = req.body;
   const result = await closeoutFinishedLectureAttendance(groupId);
   res.json(result);
@@ -16599,6 +16754,119 @@ function getAllConnectedLabStudentsEnriched(branchId?: string) {
   return Array.from(merged.values());
 }
 
+const LIVE_BROADCAST_TTL_MS = 2 * 60 * 60 * 1000; // Auto-expire live Kahoot/ClassPoint/Quizizz/Live lectures after 2 hours
+
+function isLabCurrentlyOpen(): boolean {
+  const statusOpen = activeLabStatus['global']?.isOpen;
+  if (statusOpen === false) return false;
+  try {
+    const pc = getPortalControlState(false);
+    if (pc?.portals && typeof pc.portals.lab === 'boolean' && pc.portals.lab === false) {
+      return false;
+    }
+  } catch {}
+  return true;
+}
+
+function getLabClosedAtTs(): number {
+  const st = activeLabStatus['global'];
+  if (st && st.isOpen === false && st.updatedAt) {
+    const parsed = new Date(st.updatedAt).getTime();
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+function isExternalActivityFresh(activity: any): boolean {
+  if (!activity || typeof activity !== 'object') return false;
+  const now = Date.now();
+  if (activity.expiresAt && now > Number(activity.expiresAt)) return false;
+  const mode = String(activity.mode || 'live');
+  if (mode === 'assignment') return true;
+  const actTs = Number(activity.updatedAt || activity.publishedAt || 0);
+  if (!actTs || now - actTs > LIVE_BROADCAST_TTL_MS) return false;
+  if (mode === 'live' && !isLabCurrentlyOpen()) {
+    const closedAt = getLabClosedAtTs();
+    if (!closedAt || actTs <= closedAt) return false;
+  }
+  return true;
+}
+
+function getActiveExternalActivityIfFresh(): any {
+  const current = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  if (!current) return null;
+  if (!isExternalActivityFresh(current)) {
+    const clearTs = Date.now();
+    labCloudLocalExternalClearedAt = clearTs;
+    activeLabExternalActivity = null;
+    masterBroadcast.activeExternalSession = null;
+    saveActiveBroadcastToDisk(null);
+    if (shouldSyncLabToCloud()) {
+      patchLabCloudState((state) => {
+        if (state.externalActivity && !isExternalActivityFresh(state.externalActivity)) {
+          state.externalActivity = null;
+          state.externalActivityUpdatedAt = clearTs;
+        }
+      }, { forceWrite: true }).catch(() => {});
+    }
+    return null;
+  }
+  return current;
+}
+
+function sanitizeLiveLecture(session: any): any {
+  if (!session || typeof session !== 'object') return null;
+  if (session.isLive) {
+    const ts = new Date(session.updatedAt || session.startedAt || 0).getTime();
+    if (!ts || Number.isNaN(ts) || Date.now() - ts > LIVE_BROADCAST_TTL_MS || !isLabCurrentlyOpen()) {
+      return { ...session, isLive: false };
+    }
+  }
+  return session;
+}
+
+function clearLiveSessionArtifactsOnLabClose(closedAtTs: number): { clearedExternal: boolean } {
+  let clearedExternal = false;
+  const currentExt = activeLabExternalActivity || masterBroadcast.activeExternalSession;
+  if (currentExt && (String(currentExt.mode || 'live') !== 'assignment' || !isExternalActivityFresh(currentExt))) {
+    labCloudLocalExternalClearedAt = closedAtTs;
+    activeLabExternalActivity = null;
+    masterBroadcast.activeExternalSession = null;
+    saveActiveBroadcastToDisk(null);
+    broadcastLabEvent('lab:external_activity', null);
+    clearedExternal = true;
+  }
+  if (activeLabQuickQuestion) {
+    labCloudLocalQuestionClearedAt = closedAtTs;
+    activeLabQuickQuestion = null;
+    broadcastLabEvent('lab:quick_question', null);
+  }
+  try {
+    const memData = db.getData() as any;
+    let dirty = false;
+    if (memData.classPointCode) {
+      memData.classPointCode = '';
+      memData.classPointCodeUpdatedAt = 0;
+      dirty = true;
+      if ((global as any).io) {
+        (global as any).io.emit('classpoint_code_updated', { classPointCode: '' });
+      }
+    }
+    const liveMap = memData.liveLectures;
+    if (liveMap && typeof liveMap === 'object') {
+      const closedIso = new Date(closedAtTs).toISOString();
+      for (const k of Object.keys(liveMap)) {
+        if (liveMap[k] && liveMap[k].isLive) {
+          liveMap[k] = { ...liveMap[k], isLive: false, endedAt: closedIso, updatedAt: closedIso };
+          dirty = true;
+        }
+      }
+    }
+    if (dirty) db.saveLocalOnly();
+  } catch {}
+  return { clearedExternal };
+}
+
 function saveActiveBroadcastToDisk(activity: any) {
   try {
     const dir = path.dirname(ACTIVE_BROADCAST_FILE);
@@ -16617,6 +16885,15 @@ function loadActiveBroadcastFromDisk() {
     const raw = fs.readFileSync(ACTIVE_BROADCAST_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && (parsed.examId || parsed.gamePin || parsed.url)) {
+      const now = Date.now();
+      const mode = String(parsed.mode || 'live');
+      const expiredByField = Boolean(parsed.expiresAt && now > Number(parsed.expiresAt));
+      const actTs = Number(parsed.updatedAt || parsed.publishedAt || 0);
+      const expiredLive = mode !== 'assignment' && (!actTs || now - actTs > LIVE_BROADCAST_TTL_MS);
+      if (expiredByField || expiredLive) {
+        try { fs.unlinkSync(ACTIVE_BROADCAST_FILE); } catch {}
+        return null;
+      }
       return parsed;
     }
   } catch {}
@@ -16978,12 +17255,13 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
   // Advance NagahHoot clock deterministically across serverless polls
   syncNagahHootClockIfNeeded();
 
-  const labStatus = activeLabStatus[branchId] || activeLabStatus['global'] || {
+  const rawLabStatus = activeLabStatus[branchId] || activeLabStatus['global'] || {
     isOpen: true,
     trainerName: 'المحاضر المشرف',
     roomName: 'المعمل الرئيسي',
     updatedAt: new Date().toISOString()
   };
+  const labStatus = isLabCurrentlyOpen() ? rawLabStatus : { ...rawLabStatus, isOpen: false };
 
   const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
   let quickQuestion: any = activeLabQuickQuestion;
@@ -17001,7 +17279,7 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     };
   }
 
-  const externalActivity = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  const externalActivity = getActiveExternalActivityIfFresh();
   if (masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) > 480000) {
     masterBroadcast.activeCeremony = null;
   }
@@ -17055,11 +17333,11 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
 // Register zero-quota in-memory provider so new WebSocket connections get instant snapshot
 registerLabStateProvider(() => ({
   quickQuestion: activeLabQuickQuestion,
-  externalActivity: activeLabExternalActivity || masterBroadcast.activeExternalSession || null,
+  externalActivity: getActiveExternalActivityIfFresh(),
   activeCeremony: masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) <= 480000
     ? masterBroadcast.activeCeremony
     : null,
-  labStatus: activeLabStatus['global'] || { isOpen: true }
+  labStatus: isLabCurrentlyOpen() ? (activeLabStatus['global'] || { isOpen: true }) : { ...(activeLabStatus['global'] || {}), isOpen: false }
 }));
 
 registerExamProgressHandler((payload, clientMeta) => {
@@ -17075,12 +17353,13 @@ registerNagahHootCatalogProvider(() => ({
 apiRouter.get('/lab/status', async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
   const branchId = (req.query.branchId as string) || 'global';
-  const status = activeLabStatus[branchId] || activeLabStatus['global'] || {
+  const rawStatus = activeLabStatus[branchId] || activeLabStatus['global'] || {
     isOpen: true,
     trainerName: 'المحاضر المشرف',
     roomName: 'المعمل الرئيسي',
     updatedAt: new Date().toISOString()
   };
+  const status = isLabCurrentlyOpen() ? rawStatus : { ...rawStatus, isOpen: false };
   res.json({ success: true, ...status });
 });
 
@@ -17110,10 +17389,21 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Re
     db.saveLocalOnly();
   } catch (e) {}
 
+  const closedAtTs = Date.now();
+  const { clearedExternal } = !isOpen ? clearLiveSessionArtifactsOnLabClose(closedAtTs) : { clearedExternal: false };
+
   if (shouldSyncLabToCloud()) {
     await patchLabCloudState((state) => {
       state.labStatus[branchId] = statusObj;
       state.labStatus['global'] = statusObj;
+      if (!isOpen) {
+        if (clearedExternal || (state.externalActivity && String(state.externalActivity.mode || 'live') !== 'assignment')) {
+          state.externalActivity = null;
+          state.externalActivityUpdatedAt = closedAtTs;
+        }
+        state.quickQuestion = null;
+        state.quickQuestionUpdatedAt = closedAtTs;
+      }
       state.devices = (state.devices || []).map((d: any) =>
         !branchId || branchId === 'global' || d.branchId === branchId
           ? { ...d, status: isOpen ? 'active' : 'locked' }
@@ -17129,7 +17419,7 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Re
 // Student Kiosk & Trainer get current quick question & active external challenge
 apiRouter.get('/lab/quick-question', async (req: AuthenticatedRequest, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
+  const external = getActiveExternalActivityIfFresh();
   const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
 
   let dataToSend: any = activeLabQuickQuestion;
@@ -17614,7 +17904,7 @@ apiRouter.get('/lab/assignments', async (_req: Request, res: Response) => {
 // Get / Broadcast active external lab session (Kahoot PIN, ClassPoint, Quizizz, NagahExam)
 apiRouter.get('/lab/active-activity', async (_req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
+  const external = getActiveExternalActivityIfFresh();
   res.json({ success: true, activity: external });
 });
 
@@ -17687,7 +17977,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     mode: activityMode,
     practiceMode: Boolean(practiceMode),
     targetStudentIds: sanitizedTargetIds.length > 0 ? sanitizedTargetIds : undefined,
-    expiresAt: activityMode === 'assignment' ? nowTs + 3 * 24 * 60 * 60 * 1000 : undefined,
+    expiresAt: activityMode === 'assignment' ? nowTs + 3 * 24 * 60 * 60 * 1000 : nowTs + LIVE_BROADCAST_TTL_MS,
     participants: sameExamActive && Array.isArray(activeLabExternalActivity?.participants) ? activeLabExternalActivity.participants : [],
     timeAdjustmentMinutes: sameExamActive ? (activeLabExternalActivity?.timeAdjustmentMinutes || 0) : 0,
     timeSyncId: sameExamActive ? activeLabExternalActivity?.timeSyncId : undefined,
@@ -21980,7 +22270,7 @@ apiRouter.post('/system/google-drive-sync', requireRole(STAFF_ROLES), async (req
 });
 
 // Google Drive Student Photo & Media Upload Endpoint
-apiRouter.post('/drive/upload-photo', async (req: Request, res: Response) => {
+apiRouter.post('/drive/upload-photo', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const { fileData, fileName, studentName, studentCode } = req.body;
     const googleToken = req.headers['x-google-token'] as string || req.headers['authorization']?.replace('Bearer ', '');
@@ -22096,13 +22386,16 @@ apiRouter.post('/upload', requireAuth, async (req: Request, res: Response) => {
 });
 
 // Safe Delete Google Drive file
-apiRouter.delete('/drive/file/:fileId', async (req: Request, res: Response) => {
+apiRouter.delete('/drive/file/:fileId', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
-    const { fileId } = req.params;
+    const fileId = String(req.params.fileId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
+      return res.status(400).json({ success: false, deleted: false, error: 'معرف الملف غير صالح' });
+    }
     const googleToken = req.headers['x-google-token'] as string || req.headers['authorization']?.replace('Bearer ', '');
 
-    if (fileId && googleToken && !googleToken.startsWith('fallback_admin')) {
-      await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+    if (googleToken && !googleToken.startsWith('fallback_admin')) {
+      await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${googleToken}` }
       }).catch(() => {});
@@ -22243,6 +22536,130 @@ apiRouter.post('/system/flush-pending-sync', requireRole(STAFF_ROLES), async (_r
     res.status(500).json({ success: false, error: err?.message || 'Flush sync failed' });
   }
 });
+
+// ==============================================================================
+// Full-Question Arabic Translation, Explanation & Keyword Extraction (Cached!)
+// ==============================================================================
+const questionExplainCache = new Map<string, { translationAr: string; explanationAr: string; keywords: string[]; cachedAt: number }>();
+
+apiRouter.post('/exams/explain-question', async (req: Request, res: Response) => {
+  try {
+    const questionText = String(req.body?.questionText || '').trim().slice(0, 1200);
+    const options = Array.isArray(req.body?.options)
+      ? req.body.options.map((o: any) => String(o || '').trim()).filter(Boolean).slice(0, 6)
+      : [];
+    const correctAnswer = String(req.body?.correctAnswer || '').trim().slice(0, 300);
+    const showAnswer = Boolean(req.body?.showAnswer);
+
+    if (!questionText || questionText.length < 4) {
+      return res.status(400).json({ success: false, error: 'نص السؤال مطلوب' });
+    }
+
+    const cacheKey = `${questionText.toLowerCase()}||${showAnswer ? correctAnswer.toLowerCase() : 'hint'}`;
+    const cached = questionExplainCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 24 * 60 * 60 * 1000) {
+      return res.json({ success: true, ...cached, fromCache: true });
+    }
+
+    let translationAr = '';
+    let explanationAr = '';
+    let keywords: string[] = [];
+
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const { GoogleGenAI } = await import('@google/genai');
+        const ai = new GoogleGenAI({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
+
+        const schema = {
+          type: 'object',
+          properties: {
+            translationAr: { type: 'string' },
+            explanationAr: { type: 'string' },
+            keywords: { type: 'array', items: { type: 'string' } }
+          },
+          required: ['translationAr', 'explanationAr', 'keywords']
+        };
+
+        const prompt = `أنت معلم خبير لمناهج تكنولوجيا المعلومات (ICT) والبرمجة والعلوم باللغة الإنجليزية للطلاب المصريين.
+المطلوب شرح وترجمة السؤال التالي بالكامل باللغة العربية الواضحة السلسة (ممنوع ترجمة كلمات متفرقة أو حشو كلمات أداة مثل which/what/following):
+
+السؤال: "${questionText}"
+${options.length ? `الاختيارات: ${options.join(' | ')}` : ''}
+${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لماذا هي صحيحة): "${correctAnswer}"` : 'مهم: هذا تلميح للطالب قبل الحل — لا تذكر الإجابة الصحيحة مباشرة، بل اشرح معنى السؤال والفكرة العلمية التي تساعده على اختيار الإجابة الصحيحة بنفسه.'}
+
+أعد JSON فقط يحتوي على:
+- translationAr: ترجمة كاملة وطبيعية ودقيقة لجملة السؤال كاملة بالعربية (تتضمن المصطلح الإنجليزي المهم بين قوسين فقط عند الضرورة).
+- explanationAr: شرح وتوضيح كامل ومبسط لفكرة السؤال ككل (2-3 جمل واضحة يفهم منها الطالب المعنى والمقصود بالكامل${showAnswer ? ' وسبب صحة الإجابة' : ''}).
+- keywords: مصفوفة من 2 إلى 5 كلمات أو عبارات مفتاحية علمية هامة فقط (من السؤال أو الترجمة العربية) لتلوينها وتمييزها.`;
+
+        const modelChain = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
+        for (const modelName of modelChain) {
+          try {
+            const interaction: any = await ai.interactions.create({
+              model: modelName,
+              input: [{ type: 'text', text: prompt }],
+              response_format: { type: 'text', mime_type: 'application/json', schema },
+              store: false
+            });
+            const raw = String(interaction?.output_text || '').trim();
+            if (!raw) continue;
+            const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
+            if (parsed?.translationAr) translationAr = String(parsed.translationAr).trim();
+            if (parsed?.explanationAr) explanationAr = String(parsed.explanationAr).trim();
+            if (Array.isArray(parsed?.keywords)) {
+              keywords = parsed.keywords.map((k: any) => String(k || '').trim()).filter((k: string) => k.length >= 2).slice(0, 6);
+            }
+            if (translationAr && explanationAr) break;
+          } catch {
+            // try next model
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    // Free full-sentence translation fallback when Gemini key isn't set or unavailable
+    if (!translationAr && /[A-Za-z]{3,}/.test(questionText)) {
+      try {
+        const resp = await fetch(
+          `https://api.mymemory.translated.net/get?q=${encodeURIComponent(questionText.slice(0, 480))}&langpair=en|ar`,
+          { signal: AbortSignal.timeout(5000) }
+        );
+        const data: any = await resp.json().catch(() => null);
+        const translated = String(data?.responseData?.translatedText || '').trim();
+        if (translated && /[\u0600-\u06FF]/.test(translated) && !/MYMEMORY WARNING/i.test(translated)) {
+          translationAr = translated;
+        }
+      } catch {
+        // ignore network timeout
+      }
+    }
+
+    if (!explanationAr && translationAr) {
+      explanationAr = showAnswer && correctAnswer
+        ? `لفهم السؤال كاملاً: ${translationAr} — الإجابة الصحيحة هي "${correctAnswer}" لأنها تحقق المطلوب في السؤال مباشرة.`
+        : `اقرأ الترجمة الكاملة للسؤال أعلاه وركّز على المصطلحات الملوّنة لتحديد المقصود واختيار الإجابة الأدق.`;
+    }
+
+    const result = { translationAr, explanationAr, keywords, cachedAt: Date.now() };
+    if (translationAr || explanationAr) {
+      if (questionExplainCache.size > 600) {
+        const oldestKey = questionExplainCache.keys().next().value;
+        if (oldestKey) questionExplainCache.delete(oldestKey);
+      }
+      questionExplainCache.set(cacheKey, result);
+    }
+
+    return res.json({ success: true, translationAr, explanationAr, keywords });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Explain failed' });
+  }
+});
+
 
 
 

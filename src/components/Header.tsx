@@ -401,7 +401,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             {!headerLogoFailed ? (
               <img
                 src={headerLogoSrc}
-                alt={settings?.centerName || 'مركز النجاح للتدريب والاستشارات'}
+                alt={String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
                 referrerPolicy="no-referrer"
                 className="w-full h-full rounded-full object-contain"
                 onError={handleHeaderLogoError}
@@ -412,10 +412,18 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </div>
           <div className="min-w-0 flex-1">
             <h1 className="font-extrabold text-[13px] sm:text-sm md:text-base text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight">
-              {settings?.centerName || 'النجاح للتدريب والاستشارات'}
+              {String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
             </h1>
-            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate">
-              {settings?.licenseNumber ? `ترخيص: ${settings.licenseNumber}` : (settings?.taxNumber ? `ترخيص: ${settings.taxNumber}` : (settings?.centerSubtitle || 'Nagah T&C'))}
+            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate" dir="ltr">
+              {settings?.licenseNumber
+                ? `ترخيص: ${settings.licenseNumber}`
+                : (settings?.taxNumber
+                    ? `ترخيص: ${settings.taxNumber}`
+                    : (() => {
+                        const raw = String(settings?.centerSubtitle || '').trim();
+                        if (!raw || /nagah\s*m[\s-]*s/i.test(raw)) return 'Nagah T-C';
+                        return raw;
+                      })())}
             </p>
           </div>
         </div>
@@ -427,7 +435,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             id="header-branch-select"
             value={activeBranchId}
             onChange={(e) => setActiveBranchId(e.target.value)}
-            className="bg-transparent text-xs font-semibold text-amber-800 dark:text-amber-300 focus:outline-none cursor-pointer pr-1"
+            className="no-3d bg-transparent border-0 text-xs font-semibold text-amber-800 dark:text-amber-300 focus:outline-none cursor-pointer pr-1"
             title="تصفية البيانات حسب الفرع"
           >
             <option value="all" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">

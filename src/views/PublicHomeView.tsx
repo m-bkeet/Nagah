@@ -18,7 +18,8 @@ import {
   LogIn,
   Monitor,
   ShieldCheck,
-  Copy
+  Copy,
+  Search
 } from 'lucide-react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { useCenter } from '../context/CenterContext';
@@ -28,6 +29,7 @@ import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { getLiveLabServerUrl, getPublicKioskUrl, isNonLiveLabHost } from '../utils/urlHelper';
+import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 
 interface PublicHomeViewProps {
   onNavigate: (view: string) => void;
@@ -47,6 +49,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const [isVerifyingSecretPin, setIsVerifyingSecretPin] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showIssueModal, setShowIssueModal] = useState<boolean>(false);
+  const [wallSearchQuery, setWallSearchQuery] = useState<string>('');
 
   // Visitor quick sign-in state
   const [visitorName, setVisitorName] = useState<string>('');
@@ -70,7 +73,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const handleShareApp = () => {
     if (navigator.share) {
       navigator.share({
-        title: 'النجاح بوك — مركز النجاح للتدريب والاستشارات',
+        title: 'النجاح بوك — النجاح للتدريب والاستشارات',
         text: 'تابع إنجازات وشهادات الطلاب وبوابات معمل النجاح للتدريب',
         url: window.location.origin
       }).catch((err: any) => {
@@ -156,15 +159,18 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         onNavigate('login');
         return;
       }
+      if (res.ok && data?.verified && data?.target === 'trainer_portal') {
+        sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
+        setShowSecretGateModal(false);
+        setSecretPin('');
+        onNavigate('trainer_portal');
+        return;
+      }
       if (res.ok && data?.verified && data?.target === 'lab') {
         sessionStorage.setItem('nagah_trainer_passcode_unlocked', 'true');
         setShowSecretGateModal(false);
         setSecretPin('');
-        if (isNonLiveLabHost().isLiveLabHost) {
-          onNavigate('interactive_sessions');
-        } else {
-          window.location.href = getLiveLabServerUrl('interactive_sessions');
-        }
+        onNavigate('kiosk');
         return;
       }
       setSecretPinError(data?.error || 'الرمز غير صحيح');
@@ -179,7 +185,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   React.useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('gate') === 'lab' || params.get('gate') === 'admin') {
+      if (params.get('gate') === 'lab' || params.get('gate') === 'admin' || params.get('gate') === 'trainer') {
         openUnifiedSecretGate();
       }
     } catch {}
@@ -209,86 +215,178 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   };
 
   const hostInfo = isNonLiveLabHost();
+  const displayBrandName = String(settings?.centerName || 'النجاح للتدريب والاستشارات')
+    .replace(/^مركز\s+/, '')
+    .trim() || 'النجاح للتدريب والاستشارات';
 
   return (
-    <div 
-      className="min-h-[100dvh] w-full bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between overflow-x-hidden overflow-y-auto transition-colors duration-300 font-sans"
+    <div
+      className="min-h-[100dvh] w-full text-slate-900 dark:text-slate-100 flex flex-col justify-between overflow-x-hidden overflow-y-auto transition-colors duration-300 font-sans relative"
       dir="rtl"
     >
-      {/* 1. Header: Clean, Sleek & Mobile-First */}
-      <header className="shrink-0 sticky top-0 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 backdrop-blur-xl px-3 sm:px-4 py-2 shadow-xs z-30 safe-top">
-        <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
-          {/* Logo with 5-tap hidden admin gesture */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div
-              onClick={handleLogoTap}
-              className="w-9 h-9 rounded-xl bg-white dark:bg-slate-950 p-1 border border-amber-500/40 shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-transform"
-            >
-              <img 
-                src="/logo.png" 
-                alt="النجاح للتدريب والاستشارات" 
-                className="w-full h-full object-contain" 
-              />
+      {/* Full-Page Soft Artistic Celebration Wallpaper (Light + Dark Adaptive) */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+      >
+        <img
+          src={nagahBookHeroImg}
+          alt=""
+          className="w-full h-full object-cover object-center opacity-22 dark:opacity-18 scale-105 blur-[1px]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-amber-50/78 via-white/82 to-sky-50/86 dark:from-slate-950/84 dark:via-slate-950/88 dark:to-indigo-950/90" />
+      </div>
+
+      {/* 1. Header: Full-Width Edge-Aligned RTL Bar (Logo Right · Share + Search + Theme Center · Login Left) */}
+      <header className="shrink-0 sticky top-0 bg-white/88 dark:bg-slate-900/86 border-b border-amber-200/70 dark:border-slate-800 backdrop-blur-xl px-2.5 sm:px-4 lg:px-6 py-2 shadow-xs z-30 safe-top relative">
+        <div className="max-w-[1440px] w-full mx-auto flex flex-col gap-2">
+          <div className="w-full flex items-center justify-between gap-2 sm:gap-4">
+            {/* Far Right (RTL Start): Logo + Brand Name + Nagah Book (keeps 5-tap hidden gate) */}
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
+              <div
+                onClick={handleLogoTap}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white dark:bg-slate-950 p-1 border shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-all ${
+                  logoTaps > 0
+                    ? 'border-amber-500 ring-2 ring-amber-400/50 scale-105'
+                    : 'border-amber-400/60'
+                }`}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleLogoTap(); }}
+                aria-label={displayBrandName}
+              >
+                <img
+                  src="/logo.png"
+                  alt={displayBrandName}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 truncate leading-tight">
+                  {displayBrandName}
+                </h1>
+                <p className="text-[10px] sm:text-[11px] text-amber-600 dark:text-amber-400 font-extrabold truncate leading-tight">
+                  النجاح بوك
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 truncate leading-tight">
-                {settings?.centerName || 'النجاح للتدريب والاستشارات'}
-              </h1>
-              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold truncate">
-                النجاح بوك
-              </p>
+
+            {/* Center (Desktop & Tablet): Share (right) + Global Search Bar (center) + Theme Switcher (left) */}
+            <div className="hidden md:flex flex-1 max-w-2xl mx-auto items-center justify-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={handleShareApp}
+                className="no-3d portal-tab-3d w-9 h-9 rounded-xl bg-gradient-to-b from-emerald-50 to-emerald-100 hover:from-emerald-100 hover:to-emerald-200 dark:from-emerald-500/20 dark:to-emerald-600/25 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-500/35 flex items-center justify-center cursor-pointer shrink-0"
+                title="مشاركة رابط المنصة"
+                aria-label="مشاركة رابط المنصة"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+
+              <div className="relative flex-1 min-w-0 max-w-lg">
+                <Search className="w-4 h-4 text-slate-400 dark:text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={wallSearchQuery}
+                  onChange={(e) => setWallSearchQuery(e.target.value)}
+                  placeholder="ابحث في كل النجاح بوك (منشورات، شهادات، أبطال، تعليقات)..."
+                  aria-label="البحث في النجاح بوك"
+                  className="w-full h-9 pr-9 pl-8 rounded-xl bg-slate-100/90 hover:bg-slate-100 focus:bg-white dark:bg-slate-800/90 dark:focus:bg-slate-800 border border-slate-200/90 dark:border-slate-700 focus:border-amber-400 dark:focus:border-amber-400/80 focus:ring-2 focus:ring-amber-400/25 text-xs font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400 outline-none transition-all"
+                />
+                {wallSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setWallSearchQuery('')}
+                    aria-label="مسح البحث"
+                    className="no-3d absolute left-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="shrink-0">
+                <ThemeQuickSwitcher />
+              </div>
+            </div>
+
+            {/* Far Left (RTL End): Login Button (+ compact Share/Theme on mobile) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex md:hidden items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleShareApp}
+                  className="no-3d portal-tab-3d w-8 h-8 rounded-xl bg-gradient-to-b from-emerald-50 to-emerald-100 hover:from-emerald-100 hover:to-emerald-200 dark:from-emerald-500/20 dark:to-emerald-600/25 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-500/35 flex items-center justify-center cursor-pointer shrink-0"
+                  title="مشاركة رابط المنصة"
+                  aria-label="مشاركة رابط المنصة"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                </button>
+                <ThemeQuickSwitcher />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowLoginModal(true)}
+                className="no-3d portal-tab-3d py-1.5 sm:py-2 px-3 sm:px-4 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 hover:from-amber-200 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-[13px] border border-amber-500/70 flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                title="تسجيل الدخول وبوابات الخدمات"
+              >
+                <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>تسجيل الدخول</span>
+              </button>
             </div>
           </div>
 
-          {/* Action Buttons: Clean & Perfectly Sized */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Login & Portals Trigger */}
-            <button
-              type="button"
-              onClick={() => setShowLoginModal(true)}
-              className="py-1.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-all shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
-              title="تسجيل الدخول وبوابات الخدمات"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>تسجيل الدخول</span>
-            </button>
-
-            <ThemeQuickSwitcher />
-
-            <button
-              onClick={handleShareApp}
-              className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center border border-slate-200 dark:border-slate-700 cursor-pointer shrink-0"
-              title="مشاركة رابط المنصة"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-            </button>
+          {/* Mobile Search Row (Cleanly aligned full-width below brand row) */}
+          <div className="relative md:hidden w-full">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={wallSearchQuery}
+              onChange={(e) => setWallSearchQuery(e.target.value)}
+              placeholder="ابحث في النجاح بوك (منشورات، شهادات، أبطال)..."
+              aria-label="البحث في النجاح بوك"
+              className="w-full h-9 pr-9 pl-8 rounded-xl bg-slate-100/95 focus:bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 focus:border-amber-400 text-xs font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none"
+            />
+            {wallSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setWallSearchQuery('')}
+                aria-label="مسح البحث"
+                className="no-3d absolute left-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* 2. Main Body: Luxury Adaptive 3-Screen Nagah Book Portal */}
-      <main className="max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6 py-3 sm:py-4 flex-1 flex flex-col w-full">
+      {/* 2. Main Body: Clean, Compact Nagah Book Portal */}
+      <main className="relative z-10 max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6 py-2.5 sm:py-3.5 flex-1 flex flex-col w-full">
         <PublicExcellenceWall
           fullWidth
           onShowToast={showToast}
           currentUser={null}
           onOpenLoginModal={() => setShowLoginModal(true)}
+          externalSearchQuery={wallSearchQuery}
+          onClearExternalSearch={() => setWallSearchQuery('')}
         />
       </main>
 
       {/* 3. Footer: Simple & Clean */}
-      <footer className="shrink-0 max-w-[1440px] mx-auto w-full px-4 py-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between border-t border-slate-200 dark:border-slate-800">
+      <footer className="relative z-10 shrink-0 max-w-[1440px] mx-auto w-full px-4 py-2.5 text-center text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-between border-t border-amber-200/60 dark:border-slate-800/80">
         <button
           type="button"
           onClick={() => {
             setSubmittedIssueSuccess(false);
             setShowIssueModal(true);
           }}
-          className="text-amber-600 dark:text-amber-400 hover:underline font-bold"
+          className="no-3d text-amber-700 dark:text-amber-400 hover:underline font-bold cursor-pointer"
         >
           مساعدة ودعم فني
         </button>
-        <span>© {new Date().getFullYear()} النجاح للتدريب والاستشارات</span>
+        <span className="font-semibold">© {new Date().getFullYear()} {displayBrandName}</span>
       </footer>
 
       {/* Login & Portals Chooser Modal */}

@@ -37,7 +37,8 @@ import {
   ZoomIn,
   ZoomOut,
   AlertTriangle,
-  ShieldCheck
+  ShieldCheck,
+  ArrowRight
 } from 'lucide-react';
 
 // Zero-cloud local IndexedDB book cache on student device so received PDFs/notes stay available offline
@@ -214,7 +215,7 @@ const computeRemainingSessionInfo = (
   };
 };
 
-export const StudentKioskView: React.FC = () => {
+export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
   const [studentCodeInput, setStudentCodeInput] = useState('');
   const [currentTrainee, setCurrentTrainee] = useState<any>(null);
   const [checkInTime, setCheckInTime] = useState<string>('');
@@ -1467,6 +1468,16 @@ export const StudentKioskView: React.FC = () => {
             <RefreshCw className="w-4 h-4" />
             <span>تحديث حالة المعمل</span>
           </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="w-full py-2.5 px-4 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <ArrowRight className="w-4 h-4" />
+              <span>الرجوع للصفحة الرئيسية</span>
+            </button>
+          )}
         </div>
       </div>
     );
@@ -1479,6 +1490,17 @@ export const StudentKioskView: React.FC = () => {
         <header className="w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
             <div className="flex items-center gap-3 min-w-0">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  title="الرجوع للصفحة الرئيسية"
+                >
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">الرئيسية</span>
+                </button>
+              )}
               <img
                 src="/icon-192.png?v=2"
                 alt="النجاح للتدريب والاستشارات"
@@ -1902,6 +1924,17 @@ export const StudentKioskView: React.FC = () => {
         <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-4">
           {/* Student identity */}
           <div className="flex items-center gap-2.5 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                title="الرجوع للصفحة الرئيسية"
+              >
+                <ArrowRight className="w-4 h-4 shrink-0" />
+                <span className="hidden lg:inline">الرئيسية</span>
+              </button>
+            )}
             <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
               <span>{studentName[0] || 'ط'}</span>
               {studentPhoto && (

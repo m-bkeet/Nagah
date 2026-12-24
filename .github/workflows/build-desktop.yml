@@ -1,4 +1,4 @@
-name: Build Nagah Desktop App (Windows)
+name: Build Nagah (Windows)
 
 on:
   push:
@@ -24,10 +24,18 @@ jobs:
           cache: npm
 
       - name: Install root dependencies
-        run: npm ci
+        shell: pwsh
+        run: npm ci --no-audit --no-fund
 
-      - name: Build web frontend & Express server
-        run: npm run build
+      - name: Build web frontend & Express server (Windows-safe)
+        shell: pwsh
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          npx vite build
+          npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs
+          Copy-Item -Force "dist/server.cjs" "server.cjs"
+          npx esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js
 
       - name: Prepare isolated server runtime for Windows
         shell: pwsh
@@ -42,17 +50,24 @@ jobs:
           if (Test-Path "firebase-applet-config.json") { Copy-Item -Force "firebase-applet-config.json" "$runtime/firebase-applet-config.json" }
           if (Test-Path "public") { Copy-Item -Recurse -Force "public" "$runtime/public" }
           Push-Location $runtime
-          npm ci --omit=dev
+          if (Test-Path "package-lock.json") {
+            npm ci --omit=dev --no-audit --no-fund
+          } else {
+            npm install --omit=dev --no-audit --no-fund
+          }
           Pop-Location
 
       - name: Install desktop dependencies
         working-directory: desktop
-        run: npm install
+        shell: pwsh
+        run: npm install --no-audit --no-fund
 
-      - name: Build Windows installer (.exe) and publish release on tag
+      - name: Build Nagah Windows installer (.exe)
         working-directory: desktop
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           if ("${{ github.ref }}" -like "refs/tags/v*") {
             npx electron-builder --win nsis --publish always
@@ -63,6 +78,6 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Nagah-Lab-Windows-Installer
+          name: Nagah-Windows-Installer
           path: desktop/release/*.exe
           retention-days: 14

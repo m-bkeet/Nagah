@@ -1768,8 +1768,8 @@ function withTimeout(promise, ms = 12e3) {
     );
   });
 }
-function hashPayload(data2) {
-  const str = typeof data2 === "string" ? data2 : JSON.stringify(data2);
+function hashPayload(data) {
+  const str = typeof data === "string" ? data : JSON.stringify(data);
   return crypto.createHash("md5").update(str).digest("hex");
 }
 var isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
@@ -2212,17 +2212,17 @@ async function loadFullDbFromFirestore() {
     const batchTasks = await Promise.all(
       batch.map(async (col) => {
         try {
-          const data2 = await loadCollectionFromFirestore(col);
-          return { col, data: data2 };
+          const data = await loadCollectionFromFirestore(col);
+          return { col, data };
         } catch (e) {
           return { col, data: null };
         }
       })
     );
-    for (const { col, data: data2 } of batchTasks) {
-      if (data2 !== null) {
-        result[col] = data2;
-        collectionHashes.set(col, hashPayload(data2));
+    for (const { col, data } of batchTasks) {
+      if (data !== null) {
+        result[col] = data;
+        collectionHashes.set(col, hashPayload(data));
         loadedCount++;
       }
     }
@@ -8591,12 +8591,12 @@ var DatabaseManager = class {
   async saveWithCloudSync() {
     return await this.saveDataDirect(this.data, true, false);
   }
-  async saveDataDirect(data2, immediate = false, skipCloudSync = false) {
+  async saveDataDirect(data, immediate = false, skipCloudSync = false) {
     this.lastLocalMutationTime = Date.now();
     if (!skipCloudSync) {
       this.lastRemoteSyncMetaTime = Math.max(this.lastRemoteSyncMetaTime, this.lastLocalMutationTime);
-      if (data2?.settings) {
-        data2.settings._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
+      if (data?.settings) {
+        data.settings._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
       }
     }
     if (this.saveTimeout) {
@@ -8605,15 +8605,15 @@ var DatabaseManager = class {
     }
     try {
       this.ensureDataDir();
-      if (Array.isArray(data2.deviceCommands)) {
-        data2.deviceCommands = this.pruneStaleDeviceCommands(data2.deviceCommands);
+      if (Array.isArray(data.deviceCommands)) {
+        data.deviceCommands = this.pruneStaleDeviceCommands(data.deviceCommands);
       }
       try {
-        optimizeEmbeddedMediaInObject(data2, 4096);
+        optimizeEmbeddedMediaInObject(data, 4096);
       } catch (mediaErr) {
         console.warn("[DB] Media extraction notice:", mediaErr);
       }
-      const jsonStr = JSON.stringify(data2);
+      const jsonStr = JSON.stringify(data);
       const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
       const tempFile = `${DB_FILE}.${uniqueSuffix}`;
       fs3.writeFileSync(tempFile, jsonStr, "utf-8");
@@ -8633,10 +8633,10 @@ var DatabaseManager = class {
         }
         try {
           const nowMs = Date.now();
-          const tLen = Array.isArray(data2.trainees) ? data2.trainees.length : 0;
+          const tLen = Array.isArray(data.trainees) ? data.trainees.length : 0;
           if (tLen > 0 && (immediate || tLen !== this.lastVaultTraineesCount || nowMs - this.lastVaultWriteTime > 5 * 60 * 1e3 || !fs3.existsSync(VAULT_FILE))) {
             const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
-            fs3.writeFileSync(tempVault, JSON.stringify(data2.trainees), "utf-8");
+            fs3.writeFileSync(tempVault, JSON.stringify(data.trainees), "utf-8");
             fs3.renameSync(tempVault, VAULT_FILE);
             this.lastVaultWriteTime = nowMs;
             this.lastVaultTraineesCount = tLen;
@@ -8669,7 +8669,7 @@ var DatabaseManager = class {
       return;
     }
     try {
-      await saveFullDbToFirestore(data2, immediate, true);
+      await saveFullDbToFirestore(data, immediate, true);
     } catch (err) {
       console.warn("[DB] Firestore sync non-fatal warning:", err);
     }
@@ -8987,15 +8987,15 @@ var DatabaseManager = class {
     this.recalculateTrainerFinances();
   }
 };
-function cascadeTraineeCodeInMemory(data2, traineeId, oldCode, newCode) {
-  if (!data2 || !newCode) return { updatedCount: 0, updatedExamResults: [] };
+function cascadeTraineeCodeInMemory(data, traineeId, oldCode, newCode) {
+  if (!data || !newCode) return { updatedCount: 0, updatedExamResults: [] };
   const cleanNew = String(newCode).trim().toUpperCase();
   const cleanOld = String(oldCode || "").trim().toUpperCase();
   let updatedCount = 0;
   const updatedExamResults = [];
   let traineeObj = null;
-  if (Array.isArray(data2.trainees)) {
-    traineeObj = data2.trainees.find((t) => t && t.id === traineeId);
+  if (Array.isArray(data.trainees)) {
+    traineeObj = data.trainees.find((t) => t && t.id === traineeId);
     if (traineeObj) {
       traineeObj.code = cleanNew;
       traineeObj.studentCode = cleanNew;
@@ -9003,8 +9003,8 @@ function cascadeTraineeCodeInMemory(data2, traineeId, oldCode, newCode) {
       updatedCount++;
     }
   }
-  if (Array.isArray(data2.devices)) {
-    for (const d of data2.devices) {
+  if (Array.isArray(data.devices)) {
+    for (const d of data.devices) {
       if (!d) continue;
       const dCode = String(d.currentTraineeCode || "").trim().toUpperCase();
       if (d.currentTraineeId === traineeId || cleanOld && dCode === cleanOld) {
@@ -9038,7 +9038,7 @@ function cascadeTraineeCodeInMemory(data2, traineeId, oldCode, newCode) {
     "assignments"
   ];
   for (const col of childCollections) {
-    const list = data2[col];
+    const list = data[col];
     if (!Array.isArray(list)) continue;
     for (const r of list) {
       if (!r || typeof r !== "object") continue;
@@ -9067,33 +9067,33 @@ function cascadeTraineeCodeInMemory(data2, traineeId, oldCode, newCode) {
       }
     }
   }
-  if (data2.languageProfiles && typeof data2.languageProfiles === "object") {
-    const profile = data2.languageProfiles[traineeId] || (cleanOld ? data2.languageProfiles[cleanOld] : void 0);
+  if (data.languageProfiles && typeof data.languageProfiles === "object") {
+    const profile = data.languageProfiles[traineeId] || (cleanOld ? data.languageProfiles[cleanOld] : void 0);
     if (profile && typeof profile === "object") {
       profile.traineeCode = cleanNew;
       profile.studentCode = cleanNew;
-      if (!data2.languageProfiles[traineeId]) {
-        data2.languageProfiles[traineeId] = profile;
+      if (!data.languageProfiles[traineeId]) {
+        data.languageProfiles[traineeId] = profile;
       }
       updatedCount++;
     }
   }
-  if (Array.isArray(data2.freedTraineeCodes)) {
-    data2.freedTraineeCodes = data2.freedTraineeCodes.filter(
+  if (Array.isArray(data.freedTraineeCodes)) {
+    data.freedTraineeCodes = data.freedTraineeCodes.filter(
       (fc) => fc && String(fc.code || "").trim().toUpperCase() !== cleanNew
     );
   }
   return { updatedCount, updatedExamResults };
 }
-function reconcileTraineeIntegrity(data2) {
+function reconcileTraineeIntegrity(data) {
   let fixedTrainees = 0;
   let fixedExamResults = 0;
   let fixedOther = 0;
-  if (!data2 || !Array.isArray(data2.trainees)) {
+  if (!data || !Array.isArray(data.trainees)) {
     return { fixedTrainees, fixedExamResults, fixedOther };
   }
   const traineeById = /* @__PURE__ */ new Map();
-  for (const t of data2.trainees) {
+  for (const t of data.trainees) {
     if (!t || !t.id) continue;
     const canonical = String(t.code || t.studentCode || t.traineeCode || "").trim().toUpperCase();
     if (canonical) {
@@ -9106,8 +9106,8 @@ function reconcileTraineeIntegrity(data2) {
     }
     traineeById.set(t.id, t);
   }
-  if (Array.isArray(data2.devices)) {
-    for (const d of data2.devices) {
+  if (Array.isArray(data.devices)) {
+    for (const d of data.devices) {
       if (!d || !d.currentTraineeId) continue;
       const t = traineeById.get(d.currentTraineeId);
       if (!t) continue;
@@ -9140,7 +9140,7 @@ function reconcileTraineeIntegrity(data2) {
     "sessionGrades"
   ];
   for (const col of childCollections) {
-    const list = data2[col];
+    const list = data[col];
     if (!Array.isArray(list)) continue;
     for (const r of list) {
       if (!r || typeof r !== "object") continue;
@@ -9402,8 +9402,8 @@ var SettingRepo = {
   async update(updates) {
     const current = await this.get();
     const finalSettings = { ...current, ...updates };
-    const data2 = db.getData();
-    data2.settings = finalSettings;
+    const data = db.getData();
+    data.settings = finalSettings;
     await db.saveLocalOnly();
     await db.markCollectionsDirty(["settings"]);
     return finalSettings;
@@ -10871,10 +10871,10 @@ function handleNagahHootPlayerAnswer(playerKeyRaw, payload) {
   const resolvedKey = nagahHootRoom.players[cleanKey] ? cleanKey : nagahHootRoom.players[cleanKey.toUpperCase()] ? cleanKey.toUpperCase() : cleanKey.toUpperCase();
   return applyPlayerAnswerServer(resolvedKey, payload);
 }
-function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
-  if (event === "nagahhoot:host_open" && data2) {
+function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
+  if (event === "nagahhoot:host_open" && data) {
     clearNagahHootTimers();
-    const d = data2;
+    const d = data;
     const incomingQuestions = Array.isArray(d.questions) ? d.questions.map((q, idx) => ({
       id: String(q.id || `nh-q-${idx + 1}`),
       type: q.type || "mcq",
@@ -11006,7 +11006,7 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
     if (!nagahHootRoom.isActive) return false;
     const avatarPool = ["\u{1F680}", "\u{1F981}", "\u{1F98A}", "\u{1F989}", "\u{1F43C}", "\u{1F409}", "\u{1F916}", "\u{1F984}", "\u{1F42F}", "\u{1F985}", "\u{1F431}", "\u{1F43A}", "\u{1F996}", "\u{1F419}", "\u{1F9E0}", "\u26A1"];
     const hatPool = ["\u{1F451}", "\u{1F393}", "\u{1F576}\uFE0F", "\u{1F3A7}", "\u{1F3A9}", "\u{1F9E2}", "\u2B50", "\u{1F525}", ""];
-    const targetBranch = data2?.branchId && data2.branchId !== "all" ? String(data2.branchId) : branchId;
+    const targetBranch = data?.branchId && data.branchId !== "all" ? String(data.branchId) : branchId;
     const onlineStudents = getLabConnectedStudents(targetBranch);
     let added = 0;
     const existingCount = Object.keys(nagahHootRoom.players).length;
@@ -11030,8 +11030,8 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
         added++;
       }
     });
-    if (Array.isArray(data2?.extraStudents)) {
-      data2.extraStudents.forEach((st, idx) => {
+    if (Array.isArray(data?.extraStudents)) {
+      data.extraStudents.forEach((st, idx) => {
         const key = String(st?.code || st?.studentCode || "").trim().toUpperCase();
         if (!key || nagahHootRoom.players[key]) return;
         const rawName = String(st?.name || st?.studentName || key).trim();
@@ -11056,9 +11056,9 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
     broadcastNagahHootState();
     return true;
   }
-  if (event === "nagahhoot:update_questions" && Array.isArray(data2?.questions)) {
+  if (event === "nagahhoot:update_questions" && Array.isArray(data?.questions)) {
     if (!nagahHootRoom.isActive) return false;
-    nagahHootRoom.questions = data2.questions.map((q, idx) => ({
+    nagahHootRoom.questions = data.questions.map((q, idx) => ({
       id: String(q.id || `nh-q-${idx + 1}`),
       type: q.type || "mcq",
       question: String(q.question || ""),
@@ -11113,33 +11113,33 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
     advanceFromRevealOrLeaderboard();
     return true;
   }
-  if (event === "nagahhoot:set_assist_level" && data2?.assistLevel) {
-    if (["training", "exam_open", "exam_strict"].includes(data2.assistLevel)) {
-      nagahHootRoom.assistLevel = data2.assistLevel;
+  if (event === "nagahhoot:set_assist_level" && data?.assistLevel) {
+    if (["training", "exam_open", "exam_strict"].includes(data.assistLevel)) {
+      nagahHootRoom.assistLevel = data.assistLevel;
       nagahHootRoom.updatedAt = Date.now();
       broadcastNagahHootState();
     }
     return true;
   }
   if (event === "nagahhoot:set_auto_advance") {
-    nagahHootRoom.autoAdvance = Boolean(data2?.autoAdvance);
+    nagahHootRoom.autoAdvance = Boolean(data?.autoAdvance);
     nagahHootRoom.updatedAt = Date.now();
     broadcastNagahHootState();
     return true;
   }
-  if (event === "nagahhoot:set_game_mode" && data2?.gameMode) {
-    if (["accuracy", "balanced", "speed", "teams", "mastery", "trainer_paced"].includes(data2.gameMode)) {
-      nagahHootRoom.gameMode = data2.gameMode;
-      if (typeof data2?.phasedModeEnabled === "boolean") {
-        nagahHootRoom.phasedModeEnabled = data2.phasedModeEnabled;
+  if (event === "nagahhoot:set_game_mode" && data?.gameMode) {
+    if (["accuracy", "balanced", "speed", "teams", "mastery", "trainer_paced"].includes(data.gameMode)) {
+      nagahHootRoom.gameMode = data.gameMode;
+      if (typeof data?.phasedModeEnabled === "boolean") {
+        nagahHootRoom.phasedModeEnabled = data.phasedModeEnabled;
       }
       nagahHootRoom.updatedAt = Date.now();
       broadcastNagahHootState();
     }
     return true;
   }
-  if (event === "nagahhoot:set_phase_durations" && data2?.phaseDurations) {
-    const pd = data2.phaseDurations;
+  if (event === "nagahhoot:set_phase_durations" && data?.phaseDurations) {
+    const pd = data.phaseDurations;
     nagahHootRoom.phaseDurations = {
       readQuestion: Math.max(3, Math.min(60, Number(pd.readQuestion) || 15)),
       readOptions: Math.max(3, Math.min(60, Number(pd.readOptions) || 15)),
@@ -11151,8 +11151,8 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
     return true;
   }
   if (event === "nagahhoot:toggle_highlight") {
-    const idx = Number(data2?.wordIndex);
-    if (data2?.clear) {
+    const idx = Number(data?.wordIndex);
+    if (data?.clear) {
       nagahHootRoom.highlightedWordIndices = [];
     } else if (Number.isInteger(idx) && idx >= 0 && idx < 200) {
       const set = new Set(nagahHootRoom.highlightedWordIndices || []);
@@ -11160,15 +11160,15 @@ function handleNagahHootHostCommand(event, data2 = {}, branchId = "global") {
       else set.add(idx);
       nagahHootRoom.highlightedWordIndices = Array.from(set).sort((a, b) => a - b);
     }
-    if (typeof data2?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(data2.color)) {
-      nagahHootRoom.answerKeyColor = data2.color;
+    if (typeof data?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(data.color)) {
+      nagahHootRoom.answerKeyColor = data.color;
     }
     nagahHootRoom.updatedAt = Date.now();
     broadcastNagahHootState();
     return true;
   }
   if (event === "nagahhoot:laser") {
-    const pos = data2?.pos;
+    const pos = data?.pos;
     if (pos && typeof pos.x === "number" && typeof pos.y === "number") {
       nagahHootRoom.laserPos = {
         x: Math.max(0, Math.min(100, pos.x)),
@@ -11301,8 +11301,8 @@ function getLabCurrentPushedFile() {
 function getLabCurrentActiveUrl() {
   return currentActiveUrl;
 }
-function broadcastLabEvent(event, data2, targetRole) {
-  const msg = JSON.stringify({ event, data: data2, ts: Date.now() });
+function broadcastLabEvent(event, data, targetRole) {
+  const msg = JSON.stringify({ event, data, ts: Date.now() });
   clients.forEach((c) => {
     if (targetRole && c.role !== targetRole) return;
     if (c.ws.readyState === WebSocket.OPEN) {
@@ -11742,24 +11742,24 @@ async function handlePublicRegister(req, res) {
         error: "\u0639\u0630\u0631\u0627\u064B\u060C \u0628\u0627\u0628 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0627\u0631\u062C\u064A \u0645\u063A\u0644\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u0644\u0627\u0643\u062A\u0645\u0627\u0644 \u0627\u0644\u0639\u062F\u062F \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0623\u0648 \u0628\u0642\u0631\u0627\u0631 \u0625\u062F\u0627\u0631\u064A. \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0645\u0639 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0639\u0628\u0631 \u0627\u0644\u0648\u0627\u062A\u0633\u0627\u0628."
       });
     }
-    const data2 = req.body;
-    if (!data2.fullName || !data2.phone && !data2.parentPhone) {
+    const data = req.body;
+    if (!data.fullName || !data.phone && !data.parentPhone) {
       return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u062D\u0642\u0648\u0644 \u0625\u062C\u0628\u0627\u0631\u064A\u0629" });
     }
-    const cleanFullName = String(data2.fullName).trim();
-    const cleanPhone = String(data2.phone || "").trim();
-    const cleanParentPhone = String(data2.parentPhone || "").trim();
+    const cleanFullName = String(data.fullName).trim();
+    const cleanPhone = String(data.phone || "").trim();
+    const cleanParentPhone = String(data.parentPhone || "").trim();
     const phoneDigits = cleanPhone.replace(/\D/g, "").slice(-10);
     const parentPhoneDigits = cleanParentPhone.replace(/\D/g, "").slice(-10);
-    const branchId = data2.branchId || "branch-1";
-    const grade = String(data2.grade || data2.customGrade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A").trim();
-    const track = String(data2.track || "\u0639\u0631\u0628\u064A").trim();
+    const branchId = data.branchId || "branch-1";
+    const grade = String(data.grade || data.customGrade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A").trim();
+    const track = String(data.track || "\u0639\u0631\u0628\u064A").trim();
     const normInputName = normalizeArabicFull(cleanFullName);
     const allTrainees = await TraineeRepo.getAll();
     const allCourses = await CourseRepo.getAll();
     const allGroups = await GroupRepo.getAll();
     const allBranches = await BranchRepo.getAll();
-    const cleanNationalId = String(data2.nationalId || "").trim();
+    const cleanNationalId = String(data.nationalId || "").trim();
     const existingTrainee = allTrainees.find((t) => {
       const tPhoneDigits = String(t.phone || "").replace(/\D/g, "").slice(-10);
       const tParentPhoneDigits = String(t.parentPhone || "").replace(/\D/g, "").slice(-10);
@@ -11793,8 +11793,8 @@ async function handlePublicRegister(req, res) {
       });
     }
     let targetCourse = null;
-    if (data2.courseId) {
-      targetCourse = allCourses.find((c) => c.id === data2.courseId) || null;
+    if (data.courseId) {
+      targetCourse = allCourses.find((c) => c.id === data.courseId) || null;
     }
     if (!targetCourse) {
       targetCourse = matchCourseForRegistration(allCourses, grade, track);
@@ -11854,16 +11854,16 @@ async function handlePublicRegister(req, res) {
       code: newCode,
       fullName: cleanFullName,
       phone: cleanPhone,
-      parentPhone: data2.parentPhone ? String(data2.parentPhone).trim() : cleanPhone,
-      parentName: data2.parentName ? String(data2.parentName).trim() : "",
-      nationalId: data2.nationalId ? String(data2.nationalId).trim() : "",
+      parentPhone: data.parentPhone ? String(data.parentPhone).trim() : cleanPhone,
+      parentName: data.parentName ? String(data.parentName).trim() : "",
+      nationalId: data.nationalId ? String(data.nationalId).trim() : "",
       grade,
       branchId,
       courseId: targetCourse.id,
       courseIds: [targetCourse.id],
       groupId: targetGroup.id,
       trainerId: targetGroup.trainerId || targetCourse.trainerId || "",
-      gender: data2.gender || "male",
+      gender: data.gender || "male",
       registrationDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
       status: "active",
       feeAmount: targetCourse.feeAmount || targetCourse.price || 500,
@@ -11873,9 +11873,9 @@ async function handlePublicRegister(req, res) {
       remainingAmount: targetCourse.feeAmount || targetCourse.price || 500,
       totalPoints: 0,
       points: 0,
-      photoUrl: data2.photoUrl || "",
-      referralSource: data2.source ? String(data2.source).trim().slice(0, 60) : void 0,
-      notes: `[\u0637\u0627\u0644\u0628 \u062D\u0642\u064A\u0642\u064A - \u062A\u0633\u062C\u064A\u0644 \u0630\u0627\u062A\u064A \u0639\u0628\u0631 \u0627\u0644\u0631\u0627\u0628\u0637 \u0627\u0644\u062E\u0627\u0631\u062C\u064A${data2.source ? ` | \u0627\u0644\u0645\u0635\u062F\u0631: ${String(data2.source).trim().slice(0, 40)}` : ""}] - \u0627\u0644\u0635\u0641: (${grade}) - \u0627\u0644\u0645\u0633\u0627\u0631: (${track})`
+      photoUrl: data.photoUrl || "",
+      referralSource: data.source ? String(data.source).trim().slice(0, 60) : void 0,
+      notes: `[\u0637\u0627\u0644\u0628 \u062D\u0642\u064A\u0642\u064A - \u062A\u0633\u062C\u064A\u0644 \u0630\u0627\u062A\u064A \u0639\u0628\u0631 \u0627\u0644\u0631\u0627\u0628\u0637 \u0627\u0644\u062E\u0627\u0631\u062C\u064A${data.source ? ` | \u0627\u0644\u0645\u0635\u062F\u0631: ${String(data.source).trim().slice(0, 40)}` : ""}] - \u0627\u0644\u0635\u0641: (${grade}) - \u0627\u0644\u0645\u0633\u0627\u0631: (${track})`
     };
     await TraineeRepo.create(newTrainee.id, newTrainee);
     return res.json({
@@ -12522,9 +12522,9 @@ function generateNextStudentCode(cohortLetter = "A", existingCodes = []) {
 
 // server/data/phase2b.ts
 async function exportAllFirestoreData() {
-  const data2 = db.getData();
+  const data = db.getData();
   return {
-    ...data2,
+    ...data,
     exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
     version: "2.0"
   };
@@ -12692,12 +12692,12 @@ async function previewDatabaseImport(rawData) {
     studentClassification
   };
 }
-async function executeDatabaseImport(data2, mode = "merge", options) {
-  if (!data2 || typeof data2 !== "object") {
+async function executeDatabaseImport(data, mode = "merge", options) {
+  if (!data || typeof data !== "object") {
     return { success: false, importedCount: 0, message: "\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629 \u0644\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F" };
   }
   const currentData = db.getData();
-  const sourceStudents = Array.isArray(data2.trainees) ? data2.trainees : Array.isArray(data2.students) ? data2.students : [];
+  const sourceStudents = Array.isArray(data.trainees) ? data.trainees : Array.isArray(data.students) ? data.students : [];
   const existingDbTrainees = currentData.trainees || [];
   const classification = classifyStudents(sourceStudents, existingDbTrainees);
   if (sourceStudents.length > 0 && classification.validStudentsToImport === 0) {
@@ -12796,13 +12796,13 @@ async function executeDatabaseImport(data2, mode = "merge", options) {
     "assignments"
   ];
   for (const key of otherKeys) {
-    if (Array.isArray(data2[key])) {
+    if (Array.isArray(data[key])) {
       if (mode === "replace" && key !== "trainees") {
-        currentData[key] = [...data2[key]];
+        currentData[key] = [...data[key]];
       } else {
         const existing = currentData[key] || [];
         const existingIds = new Set(existing.map((item) => item.id));
-        for (const item of data2[key]) {
+        for (const item of data[key]) {
           if (!existingIds.has(item.id)) {
             existing.push(item);
             existingIds.add(item.id);
@@ -12810,11 +12810,11 @@ async function executeDatabaseImport(data2, mode = "merge", options) {
         }
         currentData[key] = existing;
       }
-      count += data2[key].length;
+      count += data[key].length;
     }
   }
-  if (data2.settings && typeof data2.settings === "object") {
-    currentData.settings = { ...currentData.settings || {}, ...data2.settings };
+  if (data.settings && typeof data.settings === "object") {
+    currentData.settings = { ...currentData.settings || {}, ...data.settings };
   }
   db.save();
   return {
@@ -13396,7 +13396,7 @@ var MigrationService = class {
    * Builds the complete Migration Package ZIP
    */
   static async buildMigrationZipPackage() {
-    const data2 = await this.extractAllData();
+    const data = await this.extractAllData();
     const zip = new JSZip();
     const pkgFolder = zip.folder("migration-package") || zip;
     const toCsv = (headers, rows) => {
@@ -13407,12 +13407,12 @@ var MigrationService = class {
       return [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
     };
     const f01 = pkgFolder.folder("01-students");
-    f01?.file("students-all.json", JSON.stringify(data2.allStudents, null, 2));
-    f01?.file("students-clean.json", JSON.stringify(data2.studentsValidList, null, 2));
-    f01?.file("students-needs-review.json", JSON.stringify(data2.studentsNeedsReview, null, 2));
+    f01?.file("students-all.json", JSON.stringify(data.allStudents, null, 2));
+    f01?.file("students-clean.json", JSON.stringify(data.studentsValidList, null, 2));
+    f01?.file("students-needs-review.json", JSON.stringify(data.studentsNeedsReview, null, 2));
     f01?.file("students.csv", toCsv(
       ["Legacy ID", "Student Code", "Full Name", "Phone", "Parent Phone", "Branch", "Course", "Group", "Paid", "Remaining", "Points", "Origin"],
-      [...data2.studentsValidList, ...data2.studentsNeedsReview].map((s) => [
+      [...data.studentsValidList, ...data.studentsNeedsReview].map((s) => [
         s.legacy_student_id,
         s.student_code,
         s.full_name,
@@ -13428,93 +13428,93 @@ var MigrationService = class {
       ])
     ));
     const f02 = pkgFolder.folder("02-trainers");
-    f02?.file("trainers.json", JSON.stringify(data2.allTrainers, null, 2));
+    f02?.file("trainers.json", JSON.stringify(data.allTrainers, null, 2));
     f02?.file("trainers.csv", toCsv(
       ["ID", "Name", "Phone", "Email", "Specialty", "Branch ID", "Status"],
-      data2.allTrainers.map((t) => [t.id, t.name, t.phone, t.email, t.specialty, t.branchId, t.status])
+      data.allTrainers.map((t) => [t.id, t.name, t.phone, t.email, t.specialty, t.branchId, t.status])
     ));
     const f03 = pkgFolder.folder("03-branches");
-    f03?.file("branches.json", JSON.stringify(data2.branchNormalizationMap, null, 2));
+    f03?.file("branches.json", JSON.stringify(data.branchNormalizationMap, null, 2));
     f03?.file("branches.csv", toCsv(
       ["ID", "Name", "Proposed Code", "Address", "Manager", "Labs Count", "Trainers Count", "Groups Count"],
-      data2.branchNormalizationMap.map((b) => [b.legacy_branch_id, b.legacy_branch_name, b.proposed_branch_code, b.address, b.manager_name, b.labs_count, b.trainers_count, b.groups_count])
+      data.branchNormalizationMap.map((b) => [b.legacy_branch_id, b.legacy_branch_name, b.proposed_branch_code, b.address, b.manager_name, b.labs_count, b.trainers_count, b.groups_count])
     ));
     const f04 = pkgFolder.folder("04-labs");
-    f04?.file("labs.json", JSON.stringify(data2.labsNormalizationMap, null, 2));
+    f04?.file("labs.json", JSON.stringify(data.labsNormalizationMap, null, 2));
     f04?.file("labs.csv", toCsv(
       ["ID", "Lab Name", "Branch ID", "Branch Name", "Capacity", "Status"],
-      data2.labsNormalizationMap.map((l) => [l.legacy_lab_id, l.lab_name, l.branch_id, l.branch_name, l.capacity, l.status])
+      data.labsNormalizationMap.map((l) => [l.legacy_lab_id, l.lab_name, l.branch_id, l.branch_name, l.capacity, l.status])
     ));
     const f05 = pkgFolder.folder("05-course-types");
-    f05?.file("course-types.json", JSON.stringify(data2.courseTypesArray, null, 2));
+    f05?.file("course-types.json", JSON.stringify(data.courseTypesArray, null, 2));
     f05?.file("course-types.csv", toCsv(
       ["ID", "Code", "Name", "Description"],
-      data2.courseTypesArray.map((ct) => [ct.id, ct.code, ct.name, ct.description])
+      data.courseTypesArray.map((ct) => [ct.id, ct.code, ct.name, ct.description])
     ));
     const f06 = pkgFolder.folder("06-grades");
-    f06?.file("grades.json", JSON.stringify(data2.gradesArray, null, 2));
+    f06?.file("grades.json", JSON.stringify(data.gradesArray, null, 2));
     f06?.file("grades.csv", toCsv(
       ["ID", "Grade Name", "Stage"],
-      data2.gradesArray.map((g) => [g.id, g.name, g.stage])
+      data.gradesArray.map((g) => [g.id, g.name, g.stage])
     ));
     const f07 = pkgFolder.folder("07-courses");
-    f07?.file("courses-raw.json", JSON.stringify(data2.allCourses, null, 2));
-    f07?.file("courses-normalized.json", JSON.stringify(data2.courseNormalizationMap, null, 2));
+    f07?.file("courses-raw.json", JSON.stringify(data.allCourses, null, 2));
+    f07?.file("courses-normalized.json", JSON.stringify(data.courseNormalizationMap, null, 2));
     f07?.file("courses.csv", toCsv(
       ["Legacy ID", "Legacy Name", "Proposed Type", "Proposed Code", "Proposed Grade", "Groups Count", "Students Count", "Confidence"],
-      data2.courseNormalizationMap.map((c) => [c.legacy_course_id, c.legacy_course_name, c.proposed_course_type, c.proposed_course_code, c.proposed_grade, c.related_groups_count, c.related_students_count, c.confidence])
+      data.courseNormalizationMap.map((c) => [c.legacy_course_id, c.legacy_course_name, c.proposed_course_type, c.proposed_course_code, c.proposed_grade, c.related_groups_count, c.related_students_count, c.confidence])
     ));
     const f08 = pkgFolder.folder("08-groups");
-    f08?.file("groups-raw.json", JSON.stringify(data2.allGroups, null, 2));
-    f08?.file("groups-normalized.json", JSON.stringify(data2.groupNormalizationMap, null, 2));
+    f08?.file("groups-raw.json", JSON.stringify(data.allGroups, null, 2));
+    f08?.file("groups-normalized.json", JSON.stringify(data.groupNormalizationMap, null, 2));
     f08?.file("groups.csv", toCsv(
       ["Legacy ID", "Legacy Name", "Proposed Group Code", "Proposed Course", "Proposed Grade", "Branch", "Trainer", "Students Count", "Confidence"],
-      data2.groupNormalizationMap.map((g) => [g.legacy_group_id, g.legacy_group_name, g.proposed_group_code, g.proposed_course, g.proposed_grade, g.proposed_branch, g.legacy_trainer_name, g.students_count, g.confidence])
+      data.groupNormalizationMap.map((g) => [g.legacy_group_id, g.legacy_group_name, g.proposed_group_code, g.proposed_course, g.proposed_grade, g.proposed_branch, g.legacy_trainer_name, g.students_count, g.confidence])
     ));
     const f09 = pkgFolder.folder("09-schedules");
-    f09?.file("schedules.json", JSON.stringify(data2.scheduleList, null, 2));
-    f09?.file("schedule-conflicts.json", JSON.stringify(data2.scheduleConflicts, null, 2));
+    f09?.file("schedules.json", JSON.stringify(data.scheduleList, null, 2));
+    f09?.file("schedule-conflicts.json", JSON.stringify(data.scheduleConflicts, null, 2));
     f09?.file("schedules.csv", toCsv(
       ["Schedule ID", "Group Code", "Course", "Branch", "Lab", "Trainer", "Day", "Time Slot", "Students Count"],
-      data2.scheduleList.map((s) => [s.schedule_id, s.group_code, s.course_name, s.branch_name, s.lab_name, s.trainer_name, s.day, s.time_slot, s.students_count])
+      data.scheduleList.map((s) => [s.schedule_id, s.group_code, s.course_name, s.branch_name, s.lab_name, s.trainer_name, s.day, s.time_slot, s.students_count])
     ));
     const f10 = pkgFolder.folder("10-attendance");
-    f10?.file("attendance.json", JSON.stringify(data2.allAttendance, null, 2));
+    f10?.file("attendance.json", JSON.stringify(data.allAttendance, null, 2));
     f10?.file("attendance.csv", toCsv(
       ["ID", "Trainee ID", "Group ID", "Date", "Status", "Notes", "Origin"],
-      data2.allAttendance.map((a) => [a.id, a.traineeId, a.groupId, a.date, a.status, a.notes || "", a._origin])
+      data.allAttendance.map((a) => [a.id, a.traineeId, a.groupId, a.date, a.status, a.notes || "", a._origin])
     ));
     const f11 = pkgFolder.folder("11-payments");
-    f11?.file("payments.json", JSON.stringify(data2.allPayments, null, 2));
+    f11?.file("payments.json", JSON.stringify(data.allPayments, null, 2));
     f11?.file("payments.csv", toCsv(
       ["ID", "Trainee ID", "Amount", "Date", "Type", "Receipt Number", "Notes", "Origin"],
-      data2.allPayments.map((p) => [p.id, p.traineeId, p.amount, p.date, p.type || "cash", p.receiptNumber || "", p.notes || "", p._origin])
+      data.allPayments.map((p) => [p.id, p.traineeId, p.amount, p.date, p.type || "cash", p.receiptNumber || "", p.notes || "", p._origin])
     ));
     const f12 = pkgFolder.folder("12-expenses");
-    f12?.file("expenses.json", JSON.stringify(data2.allExpenses, null, 2));
+    f12?.file("expenses.json", JSON.stringify(data.allExpenses, null, 2));
     f12?.file("expenses.csv", toCsv(
       ["ID", "Title", "Amount", "Date", "Category", "Branch ID"],
-      data2.allExpenses.map((e) => [e.id, e.title, e.amount, e.date, e.category, e.branchId])
+      data.allExpenses.map((e) => [e.id, e.title, e.amount, e.date, e.category, e.branchId])
     ));
     const f13 = pkgFolder.folder("13-certificates");
-    f13?.file("certificates.json", JSON.stringify(data2.allCertificates, null, 2));
-    f13?.file("certificate-templates.json", JSON.stringify(data2.allCertificateTemplates, null, 2));
+    f13?.file("certificates.json", JSON.stringify(data.allCertificates, null, 2));
+    f13?.file("certificate-templates.json", JSON.stringify(data.allCertificateTemplates, null, 2));
     f13?.file("certificates.csv", toCsv(
       ["ID", "Certificate Number", "Trainee ID", "Course ID", "Issue Date", "Grade", "Verification Code"],
-      data2.allCertificates.map((c) => [c.id, c.certificateNumber, c.traineeId, c.courseId, c.issueDate, c.grade, c.verificationCode])
+      data.allCertificates.map((c) => [c.id, c.certificateNumber, c.traineeId, c.courseId, c.issueDate, c.grade, c.verificationCode])
     ));
     const f14 = pkgFolder.folder("14-points");
-    f14?.file("points-summary.json", JSON.stringify({ totalTransactions: data2.allPointTransactions.length, rules: data2.allPointRules, transactions: data2.allPointTransactions }, null, 2));
-    f14?.file("point-rules.json", JSON.stringify(data2.allPointRules, null, 2));
-    f14?.file("point-transactions.json", JSON.stringify(data2.allPointTransactions, null, 2));
+    f14?.file("points-summary.json", JSON.stringify({ totalTransactions: data.allPointTransactions.length, rules: data.allPointRules, transactions: data.allPointTransactions }, null, 2));
+    f14?.file("point-rules.json", JSON.stringify(data.allPointRules, null, 2));
+    f14?.file("point-transactions.json", JSON.stringify(data.allPointTransactions, null, 2));
     const f15 = pkgFolder.folder("15-exams");
-    f15?.file("exams.json", JSON.stringify(data2.allExams, null, 2));
-    f15?.file("questions.json", JSON.stringify(data2.allQuestions, null, 2));
-    f15?.file("exam-results.json", JSON.stringify(data2.allExamResults, null, 2));
+    f15?.file("exams.json", JSON.stringify(data.allExams, null, 2));
+    f15?.file("questions.json", JSON.stringify(data.allQuestions, null, 2));
+    f15?.file("exam-results.json", JSON.stringify(data.allExamResults, null, 2));
     const f16 = pkgFolder.folder("16-portfolios");
-    f16?.file("portfolios.json", JSON.stringify(data2.allPortfolios, null, 2));
+    f16?.file("portfolios.json", JSON.stringify(data.allPortfolios, null, 2));
     const f17 = pkgFolder.folder("17-users");
-    f17?.file("users.json", JSON.stringify(data2.allUsers, null, 2));
+    f17?.file("users.json", JSON.stringify(data.allUsers, null, 2));
     f17?.file("roles.json", JSON.stringify([
       { role: "admin", title: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0639\u0627\u0645", permissions: ["all"] },
       { role: "branch_manager", title: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639", permissions: ["branch_view", "branch_edit", "trainees_manage", "financial_branch"] },
@@ -13523,26 +13523,26 @@ var MigrationService = class {
       { role: "parent", title: "\u0648\u0644\u064A \u0623\u0645\u0631", permissions: ["portal_parent", "student_timeline", "financial_view"] }
     ], null, 2));
     const f18 = pkgFolder.folder("18-audit-logs");
-    f18?.file("audit-logs.json", JSON.stringify(data2.allAuditLogs, null, 2));
+    f18?.file("audit-logs.json", JSON.stringify(data.allAuditLogs, null, 2));
     const f19 = pkgFolder.folder("19-mapping");
-    f19?.file("master-mapping-matrix.json", JSON.stringify(data2.masterMappingMatrix, null, 2));
-    f19?.file("courses-mapping.json", JSON.stringify(data2.courseNormalizationMap, null, 2));
-    f19?.file("groups-mapping.json", JSON.stringify(data2.groupNormalizationMap, null, 2));
-    f19?.file("branches-mapping.json", JSON.stringify(data2.branchNormalizationMap, null, 2));
+    f19?.file("master-mapping-matrix.json", JSON.stringify(data.masterMappingMatrix, null, 2));
+    f19?.file("courses-mapping.json", JSON.stringify(data.courseNormalizationMap, null, 2));
+    f19?.file("groups-mapping.json", JSON.stringify(data.groupNormalizationMap, null, 2));
+    f19?.file("branches-mapping.json", JSON.stringify(data.branchNormalizationMap, null, 2));
     f19?.file("master-mapping-matrix.csv", toCsv(
       ["Entity Type", "Legacy ID", "Legacy Name", "New Proposed Code / ID", "Classification / Grade", "Confidence", "Needs Review"],
       [
-        ...data2.courseNormalizationMap.map((c) => ["Course", c.legacy_course_id, c.legacy_course_name, c.proposed_course_code, c.proposed_grade, c.confidence, c.needs_review ? "YES" : "NO"]),
-        ...data2.groupNormalizationMap.map((g) => ["Group", g.legacy_group_id, g.legacy_group_name, g.proposed_group_code, g.proposed_grade, g.confidence, g.needs_review ? "YES" : "NO"]),
-        ...data2.branchNormalizationMap.map((b) => ["Branch", b.legacy_branch_id, b.legacy_branch_name, b.proposed_branch_code, "Branch Entity", b.confidence, b.needs_review ? "YES" : "NO"])
+        ...data.courseNormalizationMap.map((c) => ["Course", c.legacy_course_id, c.legacy_course_name, c.proposed_course_code, c.proposed_grade, c.confidence, c.needs_review ? "YES" : "NO"]),
+        ...data.groupNormalizationMap.map((g) => ["Group", g.legacy_group_id, g.legacy_group_name, g.proposed_group_code, g.proposed_grade, g.confidence, g.needs_review ? "YES" : "NO"]),
+        ...data.branchNormalizationMap.map((b) => ["Branch", b.legacy_branch_id, b.legacy_branch_name, b.proposed_branch_code, "Branch Entity", b.confidence, b.needs_review ? "YES" : "NO"])
       ]
     ));
     const f20 = pkgFolder.folder("20-needs-review");
-    f20?.file("needs-review-summary.json", JSON.stringify(data2.needsReviewSummary, null, 2));
-    f20?.file("needs-review-students.json", JSON.stringify(data2.studentsNeedsReview, null, 2));
-    f20?.file("needs-review-groups.json", JSON.stringify(data2.groupNormalizationMap.filter((g) => g.needs_review), null, 2));
-    f20?.file("needs-review-courses.json", JSON.stringify(data2.courseNormalizationMap.filter((c) => c.needs_review), null, 2));
-    f20?.file("needs-review-schedules.json", JSON.stringify(data2.scheduleConflicts, null, 2));
+    f20?.file("needs-review-summary.json", JSON.stringify(data.needsReviewSummary, null, 2));
+    f20?.file("needs-review-students.json", JSON.stringify(data.studentsNeedsReview, null, 2));
+    f20?.file("needs-review-groups.json", JSON.stringify(data.groupNormalizationMap.filter((g) => g.needs_review), null, 2));
+    f20?.file("needs-review-courses.json", JSON.stringify(data.courseNormalizationMap.filter((c) => c.needs_review), null, 2));
+    f20?.file("needs-review-schedules.json", JSON.stringify(data.scheduleConflicts, null, 2));
     const now = /* @__PURE__ */ new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const dateFormatted = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
@@ -13555,23 +13555,23 @@ var MigrationService = class {
       exportedAt: now.toISOString(),
       packageFilename: filename,
       summary: {
-        totalStudents: data2.allStudents.length,
-        cleanStudentsCount: data2.studentsValidList.length,
-        needsReviewStudentsCount: data2.studentsNeedsReview.length,
-        trainersCount: data2.allTrainers.length,
-        branchesCount: data2.allBranches.length,
-        labsCount: data2.allLabs.length,
-        coursesCount: data2.allCourses.length,
-        groupsCount: data2.allGroups.length,
-        schedulesCount: data2.scheduleList.length,
-        scheduleConflictsCount: data2.scheduleConflicts.length,
-        attendanceCount: data2.allAttendance.length,
-        paymentsCount: data2.allPayments.length,
-        expensesCount: data2.allExpenses.length,
-        certificatesCount: data2.allCertificates.length,
-        pointTransactionsCount: data2.allPointTransactions.length,
-        examsCount: data2.allExams.length,
-        usersCount: data2.allUsers.length
+        totalStudents: data.allStudents.length,
+        cleanStudentsCount: data.studentsValidList.length,
+        needsReviewStudentsCount: data.studentsNeedsReview.length,
+        trainersCount: data.allTrainers.length,
+        branchesCount: data.allBranches.length,
+        labsCount: data.allLabs.length,
+        coursesCount: data.allCourses.length,
+        groupsCount: data.allGroups.length,
+        schedulesCount: data.scheduleList.length,
+        scheduleConflictsCount: data.scheduleConflicts.length,
+        attendanceCount: data.allAttendance.length,
+        paymentsCount: data.allPayments.length,
+        expensesCount: data.allExpenses.length,
+        certificatesCount: data.allCertificates.length,
+        pointTransactionsCount: data.allPointTransactions.length,
+        examsCount: data.allExams.length,
+        usersCount: data.allUsers.length
       },
       studentCodeRule: "IMMUTABLE_PRESERVED_NO_AUTO_ALTERATION",
       classificationModel: "EGYPTIAN_NATIONAL_CURRICULUM_ICT"
@@ -13586,14 +13586,14 @@ var MigrationService = class {
       createdAt: now.toISOString(),
       sizeBytes: zipBuffer.length,
       sizeFormatted: `${(zipBuffer.length / 1024).toFixed(1)} KB`,
-      recordsCount: data2.allStudents.length + data2.allCourses.length + data2.allGroups.length + data2.allPayments.length,
-      studentsCount: data2.allStudents.length,
-      trainersCount: data2.allTrainers.length,
-      coursesCount: data2.allCourses.length,
-      groupsCount: data2.allGroups.length,
-      financialCount: data2.allPayments.length + data2.allExpenses.length,
-      certificatesCount: data2.allCertificates.length,
-      status: data2.studentsNeedsReview.length > 0 ? "NEEDS_REVIEW" : "VERIFIED_HEALTHY",
+      recordsCount: data.allStudents.length + data.allCourses.length + data.allGroups.length + data.allPayments.length,
+      studentsCount: data.allStudents.length,
+      trainersCount: data.allTrainers.length,
+      coursesCount: data.allCourses.length,
+      groupsCount: data.allGroups.length,
+      financialCount: data.allPayments.length + data.allExpenses.length,
+      certificatesCount: data.allCertificates.length,
+      status: data.studentsNeedsReview.length > 0 ? "NEEDS_REVIEW" : "VERIFIED_HEALTHY",
       source: "FIRESTORE_AUTHORITATIVE",
       checksum,
       schemaVersion: "1.0.0",
@@ -13620,7 +13620,7 @@ var MigrationService = class {
       const ts = new Date(item.updatedAt || item.createdAt || item.date || item.timestamp || item.issueDate || item.lastHeartbeat || 0).getTime();
       return ts >= sinceTimestamp || !ts && sinceTimestamp === 0;
     };
-    const data2 = {
+    const data = {
       allStudents: fullData.allStudents.filter(isChanged),
       studentsValidList: fullData.studentsValidList.filter((s) => isChanged(fullData.allStudents.find((o) => o.id === s.legacy_student_id))),
       studentsNeedsReview: fullData.studentsNeedsReview.filter((s) => isChanged(fullData.allStudents.find((o) => o.id === s.legacy_student_id))),
@@ -13652,7 +13652,7 @@ var MigrationService = class {
       allAuditLogs: fullData.allAuditLogs.filter(isChanged),
       settingsObj: fullData.settingsObj
     };
-    const totalChanged = data2.allStudents.length + data2.allTrainers.length + data2.allCourses.length + data2.allGroups.length + data2.allPayments.length + data2.allAttendance.length + data2.allExpenses.length;
+    const totalChanged = data.allStudents.length + data.allTrainers.length + data.allCourses.length + data.allGroups.length + data.allPayments.length + data.allAttendance.length + data.allExpenses.length;
     if (totalChanged === 0 && sinceTimestamp !== 0) {
       throw new Error("NO_CHANGES_DETECTED");
     }
@@ -13666,12 +13666,12 @@ var MigrationService = class {
       return [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
     };
     const f01 = pkgFolder.folder("01-students");
-    f01?.file("students-all.json", JSON.stringify(data2.allStudents, null, 2));
-    f01?.file("students-clean.json", JSON.stringify(data2.studentsValidList, null, 2));
-    f01?.file("students-needs-review.json", JSON.stringify(data2.studentsNeedsReview, null, 2));
+    f01?.file("students-all.json", JSON.stringify(data.allStudents, null, 2));
+    f01?.file("students-clean.json", JSON.stringify(data.studentsValidList, null, 2));
+    f01?.file("students-needs-review.json", JSON.stringify(data.studentsNeedsReview, null, 2));
     f01?.file("students.csv", toCsv(
       ["Legacy ID", "Student Code", "Full Name", "Phone", "Parent Phone", "Branch", "Course", "Group", "Paid", "Remaining", "Points", "Origin"],
-      [...data2.studentsValidList, ...data2.studentsNeedsReview].map((s) => [
+      [...data.studentsValidList, ...data.studentsNeedsReview].map((s) => [
         s.legacy_student_id,
         s.student_code,
         s.full_name,
@@ -13687,95 +13687,95 @@ var MigrationService = class {
       ])
     ));
     const f02 = pkgFolder.folder("02-trainers");
-    f02?.file("trainers.json", JSON.stringify(data2.allTrainers, null, 2));
+    f02?.file("trainers.json", JSON.stringify(data.allTrainers, null, 2));
     f02?.file("trainers.csv", toCsv(
       ["ID", "Name", "Phone", "Email", "Specialty", "Branch ID", "Status"],
-      data2.allTrainers.map((t) => [t.id, t.name, t.phone, t.email, t.specialty, t.branchId, t.status])
+      data.allTrainers.map((t) => [t.id, t.name, t.phone, t.email, t.specialty, t.branchId, t.status])
     ));
     const f03 = pkgFolder.folder("03-branches");
-    f03?.file("branches.json", JSON.stringify(data2.branchNormalizationMap, null, 2));
+    f03?.file("branches.json", JSON.stringify(data.branchNormalizationMap, null, 2));
     f03?.file("branches.csv", toCsv(
       ["ID", "Name", "Proposed Code", "Address", "Manager", "Labs Count", "Trainers Count", "Groups Count"],
-      data2.branchNormalizationMap.map((b) => [b.legacy_branch_id, b.legacy_branch_name, b.proposed_branch_code, b.address, b.manager_name, b.labs_count, b.trainers_count, b.groups_count])
+      data.branchNormalizationMap.map((b) => [b.legacy_branch_id, b.legacy_branch_name, b.proposed_branch_code, b.address, b.manager_name, b.labs_count, b.trainers_count, b.groups_count])
     ));
     const f04 = pkgFolder.folder("04-labs");
-    f04?.file("labs.json", JSON.stringify(data2.labsNormalizationMap, null, 2));
+    f04?.file("labs.json", JSON.stringify(data.labsNormalizationMap, null, 2));
     f04?.file("labs.csv", toCsv(
       ["ID", "Lab Name", "Branch ID", "Branch Name", "Capacity", "Status"],
-      data2.labsNormalizationMap.map((l) => [l.legacy_lab_id, l.lab_name, l.branch_id, l.branch_name, l.capacity, l.status])
+      data.labsNormalizationMap.map((l) => [l.legacy_lab_id, l.lab_name, l.branch_id, l.branch_name, l.capacity, l.status])
     ));
     const f05 = pkgFolder.folder("05-course-types");
-    f05?.file("course-types.json", JSON.stringify(data2.courseTypesArray, null, 2));
+    f05?.file("course-types.json", JSON.stringify(data.courseTypesArray, null, 2));
     f05?.file("course-types.csv", toCsv(
       ["ID", "Code", "Name", "Description"],
-      data2.courseTypesArray.map((ct) => [ct.id, ct.code, ct.name, ct.description])
+      data.courseTypesArray.map((ct) => [ct.id, ct.code, ct.name, ct.description])
     ));
     const f06 = pkgFolder.folder("06-grades");
-    f06?.file("grades.json", JSON.stringify(data2.gradesArray, null, 2));
+    f06?.file("grades.json", JSON.stringify(data.gradesArray, null, 2));
     f06?.file("grades.csv", toCsv(
       ["ID", "Grade Name", "Stage"],
-      data2.gradesArray.map((g) => [g.id, g.name, g.stage])
+      data.gradesArray.map((g) => [g.id, g.name, g.stage])
     ));
     const f07 = pkgFolder.folder("07-courses");
-    f07?.file("courses-raw.json", JSON.stringify(data2.allCourses, null, 2));
-    f07?.file("courses-normalized.json", JSON.stringify(data2.courseNormalizationMap, null, 2));
+    f07?.file("courses-raw.json", JSON.stringify(data.allCourses, null, 2));
+    f07?.file("courses-normalized.json", JSON.stringify(data.courseNormalizationMap, null, 2));
     f07?.file("courses.csv", toCsv(
       ["Legacy ID", "Legacy Name", "Proposed Type", "Proposed Code", "Proposed Grade", "Groups Count", "Students Count", "Confidence"],
-      data2.courseNormalizationMap.map((c) => [c.legacy_course_id, c.legacy_course_name, c.proposed_course_type, c.proposed_course_code, c.proposed_grade, c.related_groups_count, c.related_students_count, c.confidence])
+      data.courseNormalizationMap.map((c) => [c.legacy_course_id, c.legacy_course_name, c.proposed_course_type, c.proposed_course_code, c.proposed_grade, c.related_groups_count, c.related_students_count, c.confidence])
     ));
     const f08 = pkgFolder.folder("08-groups");
-    f08?.file("groups-raw.json", JSON.stringify(data2.allGroups, null, 2));
-    f08?.file("groups-normalized.json", JSON.stringify(data2.groupNormalizationMap, null, 2));
+    f08?.file("groups-raw.json", JSON.stringify(data.allGroups, null, 2));
+    f08?.file("groups-normalized.json", JSON.stringify(data.groupNormalizationMap, null, 2));
     f08?.file("groups.csv", toCsv(
       ["Legacy ID", "Legacy Name", "Proposed Group Code", "Proposed Course", "Proposed Grade", "Branch", "Trainer", "Students Count", "Confidence"],
-      data2.groupNormalizationMap.map((g) => [g.legacy_group_id, g.legacy_group_name, g.proposed_group_code, g.proposed_course, g.proposed_grade, g.proposed_branch, g.legacy_trainer_name, g.students_count, g.confidence])
+      data.groupNormalizationMap.map((g) => [g.legacy_group_id, g.legacy_group_name, g.proposed_group_code, g.proposed_course, g.proposed_grade, g.proposed_branch, g.legacy_trainer_name, g.students_count, g.confidence])
     ));
     const f09 = pkgFolder.folder("09-schedules");
-    f09?.file("schedules.json", JSON.stringify(data2.scheduleList, null, 2));
-    f09?.file("schedule-conflicts.json", JSON.stringify(data2.scheduleConflicts, null, 2));
+    f09?.file("schedules.json", JSON.stringify(data.scheduleList, null, 2));
+    f09?.file("schedule-conflicts.json", JSON.stringify(data.scheduleConflicts, null, 2));
     f09?.file("schedules.csv", toCsv(
       ["Schedule ID", "Group Code", "Course", "Branch", "Lab", "Trainer", "Day", "Time Slot", "Students Count"],
-      data2.scheduleList.map((s) => [s.schedule_id, s.group_code, s.course_name, s.branch_name, s.lab_name, s.trainer_name, s.day, s.time_slot, s.students_count])
+      data.scheduleList.map((s) => [s.schedule_id, s.group_code, s.course_name, s.branch_name, s.lab_name, s.trainer_name, s.day, s.time_slot, s.students_count])
     ));
     const f10 = pkgFolder.folder("10-attendance");
-    f10?.file("attendance.json", JSON.stringify(data2.allAttendance, null, 2));
+    f10?.file("attendance.json", JSON.stringify(data.allAttendance, null, 2));
     f10?.file("attendance.csv", toCsv(
       ["ID", "Trainee ID", "Group ID", "Date", "Status", "Notes", "Origin"],
-      data2.allAttendance.map((a) => [a.id, a.traineeId, a.groupId, a.date, a.status, a.notes || "", a._origin])
+      data.allAttendance.map((a) => [a.id, a.traineeId, a.groupId, a.date, a.status, a.notes || "", a._origin])
     ));
     const f11 = pkgFolder.folder("11-payments");
-    f11?.file("payments.json", JSON.stringify(data2.allPayments, null, 2));
+    f11?.file("payments.json", JSON.stringify(data.allPayments, null, 2));
     f11?.file("payments.csv", toCsv(
       ["ID", "Trainee ID", "Amount", "Date", "Method", "Receipt", "Origin"],
-      data2.allPayments.map((p) => [p.id, p.traineeId, p.amount, p.date, p.paymentMethod, p.receiptNumber || "", p._origin])
+      data.allPayments.map((p) => [p.id, p.traineeId, p.amount, p.date, p.paymentMethod, p.receiptNumber || "", p._origin])
     ));
     const f12 = pkgFolder.folder("12-expenses");
-    f12?.file("expenses.json", JSON.stringify(data2.allExpenses, null, 2));
+    f12?.file("expenses.json", JSON.stringify(data.allExpenses, null, 2));
     f12?.file("expenses.csv", toCsv(
       ["ID", "Category", "Amount", "Date", "Description"],
-      data2.allExpenses.map((e) => [e.id, e.category, e.amount, e.date, e.description || ""])
+      data.allExpenses.map((e) => [e.id, e.category, e.amount, e.date, e.description || ""])
     ));
     const f13 = pkgFolder.folder("13-certificates");
-    f13?.file("certificates.json", JSON.stringify(data2.allCertificates, null, 2));
-    f13?.file("templates.json", JSON.stringify(data2.allCertificateTemplates, null, 2));
+    f13?.file("certificates.json", JSON.stringify(data.allCertificates, null, 2));
+    f13?.file("templates.json", JSON.stringify(data.allCertificateTemplates, null, 2));
     f13?.file("certificates.csv", toCsv(
       ["ID", "Certificate Number", "Trainee ID", "Course ID", "Issue Date", "Grade", "Verification Code"],
-      data2.allCertificates.map((c) => [c.id, c.certificateNumber || "", c.traineeId, c.courseId, c.issueDate, c.grade, c.verificationCode || c.serialNumber || ""])
+      data.allCertificates.map((c) => [c.id, c.certificateNumber || "", c.traineeId, c.courseId, c.issueDate, c.grade, c.verificationCode || c.serialNumber || ""])
     ));
     const f14 = pkgFolder.folder("14-points");
-    f14?.file("rules.json", JSON.stringify(data2.allPointRules, null, 2));
-    f14?.file("transactions.json", JSON.stringify(data2.allPointTransactions, null, 2));
+    f14?.file("rules.json", JSON.stringify(data.allPointRules, null, 2));
+    f14?.file("transactions.json", JSON.stringify(data.allPointTransactions, null, 2));
     f14?.file("transactions.csv", toCsv(
       ["ID", "Trainee ID", "Points", "Type", "Reason", "Date"],
-      data2.allPointTransactions.map((pt) => [pt.id, pt.traineeId, pt.points, pt.type, pt.reason, pt.createdAt])
+      data.allPointTransactions.map((pt) => [pt.id, pt.traineeId, pt.points, pt.type, pt.reason, pt.createdAt])
     ));
     const f15 = pkgFolder.folder("15-exams");
-    f15?.file("exams.json", JSON.stringify(data2.allExams, null, 2));
-    f15?.file("questions.json", JSON.stringify(data2.allQuestions, null, 2));
-    f15?.file("results.json", JSON.stringify(data2.allExamResults, null, 2));
+    f15?.file("exams.json", JSON.stringify(data.allExams, null, 2));
+    f15?.file("questions.json", JSON.stringify(data.allQuestions, null, 2));
+    f15?.file("results.json", JSON.stringify(data.allExamResults, null, 2));
     f15?.file("exams.csv", toCsv(
       ["ID", "Title", "Course ID", "Group ID", "Total Marks", "Passing Marks"],
-      data2.allExams.map((e) => [e.id, e.title, e.courseId, e.groupId, e.totalMarks, e.passingMarks])
+      data.allExams.map((e) => [e.id, e.title, e.courseId, e.groupId, e.totalMarks, e.passingMarks])
     ));
     const now = /* @__PURE__ */ new Date();
     const manifest = {
@@ -13794,13 +13794,13 @@ var MigrationService = class {
         // Approximation for delta
         updatedRecords: 0,
         unchangedRecords: 0,
-        studentsCount: data2.allStudents.length,
-        trainersCount: data2.allTrainers.length,
-        coursesCount: data2.allCourses.length,
-        groupsCount: data2.allGroups.length,
-        attendanceCount: data2.allAttendance.length,
-        paymentsCount: data2.allPayments.length,
-        expensesCount: data2.allExpenses.length
+        studentsCount: data.allStudents.length,
+        trainersCount: data.allTrainers.length,
+        coursesCount: data.allCourses.length,
+        groupsCount: data.allGroups.length,
+        attendanceCount: data.allAttendance.length,
+        paymentsCount: data.allPayments.length,
+        expensesCount: data.allExpenses.length
       },
       studentCodeRule: "IMMUTABLE_PRESERVED_NO_AUTO_ALTERATION",
       classificationModel: "EGYPTIAN_NATIONAL_CURRICULUM_ICT",
@@ -13878,10 +13878,10 @@ var MigrationService = class {
   /**
    * Verifies the integrity of backup data or current database state
    */
-  static verifyIntegrity(data2) {
+  static verifyIntegrity(data) {
     const checks = [];
     let score = 100;
-    if (!data2 || typeof data2 !== "object") {
+    if (!data || typeof data !== "object") {
       return {
         isValid: false,
         score: 0,
@@ -13890,11 +13890,11 @@ var MigrationService = class {
         summary: "\u0641\u0634\u0644 \u0627\u0644\u0641\u062D\u0635: \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629"
       };
     }
-    const trainees = Array.isArray(data2.trainees) ? data2.trainees : Array.isArray(data2.students) ? data2.students : [];
-    const courses = Array.isArray(data2.courses) ? data2.courses : [];
-    const groups = Array.isArray(data2.groups) ? data2.groups : [];
-    const trainers = Array.isArray(data2.trainers) ? data2.trainers : [];
-    const payments = Array.isArray(data2.payments) ? data2.payments : [];
+    const trainees = Array.isArray(data.trainees) ? data.trainees : Array.isArray(data.students) ? data.students : [];
+    const courses = Array.isArray(data.courses) ? data.courses : [];
+    const groups = Array.isArray(data.groups) ? data.groups : [];
+    const trainers = Array.isArray(data.trainers) ? data.trainers : [];
+    const payments = Array.isArray(data.payments) ? data.payments : [];
     checks.push({
       name: "\u0641\u062D\u0635 \u0627\u0644\u0628\u0646\u064A\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 (Root Schema Integrity)",
       status: "PASS",
@@ -13987,7 +13987,7 @@ var MigrationService = class {
         count: payments.length
       });
     }
-    const jsonStr = JSON.stringify(data2);
+    const jsonStr = JSON.stringify(data);
     const checksum = `sha256:${crypto5.createHash("sha256").update(jsonStr).digest("hex").substring(0, 16)}`;
     return {
       isValid: score >= 70,
@@ -13998,7 +13998,7 @@ var MigrationService = class {
     };
   }
   static async buildFullDatabaseExcel() {
-    const data2 = await this.extractAllData();
+    const data = await this.extractAllData();
     const formatRows = (items) => (items || []).map((item) => {
       const clean = {};
       for (const [k, v] of Object.entries(item || {})) {
@@ -14021,21 +14021,21 @@ var MigrationService = class {
       return clean;
     });
     const excelBuffer = await buildExcelBuffer([
-      { name: "\u0627\u0644\u0637\u0644\u0627\u0628 (Students)", rows: formatRows(data2.allStudents) },
-      { name: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (Trainers)", rows: formatRows(data2.allTrainers) },
-      { name: "\u0627\u0644\u062F\u0648\u0631\u0627\u062A (Courses)", rows: formatRows(data2.allCourses) },
-      { name: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A (Groups)", rows: formatRows(data2.allGroups) },
-      { name: "\u0627\u0644\u0641\u0631\u0648\u0639 (Branches)", rows: formatRows(data2.allBranches) },
-      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644 (Labs)", rows: formatRows(data2.allLabs) },
-      { name: "\u0627\u0644\u062D\u0636\u0648\u0631 (Attendance)", rows: formatRows(data2.allAttendance) },
-      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Payments)", rows: formatRows(data2.allPayments) },
-      { name: "\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A (Expenses)", rows: formatRows(data2.allExpenses) },
-      { name: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A (Certificates)", rows: formatRows(data2.allCertificates) },
-      { name: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Exams)", rows: formatRows(data2.allExams) },
-      { name: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Results)", rows: formatRows(data2.allExamResults) },
-      { name: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A (Points)", rows: formatRows(data2.allPointTransactions) },
-      { name: "\u0633\u062C\u0644 \u0627\u0644\u0646\u0634\u0627\u0637\u0627\u062A (AuditLogs)", rows: formatRows(data2.allAuditLogs) },
-      { name: "\u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u0648\u0646 (Users)", rows: formatRows(data2.allUsers) }
+      { name: "\u0627\u0644\u0637\u0644\u0627\u0628 (Students)", rows: formatRows(data.allStudents) },
+      { name: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (Trainers)", rows: formatRows(data.allTrainers) },
+      { name: "\u0627\u0644\u062F\u0648\u0631\u0627\u062A (Courses)", rows: formatRows(data.allCourses) },
+      { name: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A (Groups)", rows: formatRows(data.allGroups) },
+      { name: "\u0627\u0644\u0641\u0631\u0648\u0639 (Branches)", rows: formatRows(data.allBranches) },
+      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644 (Labs)", rows: formatRows(data.allLabs) },
+      { name: "\u0627\u0644\u062D\u0636\u0648\u0631 (Attendance)", rows: formatRows(data.allAttendance) },
+      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Payments)", rows: formatRows(data.allPayments) },
+      { name: "\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A (Expenses)", rows: formatRows(data.allExpenses) },
+      { name: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A (Certificates)", rows: formatRows(data.allCertificates) },
+      { name: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Exams)", rows: formatRows(data.allExams) },
+      { name: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Results)", rows: formatRows(data.allExamResults) },
+      { name: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A (Points)", rows: formatRows(data.allPointTransactions) },
+      { name: "\u0633\u062C\u0644 \u0627\u0644\u0646\u0634\u0627\u0637\u0627\u062A (AuditLogs)", rows: formatRows(data.allAuditLogs) },
+      { name: "\u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u0648\u0646 (Users)", rows: formatRows(data.allUsers) }
     ]);
     const filename = `Nagah_Full_Database_Center_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`;
     return { excelBuffer, filename };
@@ -14071,8 +14071,8 @@ var MigrationService = class {
   // PROMPT 17 & 18 — NAGAH LEGACY: Basic Data Export Only (Read-Only, Exact Student Code Preserved)
   static async exportLegacyBasicDataExcel() {
     const legacy = this.getLegacySourceFilesData();
-    const data2 = legacy.students.length > 0 ? legacy : await this.extractAllData();
-    const rawStudents = legacy.students.length > 0 ? legacy.students : data2.allStudents || data2.students || [];
+    const data = legacy.students.length > 0 ? legacy : await this.extractAllData();
+    const rawStudents = legacy.students.length > 0 ? legacy.students : data.allStudents || data.students || [];
     const studentsRows = rawStudents.map((s) => ({
       student_code: s.code || s.studentCode || s.traineeCode || "",
       name: s.fullName || s.name || "",
@@ -14082,21 +14082,21 @@ var MigrationService = class {
       courseName: s.courseName || "",
       groupName: s.groupName || ""
     }));
-    const rawCourses = legacy.courses.length > 0 ? legacy.courses : data2.allCourses || data2.courses || [];
+    const rawCourses = legacy.courses.length > 0 ? legacy.courses : data.allCourses || data.courses || [];
     const coursesRows = rawCourses.map((c) => ({
       id: c.id || "",
       code: c.code || "",
       name: c.name || c.title || "",
       description: c.description || ""
     }));
-    const rawGroups = legacy.groups.length > 0 ? legacy.groups : data2.allGroups || data2.groups || [];
+    const rawGroups = legacy.groups.length > 0 ? legacy.groups : data.allGroups || data.groups || [];
     const groupsRows = rawGroups.map((g) => ({
       id: g.id || "",
       code: g.code || "",
       name: g.name || "",
       branchId: g.branchId || ""
     }));
-    const rawTrainers = legacy.trainers.length > 0 ? legacy.trainers : data2.allTrainers || data2.trainers || [];
+    const rawTrainers = legacy.trainers.length > 0 ? legacy.trainers : data.allTrainers || data.trainers || [];
     const trainersRows = rawTrainers.map((t) => ({
       id: t.id || "",
       name: t.name || "",
@@ -14123,8 +14123,8 @@ var MigrationService = class {
   }
   static async exportLegacyBasicDataJson() {
     const legacy = this.getLegacySourceFilesData();
-    const data2 = legacy.students.length > 0 ? legacy : await this.extractAllData();
-    const rawStudents = legacy.students.length > 0 ? legacy.students : data2.allStudents || data2.students || [];
+    const data = legacy.students.length > 0 ? legacy : await this.extractAllData();
+    const rawStudents = legacy.students.length > 0 ? legacy.students : data.allStudents || data.students || [];
     const students = rawStudents.map((s) => ({
       student_code: s.code || s.studentCode || s.traineeCode || "",
       name: s.fullName || s.name || "",
@@ -14134,21 +14134,21 @@ var MigrationService = class {
       courseName: s.courseName || "",
       groupName: s.groupName || ""
     }));
-    const rawCourses = legacy.courses.length > 0 ? legacy.courses : data2.allCourses || data2.courses || [];
+    const rawCourses = legacy.courses.length > 0 ? legacy.courses : data.allCourses || data.courses || [];
     const courses = rawCourses.map((c) => ({
       id: c.id || "",
       code: c.code || "",
       name: c.name || c.title || "",
       description: c.description || ""
     }));
-    const rawGroups = legacy.groups.length > 0 ? legacy.groups : data2.allGroups || data2.groups || [];
+    const rawGroups = legacy.groups.length > 0 ? legacy.groups : data.allGroups || data.groups || [];
     const groups = rawGroups.map((g) => ({
       id: g.id || "",
       code: g.code || "",
       name: g.name || "",
       branchId: g.branchId || ""
     }));
-    const rawTrainers = legacy.trainers.length > 0 ? legacy.trainers : data2.allTrainers || data2.trainers || [];
+    const rawTrainers = legacy.trainers.length > 0 ? legacy.trainers : data.allTrainers || data.trainers || [];
     const trainers = rawTrainers.map((t) => ({
       id: t.id || "",
       name: t.name || "",
@@ -14349,8 +14349,8 @@ migrationRouter.post("/preview-import", async (req, res) => {
 });
 migrationRouter.post("/execute-import", async (req, res) => {
   try {
-    const { data: data2, mode = "MERGE", confirmReplace, confirmToken } = req.body;
-    if (!data2) {
+    const { data, mode = "MERGE", confirmReplace, confirmToken } = req.body;
+    if (!data) {
       return res.status(400).json({ success: false, error: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0628\u064A\u0627\u0646\u0627\u062A \u0644\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F" });
     }
     if (mode === "REPLACE" && !confirmReplace && confirmToken !== "CONFIRM_REPLACE") {
@@ -14359,7 +14359,7 @@ migrationRouter.post("/execute-import", async (req, res) => {
         error: '\u0648\u0636\u0639 \u0627\u0644\u0625\u0628\u062F\u0627\u0644 (REPLACE) \u064A\u062A\u0637\u0644\u0628 \u062A\u0623\u0643\u064A\u062F\u0627\u064B \u0635\u0631\u064A\u062D\u0627\u064B (confirmToken: "CONFIRM_REPLACE") \u0644\u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646 \u0627\u0644\u062D\u0630\u0641'
       });
     }
-    const result = await executeDatabaseImport(data2, mode, { confirmReplace, confirmToken });
+    const result = await executeDatabaseImport(data, mode, { confirmReplace, confirmToken });
     try {
       await AuditLogRepo.create(`audit-${Date.now()}`, {
         id: `audit-${Date.now()}`,
@@ -21971,35 +21971,35 @@ import express from "express";
 var languageLabRouter = express.Router();
 var hasCheckedRemoteLanguageCollections = false;
 async function ensureLanguageCollectionsHydrated() {
-  const data2 = db.getData();
-  if (!data2.languageProfiles || typeof data2.languageProfiles !== "object") {
-    data2.languageProfiles = {};
+  const data = db.getData();
+  if (!data.languageProfiles || typeof data.languageProfiles !== "object") {
+    data.languageProfiles = {};
   }
-  if (!Array.isArray(data2.languageActivities)) {
-    data2.languageActivities = [];
+  if (!Array.isArray(data.languageActivities)) {
+    data.languageActivities = [];
   }
-  if (!Array.isArray(data2.languageSubmissions)) {
-    data2.languageSubmissions = [];
+  if (!Array.isArray(data.languageSubmissions)) {
+    data.languageSubmissions = [];
   }
   if (hasCheckedRemoteLanguageCollections) return;
   hasCheckedRemoteLanguageCollections = true;
   try {
-    if (Object.keys(data2.languageProfiles).length === 0) {
+    if (Object.keys(data.languageProfiles).length === 0) {
       const remoteProfiles = await loadCollectionFromFirestore("languageProfiles");
       if (remoteProfiles && typeof remoteProfiles === "object" && !Array.isArray(remoteProfiles)) {
-        data2.languageProfiles = { ...remoteProfiles, ...data2.languageProfiles };
+        data.languageProfiles = { ...remoteProfiles, ...data.languageProfiles };
       }
     }
-    if (data2.languageActivities.length === 0) {
+    if (data.languageActivities.length === 0) {
       const remoteActivities = await loadCollectionFromFirestore("languageActivities");
       if (Array.isArray(remoteActivities) && remoteActivities.length > 0) {
-        data2.languageActivities = remoteActivities;
+        data.languageActivities = remoteActivities;
       }
     }
-    if (data2.languageSubmissions.length === 0) {
+    if (data.languageSubmissions.length === 0) {
       const remoteSubmissions = await loadCollectionFromFirestore("languageSubmissions");
       if (Array.isArray(remoteSubmissions) && remoteSubmissions.length > 0) {
-        data2.languageSubmissions = remoteSubmissions;
+        data.languageSubmissions = remoteSubmissions;
       }
     }
   } catch (e) {
@@ -22132,8 +22132,8 @@ Return ONLY valid JSON with this format:
     if (aiRes.text) {
       try {
         const cleanJson = aiRes.text.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const data2 = JSON.parse(cleanJson);
-        return res.json({ success: true, ...data2, modelUsed: aiRes.modelUsed });
+        const data = JSON.parse(cleanJson);
+        return res.json({ success: true, ...data, modelUsed: aiRes.modelUsed });
       } catch (e) {
         console.warn("Speaking parse error:", e);
       }
@@ -22199,8 +22199,8 @@ Instructions:
     if (aiRes.text) {
       try {
         const cleanJson = aiRes.text.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const data2 = JSON.parse(cleanJson);
-        return res.json({ success: true, ...data2, modelUsed: aiRes.modelUsed });
+        const data = JSON.parse(cleanJson);
+        return res.json({ success: true, ...data, modelUsed: aiRes.modelUsed });
       } catch (e) {
         console.warn("Writing feedback parse error:", e);
       }
@@ -22259,8 +22259,8 @@ Return ONLY valid JSON:
     if (aiRes.text) {
       try {
         const cleanJson = aiRes.text.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const data2 = JSON.parse(cleanJson);
-        return res.json({ success: true, coach: data2, modelUsed: aiRes.modelUsed });
+        const data = JSON.parse(cleanJson);
+        return res.json({ success: true, coach: data, modelUsed: aiRes.modelUsed });
       } catch (e) {
         console.warn("Coach parse error:", e);
       }
@@ -22331,8 +22331,8 @@ Return ONLY valid JSON matching this schema:
     if (aiRes.text) {
       try {
         const cleanJson = aiRes.text.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const data2 = JSON.parse(cleanJson);
-        return res.json({ success: true, activity: data2, modelUsed: aiRes.modelUsed });
+        const data = JSON.parse(cleanJson);
+        return res.json({ success: true, activity: data, modelUsed: aiRes.modelUsed });
       } catch (e) {
         console.warn("Activity generator parse error:", e);
       }
@@ -22408,8 +22408,8 @@ Return ONLY valid JSON:
     if (aiRes.text) {
       try {
         const cleanJson = aiRes.text.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const data2 = JSON.parse(cleanJson);
-        return res.json({ success: true, analysis: data2, modelUsed: aiRes.modelUsed });
+        const data = JSON.parse(cleanJson);
+        return res.json({ success: true, analysis: data, modelUsed: aiRes.modelUsed });
       } catch (e) {
         console.warn("Group analyzer parse error:", e);
       }
@@ -22480,8 +22480,8 @@ Return ONLY valid JSON:
     if (aiRes.text) {
       try {
         const cleanJson = aiRes.text.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const data2 = JSON.parse(cleanJson);
-        return res.json({ success: true, assistant: data2, modelUsed: aiRes.modelUsed });
+        const data = JSON.parse(cleanJson);
+        return res.json({ success: true, assistant: data, modelUsed: aiRes.modelUsed });
       } catch (e) {
         console.warn("Lesson assistant parse error:", e);
       }
@@ -22528,11 +22528,11 @@ languageLabRouter.post("/student/:studentId/save", requirePortalOrStaff("student
     await ensureLanguageCollectionsHydrated();
     const { studentId } = req.params;
     const profile = { ...req.body || {}, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    const data2 = db.getData();
-    if (!data2.languageProfiles) data2.languageProfiles = {};
-    data2.languageProfiles[studentId] = profile;
+    const data = db.getData();
+    if (!data.languageProfiles) data.languageProfiles = {};
+    data.languageProfiles[studentId] = profile;
     await db.saveLocalOnly();
-    saveCollectionToFirestore("languageProfiles", data2.languageProfiles, false, false).catch(() => {
+    saveCollectionToFirestore("languageProfiles", data.languageProfiles, false, false).catch(() => {
     });
     res.json({ success: true, profile });
   } catch (err) {
@@ -22560,16 +22560,16 @@ languageLabRouter.post("/trainer/activity", requireRole(LAB_OPERATIONAL_ROLES), 
     }
     activityData.createdAt = activityData.createdAt || (/* @__PURE__ */ new Date()).toISOString();
     activityData.status = activityData.status || "active";
-    const data2 = db.getData();
-    if (!Array.isArray(data2.languageActivities)) data2.languageActivities = [];
-    const existingIdx = data2.languageActivities.findIndex((a) => a?.id === activityData.id);
+    const data = db.getData();
+    if (!Array.isArray(data.languageActivities)) data.languageActivities = [];
+    const existingIdx = data.languageActivities.findIndex((a) => a?.id === activityData.id);
     if (existingIdx >= 0) {
-      data2.languageActivities[existingIdx] = { ...data2.languageActivities[existingIdx], ...activityData };
+      data.languageActivities[existingIdx] = { ...data.languageActivities[existingIdx], ...activityData };
     } else {
-      data2.languageActivities.push(activityData);
+      data.languageActivities.push(activityData);
     }
     await db.saveLocalOnly();
-    saveCollectionToFirestore("languageActivities", data2.languageActivities, false, false).catch(() => {
+    saveCollectionToFirestore("languageActivities", data.languageActivities, false, false).catch(() => {
     });
     res.json({ success: true, activity: activityData });
   } catch (err) {
@@ -22585,16 +22585,16 @@ languageLabRouter.post("/student/submit-activity", requirePortalOrStaff("student
     }
     submission.submittedAt = (/* @__PURE__ */ new Date()).toISOString();
     submission.status = submission.status || "submitted";
-    const data2 = db.getData();
-    if (!Array.isArray(data2.languageSubmissions)) data2.languageSubmissions = [];
-    const existingIdx = data2.languageSubmissions.findIndex((s) => s?.id === submission.id);
+    const data = db.getData();
+    if (!Array.isArray(data.languageSubmissions)) data.languageSubmissions = [];
+    const existingIdx = data.languageSubmissions.findIndex((s) => s?.id === submission.id);
     if (existingIdx >= 0) {
-      data2.languageSubmissions[existingIdx] = { ...data2.languageSubmissions[existingIdx], ...submission };
+      data.languageSubmissions[existingIdx] = { ...data.languageSubmissions[existingIdx], ...submission };
     } else {
-      data2.languageSubmissions.push(submission);
+      data.languageSubmissions.push(submission);
     }
     await db.saveLocalOnly();
-    saveCollectionToFirestore("languageSubmissions", data2.languageSubmissions, false, false).catch(() => {
+    saveCollectionToFirestore("languageSubmissions", data.languageSubmissions, false, false).catch(() => {
     });
     res.json({ success: true, submission });
   } catch (err) {
@@ -22613,14 +22613,14 @@ languageLabRouter.post("/trainer/grade-submission", requireRole(LAB_OPERATIONAL_
       voiceCommentUrl,
       gradedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    const data2 = db.getData();
-    if (!Array.isArray(data2.languageSubmissions)) data2.languageSubmissions = [];
-    const sub = data2.languageSubmissions.find((s) => s.id === submissionId);
+    const data = db.getData();
+    if (!Array.isArray(data.languageSubmissions)) data.languageSubmissions = [];
+    const sub = data.languageSubmissions.find((s) => s.id === submissionId);
     if (sub) {
       sub.trainerFeedback = trainerFeedback;
       sub.status = "graded";
       await db.saveLocalOnly();
-      saveCollectionToFirestore("languageSubmissions", data2.languageSubmissions, false, false).catch(() => {
+      saveCollectionToFirestore("languageSubmissions", data.languageSubmissions, false, false).catch(() => {
       });
     }
     res.json({ success: true, message: "\u062A\u0645 \u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0646\u0634\u0627\u0637 \u0648\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u062A\u063A\u0630\u064A\u0629 \u0627\u0644\u0631\u0627\u062C\u0639\u0629 \u0644\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D \u2713" });
@@ -23262,12 +23262,12 @@ function createTrainerPortalRouter(deps) {
       if (!groupId || !date || !Array.isArray(records)) {
         return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0636\u0648\u0631 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
       }
-      const data2 = db.getData();
-      const targetGroup = (data2.groups || []).find((g) => g.id === groupId);
-      if (trainerId && targetGroup && !isGroupOwnedByTrainer(trainerId, targetGroup, data2.courses)) {
+      const data = db.getData();
+      const targetGroup = (data.groups || []).find((g) => g.id === groupId);
+      if (trainerId && targetGroup && !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
         return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u0645\u062C\u0645\u0648\u0639\u0629 \u0623\u062E\u0631\u0649" });
       }
-      if (!Array.isArray(data2.attendance)) data2.attendance = [];
+      if (!Array.isArray(data.attendance)) data.attendance = [];
       const savedRecords = [];
       for (const rec of records) {
         const sid = rec.studentId || rec.traineeId;
@@ -23284,14 +23284,14 @@ function createTrainerPortalRouter(deps) {
           recordedBy: trainerId || "trainer",
           recordedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
-        data2.attendance = data2.attendance.filter((a) => !(a.id === attId || a.traineeId === sid && a.date === date));
-        data2.attendance.unshift(entry);
+        data.attendance = data.attendance.filter((a) => !(a.id === attId || a.traineeId === sid && a.date === date));
+        data.attendance.unshift(entry);
         savedRecords.push(entry);
       }
-      const actingTrainer = (data2.trainers || []).find((t) => t.id === trainerId);
+      const actingTrainer = (data.trainers || []).find((t) => t.id === trainerId);
       if (savedRecords.length > 0) {
-        if (!Array.isArray(data2.notifications)) data2.notifications = [];
-        data2.notifications.unshift({
+        if (!Array.isArray(data.notifications)) data.notifications = [];
+        data.notifications.unshift({
           id: "notif-tr-att-" + Date.now(),
           type: "attendance",
           title: `\u{1F4CB} \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u0645\u062C\u0645\u0648\u0639\u0629 (${targetGroup?.name || groupId})`,
@@ -23320,16 +23320,16 @@ function createTrainerPortalRouter(deps) {
   router.post("/trainer-portal/review-homework", requirePortalOrStaff("trainer", (req) => req.body?.trainerId), requireTrainerAcademic, async (req, res) => {
     try {
       const { submissionId, trainerId, grade, trainerFeedback, pointsToAward, trainerNotes, stars } = req.body;
-      const data2 = db.getData();
-      if (!Array.isArray(data2.homeworkSubmissions)) data2.homeworkSubmissions = [];
-      const sub = data2.homeworkSubmissions.find((s) => s.id === submissionId);
+      const data = db.getData();
+      if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+      const sub = data.homeworkSubmissions.find((s) => s.id === submissionId);
       if (!sub) {
         return res.status(404).json({ success: false, error: "\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0646\u0638\u0627\u0645" });
       }
-      const trainee = (data2.trainees || []).find(
+      const trainee = (data.trainees || []).find(
         (t) => t.id === sub.traineeId || t.id === sub.studentId || t.code && sub.traineeCode && String(t.code).trim() === String(sub.traineeCode).trim()
       );
-      if (trainerId && trainee && !isTraineeOwnedByTrainer(trainerId, trainee, data2.groups)) {
+      if (trainerId && trainee && !isTraineeOwnedByTrainer(trainerId, trainee, data.groups)) {
         return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0642\u064A\u064A\u0645 \u0648\u0627\u062C\u0628 \u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0644\u062D\u0642 \u0628\u0643" });
       }
       if (grade !== void 0 && grade !== null && grade !== "") {
@@ -23359,8 +23359,8 @@ function createTrainerPortalRouter(deps) {
           });
         }
       }
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
-      data2.notifications.unshift({
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
         id: "notif-tr-rev-" + Date.now(),
         type: "system",
         title: `\u2728 \u062A\u0645 \u0645\u0631\u0627\u062C\u0639\u0629 \u0648\u0627\u062C\u0628 \u0627\u0644\u0645\u062A\u062F\u0631\u0628: ${sub.traineeName || sub.studentName || trainee?.fullName || "\u0637\u0627\u0644\u0628"}`,
@@ -23390,10 +23390,10 @@ function createTrainerPortalRouter(deps) {
         await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
       }
       await TrainerRepo.update(trainerId, { photoUrl: resolvedPhotoUrl });
-      const data2 = db.getData();
-      const idx = (data2.trainers || []).findIndex((t) => t.id === trainerId);
+      const data = db.getData();
+      const idx = (data.trainers || []).findIndex((t) => t.id === trainerId);
       if (idx >= 0) {
-        data2.trainers[idx] = { ...data2.trainers[idx], photoUrl: resolvedPhotoUrl, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+        data.trainers[idx] = { ...data.trainers[idx], photoUrl: resolvedPhotoUrl, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
       }
       await db.saveImmediate();
       await syncProfileDeltaToFirestore("trainers", trainerId, { photoUrl: resolvedPhotoUrl });
@@ -23421,24 +23421,24 @@ function createTrainerPortalRouter(deps) {
           error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0648\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u062E\u0635\u0635\u0629"
         });
       }
-      const data2 = db.getData();
-      const trainer = (data2.trainers || []).find((t) => t.id === trainerId);
+      const data = db.getData();
+      const trainer = (data.trainers || []).find((t) => t.id === trainerId);
       if (!trainer) {
         return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
       }
-      const targetGroup = (data2.groups || []).find((g) => g.id === groupId);
-      if (!targetGroup || !isGroupOwnedByTrainer(trainer.id, targetGroup, data2.courses)) {
+      const targetGroup = (data.groups || []).find((g) => g.id === groupId);
+      if (!targetGroup || !isGroupOwnedByTrainer(trainer.id, targetGroup, data.courses)) {
         return res.status(403).json({
           success: false,
           error: "\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0625\u0636\u0627\u0641\u0629 \u0637\u0644\u0627\u0628 \u0625\u0644\u0627 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0645\u062E\u0635\u0635\u0629 \u0644\u0643 \u0641\u0642\u0637"
         });
       }
-      const targetCourse = (data2.courses || []).find((c) => c.id === targetGroup.courseId);
+      const targetCourse = (data.courses || []).find((c) => c.id === targetGroup.courseId);
       const effectiveBranchId = targetGroup.branchId || targetCourse?.branchId || trainer.branchId || "b1";
       const cleanPhone = phone ? normalizeTrainerDigits(String(phone)) : "";
       const cleanParentPhone = parentPhone ? normalizeTrainerDigits(String(parentPhone)) : "";
       const cleanName = String(fullName).trim();
-      const duplicate = (data2.trainees || []).find(
+      const duplicate = (data.trainees || []).find(
         (t) => t.groupId === targetGroup.id && String(t.fullName || "").trim() === cleanName && (!cleanPhone || normalizeTrainerDigits(String(t.phone || "")) === cleanPhone)
       );
       if (duplicate) {
@@ -23455,15 +23455,15 @@ function createTrainerPortalRouter(deps) {
       } catch {
       }
       prefix = (prefix || "A").toUpperCase();
-      const freedList = data2.freedTraineeCodes || [];
+      const freedList = data.freedTraineeCodes || [];
       const generatedCode = await allocateNextTraineeCode(
         prefix,
-        data2.trainees || [],
+        data.trainees || [],
         targetGroup.id,
         freedList
       );
-      if (Array.isArray(data2.freedTraineeCodes)) {
-        data2.freedTraineeCodes = data2.freedTraineeCodes.filter(
+      if (Array.isArray(data.freedTraineeCodes)) {
+        data.freedTraineeCodes = data.freedTraineeCodes.filter(
           (f) => f && f.code && String(f.code).toUpperCase() !== String(generatedCode).toUpperCase()
         );
       }
@@ -23502,8 +23502,8 @@ function createTrainerPortalRouter(deps) {
         existingIds.push(newId);
         await GroupRepo.update(targetGroup.id, { traineeIds: existingIds });
       }
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
-      data2.notifications.unshift({
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
         id: "notif-tr-add-st-" + Date.now(),
         type: "system",
         title: `\u{1F464} \u0623\u0636\u0627\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 ${trainer.name} \u0637\u0627\u0644\u0628\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B`,
@@ -23544,12 +23544,12 @@ function createTrainerPortalRouter(deps) {
       if (!trainerId || !courseId) {
         return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629" });
       }
-      const data2 = db.getData();
-      const trainer = (data2.trainers || []).find((t) => t.id === trainerId);
+      const data = db.getData();
+      const trainer = (data.trainers || []).find((t) => t.id === trainerId);
       if (!trainer) {
         return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
       }
-      const allCourses = data2.courses || [];
+      const allCourses = data.courses || [];
       let targetCourse = allCourses.find((c) => c.id === courseId || c.code === courseId);
       if (!targetCourse) {
         return res.status(404).json({ success: false, error: "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
@@ -23588,13 +23588,13 @@ function createTrainerPortalRouter(deps) {
           targetCourse = createdArabicCourse;
         }
       }
-      const allBranches = data2.branches || [];
+      const allBranches = data.branches || [];
       const effectiveBranchId = branchId || (trainer.branchId && trainer.branchId !== "all" ? trainer.branchId : "") || targetCourse.branchId || allBranches[0]?.id || "branch-1";
       const branchObj = allBranches.find((b) => b.id === effectiveBranchId) || null;
       const coding = computeNextGroupIdentity({
         course: targetCourse,
         branch: branchObj,
-        existingGroups: data2.groups || [],
+        existingGroups: data.groups || [],
         track: requestedTrack
       });
       const cleanDays = Array.isArray(scheduleDays) && scheduleDays.length > 0 ? scheduleDays : Array.isArray(days) && days.length > 0 ? days : ["\u0627\u0644\u0633\u0628\u062A", "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"];
@@ -23632,8 +23632,8 @@ function createTrainerPortalRouter(deps) {
         updatedAt: nowIso
       };
       await GroupRepo.create(newGroupId, newGroup);
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
-      data2.notifications.unshift({
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
         id: "notif-tr-grp-" + Date.now(),
         type: "system",
         title: `\u{1F9E9} \u0641\u062A\u062D \u0627\u0644\u0645\u062F\u0631\u0628 ${trainer.name} \u0645\u062C\u0645\u0648\u0639\u0629 \u062C\u062F\u064A\u062F\u0629 (${coding.groupName})`,
@@ -23667,9 +23667,9 @@ function createTrainerPortalRouter(deps) {
       if (!trainerId || !groupId || !monthlyScheduleOverrides) {
         return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 \u0623\u0648 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
       }
-      const data2 = db.getData();
-      const targetGroup = (data2.groups || []).find((g) => g.id === groupId);
-      if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, data2.courses)) {
+      const data = db.getData();
+      const targetGroup = (data.groups || []).find((g) => g.id === groupId);
+      if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
         return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u062A\u0639\u062F\u064A\u0644 \u062C\u062F\u0648\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629" });
       }
       const updated = await GroupRepo.update(groupId, { monthlyScheduleOverrides });
@@ -23706,7 +23706,7 @@ function createTrainerPortalRouter(deps) {
             error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628 \u0648\u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0627\u0644\u0645\u0628\u0644\u063A (\u0623\u0643\u0628\u0631 \u0645\u0646 \u0635\u0641\u0631) \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u062D\u0635\u064A\u0644"
           });
         }
-        const data2 = db.getData();
+        const data = db.getData();
         const trainer = await TrainerRepo.getById(trainerId);
         if (!trainer) {
           return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u0623\u0648 \u0627\u0644\u0645\u062D\u0635\u0644 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
@@ -23716,9 +23716,9 @@ function createTrainerPortalRouter(deps) {
         if (!trainee) {
           return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
         }
-        const allGroups = await GroupRepo.getAll().catch(() => data2.groups || []);
-        const allCourses = await CourseRepo.getAll().catch(() => data2.courses || []);
-        const allTrainers = await TrainerRepo.getAll().catch(() => data2.trainers || []);
+        const allGroups = await GroupRepo.getAll().catch(() => data.groups || []);
+        const allCourses = await CourseRepo.getAll().catch(() => data.courses || []);
+        const allTrainers = await TrainerRepo.getAll().catch(() => data.trainers || []);
         if (isCollector) {
           const branchScope = trainer.branchId && trainer.branchId !== "all" ? trainer.branchId : "all";
           if (branchScope !== "all" && trainee.branchId && trainee.branchId !== branchScope) {
@@ -23852,8 +23852,8 @@ function createTrainerPortalRouter(deps) {
         }
         const updatedTrainee = await TraineeRepo.update(trainee.id, traineeUpdates);
         db.recalculateTrainerFinances();
-        if (!Array.isArray(data2.notifications)) data2.notifications = [];
-        data2.notifications.unshift({
+        if (!Array.isArray(data.notifications)) data.notifications = [];
+        data.notifications.unshift({
           id: "notif-tr-pay-" + Date.now(),
           type: "system",
           title: `\u{1F4B0} ${isCollector ? "\u062A\u062D\u0635\u064A\u0644 \u0645\u0627\u0644\u064A \u062C\u062F\u064A\u062F" : "\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 \u0639\u0628\u0631 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628"} (${trainer.name})`,
@@ -24090,9 +24090,9 @@ function createTrainerPortalRouter(deps) {
         if (!trainerId || !String(message || "").trim()) {
           return res.status(400).json({ success: false, error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0648\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
         }
-        const data2 = db.getData();
-        if (!Array.isArray(data2.portalMessages)) data2.portalMessages = [];
-        const trainer = (data2.trainers || []).find((t) => t.id === trainerId || t.code === trainerId);
+        const data = db.getData();
+        if (!Array.isArray(data.portalMessages)) data.portalMessages = [];
+        const trainer = (data.trainers || []).find((t) => t.id === trainerId || t.code === trainerId);
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const newMsg = {
           id: "msg-tr-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
@@ -24110,8 +24110,8 @@ function createTrainerPortalRouter(deps) {
           isRead: false,
           createdAt: nowIso
         };
-        data2.portalMessages.push(newMsg);
-        if (!Array.isArray(data2.notifications)) data2.notifications = [];
+        data.portalMessages.push(newMsg);
+        if (!Array.isArray(data.notifications)) data.notifications = [];
         const notif = {
           id: "notif-trmsg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
           type: "message",
@@ -24123,8 +24123,8 @@ function createTrainerPortalRouter(deps) {
           isRead: false,
           metadata: { trainerId: newMsg.trainerId }
         };
-        data2.notifications.unshift(notif);
-        if (data2.notifications.length > 100) data2.notifications = data2.notifications.slice(0, 100);
+        data.notifications.unshift(notif);
+        if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
         await db.saveLocalOnly().catch(() => {
         });
         await db.markCollectionsDirty(["portalMessages"], true).catch(() => {
@@ -24168,8 +24168,8 @@ function createAiRouter(deps) {
         learningGoals: learningGoals || ""
       });
       if (autoSaveAssignment) {
-        const data2 = db.getData();
-        if (!Array.isArray(data2.assignments)) data2.assignments = [];
+        const data = db.getData();
+        if (!Array.isArray(data.assignments)) data.assignments = [];
         const newAssignment = {
           id: "asg-lesson-" + Date.now(),
           title: lessonPackage.homeworkAndWorksheet.title || `\u0648\u0627\u062C\u0628: ${topic}`,
@@ -24184,7 +24184,7 @@ function createAiRouter(deps) {
           rubricPoints: lessonPackage.homeworkAndWorksheet.rubricPoints,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         };
-        data2.assignments.unshift(newAssignment);
+        data.assignments.unshift(newAssignment);
         db.save();
       }
       res.json({ success: true, package: lessonPackage });
@@ -25140,14 +25140,14 @@ function buildGroupScheduleSummary(group) {
   }));
 }
 function buildTraineeSessionSummary(traineeId, traineeCode) {
-  const data2 = db.getData();
+  const data = db.getData();
   const normCode = traineeCode ? String(traineeCode).trim().toLowerCase() : "";
-  const trainee = (data2.trainees || []).find(
+  const trainee = (data.trainees || []).find(
     (t) => t.id === traineeId || normCode && t.code && String(t.code).trim().toLowerCase() === normCode
   );
   const tid = trainee?.id || traineeId;
   const tCode = (trainee?.code || traineeCode || "").trim().toLowerCase();
-  const attRecords = (data2.attendance || []).filter(
+  const attRecords = (data.attendance || []).filter(
     (a) => a.traineeId === tid || a.studentId === tid || a.student_id === tid || tCode && a.student_code && String(a.student_code).trim().toLowerCase() === tCode
   ).sort((a, b) => String(b.date || b.recordedAt || "").localeCompare(String(a.date || a.recordedAt || "")));
   const latestAttendance = attRecords[0] ? {
@@ -25156,7 +25156,7 @@ function buildTraineeSessionSummary(traineeId, traineeCode) {
     notes: attRecords[0].notes || "",
     groupId: attRecords[0].groupId || ""
   } : null;
-  const gradeRecords = (Array.isArray(data2.sessionGrades) ? data2.sessionGrades : []).filter((g) => g.traineeId === tid).sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
+  const gradeRecords = (Array.isArray(data.sessionGrades) ? data.sessionGrades : []).filter((g) => g.traineeId === tid).sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
   const latestSessionGrade = gradeRecords[0] ? {
     date: gradeRecords[0].date || "",
     score: Number(gradeRecords[0].score || 0),
@@ -25164,7 +25164,7 @@ function buildTraineeSessionSummary(traineeId, traineeCode) {
     note: gradeRecords[0].note || "",
     updatedAt: gradeRecords[0].updatedAt || ""
   } : null;
-  const recentPointAwards = (data2.pointTransactions || []).filter(
+  const recentPointAwards = (data.pointTransactions || []).filter(
     (pt) => pt.traineeId === tid || tCode && pt.traineeCode && String(pt.traineeCode).trim().toLowerCase() === tCode
   ).sort((a, b) => new Date(b.createdAt || b.date || 0).getTime() - new Date(a.createdAt || a.date || 0).getTime()).slice(0, 10).map((pt) => ({
     id: pt.id,
@@ -25174,7 +25174,7 @@ function buildTraineeSessionSummary(traineeId, traineeCode) {
     addedByUserName: pt.addedByUserName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631"
   }));
   const rawPts = Number(trainee?.totalPoints ?? trainee?.points ?? 0);
-  const totalTxPts = (data2.pointTransactions || []).filter((pt) => pt.traineeId === tid).reduce((acc, cur) => acc + (Number(cur.points) || 0), 0);
+  const totalTxPts = (data.pointTransactions || []).filter((pt) => pt.traineeId === tid).reduce((acc, cur) => acc + (Number(cur.points) || 0), 0);
   return {
     traineeId: tid,
     totalPoints: Math.max(rawPts, totalTxPts),
@@ -25260,8 +25260,8 @@ apiRouter.post("/support/tickets", async (req, res) => {
     if (!name || !phone) {
       return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
     }
-    const data2 = db.getData();
-    if (!Array.isArray(data2.supportTickets)) data2.supportTickets = [];
+    const data = db.getData();
+    if (!Array.isArray(data.supportTickets)) data.supportTickets = [];
     const newTicket = {
       id: "tkt-" + Date.now(),
       name: String(name).trim(),
@@ -25271,7 +25271,7 @@ apiRouter.post("/support/tickets", async (req, res) => {
       status: "pending",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.supportTickets.unshift(newTicket);
+    data.supportTickets.unshift(newTicket);
     db.save();
     try {
       db.logAudit({
@@ -25393,11 +25393,11 @@ apiRouter.post("/system/portal-control/clear-attempts", requireRole(STAFF_ROLES)
 });
 apiRouter.get("/system/diagnostics", requireRole(STAFF_ROLES), (_req, res) => {
   try {
-    const data2 = db.getData();
+    const data = db.getData();
     const dbFilePath = path10.join(process.cwd(), "data", "database.json");
     const dbFileBytes = fs10.existsSync(dbFilePath) ? fs10.statSync(dbFilePath).size : 0;
     const mediaStats = getMediaStorageStats();
-    const collections = Object.entries(data2 || {}).map(([key, val]) => {
+    const collections = Object.entries(data || {}).map(([key, val]) => {
       const serialized = JSON.stringify(val ?? null);
       const base64Count = (serialized.match(/data:image\/|data:audio\/|base64,/g) || []).length;
       return {
@@ -25407,7 +25407,7 @@ apiRouter.get("/system/diagnostics", requireRole(STAFF_ROLES), (_req, res) => {
         base64Count
       };
     }).sort((a, b) => b.bytes - a.bytes);
-    const trainees = Array.isArray(data2?.trainees) ? data2.trainees : [];
+    const trainees = Array.isArray(data?.trainees) ? data.trainees : [];
     const seenCodes = /* @__PURE__ */ new Map();
     const seenNames = /* @__PURE__ */ new Map();
     let financialDiscrepancies = 0;
@@ -25446,9 +25446,9 @@ apiRouter.get("/system/diagnostics", requireRole(STAFF_ROLES), (_req, res) => {
       },
       integrity: {
         traineesTotal: trainees.length,
-        paymentsTotal: Array.isArray(data2?.payments) ? data2.payments.length : 0,
-        expensesTotal: Array.isArray(data2?.expenses) ? data2.expenses.length : 0,
-        pointTransactionsTotal: Array.isArray(data2?.pointTransactions) ? data2.pointTransactions.length : 0,
+        paymentsTotal: Array.isArray(data?.payments) ? data.payments.length : 0,
+        expensesTotal: Array.isArray(data?.expenses) ? data.expenses.length : 0,
+        pointTransactionsTotal: Array.isArray(data?.pointTransactions) ? data.pointTransactions.length : 0,
         duplicateCodes,
         duplicateNames,
         financialDiscrepancies
@@ -25460,8 +25460,8 @@ apiRouter.get("/system/diagnostics", requireRole(STAFF_ROLES), (_req, res) => {
 });
 apiRouter.post("/system/optimize-media", requireRole(["super_admin", "admin"]), async (_req, res) => {
   try {
-    const data2 = db.getData();
-    const result = optimizeEmbeddedMediaInObject(data2, 4096);
+    const data = db.getData();
+    const result = optimizeEmbeddedMediaInObject(data, 4096);
     await db.saveLocalOnly();
     const dbFilePath = path10.join(process.cwd(), "data", "database.json");
     const newSizeKB = fs10.existsSync(dbFilePath) ? Math.round(fs10.statSync(dbFilePath).size / 1024) : 0;
@@ -25487,7 +25487,7 @@ function normalizePhotoUrlServer(raw) {
   return trimmed;
 }
 async function syncAllStudentPhotosComprehensive(options = {}) {
-  const data2 = db.getData();
+  const data = db.getData();
   const vaultPath = path10.join(process.cwd(), "data", "trainees_vault.json");
   const backupPath = path10.join(process.cwd(), "data", "database.backup.json");
   const vaultTrainees = (() => {
@@ -25536,11 +25536,11 @@ async function syncAllStudentPhotosComprehensive(options = {}) {
       }
     }
   }
-  for (const d of data2.devices || []) {
+  for (const d of data.devices || []) {
     if (!d) continue;
     addCandidate(d.currentTraineeId, d.currentTraineeCode, d.currentTraineePhoto || d.photoUrl);
   }
-  for (const c of data2.certificates || []) {
+  for (const c of data.certificates || []) {
     if (!c) continue;
     addCandidate(c.traineeId, c.traineeCode || c.code, c.traineePhoto);
   }
@@ -25565,7 +25565,7 @@ async function syncAllStudentPhotosComprehensive(options = {}) {
     }
     return false;
   };
-  const trainees = Array.isArray(data2.trainees) ? data2.trainees : [];
+  const trainees = Array.isArray(data.trainees) ? data.trainees : [];
   let dbModified = false;
   for (const t of trainees) {
     if (!t || !t.id) continue;
@@ -25629,10 +25629,10 @@ async function syncAllStudentPhotosComprehensive(options = {}) {
       });
     }
   }
-  if (data2.settings?.logoUrl && String(data2.settings.logoUrl).startsWith("/api/media/")) {
-    referencedMediaFiles.add(String(data2.settings.logoUrl).split("/").pop() || "");
+  if (data.settings?.logoUrl && String(data.settings.logoUrl).startsWith("/api/media/")) {
+    referencedMediaFiles.add(String(data.settings.logoUrl).split("/").pop() || "");
   }
-  for (const tpl of data2.certificateTemplates || []) {
+  for (const tpl of data.certificateTemplates || []) {
     for (const k of ["backgroundUrl", "sealUrl", "logoUrl", "signatureUrl"]) {
       if (tpl?.[k] && String(tpl[k]).startsWith("/api/media/")) {
         referencedMediaFiles.add(String(tpl[k]).split("/").pop() || "");
@@ -25655,8 +25655,8 @@ async function syncAllStudentPhotosComprehensive(options = {}) {
   const traineeByCode = new Map(
     trainees.filter((t) => t?.code).map((t) => [String(t.code).trim().toUpperCase(), t])
   );
-  if (Array.isArray(data2.devices)) {
-    for (const d of data2.devices) {
+  if (Array.isArray(data.devices)) {
+    for (const d of data.devices) {
       if (!d) continue;
       const t = d.currentTraineeId && traineeById.get(d.currentTraineeId) || d.currentTraineeCode && traineeByCode.get(String(d.currentTraineeCode).trim().toUpperCase());
       if (t && t.photoUrl && d.currentTraineePhoto !== t.photoUrl) {
@@ -25667,8 +25667,8 @@ async function syncAllStudentPhotosComprehensive(options = {}) {
       }
     }
   }
-  if (Array.isArray(data2.certificates)) {
-    for (const c of data2.certificates) {
+  if (Array.isArray(data.certificates)) {
+    for (const c of data.certificates) {
       if (!c) continue;
       const t = c.traineeId && traineeById.get(c.traineeId) || c.traineeCode && traineeByCode.get(String(c.traineeCode).trim().toUpperCase());
       if (t && t.photoUrl && !c.traineePhoto) {
@@ -25713,8 +25713,8 @@ apiRouter.post("/system/sync-all-photos", requireRole(STAFF_ROLES), async (_req,
 apiRouter.post("/trainees/recover-browser-photos", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
-    const data2 = db.getData();
-    const trainees = Array.isArray(data2.trainees) ? data2.trainees : [];
+    const data = db.getData();
+    const trainees = Array.isArray(data.trainees) ? data.trainees : [];
     let recovered = 0;
     for (const item of items) {
       const raw = normalizePhotoUrlServer(item?.photoData);
@@ -25738,8 +25738,8 @@ apiRouter.post("/trainees/recover-browser-photos", requireRole(STAFF_ROLES), asy
       delete t.photo;
       t.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       recovered++;
-      if (Array.isArray(data2.devices)) {
-        data2.devices.forEach((d) => {
+      if (Array.isArray(data.devices)) {
+        data.devices.forEach((d) => {
           if (d.currentTraineeId === t.id || t.code && String(d.currentTraineeCode || "").toUpperCase() === String(t.code).toUpperCase()) {
             d.currentTraineePhoto = finalUrl;
             d.photoUrl = finalUrl;
@@ -25821,10 +25821,10 @@ apiRouter.get("/live-lectures/:groupId", requireRole(LAB_OPERATIONAL_ROLES), (re
 apiRouter.post("/live-lectures/:groupId", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { groupId } = req.params;
-    const data2 = db.getData();
-    if (!data2.liveLectures) data2.liveLectures = {};
-    const group = (data2.groups || []).find((g) => g.id === groupId);
-    const existing = data2.liveLectures[groupId] || {
+    const data = db.getData();
+    if (!data.liveLectures) data.liveLectures = {};
+    const group = (data.groups || []).find((g) => g.id === groupId);
+    const existing = data.liveLectures[groupId] || {
       groupId,
       groupName: group?.name || "",
       trainerName: req.user?.fullName || "\u0627\u0644\u0645\u062F\u0631\u0628",
@@ -25861,7 +25861,7 @@ apiRouter.post("/live-lectures/:groupId", requireRole(LAB_OPERATIONAL_ROLES), as
         }
       ];
     }
-    data2.liveLectures[groupId] = updated;
+    data.liveLectures[groupId] = updated;
     await db.saveLocalOnly();
     res.json({ success: true, liveLecture: updated });
   } catch (err) {
@@ -25875,10 +25875,10 @@ apiRouter.post("/live-lectures/:groupId/chat", async (req, res) => {
     if (!text || !String(text).trim()) {
       return res.status(400).json({ success: false, error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0637\u0644\u0648\u0628" });
     }
-    const data2 = db.getData();
-    if (!data2.liveLectures) data2.liveLectures = {};
-    const group = (data2.groups || []).find((g) => g.id === groupId);
-    const existing = data2.liveLectures[groupId] || {
+    const data = db.getData();
+    if (!data.liveLectures) data.liveLectures = {};
+    const group = (data.groups || []).find((g) => g.id === groupId);
+    const existing = data.liveLectures[groupId] || {
       groupId,
       groupName: group?.name || "",
       trainerName: "\u0627\u0644\u0645\u062F\u0631\u0628",
@@ -25897,7 +25897,7 @@ apiRouter.post("/live-lectures/:groupId/chat", async (req, res) => {
     };
     existing.chatMessages = [...existing.chatMessages || [], msg].slice(-80);
     existing.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    data2.liveLectures[groupId] = existing;
+    data.liveLectures[groupId] = existing;
     await db.saveLocalOnly();
     res.json({ success: true, liveLecture: existing, message: msg });
   } catch (err) {
@@ -25911,14 +25911,14 @@ apiRouter.get("/public/live-lecture/:groupId", (req, res) => {
   res.json({ success: true, liveLecture: session });
 });
 apiRouter.get("/system/term-archives", requireRole(["super_admin", "admin", "branch_manager"]), (req, res) => {
-  const data2 = db.getData();
-  const archives = Array.isArray(data2.termArchives) ? data2.termArchives : [];
+  const data = db.getData();
+  const archives = Array.isArray(data.termArchives) ? data.termArchives : [];
   res.json({ success: true, archives });
 });
 apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
     const { termTitle, clearExams = true, clearAttendance = true, clearHomeworkSubmissions = true } = req.body || {};
-    const data2 = db.getData();
+    const data = db.getData();
     const cleanTitle = String(termTitle || `\u0623\u0631\u0634\u064A\u0641 \u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u062F\u0631\u0627\u0633\u064A - ${(/* @__PURE__ */ new Date()).toLocaleDateString("ar-EG")}`).trim();
     const archiveEntry = {
       id: "term-" + Date.now(),
@@ -25926,37 +25926,37 @@ apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), as
       archivedAt: (/* @__PURE__ */ new Date()).toISOString(),
       archivedBy: req.user?.fullName || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
       counts: {
-        traineesPreserved: (data2.trainees || []).length,
-        examsCount: (data2.exams || []).length,
-        examResultsCount: (data2.examResults || []).length,
-        attendanceCount: (data2.attendance || []).length,
-        homeworksCount: (data2.homeworkSubmissions || []).length
+        traineesPreserved: (data.trainees || []).length,
+        examsCount: (data.exams || []).length,
+        examResultsCount: (data.examResults || []).length,
+        attendanceCount: (data.attendance || []).length,
+        homeworksCount: (data.homeworkSubmissions || []).length
       },
       snapshot: {
-        exams: data2.exams || [],
-        examResults: data2.examResults || [],
-        attendance: data2.attendance || [],
-        homeworkSubmissions: data2.homeworkSubmissions || []
+        exams: data.exams || [],
+        examResults: data.examResults || [],
+        attendance: data.attendance || [],
+        homeworkSubmissions: data.homeworkSubmissions || []
       }
     };
-    if (!Array.isArray(data2.termArchives)) data2.termArchives = [];
-    data2.termArchives.unshift(archiveEntry);
-    if (data2.termArchives.length > 8) {
-      data2.termArchives = data2.termArchives.slice(0, 8);
+    if (!Array.isArray(data.termArchives)) data.termArchives = [];
+    data.termArchives.unshift(archiveEntry);
+    if (data.termArchives.length > 8) {
+      data.termArchives = data.termArchives.slice(0, 8);
     }
     const dirty = [];
     if (clearExams) {
-      data2.exams = [];
-      data2.questions = [];
-      data2.examResults = [];
+      data.exams = [];
+      data.questions = [];
+      data.examResults = [];
       dirty.push("exams", "questions", "examResults");
     }
     if (clearAttendance) {
-      data2.attendance = [];
+      data.attendance = [];
       dirty.push("attendance");
     }
     if (clearHomeworkSubmissions) {
-      data2.homeworkSubmissions = [];
+      data.homeworkSubmissions = [];
       dirty.push("homeworkSubmissions");
     }
     db.logAudit({
@@ -25983,9 +25983,9 @@ apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), as
 });
 apiRouter.get("/settings", (req, res) => {
   try {
-    const data2 = db.getData();
+    const data = db.getData();
     const rawSettings = {
-      ...data2.settings || {
+      ...data.settings || {
         centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
         logoUrl: "/logo.png",
         academicYear: "2026/2027",
@@ -26011,50 +26011,50 @@ apiRouter.get("/settings", (req, res) => {
 });
 apiRouter.post("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
-    const data2 = db.getData();
-    data2.settings = {
-      ...data2.settings || {},
+    const data = db.getData();
+    data.settings = {
+      ...data.settings || {},
       ...req.body || {}
     };
-    if (data2.settings?.logoUrl && typeof data2.settings.logoUrl === "string" && data2.settings.logoUrl.startsWith("data:image/")) {
+    if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
-        const base64Data = data2.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
+        const base64Data = data.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
         const pubPng = path10.join(process.cwd(), "public", "logo.png");
         const pubSvg = path10.join(process.cwd(), "public", "logo.svg");
         fs10.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
-        const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data2.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
+        const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
         fs10.writeFileSync(pubSvg, svgWrapper, "utf8");
       } catch (err) {
         console.warn("[Settings] Failed to write logo files:", err);
       }
     }
     await db.saveLocalOnly();
-    res.json({ success: true, settings: data2.settings });
+    res.json({ success: true, settings: data.settings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
-    const data2 = db.getData();
-    data2.settings = {
-      ...data2.settings || {},
+    const data = db.getData();
+    data.settings = {
+      ...data.settings || {},
       ...req.body || {}
     };
-    if (data2.settings?.logoUrl && typeof data2.settings.logoUrl === "string" && data2.settings.logoUrl.startsWith("data:image/")) {
+    if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
-        const base64Data = data2.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
+        const base64Data = data.settings.logoUrl.replace(/^data:image\/\w+;base64,/, "");
         const pubPng = path10.join(process.cwd(), "public", "logo.png");
         const pubSvg = path10.join(process.cwd(), "public", "logo.svg");
         fs10.writeFileSync(pubPng, Buffer.from(base64Data, "base64"));
-        const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data2.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
+        const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500"><image href="${data.settings.logoUrl}" width="500" height="500" preserveAspectRatio="xMidYMid meet" /></svg>`;
         fs10.writeFileSync(pubSvg, svgWrapper, "utf8");
       } catch (err) {
         console.warn("[Settings] Failed to write logo files:", err);
       }
     }
     await db.saveLocalOnly();
-    res.json({ success: true, settings: data2.settings });
+    res.json({ success: true, settings: data.settings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -26215,26 +26215,26 @@ function getLocalIp() {
   return fallbackIp;
 }
 function findOrCreateAvailableGroup(courseId, branchId) {
-  const data2 = db.getData();
+  const data = db.getData();
   if (!courseId) return void 0;
-  const targetBranchId = branchId || data2.branches?.[0]?.id || "b1";
-  const targetCourse = data2.courses.find((c) => c.id === courseId);
-  let candidateGroups = data2.groups.filter(
+  const targetBranchId = branchId || data.branches?.[0]?.id || "b1";
+  const targetCourse = data.courses.find((c) => c.id === courseId);
+  let candidateGroups = data.groups.filter(
     (g) => g.courseId === courseId && (g.status === "active" || g.status === "upcoming") && (!branchId || g.branchId === branchId)
   );
   if (candidateGroups.length === 0) {
-    candidateGroups = data2.groups.filter(
+    candidateGroups = data.groups.filter(
       (g) => g.courseId === courseId && (g.status === "active" || g.status === "upcoming")
     );
   }
   for (const group of candidateGroups) {
-    const currentEnrolled = data2.trainees.filter((t) => t.groupId === group.id).length;
+    const currentEnrolled = data.trainees.filter((t) => t.groupId === group.id).length;
     const maxCap = group.maxStudents || group.maxCapacity || 25;
     if (currentEnrolled < maxCap) {
       return group;
     }
   }
-  const allGroupsForCourse = data2.groups.filter((g) => g.courseId === courseId);
+  const allGroupsForCourse = data.groups.filter((g) => g.courseId === courseId);
   const groupNumber = allGroupsForCourse.length + 1;
   const courseName = targetCourse?.name || "\u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629";
   const newGroup = {
@@ -26242,7 +26242,7 @@ function findOrCreateAvailableGroup(courseId, branchId) {
     name: `\u0645\u062C\u0645\u0648\u0639\u0629 ${courseName} - \u0641\u0648\u062C ${groupNumber}`,
     branchId: targetBranchId,
     courseId,
-    trainerId: targetCourse?.trainerId || data2.trainers?.[0]?.id,
+    trainerId: targetCourse?.trainerId || data.trainers?.[0]?.id,
     maxStudents: 25,
     maxCapacity: 25,
     status: "active",
@@ -26250,7 +26250,7 @@ function findOrCreateAvailableGroup(courseId, branchId) {
     timeSlot: "04:00 \u0645 - 06:00 \u0645",
     notes: `\u0645\u062C\u0645\u0648\u0639\u0629 \u0641\u0631\u0639\u064A\u0629 \u0623\u0648\u062A\u0648\u0645\u0627\u062A\u064A\u0643\u064A\u0629 \u062A\u0645 \u0625\u0646\u0634\u0627\u0624\u0647\u0627 \u0644\u062A\u0631\u062A\u064A\u0628 \u0648\u0625\u0644\u062D\u0627\u0642 \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646 \u0628\u0627\u0644\u0641\u0635\u0644`
   };
-  data2.groups.push(newGroup);
+  data.groups.push(newGroup);
   db.save();
   return newGroup;
 }
@@ -26275,11 +26275,11 @@ apiRouter.get("/system/info", async (req, res) => {
 });
 apiRouter.get(["/backup", "/backup/download"], requireRole(ADMIN_FINANCE_ROLES), (req, res) => {
   try {
-    const data2 = db.getData();
+    const data = db.getData();
     const filename = `nagah_backup_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}_${Date.now()}.json`;
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    res.json(data2);
+    res.json(data);
   } catch (err) {
     res.status(500).json({ success: false, error: "\u0641\u0634\u0644 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629: " + err.message });
   }
@@ -26443,8 +26443,8 @@ apiRouter.post("/settings/reset", requireRole(["super_admin", "admin"]), (req, r
     if (options && typeof options === "object" && Object.keys(options).length > 0) {
       db.resetData(options);
     } else {
-      const data2 = db.getData();
-      data2.settings = {
+      const data = db.getData();
+      data.settings = {
         centerName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
         logoUrl: "/logo.png",
         academicYear: "2026/2027",
@@ -26527,8 +26527,8 @@ apiRouter.post("/system/cloud-sync", requireRole(ADMIN_FINANCE_ROLES), async (_r
     db.recalculateAll();
     const photoSummary = await syncAllStudentPhotosComprehensive({ mirrorDiskToCloud: true });
     await db.saveWithCloudSync();
-    const data2 = db.getData();
-    const syncedCount = (data2.trainees?.length || 0) + (data2.courses?.length || 0) + (data2.groups?.length || 0) + (data2.branches?.length || 0) + (data2.payments?.length || 0);
+    const data = db.getData();
+    const syncedCount = (data.trainees?.length || 0) + (data.courses?.length || 0) + (data.groups?.length || 0) + (data.branches?.length || 0) + (data.payments?.length || 0);
     res.json({
       success: true,
       syncedCount,
@@ -26758,8 +26758,9 @@ apiRouter.post("/auth/resolve-secret-entry", passcodeRateLimiter, (req, res) => 
     return ab.length === bb.length && crypto6.timingSafeEqual(ab, bb);
   };
   const input = normalizeDigits(passcode);
-  const adminPin = normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || "2026"));
-  const labPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
+  const settingsObj = db.getData().settings || {};
+  const adminPin = normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || "2026"));
+  const labPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
   if (safeEq(input, adminPin)) {
     return res.json({ success: true, verified: true, target: "admin" });
   }
@@ -27173,23 +27174,23 @@ apiRouter.get("/trainees/:id", requireAuth, async (req, res) => {
 });
 apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = req.body;
-    if (!data2.fullName || !data2.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    const data = req.body;
+    if (!data.fullName || !data.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
     const list = await TraineeRepo.getAll();
     const normalizeArabic = (str) => {
       if (!str) return "";
       return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
     };
-    const normName = normalizeArabic(data2.fullName);
-    const normPhone = String(data2.phone || "").replace(/[^0-9]/g, "").slice(-10);
-    const normParentPhone = String(data2.parentPhone || "").replace(/[^0-9]/g, "").slice(-10);
+    const normName = normalizeArabic(data.fullName);
+    const normPhone = String(data.phone || "").replace(/[^0-9]/g, "").slice(-10);
+    const normParentPhone = String(data.parentPhone || "").replace(/[^0-9]/g, "").slice(-10);
     const recentDuplicate = list.find((t) => {
       const tNormName = normalizeArabic(t.fullName);
       const sameName = tNormName === normName;
       if (!sameName) return false;
       const createdInDoubleTapWindow = t.createdAt && Date.now() - new Date(t.createdAt).getTime() < 2500;
       const samePhone = normPhone && t.phone && String(t.phone).replace(/[^0-9]/g, "").slice(-10) === normPhone;
-      const sameNatId = data2.nationalId && t.nationalId && String(data2.nationalId).trim().length >= 10 && String(t.nationalId).trim() === String(data2.nationalId).trim();
+      const sameNatId = data.nationalId && t.nationalId && String(data.nationalId).trim().length >= 10 && String(t.nationalId).trim() === String(data.nationalId).trim();
       return createdInDoubleTapWindow && (samePhone || sameNatId);
     });
     if (recentDuplicate) {
@@ -27200,14 +27201,14 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
         message: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0633\u0628\u0642\u0627\u064B \u0628\u0627\u0644\u0646\u0638\u0627\u0645."
       });
     }
-    let code = data2.code?.trim()?.toUpperCase();
+    let code = data.code?.trim()?.toUpperCase();
     let prefix = "A";
     try {
-      const course = await CourseRepo.getById(data2.courseId || "");
+      const course = await CourseRepo.getById(data.courseId || "");
       if (course && course.grade) {
         prefix = db.getPrefixForGradeOrCourse(course.grade);
-      } else if (data2.grade) {
-        prefix = db.getPrefixForGradeOrCourse(data2.grade);
+      } else if (data.grade) {
+        prefix = db.getPrefixForGradeOrCourse(data.grade);
       }
     } catch (e) {
       console.warn("Could not determine grade prefix, using fallback", e);
@@ -27218,10 +27219,10 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
       const duplicate = list.find((t) => t.code && String(t.code).trim().toUpperCase() === code);
       if (duplicate) {
         console.warn(`[Trainee] Code ${code} already in use by "${duplicate.fullName}". Automatically allocating recycled or fresh unique code.`);
-        code = await allocateNextTraineeCode(prefix, list, data2.groupId, freedList);
+        code = await allocateNextTraineeCode(prefix, list, data.groupId, freedList);
       }
     } else {
-      code = await allocateNextTraineeCode(prefix, list, data2.groupId, freedList);
+      code = await allocateNextTraineeCode(prefix, list, data.groupId, freedList);
     }
     const memData = db.getData();
     if (Array.isArray(memData.freedTraineeCodes)) {
@@ -27229,16 +27230,16 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
         (f) => f && f.code && f.code.toUpperCase() !== code.toUpperCase()
       );
     }
-    const isSuspendedOrDropped = data2.status === "suspended" || data2.status === "dropped";
-    const isUnassigned = !data2.groupId || data2.groupId.trim() === "" || data2.groupId === "unassigned";
-    const isExempt = Boolean(data2.isExempt === true || String(data2.isExempt) === "true");
+    const isSuspendedOrDropped = data.status === "suspended" || data.status === "dropped";
+    const isUnassigned = !data.groupId || data.groupId.trim() === "" || data.groupId === "unassigned";
+    const isExempt = Boolean(data.isExempt === true || String(data.isExempt) === "true");
     const traineeId = "trainee-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
-    const feeAmount = Number(data2.feeAmount) || 0;
-    const discountAmount = isExempt ? feeAmount : Number(data2.discountAmount) || 0;
-    const paidAmount = Number(data2.paidAmount) || 0;
+    const feeAmount = Number(data.feeAmount) || 0;
+    const discountAmount = isExempt ? feeAmount : Number(data.discountAmount) || 0;
+    const paidAmount = Number(data.paidAmount) || 0;
     const netAmount = isSuspendedOrDropped || isUnassigned || isExempt ? 0 : Math.max(0, feeAmount - discountAmount);
     const remainingAmount = isSuspendedOrDropped || isUnassigned || isExempt ? 0 : Math.max(0, netAmount - paidAmount);
-    const subStartDate = data2.subscriptionStartDate || data2.registrationDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const subStartDate = data.subscriptionStartDate || data.registrationDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
     const ARABIC_MONTHS_MAP = {
       1: "\u064A\u0646\u0627\u064A\u0631",
       2: "\u0641\u0628\u0631\u0627\u064A\u0631",
@@ -27255,9 +27256,9 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
     };
     const subDateMatch = String(subStartDate).match(/^(\d{4})-(\d{1,2})/);
     const derivedStartMonth = subDateMatch ? `${ARABIC_MONTHS_MAP[Number(subDateMatch[2])] || subDateMatch[2]} ${subDateMatch[1]}` : `${ARABIC_MONTHS_MAP[(/* @__PURE__ */ new Date()).getMonth() + 1]} ${(/* @__PURE__ */ new Date()).getFullYear()}`;
-    const subStartMonth = data2.startBillingMonth || derivedStartMonth;
+    const subStartMonth = data.startBillingMonth || derivedStartMonth;
     const createPayload = {
-      ...data2,
+      ...data,
       code,
       prefix: code.match(/^([a-zA-Z]+)/)?.[1]?.toUpperCase() || prefix || "A",
       feeAmount,
@@ -27269,7 +27270,7 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
       attendanceRate: 100,
       subscriptionStartDate: subStartDate,
       startBillingMonth: subStartMonth,
-      registrationDate: data2.registrationDate || subStartDate,
+      registrationDate: data.registrationDate || subStartDate,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     if (createPayload.portalPassword && String(createPayload.portalPassword).trim() !== "") {
@@ -27306,9 +27307,9 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
           branchId: created.branchId,
           groupId: created.groupId,
           amount: paidAmount,
-          paymentMethod: data2.paymentMethod || "cash",
-          receivedByUserId: req.user?.id || data2.createdByUserId || "admin",
-          receivedByUserName: req.user?.fullName || data2.createdByUserName || "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A \u0648\u0627\u0644\u062E\u0632\u064A\u0646\u0629",
+          paymentMethod: data.paymentMethod || "cash",
+          receivedByUserId: req.user?.id || data.createdByUserId || "admin",
+          receivedByUserName: req.user?.fullName || data.createdByUserName || "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A \u0648\u0627\u0644\u062E\u0632\u064A\u0646\u0629",
           targetMonth: initTargetMonth,
           nextDueDate: initNextDueDate,
           paidMonths: [initTargetMonth],
@@ -27317,7 +27318,7 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
           previousDebt: 0,
           discountAmount,
           isExempt,
-          notes: data2.paymentNotes || "\u062F\u0641\u0639\u0629 \u0645\u0642\u062F\u0645\u0629 \u0645\u0633\u062F\u062F\u0629 \u0639\u0646\u062F \u0627\u0644\u062A\u0633\u062C\u064A\u0644",
+          notes: data.paymentNotes || "\u062F\u0641\u0639\u0629 \u0645\u0642\u062F\u0645\u0629 \u0645\u0633\u062F\u062F\u0629 \u0639\u0646\u062F \u0627\u0644\u062A\u0633\u062C\u064A\u0644",
           createdAt: now.toISOString(),
           status: "approved",
           gdriveSyncStatus: "synced"
@@ -27333,8 +27334,8 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), async (req, res) => {
       }
     }
     db.logAudit({
-      userId: req.user?.id || data2.createdByUserId || "user-admin",
-      userName: req.user?.fullName || data2.createdByUserName || "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      userId: req.user?.id || data.createdByUserId || "user-admin",
+      userName: req.user?.fullName || data.createdByUserName || "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
       action: "\u0625\u0636\u0627\u0641\u0629 \u0645\u062A\u062F\u0631\u0628 \u062C\u062F\u064A\u062F",
       entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u0648\u0646",
       details: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 (${created.fullName}) \u0628\u0643\u0648\u062F [${created.code}] \u0628\u0646\u062C\u0627\u062D${paidAmount > 0 ? ` \u0645\u0639 \u062A\u0633\u062C\u064A\u0644 \u0633\u0646\u062F \u062A\u062D\u0635\u064A\u0644 \u062F\u0641\u0639\u0629 \u0645\u0642\u062F\u0645\u0629 \u0628\u0645\u0628\u0644\u063A ${paidAmount} \u062C.\u0645` : ""}.`
@@ -27515,7 +27516,7 @@ apiRouter.get("/classpoint-code", (req, res) => {
   const code = memData.classPointCode || "";
   res.json({ success: true, classPointCode: code });
 });
-apiRouter.post("/classpoint-code", (req, res) => {
+apiRouter.post("/classpoint-code", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { code } = req.body || {};
   const cleanCode = String(code || "").trim();
   const memData = db.getData();
@@ -28643,7 +28644,8 @@ apiRouter.post("/trainers/attestations", requireRole(STAFF_ROLES), async (req, r
     const rawHost = String(req.get("host") || "").trim();
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "";
     const proto = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
-    const baseVerifyUrl = safeHost ? `${proto}://${safeHost}` : "https://ngah.vercel.app";
+    const isEphemeralAiStudioHost = !safeHost || safeHost.includes("ais-dev-") || safeHost.includes("ais-pre-");
+    const baseVerifyUrl = isEphemeralAiStudioHost ? "https://ngah.vercel.app" : `${proto}://${safeHost}`;
     const newAttestation = {
       id: "trcert-" + Date.now(),
       attestationNumber,
@@ -29149,16 +29151,16 @@ apiRouter.post("/trainees/import-commit", requireRole(STAFF_ROLES), async (req, 
     res.status(500).json({ error: err.message || "Error importing students" });
   }
 });
-async function resolveTrainerCodeAndPrefix(data2, existingId) {
+async function resolveTrainerCodeAndPrefix(data, existingId) {
   const allTrainers = await TrainerRepo.getAll();
   const otherTrainers = existingId ? allTrainers.filter((t) => t.id !== existingId) : allTrainers;
   let prefix = "TR";
-  const inputTitle = (data2.title || data2.prefix || data2.qualification || "").toString().toUpperCase().trim();
-  const isCollectorRole = data2.portalRole === "collector" || data2.prefix === "ACC" || inputTitle === "ACC" || inputTitle.includes("\u0645\u062D\u0627\u0633\u0628") || inputTitle.includes("\u062A\u062D\u0635\u064A\u0644");
+  const inputTitle = (data.title || data.prefix || data.qualification || "").toString().toUpperCase().trim();
+  const isCollectorRole = data.portalRole === "collector" || data.prefix === "ACC" || inputTitle === "ACC" || inputTitle.includes("\u0645\u062D\u0627\u0633\u0628") || inputTitle.includes("\u062A\u062D\u0635\u064A\u0644");
   if (isCollectorRole) {
     prefix = "ACC";
-  } else if (["DR", "ENG", "MR", "TR", "ACC"].includes(data2.prefix)) {
-    prefix = data2.prefix;
+  } else if (["DR", "ENG", "MR", "TR", "ACC"].includes(data.prefix)) {
+    prefix = data.prefix;
   } else if (inputTitle.includes("DR") || inputTitle.includes("\u062F\u0643\u062A\u0648\u0631") || inputTitle.includes("\u062F.")) {
     prefix = "DR";
   } else if (inputTitle.includes("ENG") || inputTitle.includes("\u0645\u0647\u0646\u062F\u0633") || inputTitle.includes("\u0645.")) {
@@ -29166,7 +29168,7 @@ async function resolveTrainerCodeAndPrefix(data2, existingId) {
   } else if (inputTitle.includes("MR") || inputTitle.includes("\u0623\u0633\u062A\u0627\u0630") || inputTitle.includes("\u0627\u0633\u062A\u0627\u0630") || inputTitle.includes("\u0623.") || inputTitle.includes("MS") || inputTitle.includes("MRS")) {
     prefix = "MR";
   }
-  let code = data2.code ? data2.code.trim().toUpperCase() : "";
+  let code = data.code ? data.code.trim().toUpperCase() : "";
   if (!code || !code.startsWith(prefix)) {
     const matchingCodes = otherTrainers.map((t) => (t.code || "").trim().toUpperCase()).filter((c) => c.startsWith(prefix));
     let maxSeq = 0;
@@ -29181,7 +29183,7 @@ async function resolveTrainerCodeAndPrefix(data2, existingId) {
   }
   const portalRole = isCollectorRole ? "collector" : "trainer";
   const resultData = {
-    ...data2,
+    ...data,
     portalRole,
     title: prefix,
     prefix,
@@ -29191,11 +29193,11 @@ async function resolveTrainerCodeAndPrefix(data2, existingId) {
     resultData.commissionType = "percentage";
     resultData.commissionValue = 0;
     resultData.percentage = 0;
-    resultData.specialization = data2.specialization || "\u0645\u062D\u0635\u0644 \u0648\u0645\u0631\u0627\u062C\u0639 \u0645\u0627\u0644\u064A";
-    resultData.qualification = data2.qualification || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0648\u0627\u0644\u062A\u062D\u0635\u064A\u0644";
+    resultData.specialization = data.specialization || "\u0645\u062D\u0635\u0644 \u0648\u0645\u0631\u0627\u062C\u0639 \u0645\u0627\u0644\u064A";
+    resultData.qualification = data.qualification || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0648\u0627\u0644\u062A\u062D\u0635\u064A\u0644";
   }
-  if (data2.portalPassword && String(data2.portalPassword).trim() !== "") {
-    resultData.portalPasswordHash = hashPassword(String(data2.portalPassword).trim());
+  if (data.portalPassword && String(data.portalPassword).trim() !== "") {
+    resultData.portalPasswordHash = hashPassword(String(data.portalPassword).trim());
     resultData.portalPassword = "";
   } else {
     delete resultData.portalPassword;
@@ -29237,16 +29239,16 @@ apiRouter.get("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
 });
 apiRouter.post("/trainers", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = { ...req.body || {} };
-    if (!data2.name || !data2.phone) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
-    if (typeof data2.photoUrl === "string" && data2.photoUrl.startsWith("data:image/")) {
-      const extracted = extractBase64ToMediaDetailed(data2.photoUrl, 1024);
-      if (extracted.url) data2.photoUrl = extracted.url;
+    const data = { ...req.body || {} };
+    if (!data.name || !data.phone) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    if (typeof data.photoUrl === "string" && data.photoUrl.startsWith("data:image/")) {
+      const extracted = extractBase64ToMediaDetailed(data.photoUrl, 1024);
+      if (extracted.url) data.photoUrl = extracted.url;
       if (extracted.filename && extracted.buffer && extracted.mimeType) {
         await saveMediaToFirestore(extracted.filename, extracted.buffer, extracted.mimeType).catch(() => false);
       }
     }
-    const formattedData = await resolveTrainerCodeAndPrefix(data2);
+    const formattedData = await resolveTrainerCodeAndPrefix(data);
     const id = "trainer-" + Date.now();
     const created = await TrainerRepo.create(id, { ...formattedData, status: formattedData.status || "active" });
     res.json({ success: true, trainer: stripTrainerSecrets(created) });
@@ -29303,10 +29305,10 @@ apiRouter.get("/courses", async (req, res) => {
 });
 apiRouter.post("/courses", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = req.body;
-    if (!data2.name || !data2.code || !data2.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0643\u0648\u062F \u0648\u0627\u0644\u0641\u0631\u0639 \u062D\u0642\u0648\u0644 \u0625\u062C\u0628\u0627\u0631\u064A\u0629" });
+    const data = req.body;
+    if (!data.name || !data.code || !data.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0643\u0648\u062F \u0648\u0627\u0644\u0641\u0631\u0639 \u062D\u0642\u0648\u0644 \u0625\u062C\u0628\u0627\u0631\u064A\u0629" });
     const id = "crs-" + Date.now();
-    const created = await CourseRepo.create(id, { ...data2, status: data2.status || "active" });
+    const created = await CourseRepo.create(id, { ...data, status: data.status || "active" });
     res.json({ success: true, course: created });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -29406,8 +29408,8 @@ apiRouter.delete("/courses/:id", requireRole(STAFF_ROLES), async (req, res) => {
 });
 apiRouter.post("/courses/:id/duplicate", requireRole(STAFF_ROLES), (req, res) => {
   const { id } = req.params;
-  const data2 = db.getData();
-  const course = data2.courses.find((c) => c.id === id);
+  const data = db.getData();
+  const course = data.courses.find((c) => c.id === id);
   if (!course) return res.status(404).json({ error: "\u0627\u0644\u062F\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
   const newCourse = {
     ...course,
@@ -29416,7 +29418,7 @@ apiRouter.post("/courses/:id/duplicate", requireRole(STAFF_ROLES), (req, res) =>
     name: `${course.name} (\u0646\u0633\u062E\u0629 \u0645\u0643\u0631\u0631\u0629)`,
     status: "active"
   };
-  data2.courses.push(newCourse);
+  data.courses.push(newCourse);
   db.save();
   db.logAudit({
     userId: "admin",
@@ -29633,8 +29635,8 @@ apiRouter.get("/groups", async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
-async function normalizeGroupTrainersPayload(data2, fallbackGroup) {
-  const rawIds = Array.isArray(data2?.trainerIds) ? data2.trainerIds : data2?.trainerId !== void 0 ? data2.trainerId ? [data2.trainerId] : [] : Array.isArray(fallbackGroup?.trainerIds) ? fallbackGroup.trainerIds : fallbackGroup?.trainerId ? [fallbackGroup.trainerId] : [];
+async function normalizeGroupTrainersPayload(data, fallbackGroup) {
+  const rawIds = Array.isArray(data?.trainerIds) ? data.trainerIds : data?.trainerId !== void 0 ? data.trainerId ? [data.trainerId] : [] : Array.isArray(fallbackGroup?.trainerIds) ? fallbackGroup.trainerIds : fallbackGroup?.trainerId ? [fallbackGroup.trainerId] : [];
   const uniqueIds = Array.from(new Set(rawIds.map((id) => String(id || "").trim()).filter(Boolean)));
   const allTrainers = await TrainerRepo.getAll();
   const trainerNames = uniqueIds.map((tid) => allTrainers.find((tr) => tr.id === tid)?.name).filter(Boolean);
@@ -29647,19 +29649,19 @@ async function normalizeGroupTrainersPayload(data2, fallbackGroup) {
 }
 apiRouter.post("/groups", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = req.body;
-    if (!data2.name || !data2.courseId || !data2.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u062F\u0648\u0631\u0629 \u0648\u0627\u0644\u0641\u0631\u0639 \u062D\u0642\u0648\u0644 \u0625\u062C\u0628\u0627\u0631\u064A\u0629" });
+    const data = req.body;
+    if (!data.name || !data.courseId || !data.branchId) return res.status(400).json({ success: false, error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u062F\u0648\u0631\u0629 \u0648\u0627\u0644\u0641\u0631\u0639 \u062D\u0642\u0648\u0644 \u0625\u062C\u0628\u0627\u0631\u064A\u0629" });
     const id = "grp-" + Date.now();
-    const course = await CourseRepo.getById(data2.courseId);
-    const branch = await BranchRepo.getById(data2.branchId);
+    const course = await CourseRepo.getById(data.courseId);
+    const branch = await BranchRepo.getById(data.branchId);
     const courseCode = course?.code || "";
     const branchCode = branch?.code || branch?.name?.substring(0, 1) || "B";
     const existingGroups = await GroupRepo.getAll();
-    const courseGroups = existingGroups.filter((g) => g.courseId === data2.courseId && g.branchId === data2.branchId);
+    const courseGroups = existingGroups.filter((g) => g.courseId === data.courseId && g.branchId === data.branchId);
     const groupNum = courseGroups.length + 1;
     const groupCode = courseCode ? `${courseCode}-${branchCode}-${groupNum}` : void 0;
-    const trainerFields = await normalizeGroupTrainersPayload(data2);
-    const created = await GroupRepo.create(id, { ...data2, ...trainerFields, status: data2.status || "active", code: data2.code || groupCode });
+    const trainerFields = await normalizeGroupTrainersPayload(data);
+    const created = await GroupRepo.create(id, { ...data, ...trainerFields, status: data.status || "active", code: data.code || groupCode });
     res.json({ success: true, group: created });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -29742,8 +29744,8 @@ apiRouter.delete("/groups/:id", requireRole(STAFF_ROLES), async (req, res) => {
 });
 apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), async (req, res) => {
   const { id } = req.params;
-  const data2 = db.getData();
-  const group = data2.groups.find((g) => g.id === id);
+  const data = db.getData();
+  const group = data.groups.find((g) => g.id === id);
   if (!group) return res.status(404).json({ error: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
   const overrides = req.body || {};
   const trainerFields = await normalizeGroupTrainersPayload(overrides, group);
@@ -29768,8 +29770,8 @@ apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), async (req, re
     whatsappGroupLink: overrides.whatsappGroupLink || group.whatsappGroupLink || "",
     notes: overrides.notes || group.notes || ""
   };
-  data2.groups.push(newGroup);
-  syncGroupSchedule(newGroup, data2);
+  data.groups.push(newGroup);
+  syncGroupSchedule(newGroup, data);
   db.save();
   db.logAudit({
     userId: "admin",
@@ -29783,18 +29785,18 @@ apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), async (req, re
   res.json({ success: true, group: newGroup });
 });
 function autoRecoverHistoricalAttendance() {
-  const data2 = db.getData();
-  if (!Array.isArray(data2.attendance)) {
-    data2.attendance = [];
+  const data = db.getData();
+  if (!Array.isArray(data.attendance)) {
+    data.attendance = [];
   }
   const attMap = /* @__PURE__ */ new Map();
-  for (const a of data2.attendance) {
+  for (const a of data.attendance) {
     if (a && a.traineeId && a.date) {
       attMap.set(`${a.date}_${a.traineeId}`, a);
     }
   }
   let recoveredCount = 0;
-  const pointTxs = data2.pointTransactions || [];
+  const pointTxs = data.pointTransactions || [];
   for (const pt of pointTxs) {
     if (pt && pt.traineeId && pt.reason && (pt.reason.includes("\u062D\u0636\u0648\u0631") || pt.reason.includes("\u0645\u0639\u0645\u0644") || pt.reason.includes("\u0627\u0633\u062A\u0648\u062F\u064A\u0648") || pt.reason.includes("\u062C\u0644\u0633\u0629") || pt.reason.includes("\u062A\u0645\u064A\u0632"))) {
       const pDate = pt.createdAt ? pt.createdAt.split("T")[0] : "2026-08-22";
@@ -29811,7 +29813,7 @@ function autoRecoverHistoricalAttendance() {
           status: "present",
           notes: pt.reason || "\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u0629 \u0645\u0646 \u0633\u062C\u0644 \u0627\u0644\u0646\u0642\u0627\u0637 \u0648\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u062A\u0627\u0631\u064A\u062E\u064A\u0629"
         };
-        data2.attendance.push(recoveredRec);
+        data.attendance.push(recoveredRec);
         attMap.set(key, recoveredRec);
         recoveredCount++;
       }
@@ -31126,14 +31128,14 @@ apiRouter.get("/reports/:reportId", requireRole(STAFF_ROLES), async (req, res) =
   try {
     const { reportId } = req.params;
     const { branchId, startDate, endDate } = req.query;
-    const data2 = db.getData();
+    const data = db.getData();
     let [trainees, trainers, courses, payments, expenses, attendance] = await Promise.all([
-      TraineeRepo.getAll().catch(() => data2.trainees || []),
-      TrainerRepo.getAll().catch(() => data2.trainers || []),
-      CourseRepo.getAll().catch(() => data2.courses || []),
-      PaymentRepo.getAll().catch(() => data2.payments || []),
-      ExpenseRepo.getAll().catch(() => data2.expenses || []),
-      AttendanceRepo.getAll().catch(() => data2.attendance || [])
+      TraineeRepo.getAll().catch(() => data.trainees || []),
+      TrainerRepo.getAll().catch(() => data.trainers || []),
+      CourseRepo.getAll().catch(() => data.courses || []),
+      PaymentRepo.getAll().catch(() => data.payments || []),
+      ExpenseRepo.getAll().catch(() => data.expenses || []),
+      AttendanceRepo.getAll().catch(() => data.attendance || [])
     ]);
     if (branchId && branchId !== "all") {
       trainees = (trainees || []).filter((t) => t.branchId === branchId);
@@ -31156,9 +31158,9 @@ apiRouter.get("/reports/:reportId", requireRole(STAFF_ROLES), async (req, res) =
     payments = (payments || []).filter((p) => p.status === "approved" || !p.status && !p.proofImageUrl && !p.proofUrl);
     const totalRevenue = (payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
     const totalExpenses = (expenses || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    const settlements = data2.trainerSettlements || [];
+    const settlements = data.trainerSettlements || [];
     const totalTrainerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const ownerWithdrawals = Array.isArray(data2.ownerWithdrawals) ? data2.ownerWithdrawals : [];
+    const ownerWithdrawals = Array.isArray(data.ownerWithdrawals) ? data.ownerWithdrawals : [];
     const totalOwnerWithdrawals = ownerWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
     const netTreasury = Math.max(0, totalRevenue - totalExpenses - totalTrainerPayouts - totalOwnerWithdrawals);
     let responseData = {};
@@ -31229,24 +31231,24 @@ apiRouter.get("/reports/:reportId", requireRole(STAFF_ROLES), async (req, res) =
         };
         break;
       case "groups_capacity":
-        const groups = data2.groups || [];
+        const groups = data.groups || [];
         responseData = {
           columns: ["\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629", "\u0627\u0644\u0645\u0648\u0627\u0639\u064A\u062F", "\u0627\u0644\u0633\u0639\u0629 \u0627\u0644\u0627\u0633\u062A\u064A\u0639\u0627\u0628\u064A\u0629", "\u0627\u0644\u0645\u0633\u062C\u0644\u064A\u0646 \u062D\u0627\u0644\u064A\u0627\u064B", "\u0627\u0644\u0642\u0627\u0639\u0629"],
           rows: groups.map((g) => [g.name, g.schedule || "-", g.capacity || 25, (trainees || []).filter((t) => t.groupId === g.id).length, g.room || "\u0645\u0639\u0645\u0644 \u0631\u0626\u064A\u0633\u064A"])
         };
         break;
       case "devices_status":
-        const devicesList = data2.devices || [];
+        const devicesList = data.devices || [];
         responseData = {
           columns: ["\u0627\u0633\u0645 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0639\u0646\u0648\u0627\u0646 IP", "\u0627\u0644\u062D\u0627\u0644\u0629", "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0645\u0633\u062C\u0644", "\u0622\u062E\u0631 \u0646\u0634\u0627\u0637"],
           rows: devicesList.map((d) => [d.name, d.ipAddress || "-", d.status === "online" ? "\u0645\u062A\u0635\u0644 \u{1F7E2}" : "\u063A\u064A\u0631 \u0645\u062A\u0635\u0644 \u{1F534}", d.activeTraineeName || "\u0644\u0627 \u064A\u0648\u062C\u062F", d.lastSeen || "-"])
         };
         break;
       case "midterm_readiness_radar": {
-        const allResults = data2.examResults || [];
-        const allHw = data2.homeworkSubmissions || [];
-        const allAssigns = data2.assignments || [];
-        const allGroupsList = data2.groups || [];
+        const allResults = data.examResults || [];
+        const allHw = data.homeworkSubmissions || [];
+        const allAssigns = data.assignments || [];
+        const allGroupsList = data.groups || [];
         const radarRows = (trainees || []).map((t) => {
           const courseObj = (courses || []).find((c) => c.id === t.courseId);
           const groupObj = allGroupsList.find((g) => g.id === t.groupId);
@@ -32540,7 +32542,7 @@ ${lessonConcepts.map((c, i) => `  ${i + 1}. ${c.nameEn} (${c.nameAr})`).join("\n
     res.status(500).json({ error: error.message || "\u0641\u0634\u0644 \u062A\u0648\u0644\u064A\u062F \u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
   }
 });
-apiRouter.post(["/ai/grade-scan", "/ai/grade-homework-scan"], async (req, res) => {
+apiRouter.post(["/ai/grade-scan", "/ai/grade-homework-scan"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { imageBase64, mimeType, answerKey, examOrHomeworkTitle, maxScore, courseId, courseName } = req.body;
     if (!imageBase64) {
@@ -32599,7 +32601,7 @@ apiRouter.post(["/ai/grade-scan", "/ai/grade-homework-scan"], async (req, res) =
     res.status(500).json({ error: error.message || "\u0641\u0634\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0641\u064A \u0645\u0633\u062D \u0648\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0628" });
   }
 });
-apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], async (req, res) => {
+apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const {
       traineeId,
@@ -32618,14 +32620,14 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
     if (!traineeId) {
       return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0627\u0644\u0645\u0631\u0627\u062F \u062D\u0641\u0638 \u0627\u0644\u062F\u0631\u062C\u0629 \u0641\u064A \u0633\u062C\u0644\u0647" });
     }
-    const data2 = db.getData();
+    const data = db.getData();
     let trainee = await TraineeRepo.getById(traineeId);
     if (!trainee) {
       const allT = await TraineeRepo.getAll();
       trainee = allT.find((t) => t.id === traineeId || t.code === traineeId);
     }
-    if (!trainee && Array.isArray(data2.trainees)) {
-      trainee = data2.trainees.find((t) => t.id === traineeId || t.code === traineeId);
+    if (!trainee && Array.isArray(data.trainees)) {
+      trainee = data.trainees.find((t) => t.id === traineeId || t.code === traineeId);
     }
     if (!trainee) {
       return res.status(404).json({ error: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0646\u0638\u0627\u0645" });
@@ -32635,7 +32637,7 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
     const finalPercentage = Number(percentage) || Math.round(finalScore / finalMaxScore * 100);
     const finalPoints = Number(awardedPoints) || 0;
     const itemTitle = title && title.trim() || "\u0648\u0627\u062C\u0628 \u0645\u062F\u0631\u0633\u064A \u0645\u0635\u062D\u062D \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A";
-    const effectiveCourseId = courseId || trainee.courseId || data2.courses?.[0]?.id || "course-1";
+    const effectiveCourseId = courseId || trainee.courseId || data.courses?.[0]?.id || "course-1";
     let targetExamId = examId;
     if (!targetExamId) {
       const newExamItem = {
@@ -32651,8 +32653,8 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         status: "completed",
         instructions: "\u062A\u0635\u062D\u064A\u062D \u0648\u0631\u0642\u064A \u0622\u0644\u064A \u0639\u0628\u0631 \u0627\u0644\u0645\u0627\u0633\u062D \u0627\u0644\u0630\u0643\u064A \u0648\u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628"
       };
-      if (!data2.exams) data2.exams = [];
-      data2.exams.push(newExamItem);
+      if (!data.exams) data.exams = [];
+      data.exams.push(newExamItem);
       targetExamId = newExamItem.id;
     }
     const examResultId = "res-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
@@ -32669,8 +32671,8 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       notes: feedback || "\u062A\u0645 \u0627\u0644\u062A\u0635\u062D\u064A\u062D \u0648\u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0622\u0644\u064A\u0627\u064B \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0639\u0628\u0631 \u0645\u0633\u062D \u0627\u0644\u0648\u0631\u0642\u0629 \u0648\u0627\u0644\u0643\u0648\u062F",
       submittedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    if (!data2.examResults) data2.examResults = [];
-    data2.examResults.unshift(newResult);
+    if (!data.examResults) data.examResults = [];
+    data.examResults.unshift(newResult);
     const newSubmission = {
       id: "sub-" + Date.now() + "-" + Math.random().toString(36).substr(2, 5),
       assignmentId: targetExamId,
@@ -32712,12 +32714,12 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       status: "reviewed",
       submissionChannel: "ai_scanner"
     };
-    if (!Array.isArray(data2.homeworkSubmissions)) {
-      data2.homeworkSubmissions = [];
+    if (!Array.isArray(data.homeworkSubmissions)) {
+      data.homeworkSubmissions = [];
     }
-    data2.homeworkSubmissions.unshift(newSubmission);
-    if (!Array.isArray(data2.assignments)) data2.assignments = [];
-    let assignment = data2.assignments.find((a) => a.id === targetExamId);
+    data.homeworkSubmissions.unshift(newSubmission);
+    if (!Array.isArray(data.assignments)) data.assignments = [];
+    let assignment = data.assignments.find((a) => a.id === targetExamId);
     if (!assignment) {
       assignment = {
         id: targetExamId,
@@ -32735,12 +32737,12 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         submissionsCount: 1,
         gradedCount: 1
       };
-      data2.assignments.unshift(assignment);
+      data.assignments.unshift(assignment);
     } else {
       assignment.status = "graded";
       assignment.gradedCount = (assignment.gradedCount || 0) + 1;
     }
-    if (!Array.isArray(data2.portalMessages)) data2.portalMessages = [];
+    if (!Array.isArray(data.portalMessages)) data.portalMessages = [];
     const directStudentMsg = {
       id: "msg-hw-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
       senderName: "\u0645\u0635\u062D\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A",
@@ -32765,7 +32767,7 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
         pointsAwarded: finalPoints
       }
     };
-    data2.portalMessages.unshift(directStudentMsg);
+    data.portalMessages.unshift(directStudentMsg);
     let pointTx = null;
     if (finalPoints > 0) {
       const awardRes = await awardTraineePoints(
@@ -32791,8 +32793,8 @@ apiRouter.post(["/ai/grade-scan/confirm", "/ai/grade-homework-scan/confirm"], as
       entityId: trainee.id,
       details: `\u062A\u0645 \u0631\u0635\u062F \u0646\u062A\u064A\u062C\u0629 (${itemTitle}) \u0644\u0644\u0645\u062A\u062F\u0631\u0628 [${trainee.code}] ${trainee.fullName} \u0628\u062F\u0631\u062C\u0629 ${finalScore}/${finalMaxScore} \u0648\u0645\u0646\u062D\u0647 +${finalPoints} \u0646\u0642\u0637\u0629 \u062A\u0645\u064A\u0632`
     });
-    if (!data2.notifications) data2.notifications = [];
-    data2.notifications.unshift({
+    if (!data.notifications) data.notifications = [];
+    data.notifications.unshift({
       id: "notif-" + Date.now(),
       title: `\u2728 \u062A\u0645 \u062A\u0635\u062D\u064A\u062D \u0648\u0627\u062C\u0628 \u0627\u0644\u0645\u062A\u062F\u0631\u0628: ${trainee.fullName}`,
       message: `\u062D\u0642\u0642 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 [${trainee.code}] \u062F\u0631\u062C\u0629 ${finalScore}/${finalMaxScore} \u0641\u064A "${itemTitle}" \u0648\u0623\u0636\u064A\u0641\u062A \u0644\u0633\u062C\u0644\u0647 \u0641\u0648\u0631\u0627\u064B.`,
@@ -32983,9 +32985,9 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
       starsEarned,
       totalTimeSpent
     } = req.body;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.homeworkSubmissions)) data2.homeworkSubmissions = [];
-    const assignment = (data2.assignments || []).find((a) => a.id === assignmentId);
+    const data = db.getData();
+    if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+    const assignment = (data.assignments || []).find((a) => a.id === assignmentId);
     const taskTitle = assignment?.title || req.body.taskTitle || "\u062A\u062D\u062F\u064A \u0643\u0627\u0647\u0648\u062A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A";
     const grade = Math.round(Number(score) || 0);
     const totalMax = Math.round(Number(maxScore) || 100);
@@ -32994,11 +32996,11 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
     if (pct < 50) rating = "\u064A\u062D\u062A\u0627\u062C \u0644\u0645\u0632\u064A\u062F \u0645\u0646 \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629";
     else if (pct < 75) rating = "\u062C\u064A\u062F \u{1F44D}";
     else if (pct < 90) rating = "\u062C\u064A\u062F \u062C\u062F\u0627\u064B \u{1F3AF}";
-    const matchedTrainee = (data2.trainees || []).find(
+    const matchedTrainee = (data.trainees || []).find(
       (t) => traineeId && t.id === traineeId || traineeCode && t.code && String(t.code).trim().toLowerCase() === String(traineeCode).trim().toLowerCase()
     );
     const resolvedGroupId = req.body.groupId || matchedTrainee?.groupId || assignment?.groupId;
-    const resolvedGroupObj = (data2.groups || []).find((g) => g.id === resolvedGroupId);
+    const resolvedGroupObj = (data.groups || []).find((g) => g.id === resolvedGroupId);
     const resolvedGroupName = req.body.groupName || matchedTrainee?.groupName || resolvedGroupObj?.name || assignment?.groupName;
     const submissionId = "sub-kht-" + Date.now();
     const submission = {
@@ -33027,7 +33029,7 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
       pointsAwarded: Math.max(10, Math.round(grade / 2)),
       submissionChannel: "home_student_portal"
     };
-    data2.homeworkSubmissions.unshift(submission);
+    data.homeworkSubmissions.unshift(submission);
     if (assignment) {
       assignment.submissionsCount = (assignment.submissionsCount || 0) + 1;
       assignment.gradedCount = (assignment.gradedCount || 0) + 1;
@@ -33050,11 +33052,11 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
 apiRouter.get("/public/nagah-cup", (req, res) => {
   try {
     const { assignmentId, grade } = req.query;
-    const data2 = db.getData();
-    const allAssignments = Array.isArray(data2.assignments) ? data2.assignments : [];
-    const allSubmissions = Array.isArray(data2.homeworkSubmissions) ? data2.homeworkSubmissions : [];
-    const allTrainees = Array.isArray(data2.trainees) ? data2.trainees : [];
-    const allGroups = Array.isArray(data2.groups) ? data2.groups : [];
+    const data = db.getData();
+    const allAssignments = Array.isArray(data.assignments) ? data.assignments : [];
+    const allSubmissions = Array.isArray(data.homeworkSubmissions) ? data.homeworkSubmissions : [];
+    const allTrainees = Array.isArray(data.trainees) ? data.trainees : [];
+    const allGroups = Array.isArray(data.groups) ? data.groups : [];
     const cupAssignments = allAssignments.filter(
       (a) => a && (a.isCupCompetition === true || a.assignmentType === "interactive_quiz" && /كأس|cup/i.test(String(a.title || a.cupTitle || "")))
     );
@@ -33178,8 +33180,8 @@ apiRouter.post("/nagah-cup/award-winners", requireRole(LAB_OPERATIONAL_ROLES), a
       bonusThird = 20,
       groupBonus = 15
     } = req.body || {};
-    const data2 = db.getData();
-    const cup = (data2.assignments || []).find((a) => a.id === assignmentId);
+    const data = db.getData();
+    const cup = (data.assignments || []).find((a) => a.id === assignmentId);
     const cupLabel = cup?.cupTitle || cup?.title || "\u0628\u0637\u0648\u0644\u0629 \u0643\u0623\u0633 \u0627\u0644\u0646\u062C\u0627\u062D";
     const studentBonuses = [Number(bonusFirst) || 50, Number(bonusSecond) || 30, Number(bonusThird) || 20];
     let awardedCount = 0;
@@ -33193,7 +33195,7 @@ apiRouter.post("/nagah-cup/award-winners", requireRole(LAB_OPERATIONAL_ROLES), a
       awardedCount++;
     }
     if (winningGroupId) {
-      const groupMembers = (data2.trainees || []).filter((t) => t.groupId === winningGroupId && t.status !== "withdrawn");
+      const groupMembers = (data.trainees || []).filter((t) => t.groupId === winningGroupId && t.status !== "withdrawn");
       for (const m of groupMembers) {
         await awardTraineePoints(m.id, Number(groupBonus) || 15, `\u{1F947} \u0648\u0633\u0627\u0645 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0628\u0637\u0644\u0629 \u0641\u064A ${cupLabel}`, {
           addedByUserId: "nagah-cup",
@@ -33202,9 +33204,9 @@ apiRouter.post("/nagah-cup/award-winners", requireRole(LAB_OPERATIONAL_ROLES), a
         });
         awardedCount++;
       }
-      const grp = (data2.groups || []).find((g) => g.id === winningGroupId);
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
-      data2.notifications.unshift({
+      const grp = (data.groups || []).find((g) => g.id === winningGroupId);
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
         id: "notif-cup-" + Date.now(),
         title: `\u{1F3C6} \u062A\u062A\u0648\u064A\u062C \u0623\u0628\u0637\u0627\u0644 ${cupLabel}`,
         message: `\u0645\u0628\u0627\u0631\u0643 \u0644\u0645\u062C\u0645\u0648\u0639\u0629 (${grp?.name || winningGroupId}) \u062D\u0635\u0648\u0644\u0647\u0627 \u0639\u0644\u0649 \u0643\u0623\u0633 \u0627\u0644\u0646\u062C\u0627\u062D \u0648\u0645\u0646\u062D \u0646\u0642\u0627\u0637 \u0627\u0644\u062A\u0645\u064A\u0632 \u0644\u0623\u0648\u0627\u0626\u0644 \u0627\u0644\u0628\u0637\u0648\u0644\u0629!`,
@@ -33243,7 +33245,7 @@ apiRouter.post("/assignments/generate-testcases", requireRole(LAB_OPERATIONAL_RO
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u062D\u0627\u0644\u0627\u062A \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A" });
   }
 });
-apiRouter.post("/homeworks/auto-grade-code", async (req, res) => {
+apiRouter.post("/homeworks/auto-grade-code", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { taskTitle, taskDescription, studentCode, studentNotes, maxGrade, testCases } = req.body;
     if (!studentCode) {
@@ -33308,9 +33310,9 @@ apiRouter.post("/homeworks/batch-grade", requireRole(LAB_OPERATIONAL_ROLES), asy
   if (!Array.isArray(submissionIds) || submissionIds.length === 0) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u062A\u0633\u0644\u064A\u0645 \u0648\u0627\u062D\u062F \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0644\u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u062C\u0645\u0627\u0639\u064A" });
   }
-  const data2 = db.getData();
-  if (!Array.isArray(data2.homeworkSubmissions)) data2.homeworkSubmissions = [];
-  const submissions = data2.homeworkSubmissions;
+  const data = db.getData();
+  if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+  const submissions = data.homeworkSubmissions;
   let updatedCount = 0;
   let totalPurgedBytes = 0;
   for (const id of submissionIds) {
@@ -33349,8 +33351,8 @@ apiRouter.post("/homeworks/batch-grade", requireRole(LAB_OPERATIONAL_ROLES), asy
 });
 apiRouter.get("/homeworks/archive-notes", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
-    const data2 = db.getData();
-    let notes = Array.isArray(data2.homeworkArchiveNotes) ? data2.homeworkArchiveNotes : [];
+    const data = db.getData();
+    let notes = Array.isArray(data.homeworkArchiveNotes) ? data.homeworkArchiveNotes : [];
     const { traineeId } = req.query;
     if (traineeId) {
       notes = notes.filter(
@@ -33364,8 +33366,8 @@ apiRouter.get("/homeworks/archive-notes", requireRole(LAB_OPERATIONAL_ROLES), (r
 });
 apiRouter.get(["/homeworks", "/homeworks/"], requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
-    const data2 = db.getData();
-    let submissions = data2.homeworkSubmissions || [];
+    const data = db.getData();
+    let submissions = data.homeworkSubmissions || [];
     const { branchId, courseId, groupId, traineeId, status } = req.query;
     if (branchId && branchId !== "all") {
       submissions = submissions.filter((s) => s.branchId === branchId);
@@ -33392,8 +33394,8 @@ apiRouter.get(["/homeworks", "/homeworks/"], requireRole(LAB_OPERATIONAL_ROLES),
 apiRouter.get("/homeworks/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    const sub = (data2.homeworkSubmissions || []).find((s) => s.id === id);
+    const data = db.getData();
+    const sub = (data.homeworkSubmissions || []).find((s) => s.id === id);
     if (!sub) {
       return res.status(404).json({ error: "\u0627\u0644\u0648\u0627\u062C\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0646\u0638\u0627\u0645" });
     }
@@ -33406,9 +33408,9 @@ apiRouter.put("/homeworks/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, 
   try {
     const { id } = req.params;
     const { grade, trainerNotes, generalFeedback, stars, audioFeedbackUrl, bonusPoints, status } = req.body;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.homeworkSubmissions)) data2.homeworkSubmissions = [];
-    const sub = data2.homeworkSubmissions.find((s) => s.id === id);
+    const data = db.getData();
+    if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+    const sub = data.homeworkSubmissions.find((s) => s.id === id);
     if (!sub) {
       return res.status(404).json({ error: "\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
     }
@@ -33434,12 +33436,12 @@ apiRouter.put("/homeworks/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, 
         });
       }
     }
-    const trainee = (data2.trainees || []).find(
+    const trainee = (data.trainees || []).find(
       (t) => t.id === sub.traineeId || t.id === sub.studentId || t.code && sub.traineeCode && String(t.code).trim() === String(sub.traineeCode).trim()
     );
     if (trainee) {
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
-      data2.notifications.unshift({
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
         id: "notif-rev-" + Date.now(),
         type: "system",
         title: `\u2728 \u062A\u062D\u062F\u064A\u062B \u0646\u062A\u064A\u062C\u0629 \u0648\u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628: ${sub.taskTitle || "\u0627\u0644\u0648\u0627\u062C\u0628 \u0627\u0644\u0645\u0637\u0644\u0648\u0628"}`,
@@ -34349,9 +34351,9 @@ apiRouter.put("/exams/:examId/questions/:questionId", requireRole(LAB_OPERATIONA
   try {
     const { examId, questionId } = req.params;
     const { questionType, questionText, options, correctAnswer, keywords, lessonId, lessonTitle, unitNumber, explanation, marks, programmingLanguage, codeTemplate, testCases } = req.body;
-    const data2 = db.getData();
-    if (!data2.questions) data2.questions = [];
-    let q = data2.questions.find((item) => item.id === questionId);
+    const data = db.getData();
+    if (!data.questions) data.questions = [];
+    let q = data.questions.find((item) => item.id === questionId);
     if (q) {
       if (questionType !== void 0) q.questionType = questionType;
       if (questionText !== void 0) q.questionText = questionText.trim();
@@ -34381,7 +34383,7 @@ apiRouter.put("/exams/:examId/questions/:questionId", requireRole(LAB_OPERATIONA
         explanation: (explanation || "").trim(),
         marks: Number(marks) || 10
       };
-      data2.questions.push(q);
+      data.questions.push(q);
     }
     try {
       await ExamQuestionRepo.update(questionId, q);
@@ -34399,16 +34401,16 @@ apiRouter.put("/exams/:examId/questions/:questionId", requireRole(LAB_OPERATIONA
 apiRouter.delete(["/exams/:examId/questions/:questionId", "/questions/:questionId"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { questionId, examId } = req.params;
-    const data2 = db.getData();
-    const removedQ = (data2.questions || []).find((q) => q.id === questionId);
+    const data = db.getData();
+    const removedQ = (data.questions || []).find((q) => q.id === questionId);
     const targetExamId = examId || removedQ?.examId;
-    if (data2.questions) {
-      data2.questions = data2.questions.filter((q) => q.id !== questionId);
+    if (data.questions) {
+      data.questions = data.questions.filter((q) => q.id !== questionId);
     }
     if (targetExamId) {
-      const parentExam = (data2.exams || []).find((e) => e.id === targetExamId);
+      const parentExam = (data.exams || []).find((e) => e.id === targetExamId);
       if (parentExam) {
-        parentExam.questionsCount = (data2.questions || []).filter((q) => q.examId === targetExamId).length;
+        parentExam.questionsCount = (data.questions || []).filter((q) => q.examId === targetExamId).length;
         ExamRepo.update(targetExamId, { questionsCount: parentExam.questionsCount }).catch(() => {
         });
       }
@@ -34428,9 +34430,9 @@ apiRouter.put("/exams/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res)
   try {
     const { id } = req.params;
     const updateData = req.body;
-    const data2 = db.getData();
-    if (!data2.exams) data2.exams = [];
-    const exam = data2.exams.find((e) => e.id === id);
+    const data = db.getData();
+    if (!data.exams) data.exams = [];
+    const exam = data.exams.find((e) => e.id === id);
     if (exam) {
       Object.assign(exam, updateData);
     }
@@ -34448,10 +34450,10 @@ apiRouter.put("/exams/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res)
 apiRouter.delete("/exams/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (data2.exams) data2.exams = data2.exams.filter((e) => e.id !== id);
-    if (data2.questions) data2.questions = data2.questions.filter((q) => q.examId !== id);
-    if (data2.examResults) data2.examResults = data2.examResults.filter((r) => r.examId !== id);
+    const data = db.getData();
+    if (data.exams) data.exams = data.exams.filter((e) => e.id !== id);
+    if (data.questions) data.questions = data.questions.filter((q) => q.examId !== id);
+    if (data.examResults) data.examResults = data.examResults.filter((r) => r.examId !== id);
     try {
       await ExamRepo.delete(id);
     } catch (e) {
@@ -34540,10 +34542,10 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
     if (!Array.isArray(results)) return res.status(400).json({ error: "\u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
     const tot = Number(totalMarks) || 100;
     const trainees = await TraineeRepo.getAll();
-    const data2 = db.getData();
-    if (!data2.examResults) data2.examResults = [];
-    if (!data2.pointTransactions) data2.pointTransactions = [];
-    if (!data2.badges) data2.badges = [];
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    if (!data.pointTransactions) data.pointTransactions = [];
+    if (!data.badges) data.badges = [];
     const upsertedResults = [];
     const affectedTraineesMap = /* @__PURE__ */ new Map();
     for (const r of results) {
@@ -34564,7 +34566,7 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
       const tr = trainees.find((t) => t.id === r.traineeId);
       const rCodeUpper = String(r.traineeCode || tr?.code || "").trim().toUpperCase();
       const matchingIndices = [];
-      data2.examResults.forEach((er, idx) => {
+      data.examResults.forEach((er, idx) => {
         if (er.examId !== id) return;
         const erCodeUpper = String(er.traineeCode || "").trim().toUpperCase();
         if (er.traineeId === r.traineeId || rCodeUpper && erCodeUpper && erCodeUpper === rCodeUpper) {
@@ -34576,7 +34578,7 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
       let savedResult;
       if (matchingIndices.length > 0) {
         const primaryIdx = matchingIndices[0];
-        const existing = data2.examResults[primaryIdx];
+        const existing = data.examResults[primaryIdx];
         existing.traineeId = r.traineeId || existing.traineeId;
         existing.score = score;
         existing.totalMarks = tot;
@@ -34596,7 +34598,7 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
         existing.updatedAt = nowIso;
         savedResult = existing;
         for (let k = matchingIndices.length - 1; k >= 1; k--) {
-          data2.examResults.splice(matchingIndices[k], 1);
+          data.examResults.splice(matchingIndices[k], 1);
         }
       } else {
         const newResult = {
@@ -34621,7 +34623,7 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
         newResult.reviewedByName = reviewerName;
         newResult.lastModifiedAt = nowIso;
         newResult.updatedAt = nowIso;
-        data2.examResults.push(newResult);
+        data.examResults.push(newResult);
         savedResult = newResult;
       }
       upsertedResults.push(savedResult);
@@ -34631,7 +34633,7 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
         else if (percentage >= 90) earnedPoints = 40;
         else if (percentage >= 80) earnedPoints = 30;
         else if (percentage >= 60) earnedPoints = 20;
-        const existingPt = data2.pointTransactions.find(
+        const existingPt = data.pointTransactions.find(
           (pt) => pt.traineeId === tr.id && (pt.examId === id || pt.reason && pt.reason.includes(`[${id}]`))
         );
         if (!existingPt) {
@@ -34639,7 +34641,7 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
           tr.totalPoints = (Number(tr.totalPoints) || 0) + earnedPoints;
           tr.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
           affectedTraineesMap.set(tr.id, tr);
-          data2.pointTransactions.push({
+          data.pointTransactions.push({
             id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
             traineeId: tr.id,
             examId: id,
@@ -34660,9 +34662,9 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
           }
         }
         if (percentage >= 90) {
-          const hasBadge = data2.badges.some((b) => (b.traineeId === tr.id || b.studentId === tr.id) && b.examId === id);
+          const hasBadge = data.badges.some((b) => (b.traineeId === tr.id || b.studentId === tr.id) && b.examId === id);
           if (!hasBadge) {
-            data2.badges.push({
+            data.badges.push({
               id: "badge-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
               traineeId: tr.id,
               studentId: tr.id,
@@ -34723,12 +34725,12 @@ apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), a
 apiRouter.delete(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { resultId } = req.params;
-    const data2 = db.getData();
+    const data = db.getData();
     let removed = false;
-    if (data2.examResults) {
-      const prevLen = data2.examResults.length;
-      data2.examResults = data2.examResults.filter((r) => r.id !== resultId);
-      if (data2.examResults.length < prevLen) removed = true;
+    if (data.examResults) {
+      const prevLen = data.examResults.length;
+      data.examResults = data.examResults.filter((r) => r.id !== resultId);
+      if (data.examResults.length < prevLen) removed = true;
     }
     try {
       await ExamResultRepo.delete(resultId);
@@ -34744,25 +34746,25 @@ apiRouter.delete(["/exams/:examId/results/:resultId", "/exam-results/:resultId"]
 apiRouter.post(["/exams/:examId/results/:resultId/reset", "/exam-results/:resultId/reset"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { resultId } = req.params;
-    const data2 = db.getData();
-    let targetResult = data2.examResults?.find((r) => r.id === resultId);
+    const data = db.getData();
+    let targetResult = data.examResults?.find((r) => r.id === resultId);
     if (!targetResult) {
       try {
         targetResult = await ExamResultRepo.getById(resultId);
       } catch (e) {
       }
     }
-    if (data2.examResults) {
-      data2.examResults = data2.examResults.filter((r) => r.id !== resultId);
+    if (data.examResults) {
+      data.examResults = data.examResults.filter((r) => r.id !== resultId);
     }
     if (targetResult) {
-      if (data2.studentExamSubmissions) {
-        data2.studentExamSubmissions = data2.studentExamSubmissions.filter(
+      if (data.studentExamSubmissions) {
+        data.studentExamSubmissions = data.studentExamSubmissions.filter(
           (s) => !(s.examId === targetResult?.examId && (s.traineeId === targetResult?.traineeId || s.traineeCode === targetResult.traineeCode))
         );
       }
-      if (data2.certificates) {
-        data2.certificates = data2.certificates.filter((c) => {
+      if (data.certificates) {
+        data.certificates = data.certificates.filter((c) => {
           const isSameStudent = c.traineeId === targetResult?.traineeId || c.studentId === targetResult?.traineeId;
           return !(isSameStudent && (c.grade === "\u0631\u0627\u0633\u0628" || c.lectureTitle?.includes(targetResult?.examId || "")));
         });
@@ -34798,12 +34800,12 @@ apiRouter.put(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], r
       traineeCode,
       traineeId: bodyTraineeId
     } = req.body;
-    const data2 = db.getData();
-    if (!data2.examResults) data2.examResults = [];
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
     const codeUpper = String(traineeCode || "").trim().toUpperCase();
-    let target = data2.examResults.find((r) => r.id === resultId);
+    let target = data.examResults.find((r) => r.id === resultId);
     if (!target && examIdParam) {
-      target = data2.examResults.find(
+      target = data.examResults.find(
         (r) => r.examId === examIdParam && (bodyTraineeId && r.traineeId === bodyTraineeId || codeUpper && String(r.traineeCode || "").trim().toUpperCase() === codeUpper)
       );
     }
@@ -34879,10 +34881,10 @@ apiRouter.put(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], r
       target.reviewedByName = reviewerName;
       target.lastModifiedAt = nowIso;
       target.updatedAt = nowIso;
-      data2.examResults.push(target);
+      data.examResults.push(target);
     }
     const targetCodeUpper = String(target.traineeCode || codeUpper || "").trim().toUpperCase();
-    data2.examResults = data2.examResults.filter((r) => {
+    data.examResults = data.examResults.filter((r) => {
       if (r.id === target.id) return true;
       if (r.examId !== target.examId) return true;
       const rCodeUpper = String(r.traineeCode || "").trim().toUpperCase();
@@ -34935,17 +34937,17 @@ apiRouter.post("/exams/:id/evaluations/publish", requireRole(LAB_OPERATIONAL_ROL
     if (!Array.isArray(evaluations) || evaluations.length === 0) {
       return res.status(400).json({ error: "\u0644\u0627 \u062A\u0648\u062C\u062F \u062A\u0642\u064A\u064A\u0645\u0627\u062A \u0644\u0625\u0631\u0633\u0627\u0644\u0647\u0627" });
     }
-    const data2 = db.getData();
-    if (!data2.examResults) data2.examResults = [];
-    if (!data2.portalMessages) data2.portalMessages = [];
-    const examObj = (data2.exams || []).find((e) => e.id === examId);
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    if (!data.portalMessages) data.portalMessages = [];
+    const examObj = (data.exams || []).find((e) => e.id === examId);
     const reviewerName = req.user?.name || req.user?.fullName || "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641";
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const updatedResults = [];
     for (const item of evaluations) {
       if (!item?.traineeId || !item?.trainerEvaluation) continue;
       const codeUpper = String(item.traineeCode || "").trim().toUpperCase();
-      let target = data2.examResults.find(
+      let target = data.examResults.find(
         (r) => item.resultId && r.id === item.resultId || r.examId === examId && (r.traineeId === item.traineeId || codeUpper && String(r.traineeCode || "").trim().toUpperCase() === codeUpper)
       );
       if (target) {
@@ -34956,7 +34958,7 @@ apiRouter.post("/exams/:id/evaluations/publish", requireRole(LAB_OPERATIONAL_ROL
         target.updatedAt = nowIso;
         updatedResults.push(target);
       }
-      data2.portalMessages.unshift({
+      data.portalMessages.unshift({
         id: "pm-eval-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
         traineeId: item.traineeId,
         traineeCode: item.traineeCode || "",
@@ -34992,8 +34994,8 @@ apiRouter.post("/exams/:id/evaluations/publish", requireRole(LAB_OPERATIONAL_ROL
         }, "student");
       }
     }
-    if (data2.portalMessages.length > 500) {
-      data2.portalMessages = data2.portalMessages.slice(0, 500);
+    if (data.portalMessages.length > 500) {
+      data.portalMessages = data.portalMessages.slice(0, 500);
     }
     await db.saveLocalOnly();
     const evalGradesOk = updatedResults.length > 0 ? await syncGradesDeltaToFirestore({ examResults: updatedResults }).catch(() => false) : true;
@@ -35014,9 +35016,9 @@ apiRouter.post(["/exams/:examId/results/:resultId/grant-retake", "/exam-results/
   try {
     const { resultId } = req.params;
     const { mode = "keep_best", reason = "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0644\u062A\u062D\u0633\u064A\u0646 \u0627\u0644\u062F\u0631\u062C\u0629" } = req.body;
-    const data2 = db.getData();
-    if (!data2.examResults) data2.examResults = [];
-    const target = data2.examResults.find((r) => r.id === resultId);
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    const target = data.examResults.find((r) => r.id === resultId);
     if (!target) {
       return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0637\u0627\u0644\u0628" });
     }
@@ -35033,8 +35035,8 @@ apiRouter.post(["/exams/:examId/results/:resultId/grant-retake", "/exam-results/
     target.retakeReason = reason;
     target.retakeGrantedAt = (/* @__PURE__ */ new Date()).toISOString();
     target.notes = `${target.notes ? target.notes + " | " : ""}\u0645\u0633\u0645\u0648\u062D \u0628\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 (\u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629: ${target.score})`;
-    if (data2.studentExamSubmissions) {
-      data2.studentExamSubmissions = data2.studentExamSubmissions.filter(
+    if (data.studentExamSubmissions) {
+      data.studentExamSubmissions = data.studentExamSubmissions.filter(
         (s) => !(s.examId === target.examId && (s.traineeId === target.traineeId || s.traineeCode === target.traineeCode))
       );
     }
@@ -35055,20 +35057,20 @@ apiRouter.post(["/exams/:examId/results/:resultId/grant-retake", "/exam-results/
 apiRouter.post("/exams/clear-trainee-results", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { traineeId, traineeCode, traineeName } = req.body;
-    const data2 = db.getData();
+    const data = db.getData();
     let count = 0;
     let removedResultIds = [];
-    if (data2.examResults) {
-      const orig = data2.examResults.length;
-      data2.examResults = data2.examResults.filter((r) => {
+    if (data.examResults) {
+      const orig = data.examResults.length;
+      data.examResults = data.examResults.filter((r) => {
         const matches = traineeId && r.traineeId === traineeId || traineeCode && r.traineeCode === traineeCode || traineeName && r.traineeName?.toLowerCase().includes(String(traineeName).toLowerCase());
         if (matches && r.id) removedResultIds.push(r.id);
         return !matches;
       });
-      count = orig - data2.examResults.length;
+      count = orig - data.examResults.length;
     }
-    if (data2.certificates) {
-      data2.certificates = data2.certificates.filter((c) => {
+    if (data.certificates) {
+      data.certificates = data.certificates.filter((c) => {
         const matches = traineeId && (c.traineeId === traineeId || c.studentId === traineeId) || traineeName && (c.studentName?.toLowerCase().includes(String(traineeName).toLowerCase()) || c.traineeName?.toLowerCase().includes(String(traineeName).toLowerCase()));
         return !(matches && c.grade === "\u0631\u0627\u0633\u0628");
       });
@@ -35095,8 +35097,8 @@ apiRouter.get("/certificates", async (req, res) => {
 apiRouter.get("/certificates/verify/:serialOrId", async (req, res) => {
   try {
     const key = decodeURIComponent(String(req.params.serialOrId || "")).trim().toLowerCase();
-    const data2 = db.getData();
-    const certs = data2.certificates || [];
+    const data = db.getData();
+    const certs = data.certificates || [];
     const found = certs.find(
       (c) => String(c.id || "").trim().toLowerCase() === key || String(c.serialNumber || "").trim().toLowerCase() === key || String(c.certificateNumber || "").trim().toLowerCase() === key || String(c.qrPayload || "").trim().toLowerCase() === key
     );
@@ -35104,11 +35106,11 @@ apiRouter.get("/certificates/verify/:serialOrId", async (req, res) => {
       return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0628\u0631\u0642\u0645 \u0627\u0644\u062A\u0633\u0644\u0633\u0644 \u0627\u0644\u0645\u0637\u0644\u0648\u0628" });
     }
     const foundCert = found;
-    const matchedTrainee = (data2.trainees || []).find((t) => t.id === foundCert.traineeId || t.code === foundCert.traineeCode);
-    const matchedCourse = (data2.courses || []).find((c) => c.id === foundCert.courseId || c.name === foundCert.courseName);
-    const matchedGroup = (data2.groups || []).find((g) => g.id === (foundCert.groupId || matchedTrainee?.groupId));
-    const settings = data2.settings || {};
-    const availableTemplates = (data2.certificateTemplates || []).map((t) => ({
+    const matchedTrainee = (data.trainees || []).find((t) => t.id === foundCert.traineeId || t.code === foundCert.traineeCode);
+    const matchedCourse = (data.courses || []).find((c) => c.id === foundCert.courseId || c.name === foundCert.courseName);
+    const matchedGroup = (data.groups || []).find((g) => g.id === (foundCert.groupId || matchedTrainee?.groupId));
+    const settings = data.settings || {};
+    const availableTemplates = (data.certificateTemplates || []).map((t) => ({
       id: t.id,
       name: t.name,
       theme: t.theme,
@@ -35310,9 +35312,10 @@ apiRouter.post("/certificates", requireRole(LAB_OPERATIONAL_ROLES), async (req, 
     if (certDirtyCols.length > 0) {
       await db.markCollectionsDirty(certDirtyCols, true).catch(() => false);
     }
-    if ((req.body?.awardedBadge || newCert.awardType === "excellence") && Array.isArray(data.trainees)) {
-      const tr = data.trainees.find((t) => t.id === newCert.traineeId);
-      const latestPt = Array.isArray(data.pointTransactions) ? data.pointTransactions[0] : void 0;
+    const currentDbData = db.getData();
+    if ((req.body?.awardedBadge || newCert.awardType === "excellence") && Array.isArray(currentDbData.trainees)) {
+      const tr = currentDbData.trainees.find((t) => t.id === newCert.traineeId);
+      const latestPt = Array.isArray(currentDbData.pointTransactions) ? currentDbData.pointTransactions[0] : void 0;
       if (tr) {
         await syncPointsDeltaToFirestore([tr], latestPt ? [latestPt] : []).catch(() => false);
       }
@@ -35358,11 +35361,11 @@ apiRouter.put("/certificates/templates/:id", requireRole(STAFF_ROLES), async (re
   try {
     const { id } = req.params;
     const templateData = req.body;
-    const data2 = db.getData();
-    if (data2.certificateTemplates) {
-      const idx = data2.certificateTemplates.findIndex((t) => t.id === id);
+    const data = db.getData();
+    if (data.certificateTemplates) {
+      const idx = data.certificateTemplates.findIndex((t) => t.id === id);
       if (idx !== -1) {
-        data2.certificateTemplates[idx] = { ...data2.certificateTemplates[idx], ...templateData, id };
+        data.certificateTemplates[idx] = { ...data.certificateTemplates[idx], ...templateData, id };
       }
     }
     try {
@@ -35378,9 +35381,9 @@ apiRouter.put("/certificates/templates/:id", requireRole(STAFF_ROLES), async (re
 apiRouter.delete("/certificates/templates/:id", requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (data2.certificateTemplates) {
-      data2.certificateTemplates = data2.certificateTemplates.filter((t) => t.id !== id);
+    const data = db.getData();
+    if (data.certificateTemplates) {
+      data.certificateTemplates = data.certificateTemplates.filter((t) => t.id !== id);
     }
     try {
       await CertificateTemplateRepo.delete(id);
@@ -35396,19 +35399,19 @@ apiRouter.put("/certificates/:id", requireRole(LAB_OPERATIONAL_ROLES), async (re
   try {
     const { id } = req.params;
     const updates = req.body || {};
-    const data2 = db.getData();
-    if (!data2.certificates) data2.certificates = [];
-    const idx = data2.certificates.findIndex((c) => c.id === id);
+    const data = db.getData();
+    if (!data.certificates) data.certificates = [];
+    const idx = data.certificates.findIndex((c) => c.id === id);
     if (idx === -1) {
       return res.status(404).json({ error: "\u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
     }
     const updatedCert = {
-      ...data2.certificates[idx],
+      ...data.certificates[idx],
       ...updates,
       id,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.certificates[idx] = updatedCert;
+    data.certificates[idx] = updatedCert;
     await db.saveLocalOnly();
     const certUpdOk = await syncCertificateDeltaToFirestore(updatedCert).catch(() => false);
     if (!certUpdOk) {
@@ -35423,9 +35426,9 @@ apiRouter.put("/certificates/:id", requireRole(LAB_OPERATIONAL_ROLES), async (re
 apiRouter.delete(["/certificates/:id", "/certificates/delete/:id"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (data2.certificates) {
-      data2.certificates = data2.certificates.filter((c) => c.id !== id);
+    const data = db.getData();
+    if (data.certificates) {
+      data.certificates = data.certificates.filter((c) => c.id !== id);
     }
     try {
       await CertificateRepo.delete(id);
@@ -35488,9 +35491,9 @@ apiRouter.delete("/interactive-sessions/:id", requireRole(LAB_OPERATIONAL_ROLES)
   res.json({ success: true });
 });
 apiRouter.get("/interactive/quizzes", (req, res) => {
-  const data2 = db.getData();
-  if (!data2.nagahQuizzes) {
-    data2.nagahQuizzes = [
+  const data = db.getData();
+  if (!data.nagahQuizzes) {
+    data.nagahQuizzes = [
       {
         id: "quiz-default-1",
         title: "\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u0633\u0627\u0633\u064A\u0627\u062A React \u0648 TypeScript",
@@ -35509,23 +35512,23 @@ apiRouter.get("/interactive/quizzes", (req, res) => {
     ];
     db.save();
   }
-  res.json(data2.nagahQuizzes || []);
+  res.json(data.nagahQuizzes || []);
 });
 apiRouter.post("/interactive/quizzes", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const quizData = req.body;
-  const data2 = db.getData();
-  if (!data2.nagahQuizzes) data2.nagahQuizzes = [];
+  const data = db.getData();
+  if (!data.nagahQuizzes) data.nagahQuizzes = [];
   const newQuiz = {
     id: quizData.id || "quiz-" + Date.now(),
     title: quizData.title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u062C\u062F\u064A\u062F",
     subject: quizData.subject || "\u0639\u0627\u0645",
     questions: quizData.nagahQuestions || quizData.questions || []
   };
-  const existingIdx = data2.nagahQuizzes.findIndex((q) => q.id === newQuiz.id);
+  const existingIdx = data.nagahQuizzes.findIndex((q) => q.id === newQuiz.id);
   if (existingIdx >= 0) {
-    data2.nagahQuizzes[existingIdx] = newQuiz;
+    data.nagahQuizzes[existingIdx] = newQuiz;
   } else {
-    data2.nagahQuizzes.unshift(newQuiz);
+    data.nagahQuizzes.unshift(newQuiz);
   }
   db.save();
   res.json({ success: true, quiz: newQuiz });
@@ -35975,6 +35978,99 @@ apiRouter.get("/wall/posts", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A" });
+  }
+});
+apiRouter.get("/wall/my-rank", (req, res) => {
+  try {
+    const rawCode = typeof req.query.code === "string" ? req.query.code : "";
+    const normalizedCode = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim().toUpperCase().slice(0, 32);
+    if (!normalizedCode) {
+      return res.status(400).json({ success: false, found: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648\u0644\u0627\u064B" });
+    }
+    const trainees = Array.isArray(db.getData().trainees) ? db.getData().trainees : [];
+    const getTraineePoints = (t) => {
+      const p = Number(t?.points ?? t?.totalPoints ?? t?.stars ?? 0);
+      return Number.isFinite(p) ? p : 0;
+    };
+    const normalizeGroupKey = (v) => String(v || "").trim().toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/\s+/g, " ");
+    const active = trainees.filter((t) => t && t.fullName && t.status !== "withdrawn" && t.status !== "stopped" && !t.isSuspended).sort((a, b) => getTraineePoints(b) - getTraineePoints(a));
+    const target = active.find((t) => {
+      const c1 = String(t.code || "").trim().toUpperCase();
+      const c2 = String(t.studentCode || "").trim().toUpperCase();
+      return c1 && c1 === normalizedCode || c2 && c2 === normalizedCode;
+    });
+    if (!target) {
+      return res.status(404).json({ success: false, found: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0636\u0645\u0646 \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646 \u0627\u0644\u0646\u0634\u0637\u064A\u0646" });
+    }
+    const myPoints = getTraineePoints(target);
+    const higherCount = active.filter((t) => getTraineePoints(t) > myPoints).length;
+    const platformRank = higherCount + 1;
+    const platformTotal = active.length;
+    const percentile = platformTotal > 0 ? Math.max(1, Math.min(100, Math.round(platformRank / platformTotal * 100))) : 100;
+    const myGroupRaw = String(target.groupName || "").trim();
+    const myGroupKey = normalizeGroupKey(myGroupRaw);
+    const groupPeers = myGroupKey ? active.filter((t) => normalizeGroupKey(t.groupName) === myGroupKey) : [];
+    const groupHigherCount = groupPeers.filter((t) => getTraineePoints(t) > myPoints).length;
+    const groupRank = groupPeers.length > 0 ? groupHigherCount + 1 : 1;
+    const groupTotal = groupPeers.length || 1;
+    const thirdPoints = active.length >= 3 ? getTraineePoints(active[2]) : 0;
+    const pointsToTop3 = platformRank <= 3 ? 0 : Math.max(1, thirdPoints - myPoints + 1);
+    const milestoneStep = 50;
+    const nextMilestone = Math.max(milestoneStep, (Math.floor(myPoints / milestoneStep) + 1) * milestoneStep);
+    const prevMilestone = Math.max(0, nextMilestone - milestoneStep);
+    const pointsToNextMilestone = Math.max(1, nextMilestone - myPoints);
+    const milestoneProgress = Math.max(12, Math.min(100, Math.round((myPoints - prevMilestone) / milestoneStep * 100)));
+    let tier = "bright_learner";
+    let badgeTitle = "\u0646\u062C\u0645 \u064A\u062A\u0623\u0644\u0642 \u0641\u064A \u0631\u062D\u0644\u062A\u0647";
+    let cheerMessage = "\u0643\u0644 \u062E\u0637\u0648\u0629 \u062A\u062A\u0642\u062F\u0645\u0647\u0627 \u062A\u0635\u0646\u0639 \u0641\u0631\u0642\u0627\u064B \u0643\u0628\u064A\u0631\u0627\u064B! \u0648\u0627\u0635\u0644 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0648\u0627\u0644\u062A\u0639\u0644\u0645 \u0648\u0633\u062A\u0635\u0644 \u0644\u0644\u0642\u0645\u0629 \u0642\u0631\u064A\u0628\u0627\u064B.";
+    if (platformRank === 1) {
+      tier = "gold_champion";
+      badgeTitle = "\u0628\u0637\u0644 \u0627\u0644\u0645\u0646\u0635\u0629 \u0627\u0644\u0630\u0647\u0628\u064A";
+      cheerMessage = "\u0645\u0627 \u0634\u0627\u0621 \u0627\u0644\u0644\u0647 \u0639\u0644\u064A\u0643! \u0623\u0646\u062A \u062A\u062A\u0635\u062F\u0631 \u0627\u0644\u0645\u0646\u0635\u0629 \u0628\u062C\u062F\u0643 \u0648\u0625\u0628\u062F\u0627\u0639\u0643\u060C \u0627\u0633\u062A\u0645\u0631 \u0641\u064A \u0625\u0644\u0647\u0627\u0645 \u0632\u0645\u0644\u0627\u0626\u0643!";
+    } else if (platformRank === 2) {
+      tier = "silver_explorer";
+      badgeTitle = "\u0645\u0633\u062A\u0643\u0634\u0641 \u0627\u0644\u062A\u0645\u064A\u0632 \u0627\u0644\u0641\u0636\u064A";
+      cheerMessage = "\u0623\u062F\u0627\u0621 \u0631\u0627\u0626\u0639 \u062C\u062F\u0627\u064B! \u0623\u0646\u062A \u0639\u0644\u0649 \u0628\u0639\u062F \u062E\u0637\u0648\u0627\u062A \u0628\u0633\u064A\u0637\u0629 \u0645\u0646 \u0627\u0644\u0635\u062F\u0627\u0631\u0629 \u0627\u0644\u0630\u0647\u0628\u064A\u0629 \u2014 \u0641\u062E\u0648\u0631\u0648\u0646 \u0628\u0643!";
+    } else if (platformRank === 3) {
+      tier = "bronze_star";
+      badgeTitle = "\u0627\u0644\u0646\u062C\u0645 \u0627\u0644\u0635\u0627\u0639\u062F \u0627\u0644\u0628\u0631\u0648\u0646\u0632\u064A";
+      cheerMessage = "\u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u0639\u0644\u0649 \u0645\u0646\u0635\u0629 \u0627\u0644\u062A\u062A\u0648\u064A\u062C! \u0645\u062C\u0647\u0648\u062F\u0643 \u0627\u0644\u062C\u0645\u064A\u0644 \u0623\u0648\u0635\u0644\u0643 \u0644\u0644\u0623\u0648\u0627\u0626\u0644 \u0627\u0644\u062B\u0644\u0627\u062B\u0629 \u0628\u0643\u0644 \u062C\u062F\u0627\u0631\u0629!";
+    } else if (platformRank <= 10 || percentile <= 30) {
+      tier = "rising_star";
+      badgeTitle = "\u0628\u0637\u0644 \u0635\u0627\u0639\u062F \u0642\u0631\u064A\u0628 \u0645\u0646 \u0627\u0644\u0642\u0645\u0629";
+      cheerMessage = "\u062A\u0642\u062F\u0645\u0643 \u0645\u0645\u064A\u0632 \u062C\u062F\u0627\u064B \u0648\u062A\u0642\u062A\u0631\u0628 \u0628\u062B\u0628\u0627\u062A \u0645\u0646 \u0645\u0646\u0635\u0629 \u0627\u0644\u062A\u062A\u0648\u064A\u062C! \u0643\u0644 \u0646\u0634\u0627\u0637 \u0648\u0645\u0634\u0627\u0631\u0643\u0629 \u062A\u0642\u0631\u0651\u0628\u0643 \u0623\u0643\u062B\u0631.";
+    } else if (groupRank <= 3 && groupTotal >= 3) {
+      tier = "rising_star";
+      badgeTitle = "\u0646\u062C\u0645 \u0644\u0627\u0645\u0639 \u0641\u064A \u0645\u062C\u0645\u0648\u0639\u062A\u0647";
+      cheerMessage = "\u0631\u0627\u0626\u0639! \u0623\u0646\u062A \u0645\u0646 \u0623\u0648\u0627\u0626\u0644 \u0645\u062C\u0645\u0648\u0639\u062A\u0643! \u0627\u0633\u062A\u0645\u0631 \u0628\u0647\u0630\u0627 \u0627\u0644\u062D\u0645\u0627\u0633 \u0627\u0644\u062C\u0645\u064A\u0644 \u0646\u062D\u0648 \u0627\u0644\u0642\u0645\u0629.";
+    }
+    const displayName = String(target.fullName || "").trim().split(/\s+/).slice(0, 2).join(" ");
+    return res.json({
+      success: true,
+      found: true,
+      rank: {
+        displayName,
+        code: target.code || target.studentCode || normalizedCode,
+        points: myPoints,
+        platformRank,
+        platformTotal,
+        percentile,
+        groupName: myGroupRaw || "\u0645\u062C\u0645\u0648\u0639\u062A\u0643 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+        groupRank,
+        groupTotal,
+        pointsToTop3,
+        nextMilestone,
+        pointsToNextMilestone,
+        milestoneProgress,
+        tier,
+        badgeTitle,
+        cheerMessage,
+        photoUrl: target.photoUrl || target.photo || "",
+        photoDriveFileId: target.photoDriveFileId || ""
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, found: false, error: "\u062A\u0639\u0630\u0631 \u0639\u0631\u0636 \u0627\u0644\u062A\u0631\u062A\u064A\u0628 \u062D\u0627\u0644\u064A\u0627\u064B" });
   }
 });
 var isSafeWallImageUrl = (raw) => {
@@ -37907,7 +38003,7 @@ function findAllTraineesMatch(trainees, queryStr) {
 }
 async function recordPortalPasswordChangeAlerts(opts) {
   const { trainee, portalType, changedByLabel } = opts;
-  const data2 = db.getData();
+  const data = db.getData();
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const cairoTime = (/* @__PURE__ */ new Date()).toLocaleString("ar-EG", {
     dateStyle: "medium",
@@ -37917,7 +38013,7 @@ async function recordPortalPasswordChangeAlerts(opts) {
   const portalLabel = portalType === "parent" ? "\u0628\u0648\u0627\u0628\u0629 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631" : "\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628";
   const studentName = trainee.fullName || "\u0627\u0644\u0637\u0627\u0644\u0628";
   const studentCode = trainee.code || "";
-  if (!Array.isArray(data2.portalMessages)) data2.portalMessages = [];
+  if (!Array.isArray(data.portalMessages)) data.portalMessages = [];
   const parentAlertMsg = {
     id: "sec-alert-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
     senderRole: "system",
@@ -37930,9 +38026,9 @@ async function recordPortalPasswordChangeAlerts(opts) {
     message: `\u{1F510} \u062A\u0646\u0628\u064A\u0647 \u0623\u0645\u0627\u0646: \u062A\u0645 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062E\u0627\u0635\u0629 \u0628\u0640 (${portalLabel}) \u0644\u0644\u0637\u0627\u0644\u0628 ${studentName} (${studentCode}) \u0628\u062A\u0627\u0631\u064A\u062E ${cairoTime}. \u0625\u0630\u0627 \u0644\u0645 \u062A\u0642\u0645 \u0623\u0646\u062A \u0628\u0647\u0630\u0627 \u0627\u0644\u062A\u063A\u064A\u064A\u0631\u060C \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0641\u0648\u0631\u0627\u064B.`,
     createdAt: nowIso
   };
-  data2.portalMessages.unshift(parentAlertMsg);
-  if (!Array.isArray(data2.notifications)) data2.notifications = [];
-  data2.notifications.unshift({
+  data.portalMessages.unshift(parentAlertMsg);
+  if (!Array.isArray(data.notifications)) data.notifications = [];
+  data.notifications.unshift({
     id: "notif-sec-" + Date.now(),
     type: "system",
     title: `\u{1F510} \u062A\u062D\u062F\u064A\u062B \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 ${portalLabel}: ${studentName}`,
@@ -37954,7 +38050,7 @@ async function recordPortalPasswordChangeAlerts(opts) {
   await db.saveLocalOnly();
   const rawParentPhone = cleanPortalPhoneDigits(trainee.parentPhone || trainee.phone || "");
   const waDigits = rawParentPhone.length >= 10 ? rawParentPhone.startsWith("0") ? `20${rawParentPhone.slice(1)}` : rawParentPhone : "";
-  const centerPhone = data2.settings?.phone || "01001500686";
+  const centerPhone = data.settings?.phone || "01001500686";
   const waText = [
     `\u{1F510} *\u062A\u0646\u0628\u064A\u0647 \u0623\u0645\u0627\u0646 \u0645\u0646 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628*`,
     `\u062A\u062D\u064A\u0629 \u0637\u064A\u0628\u0629 \u0644\u0648\u0644\u064A \u0623\u0645\u0631 \u0627\u0644\u0637\u0627\u0644\u0628: *${studentName}* (\u0643\u0648\u062F: ${studentCode})`,
@@ -38128,8 +38224,8 @@ apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
   if (!rawIdentifier) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0641\u064A \u0627\u0644\u062E\u0627\u0646\u0629 \u0627\u0644\u0623\u0648\u0644\u0649." });
   }
-  const data2 = db.getData();
-  const trainees = data2.trainees && data2.trainees.length > 0 ? data2.trainees : await TraineeRepo.getAll();
+  const data = db.getData();
+  const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
   const trainee = findTraineeMatch(trainees, rawIdentifier);
   if (!trainee) {
     return res.status(404).json({
@@ -38209,11 +38305,11 @@ apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
   }
   try {
     const nowTs = Date.now();
-    const stuGroup = trainee.groupId ? (data2.groups || []).find((g) => g.id === trainee.groupId) : void 0;
-    const stuCourse = trainee.courseId ? (data2.courses || []).find((c) => c.id === trainee.courseId) : void 0;
+    const stuGroup = trainee.groupId ? (data.groups || []).find((g) => g.id === trainee.groupId) : void 0;
+    const stuCourse = trainee.courseId ? (data.courses || []).find((c) => c.id === trainee.courseId) : void 0;
     const resolvedTrainerId = trainee.trainerId || stuGroup?.trainerId || stuCourse?.trainerId;
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
-    const recentLoginNotif = data2.notifications.find(
+    if (!Array.isArray(data.notifications)) data.notifications = [];
+    const recentLoginNotif = data.notifications.find(
       (n) => n?.metadata?.eventType === "student_login" && n?.metadata?.traineeId === trainee.id && n?.createdAt && nowTs - new Date(n.createdAt).getTime() < 10 * 60 * 1e3
     );
     if (!recentLoginNotif) {
@@ -38235,9 +38331,9 @@ apiRouter.post("/student/login", portalAuthRateLimiter, async (req, res) => {
           trainerId: resolvedTrainerId
         }
       };
-      data2.notifications.unshift(loginNotif);
-      if (data2.notifications.length > 100) {
-        data2.notifications = data2.notifications.slice(0, 100);
+      data.notifications.unshift(loginNotif);
+      if (data.notifications.length > 100) {
+        data.notifications = data.notifications.slice(0, 100);
       }
       db.saveLocalOnly().catch(() => {
       });
@@ -38530,7 +38626,7 @@ async function closeoutFinishedLectureAttendance(targetGroupId) {
   }
   return { success: true, processedCount: modifiedCount };
 }
-apiRouter.post("/lab/evaluate-lecture-attendance", async (req, res) => {
+apiRouter.post("/lab/evaluate-lecture-attendance", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { groupId } = req.body;
   const result = await closeoutFinishedLectureAttendance(groupId);
   res.json(result);
@@ -40601,9 +40697,9 @@ apiRouter.get(["/audit-logs", "/audit-logs/"], (req, res) => {
 });
 apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, res) => {
   try {
-    const data2 = db.getData();
-    if (!Array.isArray(data2.notifications)) {
-      data2.notifications = [];
+    const data = db.getData();
+    if (!Array.isArray(data.notifications)) {
+      data.notifications = [];
     }
     const forceFresh = req.query.fresh === "1" || req.query.refresh === "1";
     const notifsDelta = await readNotificationsDeltaFromFirestore(forceFresh).catch(() => null);
@@ -40613,7 +40709,7 @@ apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, re
       const cutoff = notifsDelta.readAllBefore ? new Date(notifsDelta.readAllBefore).getTime() : 0;
       const clearCutoff = notifsDelta.clearAllBefore ? new Date(notifsDelta.clearAllBefore).getTime() : 0;
       const nMap = /* @__PURE__ */ new Map();
-      for (const n of data2.notifications) {
+      for (const n of data.notifications) {
         if (n && n.id && !delIds.has(n.id) && (!clearCutoff || new Date(n.createdAt || 0).getTime() > clearCutoff)) {
           nMap.set(n.id, n);
         }
@@ -40623,7 +40719,7 @@ apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, re
           nMap.set(dn.id, dn);
         }
       }
-      data2.notifications = Array.from(nMap.values()).map((n) => {
+      data.notifications = Array.from(nMap.values()).map((n) => {
         const isAlreadyRead = Boolean(n.read === true || n.isRead === true || readIds.has(n.id) || cutoff > 0 && new Date(n.createdAt || 0).getTime() <= cutoff);
         return {
           ...n,
@@ -40632,28 +40728,28 @@ apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, re
         };
       }).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).slice(0, 80);
     }
-    let scopedNotifications = data2.notifications;
+    let scopedNotifications = data.notifications;
     const role = String(req.user?.role || "").toLowerCase();
     if (role === "trainer" || role === "collector") {
       const trainerId = req.user?.trainerId || req.user?.id || "";
-      const trainer = (data2.trainers || []).find(
+      const trainer = (data.trainers || []).find(
         (t) => t.id === trainerId || req.user?.username && t.code && String(t.code).toLowerCase() === String(req.user.username).toLowerCase()
       );
       const effectiveTrainerId = trainer?.id || trainerId;
       const isCollector = role === "collector" || trainer?.portalRole === "collector";
-      const trainerGroups = (data2.groups || []).filter((g) => g.trainerId === effectiveTrainerId);
+      const trainerGroups = (data.groups || []).filter((g) => g.trainerId === effectiveTrainerId);
       const trainerGroupIds = new Set(trainerGroups.map((g) => g.id));
       const trainerCourseIds = /* @__PURE__ */ new Set([
         ...trainerGroups.map((g) => g.courseId),
-        ...(data2.courses || []).filter((c) => c.trainerId === effectiveTrainerId).map((c) => c.id)
+        ...(data.courses || []).filter((c) => c.trainerId === effectiveTrainerId).map((c) => c.id)
       ]);
-      const trainerTrainees = (data2.trainees || []).filter(
+      const trainerTrainees = (data.trainees || []).filter(
         (t) => t.trainerId === effectiveTrainerId || t.groupId && trainerGroupIds.has(t.groupId) || t.courseId && trainerCourseIds.has(t.courseId)
       );
       const trainerTraineeIds = new Set(trainerTrainees.map((t) => t.id));
       const trainerTraineeCodes = new Set(trainerTrainees.map((t) => String(t.code || "").trim().toLowerCase()).filter(Boolean));
       const branchScope = trainer?.branchId && trainer.branchId !== "all" ? trainer.branchId : "all";
-      scopedNotifications = data2.notifications.filter((n) => {
+      scopedNotifications = data.notifications.filter((n) => {
         const meta = n?.metadata || {};
         if (meta.trainerId && meta.trainerId === effectiveTrainerId) return true;
         if (meta.collectedByTrainerId && meta.collectedByTrainerId === effectiveTrainerId) return true;
@@ -40669,13 +40765,13 @@ apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, re
         return false;
       });
     }
-    const trainees = data2.trainees || [];
+    const trainees = data.trainees || [];
     const arrearsCount = trainees.filter((t) => {
       if (t.isExempt || t.status === "graduated" || t.status === "dropped") return false;
       const remaining = t.remainingAmount ?? Math.max(0, (Number(t.feeAmount) || 0) - (Number(t.discountAmount) || 0) - (Number(t.paidAmount) || 0));
       return remaining > 0;
     }).length;
-    const devices = data2.devices || [];
+    const devices = data.devices || [];
     const offlineDevicesCount = devices.filter((d) => d.status === "offline").length;
     res.json({
       notifications: scopedNotifications,
@@ -40688,11 +40784,11 @@ apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, re
 });
 apiRouter.post(["/notifications/read-all", "/notifications/read-all/"], requireAuth, async (req, res) => {
   try {
-    const data2 = db.getData();
+    const data = db.getData();
     const readAllBefore = (/* @__PURE__ */ new Date()).toISOString();
     let markedCount = 0;
-    if (Array.isArray(data2.notifications)) {
-      data2.notifications.forEach((n) => {
+    if (Array.isArray(data.notifications)) {
+      data.notifications.forEach((n) => {
         if (n && (!n.read || n.isRead === false)) markedCount++;
         if (n) {
           n.read = true;
@@ -40711,10 +40807,10 @@ apiRouter.post(["/notifications/read-all", "/notifications/read-all/"], requireA
 });
 apiRouter.post(["/notifications/clear-all", "/notifications/clear-all/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
-    const data2 = db.getData();
+    const data = db.getData();
     const clearAllBefore = (/* @__PURE__ */ new Date()).toISOString();
-    const prevCount = Array.isArray(data2.notifications) ? data2.notifications.length : 0;
-    data2.notifications = [];
+    const prevCount = Array.isArray(data.notifications) ? data.notifications.length : 0;
+    data.notifications = [];
     await db.saveLocalOnly().catch(() => {
     });
     syncNotificationDeltaToFirestore({ clearAllBefore }).catch(() => false);
@@ -40741,11 +40837,11 @@ apiRouter.post(["/notifications", "/notifications/"], requireRole(LAB_OPERATIONA
       read: false,
       isRead: false
     };
-    const data2 = db.getData();
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
-    data2.notifications.unshift(newNotif);
-    if (data2.notifications.length > 100) {
-      data2.notifications = data2.notifications.slice(0, 100);
+    const data = db.getData();
+    if (!Array.isArray(data.notifications)) data.notifications = [];
+    data.notifications.unshift(newNotif);
+    if (data.notifications.length > 100) {
+      data.notifications = data.notifications.slice(0, 100);
     }
     await db.saveLocalOnly().catch(() => {
     });
@@ -40759,8 +40855,8 @@ apiRouter.post(["/notifications", "/notifications/"], requireRole(LAB_OPERATIONA
 apiRouter.put("/notifications/:id/read", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    const notif = (data2.notifications || []).find((n) => n.id === id);
+    const data = db.getData();
+    const notif = (data.notifications || []).find((n) => n.id === id);
     if (notif) {
       notif.read = true;
       notif.isRead = true;
@@ -40779,9 +40875,9 @@ apiRouter.put("/notifications/:id/read", requireAuth, async (req, res) => {
 apiRouter.delete("/notifications/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (Array.isArray(data2.notifications)) {
-      data2.notifications = data2.notifications.filter((n) => n.id !== id);
+    const data = db.getData();
+    if (Array.isArray(data.notifications)) {
+      data.notifications = data.notifications.filter((n) => n.id !== id);
       await db.saveLocalOnly().catch(() => {
       });
     }
@@ -40811,9 +40907,9 @@ apiRouter.post("/portal/log-exit", async (req, res) => {
     res.json({ success: true });
   }
 });
-function ensureDefaultPortalMessages(data2) {
-  if (!Array.isArray(data2.portalMessages)) {
-    data2.portalMessages = [];
+function ensureDefaultPortalMessages(data) {
+  if (!Array.isArray(data.portalMessages)) {
+    data.portalMessages = [];
   }
 }
 apiRouter.get(["/messages/activity-dashboard", "/messages/activity-dashboard/"], requireRole(STAFF_ROLES), async (req, res) => {
@@ -40828,11 +40924,11 @@ apiRouter.get(["/messages/all-portal", "/messages/all-portal/"], requireRole(STA
   try {
     await db.ensureHydrated(req.query.fresh === "1").catch(() => {
     });
-    const data2 = db.getData();
-    ensureDefaultPortalMessages(data2);
-    const trainees = data2.trainees || [];
-    const trainers = data2.trainers || [];
-    const enriched = (data2.portalMessages || []).filter(Boolean).map((msg) => {
+    const data = db.getData();
+    ensureDefaultPortalMessages(data);
+    const trainees = data.trainees || [];
+    const trainers = data.trainers || [];
+    const enriched = (data.portalMessages || []).filter(Boolean).map((msg) => {
       const normalizedRead = msg.read === true || msg.isRead === true;
       const normalizedText = msg.message || msg.content || msg.text || msg.title || "";
       const normalizedDate = msg.createdAt || (msg.date ? `${msg.date}${msg.time ? `T12:00:00` : ""}` : void 0);
@@ -40869,12 +40965,12 @@ apiRouter.get(["/messages/all-portal", "/messages/all-portal/"], requireRole(STA
 apiRouter.get(["/student/messages/:traineeId", "/parent/messages/:traineeId"], async (req, res) => {
   try {
     const { traineeId } = req.params;
-    const data2 = db.getData();
-    ensureDefaultPortalMessages(data2);
-    const trainees = data2.trainees || [];
+    const data = db.getData();
+    ensureDefaultPortalMessages(data);
+    const trainees = data.trainees || [];
     const trainee = trainees.find((t) => t.id === traineeId || t.code === traineeId);
     const tCode = trainee?.code || traineeId;
-    const messages = (data2.portalMessages || []).filter(
+    const messages = (data.portalMessages || []).filter(
       (m) => m && (m.traineeId === traineeId || m.traineeId === trainee?.id || m.traineeCode && String(m.traineeCode).trim().toLowerCase() === String(tCode).trim().toLowerCase() || m.recipientId === traineeId || m.recipientId === trainee?.id || m.recipientId === trainee?.groupId || m.recipientType === "all" || m.recipientType === "students")
     ).map((m) => ({
       ...m,
@@ -40894,12 +40990,12 @@ apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0637\u0644\u0648\u0628" });
     }
-    const data2 = db.getData();
-    if (!Array.isArray(data2.portalMessages)) {
-      data2.portalMessages = [];
+    const data = db.getData();
+    if (!Array.isArray(data.portalMessages)) {
+      data.portalMessages = [];
     }
-    const trainees = data2.trainees || [];
-    const trainers = data2.trainers || [];
+    const trainees = data.trainees || [];
+    const trainers = data.trainers || [];
     const effectiveRole = senderRole || "admin";
     const isTrainerThread = recipientType === "trainer" && !traineeId || effectiveRole === "trainer" && !traineeId;
     const trainer = trainerId || recipientId ? trainers.find((tr) => tr.id === trainerId || tr.id === recipientId || tr.code && String(tr.code).toLowerCase() === String(trainerId || recipientId).toLowerCase()) : void 0;
@@ -40923,9 +41019,9 @@ apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/
       isRead: effectiveRole === "admin",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.portalMessages.push(newMsg);
+    data.portalMessages.push(newMsg);
     if (effectiveRole !== "admin") {
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
+      if (!Array.isArray(data.notifications)) data.notifications = [];
       const notif = {
         id: "notif-msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
         type: "message",
@@ -40937,8 +41033,8 @@ apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/
         isRead: false,
         metadata: { trainerId: newMsg.trainerId, traineeId: newMsg.traineeId }
       };
-      data2.notifications.unshift(notif);
-      if (data2.notifications.length > 100) data2.notifications = data2.notifications.slice(0, 100);
+      data.notifications.unshift(notif);
+      if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
       broadcastLabEvent("notif:updated", { notification: notif });
     }
     await db.saveLocalOnly().catch(() => {
@@ -40946,7 +41042,7 @@ apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/
     await db.markCollectionsDirty(["portalMessages"], true).catch(() => {
     });
     if (effectiveRole !== "admin") {
-      const latestNotif = data2.notifications?.[0];
+      const latestNotif = data.notifications?.[0];
       if (latestNotif) syncNotificationDeltaToFirestore({ notification: latestNotif }).catch(() => false);
     }
     recordPortalActivity({
@@ -40966,11 +41062,11 @@ apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/
 apiRouter.post(["/messages/mark-as-read", "/messages/mark-as-read/"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const { traineeId, traineeCode, trainerId, threadId, markAll } = req.body || {};
-    const data2 = db.getData();
+    const data = db.getData();
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     let updatedCount = 0;
-    if (Array.isArray(data2.portalMessages)) {
-      data2.portalMessages.forEach((m) => {
+    if (Array.isArray(data.portalMessages)) {
+      data.portalMessages.forEach((m) => {
         if (!m) return;
         const alreadyRead = m.read === true && m.isRead === true;
         if (markAll) {
@@ -41005,12 +41101,12 @@ apiRouter.post(["/messages/mark-as-read", "/messages/mark-as-read/"], requireRol
 });
 apiRouter.post(["/messages/clear-all", "/messages/clear-all/"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = db.getData();
-    const clearedCount = Array.isArray(data2.portalMessages) ? data2.portalMessages.length : 0;
-    data2.portalMessages = [];
-    if (req.body?.clearNotifications && Array.isArray(data2.notifications)) {
-      const msgNotifIds = data2.notifications.filter((n) => n && n.type === "message" && n.id).map((n) => n.id);
-      data2.notifications = data2.notifications.filter((n) => n && n.type !== "message");
+    const data = db.getData();
+    const clearedCount = Array.isArray(data.portalMessages) ? data.portalMessages.length : 0;
+    data.portalMessages = [];
+    if (req.body?.clearNotifications && Array.isArray(data.notifications)) {
+      const msgNotifIds = data.notifications.filter((n) => n && n.type === "message" && n.id).map((n) => n.id);
+      data.notifications = data.notifications.filter((n) => n && n.type !== "message");
       msgNotifIds.slice(0, 20).forEach((nid) => syncNotificationDeltaToFirestore({ deletedId: nid }).catch(() => false));
     }
     await db.saveLocalOnly().catch(() => {
@@ -41027,18 +41123,18 @@ apiRouter.delete("/messages/thread/:traineeId", requireRole(STAFF_ROLES), async 
   try {
     const rawId = decodeURIComponent(String(req.params.traineeId || ""));
     const isTrainerKey = rawId.startsWith("trainer:") ? rawId.slice(8) : "";
-    const data2 = db.getData();
+    const data = db.getData();
     let removed = 0;
-    if (Array.isArray(data2.portalMessages)) {
-      const prevLen = data2.portalMessages.length;
-      data2.portalMessages = data2.portalMessages.filter((m) => {
+    if (Array.isArray(data.portalMessages)) {
+      const prevLen = data.portalMessages.length;
+      data.portalMessages = data.portalMessages.filter((m) => {
         if (!m) return false;
         if (isTrainerKey) {
           return !(m.trainerId === isTrainerKey && !m.traineeId);
         }
         return m.traineeId !== rawId && m.traineeCode !== rawId && m.recipientId !== rawId && m.trainerId !== rawId;
       });
-      removed = prevLen - data2.portalMessages.length;
+      removed = prevLen - data.portalMessages.length;
       await db.saveLocalOnly().catch(() => {
       });
       await db.markCollectionsDirty(["portalMessages"], true).catch(() => {
@@ -41118,9 +41214,9 @@ function enqueueAiHomeworkCall(task) {
 }
 apiRouter.get(["/student/homework-quota/:traineeId", "/student/homework-quota/:traineeId/"], requirePortalOrStaff("student", (req) => req.params.traineeId), (req, res) => {
   const traineeId = String(req.params.traineeId || "").trim();
-  const data2 = db.getData();
-  const trainee = (data2.trainees || []).find((t) => t.id === traineeId || t.code === traineeId);
-  const subs = (Array.isArray(data2.homeworkSubmissions) ? data2.homeworkSubmissions : []).filter(
+  const data = db.getData();
+  const trainee = (data.trainees || []).find((t) => t.id === traineeId || t.code === traineeId);
+  const subs = (Array.isArray(data.homeworkSubmissions) ? data.homeworkSubmissions : []).filter(
     (s) => s.traineeId === traineeId || s.studentId === traineeId || trainee?.code && s.traineeCode === trainee.code || s.traineeCode === traineeId
   );
   const todayKey = getCairoDateKey();
@@ -41138,10 +41234,10 @@ apiRouter.get(["/student/homework-quota/:traineeId", "/student/homework-quota/:t
 });
 apiRouter.post(["/homeworks/ai-batch-grade-queued", "/homeworks/ai-batch-grade-queued/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
-    const data2 = db.getData();
-    if (!Array.isArray(data2.homeworkSubmissions)) data2.homeworkSubmissions = [];
+    const data = db.getData();
+    if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
     const maxBatch = Math.min(5, Math.max(1, Number(req.body?.batchSize) || 5));
-    const queued = data2.homeworkSubmissions.filter((s) => s && s.status === "queued_batch").slice(0, maxBatch);
+    const queued = data.homeworkSubmissions.filter((s) => s && s.status === "queued_batch").slice(0, maxBatch);
     if (queued.length === 0) {
       return res.json({ success: true, gradedCount: 0, remainingQueued: 0, message: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0648\u0627\u062C\u0628\u0627\u062A \u0641\u064A \u0637\u0627\u0628\u0648\u0631 \u0627\u0644\u062A\u0635\u062D\u064A\u062D \u0627\u0644\u062C\u0645\u0627\u0639\u064A \u062D\u0627\u0644\u064A\u0627\u064B." });
     }
@@ -41193,7 +41289,7 @@ apiRouter.post(["/homeworks/ai-batch-grade-queued", "/homeworks/ai-batch-grade-q
     }
     await db.saveLocalOnly();
     await db.markCollectionsDirty(["homeworkSubmissions", "notifications"], true);
-    const remainingQueued = data2.homeworkSubmissions.filter((s) => s && s.status === "queued_batch").length;
+    const remainingQueued = data.homeworkSubmissions.filter((s) => s && s.status === "queued_batch").length;
     res.json({
       success: true,
       gradedCount: queued.length,
@@ -41232,8 +41328,8 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
     if (!traineeId) {
       return res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
     }
-    const data2 = db.getData();
-    let trainee = (data2.trainees || []).find((t) => t.id === traineeId || t.code === traineeId);
+    const data = db.getData();
+    let trainee = (data.trainees || []).find((t) => t.id === traineeId || t.code === traineeId);
     if (!trainee) {
       trainee = await TraineeRepo.getById(traineeId);
     }
@@ -41267,7 +41363,7 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
         });
       }
     }
-    const existingSubmissions = Array.isArray(data2.homeworkSubmissions) ? data2.homeworkSubmissions : [];
+    const existingSubmissions = Array.isArray(data.homeworkSubmissions) ? data.homeworkSubmissions : [];
     const studentSubs = existingSubmissions.filter(
       (s) => s.traineeId === trainee.id || s.studentId === trainee.id || trainee.code && s.traineeCode === trainee.code
     );
@@ -41329,8 +41425,8 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
         isQueuedForBatch: true,
         submissionChannel: "home_student_portal"
       };
-      if (!Array.isArray(data2.homeworkSubmissions)) data2.homeworkSubmissions = [];
-      data2.homeworkSubmissions.unshift(queuedSub);
+      if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+      data.homeworkSubmissions.unshift(queuedSub);
       await db.saveLocalOnly();
       return res.json({
         success: true,
@@ -41374,7 +41470,7 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
         previousScore: alreadySubmitted.score || alreadySubmitted.grade
       });
     }
-    const effectiveCourse = (data2.courses || []).find((c) => c.id === (courseId || trainee.courseId));
+    const effectiveCourse = (data.courses || []).find((c) => c.id === (courseId || trainee.courseId));
     const courseName = effectiveCourse?.name || "\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A - \u0645\u0627\u062F\u0629 \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A ICT";
     const detectedCurr = detectCurriculum({
       code: trainee.code,
@@ -41589,7 +41685,7 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
       };
     }
     if (badgeObj) {
-      if (!Array.isArray(data2.badges)) data2.badges = [];
+      if (!Array.isArray(data.badges)) data.badges = [];
       const newBadge = {
         id: "badge-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
         traineeId: trainee.id,
@@ -41600,7 +41696,7 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
         awardedAt: (/* @__PURE__ */ new Date()).toISOString(),
         awardedBy: isVoiceSubmission ? "\u0630\u0643\u0627\u0621 \u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0641\u0648\u064A\u0633 \u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645\u064A" : "\u0630\u0643\u0627\u0621 \u0627\u0644\u0645\u0635\u062D\u062D \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A"
       };
-      data2.badges.unshift(newBadge);
+      data.badges.unshift(newBadge);
     }
     const totalPointsToAward = pointsToAdd + (badgeObj?.points || 0);
     const awardResult = await awardTraineePoints(
@@ -41664,15 +41760,15 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
     };
     purgeGradedHomeworkMedia(newSubmission);
     rememberHomeworkHash(contentHash, newSubmission);
-    if (!Array.isArray(data2.homeworkSubmissions)) {
-      data2.homeworkSubmissions = [];
+    if (!Array.isArray(data.homeworkSubmissions)) {
+      data.homeworkSubmissions = [];
     }
-    data2.homeworkSubmissions.unshift(newSubmission);
-    const hwGroup = groupId || trainee.groupId ? (data2.groups || []).find((g) => g.id === (groupId || trainee.groupId)) : void 0;
-    const hwCourse = courseId || trainee.courseId ? (data2.courses || []).find((c) => c.id === (courseId || trainee.courseId)) : void 0;
+    data.homeworkSubmissions.unshift(newSubmission);
+    const hwGroup = groupId || trainee.groupId ? (data.groups || []).find((g) => g.id === (groupId || trainee.groupId)) : void 0;
+    const hwCourse = courseId || trainee.courseId ? (data.courses || []).find((c) => c.id === (courseId || trainee.courseId)) : void 0;
     const hwTrainerId = trainee.trainerId || hwGroup?.trainerId || hwCourse?.trainerId;
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
-    data2.notifications.unshift({
+    if (!Array.isArray(data.notifications)) data.notifications = [];
+    data.notifications.unshift({
       id: "notif-hw-" + Date.now(),
       type: "system",
       title: isVoiceSubmission ? `\u{1F399}\uFE0F \u0645\u0644\u062E\u0635 \u0641\u0648\u064A\u0633 \u0648\u062A\u0642\u064A\u064A\u0645 \u0645\u0641\u0627\u0647\u064A\u0645\u064A: ${trainee.fullName}` : `\u{1F4DD} \u062A\u0633\u0644\u064A\u0645 \u0648\u062A\u0635\u062D\u064A\u062D \u0648\u0627\u062C\u0628 \u062C\u062F\u064A\u062F (${pagesList.length > 1 ? pagesList.length + " \u0635\u0641\u062D\u0627\u062A" : "\u0648\u0631\u0642\u0629"}): ${trainee.fullName}`,
@@ -41694,8 +41790,8 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
         mediaType: isVoiceSubmission ? "audio" : pagesList.length > 1 ? "multi_image" : mediaType || "image"
       }
     });
-    if (data2.notifications.length > 100) {
-      data2.notifications = data2.notifications.slice(0, 100);
+    if (data.notifications.length > 100) {
+      data.notifications = data.notifications.slice(0, 100);
     }
     db.logAudit({
       userId: trainee.id,
@@ -41949,16 +42045,16 @@ var getStandardInitialRecaps = () => [
   getStandardPrep1Recap(),
   getStandardSec2Recap()
 ];
-var ensureSec2StandardRecapPresent = (data2) => {
-  if (!Array.isArray(data2.lectureRecaps) || data2.lectureRecaps.length === 0) {
-    data2.lectureRecaps = getStandardInitialRecaps();
+var ensureSec2StandardRecapPresent = (data) => {
+  if (!Array.isArray(data.lectureRecaps) || data.lectureRecaps.length === 0) {
+    data.lectureRecaps = getStandardInitialRecaps();
     return true;
   }
-  const hasSec2 = data2.lectureRecaps.some(
+  const hasSec2 = data.lectureRecaps.some(
     (r) => /بكالوريا|بكلوريا|sec2|ict-s2|ثاني ثانوي|crs-1787428009076/i.test(`${r.gradeLevel || ""} ${r.courseName || ""} ${r.courseId || ""} ${r.title || ""}`)
   );
   if (!hasSec2) {
-    data2.lectureRecaps.unshift(getStandardSec2Recap());
+    data.lectureRecaps.unshift(getStandardSec2Recap());
     return true;
   }
   return false;
@@ -41966,16 +42062,16 @@ var ensureSec2StandardRecapPresent = (data2) => {
 apiRouter.get(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
   try {
     const { gradeLevel, groupId, courseId } = req.query;
-    const data2 = db.getData();
-    if (ensureSec2StandardRecapPresent(data2)) {
+    const data = db.getData();
+    if (ensureSec2StandardRecapPresent(data)) {
       db.saveImmediate();
     }
-    let list = data2.lectureRecaps;
+    let list = data.lectureRecaps;
     if (req.user?.role === "trainer" && req.user.trainerId) {
       const tid = req.user.trainerId;
-      const tr = (data2.trainers || []).find((t) => t.id === tid);
-      const tGroupIds = new Set((data2.groups || []).filter((g) => isGroupOwnedByTrainer(tid, g, data2.courses)).map((g) => g.id));
-      const tGroupNames = new Set((data2.groups || []).filter((g) => isGroupOwnedByTrainer(tid, g, data2.courses)).map((g) => String(g.name || "").trim()));
+      const tr = (data.trainers || []).find((t) => t.id === tid);
+      const tGroupIds = new Set((data.groups || []).filter((g) => isGroupOwnedByTrainer(tid, g, data.courses)).map((g) => g.id));
+      const tGroupNames = new Set((data.groups || []).filter((g) => isGroupOwnedByTrainer(tid, g, data.courses)).map((g) => String(g.name || "").trim()));
       list = list.filter(
         (r) => r.trainerId === tid || tr?.name && r.trainerName === tr.name || r.groupId && tGroupIds.has(r.groupId) || r.groupName && tGroupNames.has(String(r.groupName).trim())
       );
@@ -41998,11 +42094,11 @@ apiRouter.get(["/lecture-recaps", "/lecture-recaps/"], async (req, res) => {
 apiRouter.get(["/lecture-recaps/latest", "/lecture-recaps/latest/"], async (req, res) => {
   try {
     const { gradeLevel, groupId, courseId } = req.query;
-    const data2 = db.getData();
-    if (ensureSec2StandardRecapPresent(data2)) {
+    const data = db.getData();
+    if (ensureSec2StandardRecapPresent(data)) {
       db.saveImmediate();
     }
-    const recaps = data2.lectureRecaps;
+    const recaps = data.lectureRecaps;
     let found = null;
     if (gradeLevel) {
       const gl = String(gradeLevel).toLowerCase();
@@ -42038,12 +42134,12 @@ apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], requireRole(LAB_OPERATIO
       audioVoiceUrl,
       isPublished
     } = req.body;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.lectureRecaps)) {
-      data2.lectureRecaps = [];
+    const data = db.getData();
+    if (!Array.isArray(data.lectureRecaps)) {
+      data.lectureRecaps = [];
     }
     const effectiveTrainerId = req.user?.role === "trainer" && req.user.trainerId ? req.user.trainerId : trainerId;
-    const effectiveTrainerObj = effectiveTrainerId ? (data2.trainers || []).find((t) => t.id === effectiveTrainerId) : null;
+    const effectiveTrainerObj = effectiveTrainerId ? (data.trainers || []).find((t) => t.id === effectiveTrainerId) : null;
     const newRecap = {
       id: "recap-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6),
       title: title || "\u0645\u0644\u062E\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0648\u0627\u0644\u062A\u0643\u0644\u064A\u0641\u0627\u062A \u0648\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0639\u0645\u0644\u064A",
@@ -42073,9 +42169,9 @@ apiRouter.post(["/lecture-recaps", "/lecture-recaps/"], requireRole(LAB_OPERATIO
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.lectureRecaps.unshift(newRecap);
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
-    data2.notifications.unshift({
+    data.lectureRecaps.unshift(newRecap);
+    if (!Array.isArray(data.notifications)) data.notifications = [];
+    data.notifications.unshift({
       id: "notif-recap-" + Date.now(),
       type: "system",
       title: `\u{1F4E2} \u0646\u0634\u0631 \u0645\u0644\u062E\u0635 \u0648\u062A\u0627\u0633\u0643\u0627\u062A \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629: ${newRecap.title}`,
@@ -42101,22 +42197,22 @@ apiRouter.put(["/lecture-recaps/:id", "/lecture-recaps/:id/"], requireRole(LAB_O
   try {
     const { id } = req.params;
     const updateFields = req.body;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.lectureRecaps)) {
-      data2.lectureRecaps = [];
+    const data = db.getData();
+    if (!Array.isArray(data.lectureRecaps)) {
+      data.lectureRecaps = [];
     }
-    const index = data2.lectureRecaps.findIndex((r) => r.id === id);
+    const index = data.lectureRecaps.findIndex((r) => r.id === id);
     if (index === -1) {
       return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0645\u0644\u062E\u0635 \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u062A\u0639\u062F\u064A\u0644\u0647" });
     }
-    const current = data2.lectureRecaps[index];
+    const current = data.lectureRecaps[index];
     const updatedRecap = {
       ...current,
       ...updateFields,
       id: current.id,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.lectureRecaps[index] = updatedRecap;
+    data.lectureRecaps[index] = updatedRecap;
     db.logAudit({
       userId: updateFields.trainerId || "trainer",
       userName: updateFields.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628",
@@ -42133,12 +42229,12 @@ apiRouter.put(["/lecture-recaps/:id", "/lecture-recaps/:id/"], requireRole(LAB_O
 apiRouter.delete(["/lecture-recaps/:id", "/lecture-recaps/:id/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.lectureRecaps)) {
-      data2.lectureRecaps = [];
+    const data = db.getData();
+    if (!Array.isArray(data.lectureRecaps)) {
+      data.lectureRecaps = [];
     }
-    const prevLength = data2.lectureRecaps.length;
-    data2.lectureRecaps = data2.lectureRecaps.filter((r) => r.id !== id);
+    const prevLength = data.lectureRecaps.length;
+    data.lectureRecaps = data.lectureRecaps.filter((r) => r.id !== id);
     db.logAudit({
       userId: "trainer",
       userName: "\u0627\u0644\u0645\u062F\u0631\u0628",
@@ -42194,17 +42290,17 @@ apiRouter.post(["/student/evaluate-voice-summary", "/student/evaluate-voice-summ
       studentNotes,
       courseId
     } = req.body;
-    const data2 = db.getData();
+    const data = db.getData();
     let trainee = null;
     if (traineeId) {
       const allTrainees = await TraineeRepo.getAll();
       trainee = allTrainees.find((t) => t.id === traineeId || t.code === traineeId);
-      if (!trainee && Array.isArray(data2.trainees)) {
-        trainee = data2.trainees.find((t) => t.id === traineeId || t.code === traineeId);
+      if (!trainee && Array.isArray(data.trainees)) {
+        trainee = data.trainees.find((t) => t.id === traineeId || t.code === traineeId);
       }
     }
-    const effectiveCourse = (data2.courses || []).find((c) => c.id === (courseId || trainee?.courseId));
-    const effectiveGroup = (data2.groups || []).find((g) => g.id === trainee?.groupId);
+    const effectiveCourse = (data.courses || []).find((c) => c.id === (courseId || trainee?.courseId));
+    const effectiveGroup = (data.groups || []).find((g) => g.id === trainee?.groupId);
     const studentGrade = trainee?.grade || trainee?.schoolGrade || trainee?.stage || effectiveGroup?.grade || req.body.studentGrade || effectiveGroup?.name || effectiveCourse?.name || "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F";
     const courseName = effectiveCourse?.name || trainee?.courseName || req.body.courseName || "\u0645\u0627\u062F\u0629 \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A ICT \u0644\u063A\u0627\u062A";
     const result = await evaluateAudioOrVoiceSummaryWithAI({
@@ -42235,11 +42331,11 @@ apiRouter.post(["/student/send-message", "/student/send-message/"], requirePorta
     if (!message || !message.trim()) {
       return res.status(400).json({ error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0637\u0644\u0648\u0628" });
     }
-    const data2 = db.getData();
-    if (!Array.isArray(data2.portalMessages)) {
-      data2.portalMessages = [];
+    const data = db.getData();
+    if (!Array.isArray(data.portalMessages)) {
+      data.portalMessages = [];
     }
-    const trainees = data2.trainees || [];
+    const trainees = data.trainees || [];
     const trainee = trainees.find((t) => t.id === traineeId || t.code === traineeId);
     const userMsg = {
       id: "msg-" + Date.now() + "-" + Math.random().toString(36).substring(2, 7),
@@ -42258,8 +42354,8 @@ apiRouter.post(["/student/send-message", "/student/send-message/"], requirePorta
       read: false,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.portalMessages.push(userMsg);
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
+    data.portalMessages.push(userMsg);
+    if (!Array.isArray(data.notifications)) data.notifications = [];
     const stuNotif = {
       id: "notif-msg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
       type: "message",
@@ -42271,8 +42367,8 @@ apiRouter.post(["/student/send-message", "/student/send-message/"], requirePorta
       isRead: false,
       metadata: { traineeId: traineeId || trainee?.id, traineeCode: trainee?.code }
     };
-    data2.notifications.unshift(stuNotif);
-    if (data2.notifications.length > 100) data2.notifications = data2.notifications.slice(0, 100);
+    data.notifications.unshift(stuNotif);
+    if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
     await db.saveLocalOnly().catch(() => {
     });
     await db.markCollectionsDirty(["portalMessages"], true).catch(() => {
@@ -42299,11 +42395,11 @@ apiRouter.post(["/parent/send-message", "/parent/send-message/"], requirePortalO
     if (!message || !message.trim()) {
       return res.status(400).json({ error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0637\u0644\u0648\u0628" });
     }
-    const data2 = db.getData();
-    if (!Array.isArray(data2.portalMessages)) {
-      data2.portalMessages = [];
+    const data = db.getData();
+    if (!Array.isArray(data.portalMessages)) {
+      data.portalMessages = [];
     }
-    const trainees = data2.trainees || [];
+    const trainees = data.trainees || [];
     const trainee = trainees.find((t) => t.id === traineeId || t.code === traineeId);
     const parentMsg = {
       id: "msg-" + Date.now() + "-" + Math.random().toString(36).substring(2, 7),
@@ -42322,8 +42418,8 @@ apiRouter.post(["/parent/send-message", "/parent/send-message/"], requirePortalO
       read: false,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.portalMessages.push(parentMsg);
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
+    data.portalMessages.push(parentMsg);
+    if (!Array.isArray(data.notifications)) data.notifications = [];
     const parNotif = {
       id: "notif-pmsg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
       type: "message",
@@ -42335,8 +42431,8 @@ apiRouter.post(["/parent/send-message", "/parent/send-message/"], requirePortalO
       isRead: false,
       metadata: { traineeId: traineeId || trainee?.id, traineeCode: trainee?.code }
     };
-    data2.notifications.unshift(parNotif);
-    if (data2.notifications.length > 100) data2.notifications = data2.notifications.slice(0, 100);
+    data.notifications.unshift(parNotif);
+    if (data.notifications.length > 100) data.notifications = data.notifications.slice(0, 100);
     await db.saveLocalOnly().catch(() => {
     });
     await db.markCollectionsDirty(["portalMessages"], true).catch(() => {
@@ -42369,14 +42465,14 @@ apiRouter.get(["/search", "/search/"], async (req, res) => {
         devices: []
       });
     }
-    const data2 = db.getData();
+    const data = db.getData();
     let [trainees, trainers, courses, payments] = await Promise.all([
-      TraineeRepo.getAll().catch(() => data2.trainees || []),
-      TrainerRepo.getAll().catch(() => data2.trainers || []),
-      CourseRepo.getAll().catch(() => data2.courses || []),
-      PaymentRepo.getAll().catch(() => data2.payments || [])
+      TraineeRepo.getAll().catch(() => data.trainees || []),
+      TrainerRepo.getAll().catch(() => data.trainers || []),
+      CourseRepo.getAll().catch(() => data.courses || []),
+      PaymentRepo.getAll().catch(() => data.payments || [])
     ]);
-    const devices = data2.devices || [];
+    const devices = data.devices || [];
     const matchedTrainees = (trainees || []).filter(
       (t) => t.name && t.name.toLowerCase().includes(query) || t.code && t.code.toLowerCase().includes(query) || t.phone && String(t.phone).includes(query) || t.parentPhone && String(t.parentPhone).includes(query)
     ).slice(0, 15);
@@ -42498,8 +42594,8 @@ apiRouter.post("/trainer/generate-nagahhoot-from-book", requireRole(LAB_OPERATIO
 });
 apiRouter.get("/nagahhoot/cup-standings", (_req, res) => {
   try {
-    const data2 = db.getData();
-    const standings = computeCenterGroupCupStandings(data2.groups || [], data2.courses || []);
+    const data = db.getData();
+    const standings = computeCenterGroupCupStandings(data.groups || [], data.courses || []);
     const history = getNagahHootHistory().slice(0, 20);
     res.json({ success: true, standings, history });
   } catch (error) {
@@ -42618,15 +42714,15 @@ apiRouter.post("/lab/nagahhoot/answer", async (req, res) => {
   }
 });
 async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangePassword) {
-  const data2 = db.getData();
-  const allCourses = data2.courses || [];
-  const allGroups = data2.groups || [];
-  const allTrainers = data2.trainers || [];
-  const allAttendance = data2.attendance || [];
-  const allPayments = data2.payments || [];
-  const allSchedules = data2.schedules || [];
-  const allAssignments = data2.assignments || [];
-  const allSubmissions = data2.homeworkSubmissions || [];
+  const data = db.getData();
+  const allCourses = data.courses || [];
+  const allGroups = data.groups || [];
+  const allTrainers = data.trainers || [];
+  const allAttendance = data.attendance || [];
+  const allPayments = data.payments || [];
+  const allSchedules = data.schedules || [];
+  const allAssignments = data.assignments || [];
+  const allSubmissions = data.homeworkSubmissions || [];
   const enrichedChildren = matched.map((t) => {
     const course = allCourses.find((c) => c.id === t.courseId);
     const group = allGroups.find((g) => g.id === t.groupId);
@@ -42638,19 +42734,19 @@ async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangeP
       (s) => s.groupId === t.groupId || s.courseId === t.courseId
     );
     const resolvedSchedules = childSched.length > 0 ? childSched : buildGroupScheduleSummary(group);
-    const childBadges = (data2.badges || []).filter(
+    const childBadges = (data.badges || []).filter(
       (b) => b.traineeId === t.id || b.studentId === t.id || b.traineeCode && t.code && String(b.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()
     );
-    const childCerts = (data2.certificates || []).filter(
+    const childCerts = (data.certificates || []).filter(
       (c) => c.traineeId === t.id || c.studentId === t.id || c.traineeCode && t.code && String(c.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase() || c.studentCode && t.code && String(c.studentCode).trim().toLowerCase() === String(t.code).trim().toLowerCase() || c.traineeName && t.fullName && String(c.traineeName).trim().toLowerCase() === String(t.fullName).trim().toLowerCase()
     );
-    const childEvals = (data2.traineeEvaluations || []).filter(
+    const childEvals = (data.traineeEvaluations || []).filter(
       (e) => e.traineeId === t.id
     );
     const childPay = allPayments.filter(
       (p) => p.student_id === t.id || p.studentId === t.id || p.traineeId === t.id
     );
-    const childMsgs = (data2.portalMessages || []).filter(
+    const childMsgs = (data.portalMessages || []).filter(
       (m) => m.traineeId === t.id || m.traineeCode === t.code
     );
     const childHWList = allSubmissions.filter(
@@ -42711,7 +42807,7 @@ async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangeP
         });
       }
     });
-    const childRecaps = (data2.lectureRecaps || []).filter((r) => {
+    const childRecaps = (data.lectureRecaps || []).filter((r) => {
       if (r.groupId && t.groupId && r.groupId === t.groupId) return true;
       if (r.courseId && t.courseId && r.courseId === t.courseId) return true;
       const target = (t.grade || t.courseName || "").toLowerCase();
@@ -42725,11 +42821,11 @@ async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangeP
       return false;
     });
     const safeTrainee = sanitizeTraineeDTO(t, "parent");
-    const childArchiveNotes = (data2.homeworkArchiveNotes || []).filter(
+    const childArchiveNotes = (data.homeworkArchiveNotes || []).filter(
       (h) => h.traineeId === t.id || h.studentId === t.id || h.traineeCode && t.code && String(h.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase() || h.studentCode && t.code && String(h.studentCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()
     );
-    const allExams = data2.exams || [];
-    const childExams = (data2.examResults || []).filter(
+    const allExams = data.exams || [];
+    const childExams = (data.examResults || []).filter(
       (er) => er.traineeId === t.id || er.traineeCode && t.code && String(er.traineeCode).trim().toLowerCase() === String(t.code).trim().toLowerCase()
     ).map((er) => {
       const examObj = allExams.find((e) => e.id === er.examId);
@@ -42741,7 +42837,7 @@ async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangeP
         passingMarks: examObj?.passingMarks || Math.round((er.totalMarks || 100) * 0.6)
       };
     });
-    const attSummary = t.attendanceSummary || (data2.attendanceArchiveSummary || {})[t.id] || null;
+    const attSummary = t.attendanceSummary || (data.attendanceArchiveSummary || {})[t.id] || null;
     const presentCount = childAtt.filter((a) => a.status === "present" || a.status === "\u062D\u0627\u0636\u0631").length + Number(attSummary?.present || 0);
     const totalAttCount = childAtt.length + Number(attSummary?.total || 0);
     const hasChildParentPwd = Boolean(
@@ -42818,8 +42914,8 @@ apiRouter.post("/parent/login", portalAuthRateLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631" });
     }
     const cleanInputDigits = cleanPortalPhoneDigits(inputVal);
-    const data2 = db.getData();
-    const trainees = data2.trainees && data2.trainees.length > 0 ? data2.trainees : await TraineeRepo.getAll();
+    const data = db.getData();
+    const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     const initialMatched = findAllTraineesMatch(trainees, inputVal);
     if (initialMatched.length === 0) {
       return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0648\u0644\u064A \u0623\u0645\u0631 \u0623\u0648 \u0637\u0627\u0644\u0628 \u0628\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0627\u0644\u0631\u0642\u0645. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632." });
@@ -42968,8 +43064,8 @@ apiRouter.post("/parent/login", portalAuthRateLimiter, async (req, res) => {
 apiRouter.get("/parent/session-refresh", requirePortalOrStaff("parent"), async (req, res) => {
   try {
     const user = req.user;
-    const data2 = db.getData();
-    const trainees = data2.trainees && data2.trainees.length > 0 ? data2.trainees : await TraineeRepo.getAll();
+    const data = db.getData();
+    const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     const allowedSet = new Set((user.allowedTraineeIds || []).map(String));
     if (user.traineeId) allowedSet.add(String(user.traineeId));
     const matched = trainees.filter((t) => allowedSet.has(String(t.id)));
@@ -43100,7 +43196,7 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
     const allPayments = await PaymentRepo.getAll();
     const allSchedules = await ScheduleRepo.getAll();
     const allSubmissions = await HomeworkSubmissionRepo.getAll();
-    const data2 = db.getData();
+    const data = db.getData();
     const course = allCourses.find((c) => c.id === targetStudent.courseId);
     const group = allGroups.find((g) => g.id === targetStudent.groupId);
     const trainer = group ? allTrainers.find((tr) => tr.id === group.trainerId) : null;
@@ -43110,25 +43206,25 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
     const childSched = allSchedules.filter(
       (s) => s.groupId === targetStudent.groupId || s.courseId === targetStudent.courseId || s.branchId === targetStudent.branchId
     );
-    const childBadges = (data2.badges || []).filter(
+    const childBadges = (data.badges || []).filter(
       (b) => b.traineeId === targetStudent.id || b.studentId === targetStudent.id || b.traineeCode && targetStudent.code && String(b.traineeCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase()
     );
-    const childCerts = (data2.certificates || []).filter(
+    const childCerts = (data.certificates || []).filter(
       (c) => c.traineeId === targetStudent.id || c.studentId === targetStudent.id || c.traineeCode && targetStudent.code && String(c.traineeCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase() || c.studentCode && targetStudent.code && String(c.studentCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase()
     );
     const childPay = allPayments.filter(
       (p) => p.student_id === targetStudent.id || p.studentId === targetStudent.id || p.traineeId === targetStudent.id
     );
-    const childMsgs = (data2.portalMessages || []).filter(
+    const childMsgs = (data.portalMessages || []).filter(
       (m) => m.traineeId === targetStudent.id || m.traineeCode === targetStudent.code
     );
     const childHWList = allSubmissions.filter(
       (s) => s.studentId === targetStudent.id || s.traineeId === targetStudent.id || s.studentCode && targetStudent.code && String(s.studentCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase()
     );
-    const childHWNotes = (data2.homeworkArchiveNotes || []).filter(
+    const childHWNotes = (data.homeworkArchiveNotes || []).filter(
       (h) => h.traineeId === targetStudent.id || h.studentId === targetStudent.id || h.traineeCode && targetStudent.code && String(h.traineeCode).trim().toLowerCase() === String(targetStudent.code).trim().toLowerCase()
     );
-    const linkedAttSummary = targetStudent.attendanceSummary || (data2.attendanceArchiveSummary || {})[targetStudent.id] || null;
+    const linkedAttSummary = targetStudent.attendanceSummary || (data.attendanceArchiveSummary || {})[targetStudent.id] || null;
     const safeTarget = sanitizeTraineeDTO(targetStudent, "parent");
     delete safeTarget.portalPassword;
     delete safeTarget.parentPortalPassword;
@@ -43193,14 +43289,14 @@ apiRouter.use(createTrainerPortalRouter({
 apiRouter.get("/materials", async (req, res) => {
   try {
     const groupName = req.query.group_name;
-    const data2 = db.getData();
-    let materials = Array.isArray(data2.courseMaterials) ? data2.courseMaterials : [];
+    const data = db.getData();
+    let materials = Array.isArray(data.courseMaterials) ? data.courseMaterials : [];
     if (materials.length === 0) {
       materials = [
         { id: "mat-1", title: "\u0645\u0630\u0643\u0631\u0629 \u0623\u0633\u0627\u0633\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0648\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0648\u064A\u0628", course_name: "\u0628\u0631\u0645\u062C\u0629 \u0627\u0644\u0648\u064A\u0628", branch_id: "branch-najah", group_name: "\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0635\u0628\u0627\u062D", drive_file_id: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs" },
         { id: "mat-2", title: "\u062F\u0644\u064A\u0644 \u0635\u064A\u0627\u0646\u0629 \u0634\u0628\u0643\u0627\u062A \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A", course_name: "\u0634\u0628\u0643\u0627\u062A \u0627\u0644\u062D\u0627\u0633\u0628", branch_id: "branch-badr", group_name: "\u0639\u0627\u0645", drive_file_id: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs" }
       ];
-      data2.courseMaterials = materials;
+      data.courseMaterials = materials;
       db.save();
     }
     if (groupName) {
@@ -43215,14 +43311,14 @@ apiRouter.post("/materials", requireRole(LAB_OPERATIONAL_ROLES), async (req, res
   try {
     const { id, title, course_name, branch_id, group_name, drive_file_id } = req.body;
     const matId = id || "mat-" + Date.now();
-    const data2 = db.getData();
-    if (!Array.isArray(data2.courseMaterials)) data2.courseMaterials = [];
+    const data = db.getData();
+    if (!Array.isArray(data.courseMaterials)) data.courseMaterials = [];
     const item = { id: matId, title, course_name, branch_id: branch_id || "branch-najah", group_name: group_name || "\u0639\u0627\u0645", drive_file_id };
-    const idx = data2.courseMaterials.findIndex((m) => m.id === matId);
+    const idx = data.courseMaterials.findIndex((m) => m.id === matId);
     if (idx >= 0) {
-      data2.courseMaterials[idx] = item;
+      data.courseMaterials[idx] = item;
     } else {
-      data2.courseMaterials.push(item);
+      data.courseMaterials.push(item);
     }
     db.save();
     res.json({ success: true, id: matId });
@@ -43426,13 +43522,13 @@ apiRouter.post(["/student/forgot-password", "/parent/forgot-password"], portalAu
     if (!codeOrPhone) {
       return res.status(400).json({ error: "\u0627\u0644\u0631\u062C\u0627\u0621 \u0643\u062A\u0627\u0628\u0629 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0623\u0648\u0644\u0627\u064B" });
     }
-    const data2 = db.getData();
-    const trainees = data2.trainees && data2.trainees.length > 0 ? data2.trainees : await TraineeRepo.getAll();
+    const data = db.getData();
+    const trainees = data.trainees && data.trainees.length > 0 ? data.trainees : await TraineeRepo.getAll();
     const trainee = findTraineeMatch(trainees, codeOrPhone);
     const pLabel = pType === "parent" ? "\u0628\u0648\u0627\u0628\u0629 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631" : "\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628";
     if (trainee) {
-      if (!Array.isArray(data2.notifications)) data2.notifications = [];
-      data2.notifications.unshift({
+      if (!Array.isArray(data.notifications)) data.notifications = [];
+      data.notifications.unshift({
         id: "notif-pwd-reset-" + Date.now(),
         type: "system",
         title: `\u{1F510} \u0637\u0644\u0628 \u0631\u0645\u0632 \u0623\u0645\u0627\u0646 \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 ${pLabel}: ${trainee.fullName}`,
@@ -43444,7 +43540,7 @@ apiRouter.post(["/student/forgot-password", "/parent/forgot-password"], portalAu
       });
       await db.saveLocalOnly();
     }
-    const centerPhone = data2.settings?.phone || "01001500686";
+    const centerPhone = data.settings?.phone || "01001500686";
     const waDigits = cleanPortalPhoneDigits(centerPhone);
     const waCenterPhone = waDigits.startsWith("0") ? `20${waDigits.slice(1)}` : waDigits;
     const reqMsg = `\u0645\u0631\u062D\u0628\u0627\u064B \u0625\u062F\u0627\u0631\u0629 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D\u060C \u0623\u0631\u062C\u0648 \u062A\u0632\u0648\u064A\u062F\u064A \u0628\u0631\u0645\u0632 \u0623\u0645\u0627\u0646 \u0645\u0624\u0642\u062A (OTP) \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 ${pLabel} \u0644\u0644\u0637\u0627\u0644\u0628/\u0627\u0644\u0643\u0648\u062F: ${String(codeOrPhone).trim()}`;
@@ -43519,11 +43615,11 @@ apiRouter.post("/portal/generate-reset-otp", requireRole(LAB_OPERATIONAL_ROLES),
 apiRouter.get("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { branchId } = req.query;
-    const data2 = db.getData();
-    const existing = Array.isArray(data2.labSchedules) ? data2.labSchedules : [];
-    const groups = Array.isArray(data2.groups) ? data2.groups : [];
-    const courses = Array.isArray(data2.courses) ? data2.courses : [];
-    const trainers = Array.isArray(data2.trainers) ? data2.trainers : [];
+    const data = db.getData();
+    const existing = Array.isArray(data.labSchedules) ? data.labSchedules : [];
+    const groups = Array.isArray(data.groups) ? data.groups : [];
+    const courses = Array.isArray(data.courses) ? data.courses : [];
+    const trainers = Array.isArray(data.trainers) ? data.trainers : [];
     const slotMap = /* @__PURE__ */ new Map();
     for (const s of existing) {
       if (s && s.id) slotMap.set(s.id, s);
@@ -43570,8 +43666,8 @@ apiRouter.get("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req, 
 apiRouter.post("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const body = req.body || {};
-    const data2 = db.getData();
-    if (!Array.isArray(data2.labSchedules)) data2.labSchedules = [];
+    const data = db.getData();
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
     const slot = {
       id: body.id || "sch-man-" + Date.now(),
       branchId: body.branchId || "branch-1",
@@ -43585,7 +43681,7 @@ apiRouter.post("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req,
       startTime: body.startTime || "16:00",
       endTime: body.endTime || "18:00"
     };
-    data2.labSchedules.push(slot);
+    data.labSchedules.push(slot);
     await db.saveLocalOnly();
     res.json({ success: true, slot });
   } catch (err) {
@@ -43595,9 +43691,9 @@ apiRouter.post("/lab-schedules", requireRole(LAB_OPERATIONAL_ROLES), async (req,
 apiRouter.delete("/lab-schedules/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.labSchedules)) data2.labSchedules = [];
-    data2.labSchedules = data2.labSchedules.filter((s) => s && s.id !== id);
+    const data = db.getData();
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
+    data.labSchedules = data.labSchedules.filter((s) => s && s.id !== id);
     await db.saveLocalOnly();
     res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0645\u0648\u0639\u062F \u0645\u0646 \u062C\u062F\u0648\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D" });
   } catch (err) {
@@ -43609,8 +43705,8 @@ apiRouter.post("/lab-schedules/auto-generate", requireRole(LAB_OPERATIONAL_ROLES
     const groups = await GroupRepo.getAll();
     const courses = await CourseRepo.getAll();
     const trainers = await TrainerRepo.getAll();
-    const data2 = db.getData();
-    if (!Array.isArray(data2.labSchedules)) data2.labSchedules = [];
+    const data = db.getData();
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
     groups.forEach((g) => {
       const days = g.scheduleDays || g.days || [];
       const course = courses.find((c) => c.id === g.courseId) || {};
@@ -43622,7 +43718,7 @@ apiRouter.post("/lab-schedules/auto-generate", requireRole(LAB_OPERATIONAL_ROLES
       const trainer = trainers.find((tr) => tr.id === (g.trainerId || assignedIds[0])) || {};
       days.forEach((day) => {
         const slotId = `sch-${g.id}-${day}`;
-        const existingIdx = data2.labSchedules.findIndex((s) => s.id === slotId);
+        const existingIdx = data.labSchedules.findIndex((s) => s.id === slotId);
         const slotData = {
           id: slotId,
           branchId: g.branchId || "branch-1",
@@ -43638,24 +43734,24 @@ apiRouter.post("/lab-schedules/auto-generate", requireRole(LAB_OPERATIONAL_ROLES
           endTime: g.endTime || "18:00"
         };
         if (existingIdx >= 0) {
-          data2.labSchedules[existingIdx] = slotData;
+          data.labSchedules[existingIdx] = slotData;
         } else {
-          data2.labSchedules.push(slotData);
+          data.labSchedules.push(slotData);
         }
       });
     });
     db.save();
-    res.json({ success: true, message: `\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0648\u062A\u0648\u0644\u064A\u062F \u062C\u062F\u0627\u0648\u0644 \u0627\u0644\u0645\u0639\u0627\u0645\u0644 \u0628\u0646\u062C\u0627\u062D \u0645\u0646 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0646\u0634\u0637\u0629 (${data2.labSchedules.length} \u0645\u0648\u0627\u0639\u064A\u062F \u0645\u0639\u062A\u0645\u062F\u0629)!` });
+    res.json({ success: true, message: `\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0648\u062A\u0648\u0644\u064A\u062F \u062C\u062F\u0627\u0648\u0644 \u0627\u0644\u0645\u0639\u0627\u0645\u0644 \u0628\u0646\u062C\u0627\u062D \u0645\u0646 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0646\u0634\u0637\u0629 (${data.labSchedules.length} \u0645\u0648\u0627\u0639\u064A\u062F \u0645\u0639\u062A\u0645\u062F\u0629)!` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 apiRouter.get("/exam-timetable", (_req, res) => {
-  const data2 = db.getData();
+  const data = db.getData();
   res.json({
     success: true,
-    entries: Array.isArray(data2.examTimetable) ? data2.examTimetable : [],
-    revisionOverrides: Array.isArray(data2.revisionOverrides) ? data2.revisionOverrides : []
+    entries: Array.isArray(data.examTimetable) ? data.examTimetable : [],
+    revisionOverrides: Array.isArray(data.revisionOverrides) ? data.revisionOverrides : []
   });
 });
 apiRouter.post("/exam-timetable", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
@@ -43664,8 +43760,8 @@ apiRouter.post("/exam-timetable", requireRole(LAB_OPERATIONAL_ROLES), (req, res)
     if (!body.gradeNameAr || !body.examDate) {
       return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0635\u0641 \u0648\u062A\u0627\u0631\u064A\u062E \u0627\u0644\u0627\u0645\u062A\u062D\u0627\u0646 \u062D\u0642\u0648\u0644 \u0645\u0637\u0644\u0648\u0628\u0629" });
     }
-    const data2 = db.getData();
-    if (!Array.isArray(data2.examTimetable)) data2.examTimetable = [];
+    const data = db.getData();
+    if (!Array.isArray(data.examTimetable)) data.examTimetable = [];
     const entry = {
       id: body.id || "exm-tt-" + Date.now(),
       gradeKey: String(body.gradeKey || body.gradeNameAr).trim(),
@@ -43677,11 +43773,11 @@ apiRouter.post("/exam-timetable", requireRole(LAB_OPERATIONAL_ROLES), (req, res)
       notes: body.notes ? String(body.notes).trim() : "",
       createdAt: body.createdAt || (/* @__PURE__ */ new Date()).toISOString()
     };
-    const existingIdx = data2.examTimetable.findIndex((e) => e.id === entry.id);
+    const existingIdx = data.examTimetable.findIndex((e) => e.id === entry.id);
     if (existingIdx >= 0) {
-      data2.examTimetable[existingIdx] = entry;
+      data.examTimetable[existingIdx] = entry;
     } else {
-      data2.examTimetable.push(entry);
+      data.examTimetable.push(entry);
     }
     db.save();
     res.json({ success: true, entry });
@@ -43692,9 +43788,9 @@ apiRouter.post("/exam-timetable", requireRole(LAB_OPERATIONAL_ROLES), (req, res)
 apiRouter.delete("/exam-timetable/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
     const { id } = req.params;
-    const data2 = db.getData();
-    if (!Array.isArray(data2.examTimetable)) data2.examTimetable = [];
-    data2.examTimetable = data2.examTimetable.filter((e) => e && e.id !== id);
+    const data = db.getData();
+    if (!Array.isArray(data.examTimetable)) data.examTimetable = [];
+    data.examTimetable = data.examTimetable.filter((e) => e && e.id !== id);
     db.save();
     res.json({ success: true });
   } catch (err) {
@@ -43704,10 +43800,10 @@ apiRouter.delete("/exam-timetable/:id", requireRole(LAB_OPERATIONAL_ROLES), (req
 apiRouter.post("/exam-timetable/apply-night-before", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   try {
     const { examEntryId, gradeNameAr, revisionDate, dayOfWeekAr, slots = [] } = req.body || {};
-    const data2 = db.getData();
-    if (!Array.isArray(data2.revisionOverrides)) data2.revisionOverrides = [];
-    if (!Array.isArray(data2.labSchedules)) data2.labSchedules = [];
-    if (!Array.isArray(data2.notifications)) data2.notifications = [];
+    const data = db.getData();
+    if (!Array.isArray(data.revisionOverrides)) data.revisionOverrides = [];
+    if (!Array.isArray(data.labSchedules)) data.labSchedules = [];
+    if (!Array.isArray(data.notifications)) data.notifications = [];
     const overrideRecord = {
       id: "rev-plan-" + Date.now(),
       examEntryId,
@@ -43717,9 +43813,9 @@ apiRouter.post("/exam-timetable/apply-night-before", requireRole(LAB_OPERATIONAL
       slots,
       appliedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    data2.revisionOverrides = [
+    data.revisionOverrides = [
       overrideRecord,
-      ...data2.revisionOverrides.filter((o) => o.examEntryId !== examEntryId)
+      ...data.revisionOverrides.filter((o) => o.examEntryId !== examEntryId)
     ];
     for (const s of slots) {
       if (!s || !s.groupId) continue;
@@ -43738,14 +43834,14 @@ apiRouter.post("/exam-timetable/apply-night-before", requireRole(LAB_OPERATIONAL
         isRevisionOverride: true,
         revisionDate
       };
-      const existingIdx = data2.labSchedules.findIndex((ls) => ls.id === revSlotId);
+      const existingIdx = data.labSchedules.findIndex((ls) => ls.id === revSlotId);
       if (existingIdx >= 0) {
-        data2.labSchedules[existingIdx] = slotPayload;
+        data.labSchedules[existingIdx] = slotPayload;
       } else {
-        data2.labSchedules.push(slotPayload);
+        data.labSchedules.push(slotPayload);
       }
     }
-    data2.notifications.unshift({
+    data.notifications.unshift({
       id: "notif-rev-" + Date.now(),
       title: `\u{1F4C5} \u062E\u0637\u0629 \u0645\u0631\u0627\u062C\u0639\u0629 \u0644\u064A\u0644\u0629 \u0627\u0644\u0627\u0645\u062A\u062D\u0627\u0646 \u2014 ${gradeNameAr}`,
       message: `\u062A\u0645 \u0627\u0639\u062A\u0645\u0627\u062F \u0645\u0648\u0627\u0639\u064A\u062F \u0645\u0631\u0627\u062C\u0639\u0629 \u0645\u0633\u0627\u0626\u064A\u0629 (${dayOfWeekAr} ${revisionDate}) \u0644\u0639\u062F\u062F ${slots.length} \u0645\u062C\u0645\u0648\u0639\u0629 \u0642\u0628\u0644 \u0627\u0645\u062A\u062D\u0627\u0646 \u0627\u0644\u0635\u0628\u0627\u062D.`,
@@ -43760,25 +43856,25 @@ apiRouter.post("/exam-timetable/apply-night-before", requireRole(LAB_OPERATIONAL
   }
 });
 apiRouter.get("/system/google-drive-sync", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
-  const data2 = db.getData();
+  const data = db.getData();
   res.json({
     status: "connected",
-    lastSync: data2.googleDriveSync?.lastSync || (/* @__PURE__ */ new Date()).toISOString(),
-    syncedFilesCount: (data2.labSchedules?.length || 0) + (data2.courses?.length || 0) || 15
+    lastSync: data.googleDriveSync?.lastSync || (/* @__PURE__ */ new Date()).toISOString(),
+    syncedFilesCount: (data.labSchedules?.length || 0) + (data.courses?.length || 0) || 15
   });
 });
 apiRouter.post("/system/google-drive-sync", requireRole(STAFF_ROLES), async (req, res) => {
   try {
-    const data2 = db.getData();
-    if (!data2.googleDriveSync) data2.googleDriveSync = {};
-    data2.googleDriveSync.lastSync = (/* @__PURE__ */ new Date()).toISOString();
+    const data = db.getData();
+    if (!data.googleDriveSync) data.googleDriveSync = {};
+    data.googleDriveSync.lastSync = (/* @__PURE__ */ new Date()).toISOString();
     db.save();
     res.json({ success: true, message: "\u062A\u0645\u062A \u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u062C\u062F\u0627\u0648\u0644 \u0648\u062D\u0641\u0638 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0627\u0644\u0633\u062D\u0627\u0628\u064A\u0629 \u0628\u0646\u062C\u0627\u062D! \u2601\uFE0F" });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.post("/drive/upload-photo", async (req, res) => {
+apiRouter.post("/drive/upload-photo", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { fileData, fileName, studentName, studentCode } = req.body;
     const googleToken = req.headers["x-google-token"] || req.headers["authorization"]?.replace("Bearer ", "");
@@ -43877,12 +43973,15 @@ apiRouter.post("/upload", requireAuth, async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-apiRouter.delete("/drive/file/:fileId", async (req, res) => {
+apiRouter.delete("/drive/file/:fileId", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
-    const { fileId } = req.params;
+    const fileId = String(req.params.fileId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
+      return res.status(400).json({ success: false, deleted: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D" });
+    }
     const googleToken = req.headers["x-google-token"] || req.headers["authorization"]?.replace("Bearer ", "");
-    if (fileId && googleToken && !googleToken.startsWith("fallback_admin")) {
-      await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+    if (googleToken && !googleToken.startsWith("fallback_admin")) {
+      await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${googleToken}` }
       }).catch(() => {
@@ -43921,8 +44020,8 @@ apiRouter.get("/drive/media/:fileId", async (req, res) => {
 apiRouter.get("/sessions/grades", (req, res) => {
   try {
     const { groupId, date, traineeId } = req.query;
-    const data2 = db.getData();
-    let list = Array.isArray(data2.sessionGrades) ? data2.sessionGrades : [];
+    const data = db.getData();
+    let list = Array.isArray(data.sessionGrades) ? data.sessionGrades : [];
     if (groupId) list = list.filter((g) => g.groupId === String(groupId));
     if (date) list = list.filter((g) => g.date === String(date));
     if (traineeId) list = list.filter((g) => g.traineeId === String(traineeId));
@@ -43938,21 +44037,21 @@ apiRouter.post("/sessions/grades/batch", requireRole(LAB_OPERATIONAL_ROLES), asy
       return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0627\u0644\u062C\u0645\u0627\u0639\u064A\u0629 \u0644\u0644\u062C\u0644\u0633\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
     }
     const sessionDate = String(date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
-    const data2 = db.getData();
-    if (!Array.isArray(data2.sessionGrades)) data2.sessionGrades = [];
+    const data = db.getData();
+    if (!Array.isArray(data.sessionGrades)) data.sessionGrades = [];
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const savedRecords = [];
     const deletedGradeIds = [];
     for (const rec of records) {
       if (!rec || !rec.traineeId) continue;
       if (rec.score === "" || rec.score === null || rec.score === void 0) {
-        const toRemove = data2.sessionGrades.filter(
+        const toRemove = data.sessionGrades.filter(
           (g) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
         );
         toRemove.forEach((g) => {
           if (g?.id) deletedGradeIds.push(g.id);
         });
-        data2.sessionGrades = data2.sessionGrades.filter(
+        data.sessionGrades = data.sessionGrades.filter(
           (g) => !(g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId)
         );
         continue;
@@ -43960,11 +44059,11 @@ apiRouter.post("/sessions/grades/batch", requireRole(LAB_OPERATIONAL_ROLES), asy
       const numericScore = Number(rec.score);
       if (isNaN(numericScore)) continue;
       const numericMax = Number(rec.maxScore || maxScore || 10) || 10;
-      const existingIdx = data2.sessionGrades.findIndex(
+      const existingIdx = data.sessionGrades.findIndex(
         (g) => g.groupId === groupId && g.date === sessionDate && g.traineeId === rec.traineeId
       );
       const entry = {
-        id: existingIdx >= 0 ? data2.sessionGrades[existingIdx].id : `sg-${groupId}-${sessionDate}-${rec.traineeId}`,
+        id: existingIdx >= 0 ? data.sessionGrades[existingIdx].id : `sg-${groupId}-${sessionDate}-${rec.traineeId}`,
         traineeId: String(rec.traineeId),
         groupId: String(groupId),
         date: sessionDate,
@@ -43977,9 +44076,9 @@ apiRouter.post("/sessions/grades/batch", requireRole(LAB_OPERATIONAL_ROLES), asy
         conductedByTrainerName: conductedByTrainerName || req.user?.name || void 0
       };
       if (existingIdx >= 0) {
-        data2.sessionGrades[existingIdx] = entry;
+        data.sessionGrades[existingIdx] = entry;
       } else {
-        data2.sessionGrades.unshift(entry);
+        data.sessionGrades.unshift(entry);
       }
       savedRecords.push(entry);
     }
@@ -44004,6 +44103,105 @@ apiRouter.post("/system/flush-pending-sync", requireRole(STAFF_ROLES), async (_r
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err?.message || "Flush sync failed" });
+  }
+});
+var questionExplainCache = /* @__PURE__ */ new Map();
+apiRouter.post("/exams/explain-question", async (req, res) => {
+  try {
+    const questionText = String(req.body?.questionText || "").trim().slice(0, 1200);
+    const options = Array.isArray(req.body?.options) ? req.body.options.map((o) => String(o || "").trim()).filter(Boolean).slice(0, 6) : [];
+    const correctAnswer = String(req.body?.correctAnswer || "").trim().slice(0, 300);
+    const showAnswer = Boolean(req.body?.showAnswer);
+    if (!questionText || questionText.length < 4) {
+      return res.status(400).json({ success: false, error: "\u0646\u0635 \u0627\u0644\u0633\u0624\u0627\u0644 \u0645\u0637\u0644\u0648\u0628" });
+    }
+    const cacheKey = `${questionText.toLowerCase()}||${showAnswer ? correctAnswer.toLowerCase() : "hint"}`;
+    const cached = questionExplainCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 24 * 60 * 60 * 1e3) {
+      return res.json({ success: true, ...cached, fromCache: true });
+    }
+    let translationAr = "";
+    let explanationAr = "";
+    let keywords = [];
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const { GoogleGenAI: GoogleGenAI2 } = await import("@google/genai");
+        const ai = new GoogleGenAI2({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+        });
+        const schema = {
+          type: "object",
+          properties: {
+            translationAr: { type: "string" },
+            explanationAr: { type: "string" },
+            keywords: { type: "array", items: { type: "string" } }
+          },
+          required: ["translationAr", "explanationAr", "keywords"]
+        };
+        const prompt = `\u0623\u0646\u062A \u0645\u0639\u0644\u0645 \u062E\u0628\u064A\u0631 \u0644\u0645\u0646\u0627\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A (ICT) \u0648\u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0648\u0627\u0644\u0639\u0644\u0648\u0645 \u0628\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629 \u0644\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0645\u0635\u0631\u064A\u064A\u0646.
+\u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0634\u0631\u062D \u0648\u062A\u0631\u062C\u0645\u0629 \u0627\u0644\u0633\u0624\u0627\u0644 \u0627\u0644\u062A\u0627\u0644\u064A \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0628\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0627\u0644\u0648\u0627\u0636\u062D\u0629 \u0627\u0644\u0633\u0644\u0633\u0629 (\u0645\u0645\u0646\u0648\u0639 \u062A\u0631\u062C\u0645\u0629 \u0643\u0644\u0645\u0627\u062A \u0645\u062A\u0641\u0631\u0642\u0629 \u0623\u0648 \u062D\u0634\u0648 \u0643\u0644\u0645\u0627\u062A \u0623\u062F\u0627\u0629 \u0645\u062B\u0644 which/what/following):
+
+\u0627\u0644\u0633\u0624\u0627\u0644: "${questionText}"
+${options.length ? `\u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631\u0627\u062A: ${options.join(" | ")}` : ""}
+${showAnswer && correctAnswer ? `\u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 (\u0627\u0634\u0631\u062D \u0644\u0645\u0627\u0630\u0627 \u0647\u064A \u0635\u062D\u064A\u062D\u0629): "${correctAnswer}"` : "\u0645\u0647\u0645: \u0647\u0630\u0627 \u062A\u0644\u0645\u064A\u062D \u0644\u0644\u0637\u0627\u0644\u0628 \u0642\u0628\u0644 \u0627\u0644\u062D\u0644 \u2014 \u0644\u0627 \u062A\u0630\u0643\u0631 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0645\u0628\u0627\u0634\u0631\u0629\u060C \u0628\u0644 \u0627\u0634\u0631\u062D \u0645\u0639\u0646\u0649 \u0627\u0644\u0633\u0624\u0627\u0644 \u0648\u0627\u0644\u0641\u0643\u0631\u0629 \u0627\u0644\u0639\u0644\u0645\u064A\u0629 \u0627\u0644\u062A\u064A \u062A\u0633\u0627\u0639\u062F\u0647 \u0639\u0644\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0628\u0646\u0641\u0633\u0647."}
+
+\u0623\u0639\u062F JSON \u0641\u0642\u0637 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649:
+- translationAr: \u062A\u0631\u062C\u0645\u0629 \u0643\u0627\u0645\u0644\u0629 \u0648\u0637\u0628\u064A\u0639\u064A\u0629 \u0648\u062F\u0642\u064A\u0642\u0629 \u0644\u062C\u0645\u0644\u0629 \u0627\u0644\u0633\u0624\u0627\u0644 \u0643\u0627\u0645\u0644\u0629 \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 (\u062A\u062A\u0636\u0645\u0646 \u0627\u0644\u0645\u0635\u0637\u0644\u062D \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A \u0627\u0644\u0645\u0647\u0645 \u0628\u064A\u0646 \u0642\u0648\u0633\u064A\u0646 \u0641\u0642\u0637 \u0639\u0646\u062F \u0627\u0644\u0636\u0631\u0648\u0631\u0629).
+- explanationAr: \u0634\u0631\u062D \u0648\u062A\u0648\u0636\u064A\u062D \u0643\u0627\u0645\u0644 \u0648\u0645\u0628\u0633\u0637 \u0644\u0641\u0643\u0631\u0629 \u0627\u0644\u0633\u0624\u0627\u0644 \u0643\u0643\u0644 (2-3 \u062C\u0645\u0644 \u0648\u0627\u0636\u062D\u0629 \u064A\u0641\u0647\u0645 \u0645\u0646\u0647\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0645\u0639\u0646\u0649 \u0648\u0627\u0644\u0645\u0642\u0635\u0648\u062F \u0628\u0627\u0644\u0643\u0627\u0645\u0644${showAnswer ? " \u0648\u0633\u0628\u0628 \u0635\u062D\u0629 \u0627\u0644\u0625\u062C\u0627\u0628\u0629" : ""}).
+- keywords: \u0645\u0635\u0641\u0648\u0641\u0629 \u0645\u0646 2 \u0625\u0644\u0649 5 \u0643\u0644\u0645\u0627\u062A \u0623\u0648 \u0639\u0628\u0627\u0631\u0627\u062A \u0645\u0641\u062A\u0627\u062D\u064A\u0629 \u0639\u0644\u0645\u064A\u0629 \u0647\u0627\u0645\u0629 \u0641\u0642\u0637 (\u0645\u0646 \u0627\u0644\u0633\u0624\u0627\u0644 \u0623\u0648 \u0627\u0644\u062A\u0631\u062C\u0645\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629) \u0644\u062A\u0644\u0648\u064A\u0646\u0647\u0627 \u0648\u062A\u0645\u064A\u064A\u0632\u0647\u0627.`;
+        const modelChain = ["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen"];
+        for (const modelName of modelChain) {
+          try {
+            const interaction = await ai.interactions.create({
+              model: modelName,
+              input: [{ type: "text", text: prompt }],
+              response_format: { type: "text", mime_type: "application/json", schema },
+              store: false
+            });
+            const raw = String(interaction?.output_text || "").trim();
+            if (!raw) continue;
+            const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
+            if (parsed?.translationAr) translationAr = String(parsed.translationAr).trim();
+            if (parsed?.explanationAr) explanationAr = String(parsed.explanationAr).trim();
+            if (Array.isArray(parsed?.keywords)) {
+              keywords = parsed.keywords.map((k) => String(k || "").trim()).filter((k) => k.length >= 2).slice(0, 6);
+            }
+            if (translationAr && explanationAr) break;
+          } catch {
+          }
+        }
+      } catch {
+      }
+    }
+    if (!translationAr && /[A-Za-z]{3,}/.test(questionText)) {
+      try {
+        const resp = await fetch(
+          `https://api.mymemory.translated.net/get?q=${encodeURIComponent(questionText.slice(0, 480))}&langpair=en|ar`,
+          { signal: AbortSignal.timeout(5e3) }
+        );
+        const data = await resp.json().catch(() => null);
+        const translated = String(data?.responseData?.translatedText || "").trim();
+        if (translated && /[\u0600-\u06FF]/.test(translated) && !/MYMEMORY WARNING/i.test(translated)) {
+          translationAr = translated;
+        }
+      } catch {
+      }
+    }
+    if (!explanationAr && translationAr) {
+      explanationAr = showAnswer && correctAnswer ? `\u0644\u0641\u0647\u0645 \u0627\u0644\u0633\u0624\u0627\u0644 \u0643\u0627\u0645\u0644\u0627\u064B: ${translationAr} \u2014 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0647\u064A "${correctAnswer}" \u0644\u0623\u0646\u0647\u0627 \u062A\u062D\u0642\u0642 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0641\u064A \u0627\u0644\u0633\u0624\u0627\u0644 \u0645\u0628\u0627\u0634\u0631\u0629.` : `\u0627\u0642\u0631\u0623 \u0627\u0644\u062A\u0631\u062C\u0645\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629 \u0644\u0644\u0633\u0624\u0627\u0644 \u0623\u0639\u0644\u0627\u0647 \u0648\u0631\u0643\u0651\u0632 \u0639\u0644\u0649 \u0627\u0644\u0645\u0635\u0637\u0644\u062D\u0627\u062A \u0627\u0644\u0645\u0644\u0648\u0651\u0646\u0629 \u0644\u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u0642\u0635\u0648\u062F \u0648\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0623\u062F\u0642.`;
+    }
+    const result = { translationAr, explanationAr, keywords, cachedAt: Date.now() };
+    if (translationAr || explanationAr) {
+      if (questionExplainCache.size > 600) {
+        const oldestKey = questionExplainCache.keys().next().value;
+        if (oldestKey) questionExplainCache.delete(oldestKey);
+      }
+      questionExplainCache.set(cacheKey, result);
+    }
+    return res.json({ success: true, translationAr, explanationAr, keywords });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "Explain failed" });
   }
 });
 
@@ -44034,12 +44232,12 @@ var SecureDbConnector = class {
   }
   verifyIntegrity() {
     try {
-      const data2 = db.getData();
-      if (!data2 || typeof data2 !== "object") {
+      const data = db.getData();
+      if (!data || typeof data !== "object") {
         console.error("[SecureDbConnector] Integrity check failed: Invalid data structure");
         return false;
       }
-      console.log(`[SecureDbConnector] Integrity verified successfully. Trainees count: ${data2.trainees?.length || 0}`);
+      console.log(`[SecureDbConnector] Integrity verified successfully. Trainees count: ${data.trainees?.length || 0}`);
       return true;
     } catch (err) {
       console.error("[SecureDbConnector] Integrity check error:", err.message);
@@ -44286,14 +44484,14 @@ function findCertificateRecord(serialInput) {
   const clean = cleanParam(serialInput, 120);
   if (!clean) return null;
   const target = clean.toLowerCase();
-  const data2 = db.getData() || {};
-  const centerName = data2.settings?.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
-  const certs = Array.isArray(data2.certificates) ? data2.certificates : [];
+  const data = db.getData() || {};
+  const centerName = data.settings?.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const certs = Array.isArray(data.certificates) ? data.certificates : [];
   const foundCert = certs.find(
     (c) => c && (String(c.serialNumber || "").trim().toLowerCase() === target || String(c.certificateNumber || "").trim().toLowerCase() === target || String(c.id || "").trim().toLowerCase() === target)
   );
   if (foundCert) {
-    const trainee = (Array.isArray(data2.trainees) ? data2.trainees : []).find(
+    const trainee = (Array.isArray(data.trainees) ? data.trainees : []).find(
       (t) => t && (t.id === foundCert.traineeId || foundCert.traineeCode && t.code === foundCert.traineeCode)
     );
     const title = foundCert.certificateTitle || foundCert.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
@@ -44309,7 +44507,7 @@ function findCertificateRecord(serialInput) {
       centerName
     };
   }
-  const posts = Array.isArray(data2.wallPosts) ? data2.wallPosts : [];
+  const posts = Array.isArray(data.wallPosts) ? data.wallPosts : [];
   const foundPost = posts.find((p) => {
     const cd = p?.certificateData;
     if (!cd) return false;
@@ -44330,7 +44528,7 @@ function findCertificateRecord(serialInput) {
       centerName
     };
   }
-  const attestations = Array.isArray(data2.trainerAttestations) ? data2.trainerAttestations : [];
+  const attestations = Array.isArray(data.trainerAttestations) ? data.trainerAttestations : [];
   const foundAtt = attestations.find(
     (a) => a && (String(a.attestationNumber || "").trim().toLowerCase() === target || String(a.id || "").trim().toLowerCase() === target)
   );
@@ -44351,16 +44549,16 @@ function findCertificateRecord(serialInput) {
 function findWallPostRecord(postIdInput) {
   const clean = cleanParam(postIdInput, 120);
   if (!clean) return null;
-  const data2 = db.getData() || {};
-  const posts = Array.isArray(data2.wallPosts) ? data2.wallPosts : [];
+  const data = db.getData() || {};
+  const posts = Array.isArray(data.wallPosts) ? data.wallPosts : [];
   return posts.find((p) => p && String(p.id || "").trim() === clean) || null;
 }
 function findReceiptRecord(receiptInput) {
   const clean = cleanParam(receiptInput, 120);
   if (!clean) return null;
   const target = clean.toLowerCase();
-  const data2 = db.getData() || {};
-  const payments = Array.isArray(data2.payments) ? data2.payments : [];
+  const data = db.getData() || {};
+  const payments = Array.isArray(data.payments) ? data.payments : [];
   return payments.find(
     (p) => p && (String(p.receiptNumber || "").trim().toLowerCase() === target || String(p.id || "").trim().toLowerCase() === target)
   ) || null;
@@ -44509,8 +44707,8 @@ async function generateOgImageBuffer(kind, idParam) {
   const cacheKey = `${kind}:${cleanId}`;
   const cached = getCache(cacheKey);
   if (cached) return cached;
-  const data2 = db.getData() || {};
-  const centerName = data2.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const data = db.getData() || {};
+  const centerName = data.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
   let result;
   if (kind === "cert") {
     const cert = findCertificateRecord(cleanId);
@@ -44562,7 +44760,7 @@ async function generateOgImageBuffer(kind, idParam) {
     }
   } else if (kind === "receipt") {
     const rec = findReceiptRecord(cleanId);
-    const trainee = rec ? (Array.isArray(data2.trainees) ? data2.trainees : []).find((t) => t && t.id === rec.traineeId) : null;
+    const trainee = rec ? (Array.isArray(data.trainees) ? data.trainees : []).find((t) => t && t.id === rec.traineeId) : null;
     const svg = buildReceiptCardSvg({
       receiptNumber: rec?.receiptNumber || cleanId || "REC",
       traineeName: rec?.traineeName || trainee?.fullName || "\u0645\u062A\u062F\u0631\u0628 \u0628\u0627\u0644\u0645\u0631\u0643\u0632",
@@ -44579,8 +44777,8 @@ async function generateOgImageBuffer(kind, idParam) {
 }
 function resolveOgMetaForRequest(req) {
   const origin = getPublicOriginFromReq(req);
-  const data2 = db.getData() || {};
-  const centerName = data2.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const data = db.getData() || {};
+  const centerName = data.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
   const qVerify = cleanParam(req.query?.verify || req.query?.serial || req.query?.attestation, 120);
   const qReceipt = cleanParam(req.query?.verifyReceipt, 120);
   const qPost = cleanParam(req.query?.post, 120);

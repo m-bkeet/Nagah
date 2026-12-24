@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <title>إعدادات تطبيق النجاح</title>
+  <title>Nagah - الإعدادات</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
     body { margin: 0; padding: 20px; background: #0f172a; color: #f8fafc; }
@@ -23,22 +23,30 @@
 </head>
 <body>
   <div class="card">
-    <h1>منصة النجاح - إعدادات التشغيل الهجين</h1>
-    <p>اختَر تشغيل المعمل محلياً على شبكة LAN (أسرع وبدون كوتة Firestore) أو التبديل لوضع Vercel عند الإدارة عن بُعد.</p>
-    <label for="mode">وضع التشغيل</label>
-    <select id="mode">
-      <option value="local">معمل محلي داخل السنتر (LAN + WebSocket)</option>
-      <option value="cloud">الوضع السحابي عن بُعد (Vercel)</option>
+    <h1>Nagah</h1>
+    <p>نفس التطبيق يعمل للمدير (المنصة كاملة) وللمدربين (بوابة المدربين فقط)، ويمكن ربطه بوضع محلي LAN أو سحابي Vercel.</p>
+
+    <label for="defaultView">بوابة الفتح الافتراضية على هذا الجهاز</label>
+    <select id="defaultView">
+      <option value="admin">المنصة الكاملة (المدير والإدارة)</option>
+      <option value="trainer_portal">بوابة المدربين فقط (صلاحيات مدرب)</option>
+      <option value="kiosk">واجهة جهاز الطالب بالمعمل (اختياري)</option>
     </select>
 
-    <label for="cloudUrl">رابط المنصة على Vercel (للإدارة عن بُعد)</label>
+    <label for="mode">وضع التشغيل</label>
+    <select id="mode">
+      <option value="local">سيرفر محلي داخل السنتر (LAN + WebSocket وبدون كوتة)</option>
+      <option value="cloud">الوضع السحابي عبر الإنترنت (Vercel — للمدربين والمدير عن بُعد)</option>
+    </select>
+
+    <label for="cloudUrl">رابط المنصة على Vercel (للإدارة عن بُعد ومزامنة المدربين)</label>
     <input id="cloudUrl" type="url" placeholder="https://your-app.vercel.app" />
 
     <label for="port">منفذ السيرفر المحلي (الافتراضي 3000)</label>
     <input id="port" type="number" min="1024" max="65535" value="3000" />
 
     <div class="row">
-      <button class="primary" id="saveBtn">حفظ وتطبيق الوضع</button>
+      <button class="primary" id="saveBtn">حفظ وتطبيق</button>
       <button class="secondary" id="updateBtn">التحقق من التحديثات</button>
     </div>
     <div class="toast" id="statusMsg"></div>
@@ -46,9 +54,10 @@
 
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <strong style="font-size:13px;">روابط أجهزة الطلاب بالمعمل (LAN)</strong>
+      <strong style="font-size:13px;">روابط أجهزة الطلاب بالمعمل (متصفح بدون تثبيت)</strong>
       <span class="badge" id="serverBadge">جاري الفحص...</span>
     </div>
+    <p>لا تحتاج تثبيت التطبيق على أجهزة الطلاب؛ افتح الرابط التالي في Chrome أو Edge على كل جهاز طالب واعمل له اختصار على سطح المكتب.</p>
     <div id="studentUrls"></div>
     <div class="row" style="margin-top:8px;">
       <button class="success" id="copyBtn">نسخ أول رابط للطلاب</button>
@@ -59,6 +68,7 @@
 
   <script>
     const api = window.nagahDesktop;
+    const defaultViewEl = document.getElementById('defaultView');
     const modeEl = document.getElementById('mode');
     const cloudUrlEl = document.getElementById('cloudUrl');
     const portEl = document.getElementById('port');
@@ -71,6 +81,7 @@
     async function refresh() {
       const cfg = await api.getConfig();
       const net = await api.getNetworkInfo();
+      defaultViewEl.value = cfg.defaultView || 'admin';
       modeEl.value = cfg.mode || 'local';
       cloudUrlEl.value = cfg.cloudUrl || '';
       portEl.value = cfg.port || 3000;
@@ -83,11 +94,12 @@
     }
 
     document.getElementById('saveBtn').onclick = async () => {
+      const defaultView = defaultViewEl.value;
       const mode = modeEl.value;
       const cloudUrl = cloudUrlEl.value.trim();
       const port = Number(portEl.value) || 3000;
-      await api.saveConfig({ mode, cloudUrl, port });
-      statusMsg.textContent = 'تم الحفظ وجاري تطبيق الوضع...';
+      await api.saveConfig({ defaultView, mode, cloudUrl, port });
+      statusMsg.textContent = 'تم الحفظ وجاري تطبيق الإعدادات...';
       await api.switchMode(mode);
       statusMsg.textContent = 'تم التبديل بنجاح ✓';
       setTimeout(refresh, 800);

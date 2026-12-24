@@ -84,14 +84,14 @@ export const LoginView: React.FC = () => {
       </div>
 
       {/* Main Responsive Wide Frame */}
-      <div className="w-full max-w-4xl bg-white border-2 border-amber-300/80 rounded-3xl shadow-2xl shadow-amber-900/10 overflow-hidden flex flex-col lg:flex-row my-auto animate-fadeIn">
+      <div className="w-full max-w-4xl bg-white dark:bg-slate-900 border-2 border-amber-300/80 dark:border-amber-500/40 rounded-3xl shadow-2xl shadow-amber-900/10 dark:shadow-black/50 overflow-hidden flex flex-col lg:flex-row my-auto animate-fadeIn">
         
         {/* Right Panel: Brand & Info */}
-        <div className="lg:w-5/12 bg-gradient-to-br from-amber-50 via-amber-100/30 to-white p-6 sm:p-8 border-b lg:border-b-0 lg:border-l border-amber-200 flex flex-col justify-between">
+        <div className="lg:w-5/12 bg-gradient-to-br from-amber-50 via-amber-100/30 to-white dark:from-slate-900 dark:via-slate-850 dark:to-slate-950 p-6 sm:p-8 border-b lg:border-b-0 lg:border-l border-amber-200 dark:border-slate-800 flex flex-col justify-between">
           <div>
             {/* Logo with 3D Golden Metallic Ring */}
             <div className="flex flex-col items-center text-center gap-3 mb-6">
-              <div className="w-28 h-28 rounded-full bg-white border-4 border-amber-400 p-1.5 shadow-xl shadow-amber-500/25 shrink-0 flex items-center justify-center overflow-hidden relative">
+              <div className="w-28 h-28 rounded-full bg-white dark:bg-slate-800 border-4 border-amber-400 p-1.5 shadow-xl shadow-amber-500/25 shrink-0 flex items-center justify-center overflow-hidden relative">
                 <img 
                   src={effectiveLogo} 
                   alt={effectiveCenterName} 
@@ -102,66 +102,66 @@ export const LoginView: React.FC = () => {
                 />
               </div>
               <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-black text-slate-900">
+                <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
                   {effectiveCenterName}
                 </h1>
-                <p className="text-xs text-amber-800 font-bold flex items-center justify-center gap-1 mt-1">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                <p className="text-xs text-amber-800 dark:text-amber-300 font-bold flex items-center justify-center gap-1 mt-1">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>{effectiveSubtitle}</span>
                 </p>
               </div>
             </div>
 
             {/* Info Badge */}
-            <div className="p-4 bg-white/90 rounded-2xl border border-amber-200 text-xs text-slate-700 space-y-2 leading-relaxed shadow-xs">
-              <div className="flex items-center gap-2 font-bold text-slate-900">
-                <Shield className="w-4 h-4 text-amber-600" />
+            <div className="p-4 bg-white/90 dark:bg-slate-800/80 rounded-2xl border border-amber-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-2 leading-relaxed shadow-xs">
+              <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 <span>منظومة الإدارة والتدريب المعتمدة</span>
               </div>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
                 بوابة مخصصة للإدارة العامة، رؤساء الأقسام، والمحاضرين لإدارة الجداول والحصص والتقارير الأكاديمية والمالية.
               </p>
             </div>
           </div>
 
           {/* Student & Parent Link + Admin Guide Footer (Guide shown only after Admin Passcode unlock) */}
-          <div className="pt-4 mt-4 border-t border-amber-200 space-y-2">
+          <div className="pt-4 mt-4 border-t border-amber-200 dark:border-slate-800 space-y-2">
             {isPasscodeUnlocked && (
               <button
                 type="button"
                 onClick={() => setShowGuideModal(true)}
-                className="w-full py-2.5 px-3.5 rounded-xl bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 text-amber-950 font-black text-xs flex items-center justify-between transition-all shadow-xs cursor-pointer"
+                className="w-full py-2.5 px-3.5 rounded-xl bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 border border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-200 font-black text-xs flex items-center justify-between transition-all shadow-xs cursor-pointer"
               >
                 <div className="flex items-center gap-1.5">
-                  <Download className="w-3.5 h-3.5 text-amber-700" />
+                  <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
                   <span>كتالوج المنصة وأدلة التشغيل PDF</span>
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 rotate-180 text-amber-700" />
+                <ArrowRight className="w-3.5 h-3.5 rotate-180 text-amber-700 dark:text-amber-300" />
               </button>
             )}
             <a
               href="/?view=student_portal"
-              className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 hover:text-amber-950 font-bold text-xs flex items-center justify-between transition-all shadow-xs"
+              className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-amber-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-amber-300 dark:border-amber-500/30 text-amber-900 hover:text-amber-950 dark:text-amber-300 dark:hover:text-amber-200 font-bold text-xs flex items-center justify-between transition-all shadow-xs"
             >
               <div className="flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-amber-600" />
+                <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>بوابة الطلاب وأولياء الأمور 👨‍👩‍👧‍👦</span>
               </div>
-              <ArrowRight className="w-3.5 h-3.5 rotate-180 text-amber-600" />
+              <ArrowRight className="w-3.5 h-3.5 rotate-180 text-amber-600 dark:text-amber-400" />
             </a>
           </div>
         </div>
 
         {/* Left Panel: Platform Admin Login Form */}
-        <div className="lg:w-7/12 p-6 sm:p-8 flex flex-col justify-between bg-white">
+        <div className="lg:w-7/12 p-6 sm:p-8 flex flex-col justify-between bg-white dark:bg-slate-900">
           <div>
-            <div className="flex items-center gap-3 p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl mb-5">
+            <div className="flex items-center gap-3 p-3.5 bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-2xl mb-5">
               <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm shrink-0">
                 <Building2 className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-sm font-black text-slate-900">دخول لوحة تحكم المنصة والإدارة</h2>
-                <p className="text-[11px] text-slate-600">مخصص للإدارة العليا، شؤون الطلاب، والحسابات المالية</p>
+                <h2 className="text-sm font-black text-slate-900 dark:text-white">دخول لوحة تحكم المنصة والإدارة</h2>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">مخصص للإدارة العليا، شؤون الطلاب، والحسابات المالية</p>
               </div>
             </div>
 
@@ -175,13 +175,13 @@ export const LoginView: React.FC = () => {
 
             {/* ADMIN PASSCODE LOCK OR LOGIN FORM */}
             {!isPasscodeUnlocked ? (
-              <div className="p-6 rounded-3xl bg-amber-50/70 border-2 border-amber-200 text-center space-y-4 my-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400 text-amber-700 flex items-center justify-center mx-auto">
+              <div className="p-6 rounded-3xl bg-amber-50/70 dark:bg-slate-850/90 border-2 border-amber-200 dark:border-amber-500/30 text-center space-y-4 my-4">
+                <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
                   <Lock className="w-7 h-7" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="font-black text-base text-slate-900">بوابة الإدارة محمية برقم سري 🔐</h3>
-                  <p className="text-xs text-slate-600 font-medium">
+                  <h3 className="font-black text-base text-slate-900 dark:text-white">بوابة الإدارة محمية برقم سري 🔐</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                     يرجى إدخال الرقم السري الخاص بلوحة تحكم المنصة والإدارة أولاً للمتابعة إلى بيانات الأدمن.
                   </p>
                 </div>
@@ -195,7 +195,7 @@ export const LoginView: React.FC = () => {
                   </button>
                   <a
                     href="/"
-                    className="py-3 px-4 rounded-2xl bg-white border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50"
+                    className="py-3 px-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-slate-50 dark:hover:bg-slate-700"
                   >
                     العودة للواجهة الرئيسية
                   </a>
@@ -204,7 +204,7 @@ export const LoginView: React.FC = () => {
             ) : (
               <form onSubmit={handleAdminSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1.5 text-xs">
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 text-xs">
                     اسم المستخدم أو كود الحساب
                   </label>
                   <div className="relative">
@@ -214,7 +214,7 @@ export const LoginView: React.FC = () => {
                       required
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-xl pr-10 pl-4 py-2.5 text-slate-900 text-xs sm:text-sm font-medium focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all font-mono"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-2.5 text-slate-900 dark:text-slate-100 text-xs sm:text-sm font-medium focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all font-mono"
                       placeholder="أدخل اسم المستخدم أو كود الحساب..."
                       autoComplete="username"
                     />
@@ -222,7 +222,7 @@ export const LoginView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1.5 text-xs">
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 text-xs">
                     كلمة المرور
                   </label>
                   <div className="relative">
@@ -232,14 +232,14 @@ export const LoginView: React.FC = () => {
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-xl pr-10 pl-10 py-2.5 text-slate-900 text-xs sm:text-sm font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-10 py-2.5 text-slate-900 dark:text-slate-100 text-xs sm:text-sm font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all"
                       placeholder="أدخل كلمة المرور..."
                       autoComplete="current-password"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-700 transition-colors p-0.5 cursor-pointer"
+                      className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors p-0.5 cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -252,9 +252,9 @@ export const LoginView: React.FC = () => {
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded text-amber-500 focus:ring-amber-500 border-slate-300 bg-white"
+                      className="w-3.5 h-3.5 rounded text-amber-500 focus:ring-amber-500 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
                     />
-                    <span className="text-[11px] text-slate-700 font-bold">
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300 font-bold">
                       تذكر الجلسة على هذا الجهاز
                     </span>
                   </label>

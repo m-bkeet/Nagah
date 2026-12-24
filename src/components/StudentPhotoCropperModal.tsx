@@ -111,6 +111,7 @@ export const StudentPhotoCropperModal: React.FC<StudentPhotoCropperModalProps> =
   isOpen,
   onClose,
   onSavePhoto,
+  onDeletePhoto,
   studentName = 'المتدرب',
   initialImage = null
 }) => {

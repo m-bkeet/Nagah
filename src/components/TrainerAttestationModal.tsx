@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { X, Printer, Download, Share2, ShieldCheck, Award, Calendar, Clock, Building2, User } from 'lucide-react';
 import { captureElementToCanvas } from '../utils/captureUtils';
 import { TrainerAttestation } from '../types';
-import { getPublicBaseUrl } from '../utils/urlHelper';
+import { getPublicBaseUrl, sanitizePublicVerificationUrl } from '../utils/urlHelper';
 
 interface TrainerAttestationModalProps {
   isOpen: boolean;
@@ -213,7 +213,7 @@ export const TrainerAttestationModal: React.FC<TrainerAttestationModalProps> = (
               {/* QR Verification */}
               <div className="flex items-center gap-3">
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(attestation.qrCodeUrl || `${getPublicBaseUrl()}/?verify=${encodeURIComponent(attestation.attestationNumber)}`)}`}
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(sanitizePublicVerificationUrl(attestation.qrCodeUrl) || `${getPublicBaseUrl()}/?verify=${encodeURIComponent(attestation.attestationNumber)}`)}`}
                   alt="QR Code Verification"
                   className="w-16 h-16 bg-white p-1 rounded-xl shadow-lg border border-amber-500/30"
                 />

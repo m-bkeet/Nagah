@@ -1,7 +1,7 @@
 {
-  "name": "nagah-lab-desktop",
+  "name": "nagah",
   "version": "1.0.0",
-  "description": "تطبيق سطح المكتب الهجين لمنصة النجاح (معمل محلي LAN + وضع سحابي Vercel + تحديث تلقائي من GitHub)",
+  "description": "Nagah - منصة النجاح بالكامل (المدير + بوابة المدربين + وضع المعمل المحلي LAN والسحابي Vercel)",
   "main": "main.cjs",
   "author": "Nagah Training Center",
   "license": "PRIVATE",
@@ -18,8 +18,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.nagah.trainingcenter.desktop",
-    "productName": "Nagah Lab Desktop",
+    "appId": "com.nagah.app",
+    "productName": "Nagah",
     "asar": true,
     "directories": {
       "output": "release"
@@ -48,7 +48,7 @@
           ]
         }
       ],
-      "artifactName": "Nagah-Lab-Setup-${version}.${ext}"
+      "artifactName": "Nagah-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -56,11 +56,13 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "منصة النجاح - المعمل"
+      "shortcutName": "Nagah"
     },
     "publish": [
       {
         "provider": "github",
+        "owner": "m-bkeet",
+        "repo": "Nagah",
         "releaseType": "release"
       }
     ]

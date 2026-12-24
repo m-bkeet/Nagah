@@ -2,12 +2,27 @@
  * Helper to generate public shareable URLs that bypass developer authentication requirements.
  */
 export function getPublicBaseUrl(): string {
-  if (typeof window === 'undefined') return '';
-  let origin = window.location.origin;
-  if (origin.includes('ais-dev-')) {
-    origin = origin.replace('ais-dev-', 'ais-pre-');
+  if (typeof window === 'undefined') return DEFAULT_VERCEL_URL;
+  const origin = (window.location.origin || '').replace(/\/+$/, '');
+  // Never emit broken/ephemeral AI Studio container URLs (ais-dev- / ais-pre-) in verification QR codes or shared links.
+  if (!origin || origin.includes('ais-dev-') || origin.includes('ais-pre-')) {
+    return getVercelBaseUrl();
   }
   return origin;
+}
+
+export function sanitizePublicVerificationUrl(rawUrl?: string | null): string {
+  const url = String(rawUrl || '').trim();
+  if (!url) return '';
+  if (url.includes('ais-dev-') || url.includes('ais-pre-') || url.includes('nagah-ms.vercel.app')) {
+    try {
+      const parsed = new URL(url);
+      return `${getPublicBaseUrl()}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return url.replace(/https?:\/\/[^/]+/, getPublicBaseUrl());
+    }
+  }
+  return url;
 }
 
 export const DEFAULT_VERCEL_URL = 'https://ngah.vercel.app';

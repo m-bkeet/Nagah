@@ -11,8 +11,9 @@ import { LatestSessionSummaryCard, TraineeSessionSummary } from '../components/L
 import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { getResolvedTraineePhoto } from '../utils/centerLogo';
+import { detectStudentGender, getPortalShellClass } from '../utils/portalThemeHelper';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { detectCurriculum, getGradeLessonsList } from '../domain/curriculumRegistry';
 import { KahootGameModal } from '../components/homeworks/KahootGameModal';
 import { VoiceSummaryRecorderModal } from '../components/homeworks/VoiceSummaryRecorderModal';
@@ -314,7 +315,30 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [certificates, setCertificates] = useState<any[]>(() => initialSession?.certificates || []);
   const [portalMessages, setPortalMessages] = useState<any[]>(() => initialSession?.portalMessages || []);
   const [latestSessionSummary, setLatestSessionSummary] = useState<TraineeSessionSummary | null>(() => initialSession?.latestSessionSummary || null);
-  const [liveLecture, setLiveLecture] = useState<any>(() => initialSession?.liveLecture || null);
+  const STUDENT_LIVE_TTL_MS = 2 * 60 * 60 * 1000;
+  const sanitizeStudentLiveLecture = (lec: any) => {
+    if (!lec || typeof lec !== 'object') return null;
+    if (lec.isLive) {
+      const ts = new Date(lec.updatedAt || lec.startedAt || 0).getTime();
+      if (!ts || Number.isNaN(ts) || Date.now() - ts > STUDENT_LIVE_TTL_MS) {
+        return { ...lec, isLive: false };
+      }
+    }
+    return lec;
+  };
+  const isStudentBroadcastFresh = (ext: any, labIsOpen?: boolean) => {
+    if (!ext || !(ext.gamePin || ext.examId || ext.title)) return false;
+    const now = Date.now();
+    if (ext.expiresAt && now > Number(ext.expiresAt)) return false;
+    const mode = String(ext.mode || 'live');
+    if (mode === 'assignment') return true;
+    const ts = Number(ext.updatedAt || ext.publishedAt || 0);
+    if (!ts || now - ts > STUDENT_LIVE_TTL_MS) return false;
+    if (mode === 'live' && labIsOpen === false) return false;
+    return true;
+  };
+
+  const [liveLecture, setLiveLecture] = useState<any>(() => sanitizeStudentLiveLecture(initialSession?.liveLecture || null));
   const [liveChatInput, setLiveChatInput] = useState('');
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
   const [isSendingLiveChat, setIsSendingLiveChat] = useState(false);
@@ -392,11 +416,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         const res = await fetch('/api/kiosk/pulse');
         const json = await res.json();
         if (isMounted) {
+          const labIsOpen = json?.labStatus?.isOpen;
           const ext = json?.externalActivity;
-          if (ext && (ext.gamePin || ext.examId || ext.title)) {
+          if (isStudentBroadcastFresh(ext, labIsOpen)) {
             setActiveExternalBroadcast(ext);
           } else {
             setActiveExternalBroadcast(null);
+          }
+          if (labIsOpen === false) {
+            setLiveLecture((prev: any) => (prev?.isLive ? { ...prev, isLive: false } : prev));
           }
 
           if (json && 'nagahhootState' in json) {
@@ -500,7 +528,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       const res = await fetch(`/api/public/live-lecture/${encodeURIComponent(gId)}`);
       const json = await res.json().catch(() => null);
       if (json?.success) {
-        setLiveLecture(json.liveLecture || null);
+        setLiveLecture(sanitizeStudentLiveLecture(json.liveLecture || null));
       }
     } catch {
     } finally {
@@ -618,7 +646,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               setLatestSessionSummary(data.latestSessionSummary);
             }
             if (data.liveLecture !== undefined) {
-              setLiveLecture(data.liveLecture);
+              setLiveLecture(sanitizeStudentLiveLecture(data.liveLecture));
             }
             if (data.token) {
               sessionStorage.setItem('nagah_student_portal_token', data.token);
@@ -1045,8 +1073,24 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       branchId: student.branchId || 'branch-1',
       onStatusChange: setWsConnected,
       onEvent: (event, data) => {
-        if (event === 'lab:init' && data?.nagahhootState) {
-          applyNagahHootState(data.nagahhootState);
+        if (event === 'lab:init') {
+          if (data?.nagahhootState) applyNagahHootState(data.nagahhootState);
+          const labIsOpen = data?.labStatus?.isOpen;
+          if ('externalActivity' in (data || {})) {
+            setActiveExternalBroadcast(isStudentBroadcastFresh(data.externalActivity, labIsOpen) ? data.externalActivity : null);
+          }
+          if (labIsOpen === false) {
+            setLiveLecture((prev: any) => (prev?.isLive ? { ...prev, isLive: false } : prev));
+          }
+          return;
+        }
+        if (event === 'lab:external_activity') {
+          setActiveExternalBroadcast(isStudentBroadcastFresh(data) ? data : null);
+          return;
+        }
+        if (event === 'lab:status' && data && data.isOpen === false) {
+          setActiveExternalBroadcast((prev: any) => (prev && String(prev.mode || 'live') !== 'assignment' ? null : prev));
+          setLiveLecture((prev: any) => (prev?.isLive ? { ...prev, isLive: false } : prev));
           return;
         }
         if (event === 'nagahhoot:state') {
@@ -1309,7 +1353,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setCertificates(data.certificates || []);
         setPortalMessages(data.portalMessages || []);
         setLatestSessionSummary(data.latestSessionSummary || null);
-        setLiveLecture(data.liveLecture || null);
+        setLiveLecture(sanitizeStudentLiveLecture(data.liveLecture || null));
 
         if (data.token) {
           sessionStorage.setItem('nagah_student_portal_token', data.token);
@@ -1913,10 +1957,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     student?.status === 'منسحب'
   );
 
+  const studentGender = isLoggedIn && student ? detectStudentGender(student) : 'neutral';
+  const studentPortalShellClass = getPortalShellClass(studentGender);
+  const studentAccentBorder =
+    studentGender === 'female'
+      ? 'border-pink-200/80 dark:border-pink-500/25'
+      : studentGender === 'male'
+      ? 'border-sky-200/80 dark:border-sky-500/25'
+      : 'border-slate-200/90 dark:border-slate-800';
+
   return (
-    <div className="fixed inset-0 w-full h-[100dvh] max-h-[100dvh] bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans overflow-hidden" dir="rtl">
+    <div className={`${studentPortalShellClass} fixed inset-0 w-full h-[100dvh] max-h-[100dvh] text-slate-900 dark:text-slate-100 flex flex-col font-sans overflow-hidden`} dir="rtl">
       {/* SLIM ADAPTIVE TOP HEADER */}
-      <header className="h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 xl:px-6 shrink-0 z-40 shadow-xs safe-top flex items-center">
+      <header className={`h-14 bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border-b ${studentAccentBorder} px-3 sm:px-4 xl:px-6 shrink-0 z-40 shadow-xs safe-top flex items-center`}>
         <div className="max-w-6xl xl:max-w-[1440px] w-full mx-auto flex items-center justify-between gap-2">
           
           {/* Brand & Compact Student Identity */}
@@ -1937,12 +1990,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             </div>
             <div className="min-w-0">
               <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                {isLoggedIn && student ? student.fullName : 'بوابة الطالب — مركز النجاح'}
+                {isLoggedIn && student ? student.fullName : 'بوابة الطالب — النجاح'}
               </h1>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                 {isLoggedIn && student
                   ? `${student.code}${student.groupName ? ` · ${student.groupName}` : ''}`
-                  : 'مركز النجاح للتدريب والاستشارات'}
+                  : 'النجاح للتدريب والاستشارات'}
               </p>
             </div>
           </div>
@@ -2230,7 +2283,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <span>عرض وتحميل كتيب تعليمات المتدرب PDF</span>
                 </button>
                 <div className="text-[10px] text-slate-400">
-                  مركز النجاح للتدريب — بوابة التعلم والواجبات المنزلية التفاعلية
+                  النجاح للتدريب والاستشارات — بوابة التعلم والواجبات المنزلية التفاعلية
                 </div>
               </div>
             </div>
@@ -2305,16 +2358,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             {/* Security Prompt Banner when using default first-time phone login */}
             {student && (student.mustChangePassword || student.hasPassword === false) && (
-              <div className="rounded-3xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-rose-500/10 border-2 border-amber-400/70 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+              <div className="rounded-3xl bg-amber-50/95 dark:bg-amber-950/75 border-2 border-amber-400 dark:border-amber-500/60 p-4 flex flex-wrap items-center justify-between gap-3 shadow-md">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
                     <ShieldAlert className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                    <h4 className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-50">
                       حسابك يعمل بالدخول المبدئي فقط — قم بتعيين كلمة مرور خاصة بك
                     </h4>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    <p className="text-[11px] font-bold text-amber-900/85 dark:text-amber-200/90">
                       لحماية نقاطك وواجباتك وشهاداتك، أنشئ كلمة مرور سرية الآن (سيصل إشعار أمان تلقائي لولي الأمر والإدارة).
                     </p>
                   </div>
@@ -2322,7 +2375,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <button
                   type="button"
                   onClick={() => setMustChangePasswordOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md border border-amber-600/40 cursor-pointer"
                 >
                   تأمين الحساب الآن 🔐
                 </button>
@@ -2847,17 +2900,65 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               );
             })()}
 
-            {/* 14" Laptop & Desktop Single-Row Adaptive Tab Bar (Facebook-style instant focus) */}
-            <nav className="hidden md:flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 rounded-2xl shadow-xs">
+            {/* 14" Laptop & Desktop Single-Row Adaptive Tab Bar — Vivid Interactive Light/Dark 3D Colors */}
+            <nav className={`hidden md:flex items-center gap-1.5 bg-white/90 dark:bg-slate-900/85 backdrop-blur-md border ${studentAccentBorder} p-1.5 rounded-2xl shadow-sm overflow-x-auto`}>
               {[
-                { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-emerald-600 text-white shadow-sm' },
-                { id: 'submit', label: 'الواجبات', icon: Sparkles, activeCls: 'bg-blue-600 text-white shadow-sm' },
-                { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeCls: 'bg-indigo-600 text-white shadow-sm' },
-                { id: 'certificates', label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`, icon: Award, activeCls: 'bg-teal-600 text-white shadow-sm' },
-                { id: 'history', label: 'الدرجات', icon: FileText, activeCls: 'bg-sky-600 text-white shadow-sm' },
-                { id: 'badges', label: 'الأوسمة', icon: Trophy, activeCls: 'bg-purple-600 text-white shadow-sm' },
-                { id: 'schedule', label: 'المواعيد', icon: Calendar, activeCls: 'bg-slate-800 text-white shadow-sm' },
-                { id: 'help', label: 'المساعدة', icon: HelpCircle, activeCls: 'bg-amber-500 text-slate-950 shadow-sm' }
+                {
+                  id: 'nagah_book',
+                  label: 'النجاح بوك',
+                  icon: Globe,
+                  activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600',
+                  idleCls: 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/35 dark:border-b-emerald-500/55'
+                },
+                {
+                  id: 'submit',
+                  label: 'الواجبات',
+                  icon: Sparkles,
+                  activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600',
+                  idleCls: 'bg-blue-50/90 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-500/35 dark:border-b-blue-500/55'
+                },
+                {
+                  id: 'recap_tasks',
+                  label: 'المذاكرة',
+                  icon: BookOpen,
+                  activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600',
+                  idleCls: 'bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35 dark:border-b-indigo-500/55'
+                },
+                {
+                  id: 'certificates',
+                  label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`,
+                  icon: Award,
+                  activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600',
+                  idleCls: 'bg-teal-50/90 hover:bg-teal-100 dark:bg-teal-500/15 dark:hover:bg-teal-500/25 text-teal-800 dark:text-teal-200 border-teal-200 dark:border-teal-500/35 dark:border-b-teal-500/55'
+                },
+                {
+                  id: 'history',
+                  label: 'الدرجات',
+                  icon: FileText,
+                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
+                  idleCls: 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35 dark:border-b-sky-500/55'
+                },
+                {
+                  id: 'badges',
+                  label: 'الأوسمة',
+                  icon: Trophy,
+                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-700 text-white border-violet-600',
+                  idleCls: 'bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-500/15 dark:hover:bg-violet-500/25 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35 dark:border-b-violet-500/55'
+                },
+                {
+                  id: 'schedule',
+                  label: 'المواعيد',
+                  icon: Calendar,
+                  activeCls: 'bg-gradient-to-b from-cyan-600 to-sky-700 text-white border-cyan-700',
+                  idleCls: 'bg-cyan-50/90 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35'
+                },
+                {
+                  id: 'help',
+                  label: 'المساعدة',
+                  icon: HelpCircle,
+                  activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
+                  idleCls: 'bg-amber-50/95 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 dark:border-b-amber-500/55'
+                }
               ].map((t) => {
                 const Icon = t.icon;
                 const isActive = activeTab === (t.id as any);
@@ -2866,10 +2967,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id as any)}
-                    className={`flex-1 py-2 px-2.5 xl:px-3.5 rounded-xl font-bold text-xs xl:text-[13px] flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? `${t.activeCls} font-black`
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    className={`no-3d portal-tab-3d flex-1 py-2 px-2.5 xl:px-3.5 rounded-xl font-black text-xs xl:text-[13px] border flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                      isActive ? t.activeCls : t.idleCls
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -2882,9 +2981,27 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             {/* Mobile Compact Secondary Switcher (Primary 5 tabs are in the ergonomic bottom bar) */}
             <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
               {[
-                { id: 'history', label: 'الدرجات', icon: FileText },
-                { id: 'badges', label: 'الأوسمة', icon: Trophy },
-                { id: 'help', label: 'المساعدة', icon: HelpCircle }
+                {
+                  id: 'history',
+                  label: 'الدرجات',
+                  icon: FileText,
+                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
+                  idleCls: 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35'
+                },
+                {
+                  id: 'badges',
+                  label: 'الأوسمة',
+                  icon: Trophy,
+                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-700 text-white border-violet-600',
+                  idleCls: 'bg-violet-50/90 dark:bg-violet-500/15 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35'
+                },
+                {
+                  id: 'help',
+                  label: 'المساعدة',
+                  icon: HelpCircle,
+                  activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
+                  idleCls: 'bg-amber-50/95 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35'
+                }
               ].map((t) => {
                 const Icon = t.icon;
                 const isActive = activeTab === (t.id as any);
@@ -2893,10 +3010,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id as any)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 border transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                    className={`no-3d portal-tab-3d px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 border cursor-pointer ${
+                      isActive ? t.activeCls : t.idleCls
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -4257,9 +4372,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   <span>تصحيحات وتدقيقات مفاهيمية للمنهج:</span>
                                 </span>
                                 <div className="space-y-1">
-                                  {hw.conceptCorrections.map((corr, i) => (
-                                    <div key={i} className="text-[11px] bg-amber-500/10 text-amber-900 dark:text-amber-200 p-2 rounded-lg border border-amber-500/20">
-                                      {corr}
+                                  {hw.conceptCorrections.map((corr: any, i) => (
+                                    <div key={i} className="text-[11px] bg-amber-500/10 text-amber-900 dark:text-amber-200 p-2 rounded-lg border border-amber-500/20 space-y-0.5">
+                                      {typeof corr === 'string' ? (
+                                        corr
+                                      ) : (
+                                        <>
+                                          {corr?.concept && <strong className="block">{corr.concept}</strong>}
+                                          {corr?.studentSaid && <span className="block opacity-80">المذكور: {corr.studentSaid}</span>}
+                                          {corr?.correctedExplanation && <span className="block">{corr.correctedExplanation}</span>}
+                                        </>
+                                      )}
                                     </div>
                                   ))}
                                 </div>
@@ -5013,7 +5136,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   رسالة جديدة من إدارة المركز
                 </span>
                 <h3 className="text-base font-black text-slate-900 dark:text-slate-100">{activeMessageModal.title || 'تنبيه هـام'}</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeMessageModal.senderName || 'مركز النجاح للتدريب'}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeMessageModal.senderName || 'النجاح للتدريب والاستشارات'}</p>
               </div>
             </div>
 
@@ -5023,7 +5146,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             <div className="flex items-center gap-3">
               <a
-                href={`https://wa.me/201001500686?text=${encodeURIComponent(`مرحباً إدارة مركز النجاح، استلمت رسالتكم: "${activeMessageModal.title}"`)}`}
+                href={`https://wa.me/201001500686?text=${encodeURIComponent(`مرحباً إدارة النجاح للتدريب والاستشارات، استلمت رسالتكم: "${activeMessageModal.title}"`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex-1 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg"
@@ -5132,8 +5255,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       />
 
       {/* Footer */}
-      <footer className="bg-white/80 dark:bg-slate-900 border-t border-slate-200/90 dark:border-slate-800 p-4 text-center text-xs text-slate-500 backdrop-blur-md">
-        مركز النجاح للتدريب والاستشارات - نظام المتابعة وتصحيح الواجبات الذكي بالذكاء الاصطناعي © {new Date().getFullYear()}
+      <footer className="bg-white/90 dark:bg-slate-900/90 border-t border-slate-200/90 dark:border-slate-800 p-4 text-center text-xs font-bold text-slate-700 dark:text-slate-300 backdrop-blur-md">
+        النجاح للتدريب والاستشارات - نظام المتابعة وتصحيح الواجبات الذكي بالذكاء الاصطناعي © {new Date().getFullYear()}
       </footer>
 
       {/* Notifications Panel */}
@@ -5428,15 +5551,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         />
       )}
 
-      {/* Mobile Bottom Navigation Bar (5 ergonomic >=44px touch targets) */}
+      {/* Mobile Bottom Navigation Bar (5 vivid interactive >=44px touch targets) */}
       {student && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-xl flex items-stretch justify-around px-1 py-1 shadow-lg md:hidden safe-bottom select-none">
+        <nav className={`fixed bottom-0 left-0 right-0 z-40 bg-white/92 dark:bg-slate-900/92 border-t ${studentAccentBorder} backdrop-blur-xl flex items-stretch justify-around gap-1 px-1.5 py-1.5 shadow-lg md:hidden safe-bottom select-none`}>
           {[
-            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeText: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/15' },
-            { id: 'submit', label: 'الواجبات', icon: Sparkles, activeText: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15' },
-            { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeText: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15' },
-            { id: 'certificates', label: 'الشهادات', icon: Award, activeText: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/15' },
-            { id: 'schedule', label: 'المواعيد', icon: Calendar, activeText: 'text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800' }
+            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600', idleCls: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 border-transparent' },
+            { id: 'submit', label: 'الواجبات', icon: Sparkles, activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600', idleCls: 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-500/10 border-transparent' },
+            { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600', idleCls: 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-500/10 border-transparent' },
+            { id: 'certificates', label: 'الشهادات', icon: Award, activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600', idleCls: 'text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-500/10 border-transparent' },
+            { id: 'schedule', label: 'المواعيد', icon: Calendar, activeCls: 'bg-gradient-to-b from-cyan-500 to-sky-700 text-white border-cyan-600', idleCls: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50/70 dark:bg-cyan-500/10 border-transparent' }
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === (item.id as any);
@@ -5445,8 +5568,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id as any)}
-                className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[46px] rounded-xl transition-colors cursor-pointer ${
-                  active ? `${item.activeText} font-black` : 'text-slate-500 dark:text-slate-400 font-semibold'
+                className={`no-3d flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[46px] rounded-xl border transition-all cursor-pointer ${
+                  active ? `${item.activeCls} font-black shadow-sm` : `${item.idleCls} font-bold`
                 }`}
               >
                 <Icon className="w-4 h-4" />

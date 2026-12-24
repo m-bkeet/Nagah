@@ -1,5 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Clock, ChevronDown, ChevronUp, Plus, Trash2, RotateCcw, ListChecks, Pencil } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Clock,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Trash2,
+  RotateCcw,
+  ListChecks,
+  Pencil,
+  Volume2,
+  VolumeX,
+  Bell
+} from 'lucide-react';
+import { audioService } from '../../services/audioService';
 
 export type SessionTabKey = 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams';
 
@@ -28,12 +42,62 @@ const DEFAULT_STEPS: RevisionPlanStep[] = [
   { id: 'wrap', label: 'نجوم وتكليف قادم', minutes: 10, targetTab: 'recap' }
 ];
 
+// Soft pastel 3D color palettes harmonious in both Light & Dark modes
+const STEP_3D_PALETTES = [
+  {
+    // Sky / Azure
+    idle: 'bg-gradient-to-b from-sky-50 to-sky-100/90 dark:from-sky-950/75 dark:to-sky-900/65 border-sky-200 dark:border-sky-700/70 border-b-sky-400/90 dark:border-b-sky-500/80 text-sky-950 dark:text-sky-100 shadow-[0_4px_10px_-2px_rgba(14,165,233,0.18)] dark:shadow-[0_4px_12px_-2px_rgba(14,165,233,0.28)]',
+    time: 'text-sky-700 dark:text-sky-300',
+    num: 'bg-sky-200/80 dark:bg-sky-800/70 text-sky-900 dark:text-sky-100'
+  },
+  {
+    // Violet / Lavender
+    idle: 'bg-gradient-to-b from-violet-50 to-violet-100/90 dark:from-violet-950/75 dark:to-violet-900/65 border-violet-200 dark:border-violet-700/70 border-b-violet-400/90 dark:border-b-violet-500/80 text-violet-950 dark:text-violet-100 shadow-[0_4px_10px_-2px_rgba(139,92,246,0.18)] dark:shadow-[0_4px_12px_-2px_rgba(139,92,246,0.28)]',
+    time: 'text-violet-700 dark:text-violet-300',
+    num: 'bg-violet-200/80 dark:bg-violet-800/70 text-violet-900 dark:text-violet-100'
+  },
+  {
+    // Indigo / Periwinkle
+    idle: 'bg-gradient-to-b from-indigo-50 to-indigo-100/90 dark:from-indigo-950/75 dark:to-indigo-900/65 border-indigo-200 dark:border-indigo-700/70 border-b-indigo-400/90 dark:border-b-indigo-500/80 text-indigo-950 dark:text-indigo-100 shadow-[0_4px_10px_-2px_rgba(99,102,241,0.18)] dark:shadow-[0_4px_12px_-2px_rgba(99,102,241,0.28)]',
+    time: 'text-indigo-700 dark:text-indigo-300',
+    num: 'bg-indigo-200/80 dark:bg-indigo-800/70 text-indigo-900 dark:text-indigo-100'
+  },
+  {
+    // Rose / Coral Pastel
+    idle: 'bg-gradient-to-b from-rose-50 to-rose-100/90 dark:from-rose-950/75 dark:to-rose-900/65 border-rose-200 dark:border-rose-700/70 border-b-rose-400/90 dark:border-b-rose-500/80 text-rose-950 dark:text-rose-100 shadow-[0_4px_10px_-2px_rgba(244,63,94,0.16)] dark:shadow-[0_4px_12px_-2px_rgba(244,63,94,0.28)]',
+    time: 'text-rose-700 dark:text-rose-300',
+    num: 'bg-rose-200/80 dark:bg-rose-800/70 text-rose-900 dark:text-rose-100'
+  },
+  {
+    // Teal / Mint Pastel
+    idle: 'bg-gradient-to-b from-teal-50 to-teal-100/90 dark:from-teal-950/75 dark:to-teal-900/65 border-teal-200 dark:border-teal-700/70 border-b-teal-400/90 dark:border-b-teal-500/80 text-teal-950 dark:text-teal-100 shadow-[0_4px_10px_-2px_rgba(20,184,166,0.18)] dark:shadow-[0_4px_12px_-2px_rgba(20,184,166,0.28)]',
+    time: 'text-teal-700 dark:text-teal-300',
+    num: 'bg-teal-200/80 dark:bg-teal-800/70 text-teal-900 dark:text-teal-100'
+  }
+];
+
 function getCairoToday(): string {
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
   } catch {
     return new Date().toISOString().split('T')[0];
   }
+}
+
+function getCurrentMinutesOfDay(): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Cairo',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+    const m = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+    if (!Number.isNaN(h) && !Number.isNaN(m)) return h * 60 + m;
+  } catch {}
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
 }
 
 function parseSingleTimeToMinutes(raw?: string): number | null {
@@ -60,6 +124,40 @@ function formatMinutesArabic(totalMins: number): string {
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
+function playStepVoiceAlert(stepLabel: string, durationMinutes?: number, isTest = false) {
+  try {
+    audioService.unlockAudio();
+    audioService.playSessionStartAlert();
+  } catch {}
+
+  const message = isTest
+    ? `تم تفعيل التنبيه الصوتي لخطوات المراجعة. مثال: حان الآن موعد خطوة ${stepLabel}`
+    : durationMinutes
+    ? `حان الآن موعد خطوة ${stepLabel}، ومدتها ${durationMinutes} دقيقة`
+    : `حان الآن موعد خطوة ${stepLabel}`;
+
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      setTimeout(() => {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(message);
+          utter.lang = 'ar-EG';
+          utter.rate = 0.96;
+          utter.pitch = 1.0;
+          utter.volume = 1.0;
+          const voices = window.speechSynthesis.getVoices();
+          const arabicVoice =
+            voices.find((v) => /ar[-_]EG/i.test(v.lang)) ||
+            voices.find((v) => /^ar/i.test(v.lang));
+          if (arabicVoice) utter.voice = arabicVoice;
+          window.speechSynthesis.speak(utter);
+        } catch {}
+      }, 420);
+    }
+  } catch {}
+}
+
 export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
   groupId,
   groupName,
@@ -72,7 +170,9 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
   const todayKey = useMemo(() => getCairoToday(), []);
   const stepsStorageKey = `nagah_rev_steps_${groupId || 'default'}`;
   const doneStorageKey = `nagah_rev_done_${groupId || 'default'}_${todayKey}`;
+  const alertedStorageKey = `nagah_rev_alerted_${groupId || 'default'}_${todayKey}`;
   const visStorageKey = 'nagah_rev_bar_visible';
+  const soundStorageKey = 'nagah_rev_sound_enabled';
 
   const [isVisible, setIsVisible] = useState<boolean>(() => {
     try {
@@ -82,6 +182,20 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
       return true;
     }
   });
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(soundStorageKey);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const [nowMinutes, setNowMinutes] = useState<number>(() => getCurrentMinutesOfDay());
+  const [recentAlertText, setRecentAlertText] = useState<string>('');
+  const [flashingStepId, setFlashingStepId] = useState<string | null>(null);
+  const alertedSetRef = useRef<Set<string>>(new Set());
 
   const [isEditing, setIsEditing] = useState(false);
   const [newStepLabel, setNewStepLabel] = useState('');
@@ -109,7 +223,16 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
     return [];
   });
 
-  // Reload group-specific plan & completion state when switching groups
+  // Lightweight local clock tick every 15 seconds (zero network calls)
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNowMinutes(getCurrentMinutesOfDay());
+    }, 15000);
+    return () => clearInterval(iv);
+  }, []);
+
+  // Reload group-specific plan, completion & alerted records when switching groups
   useEffect(() => {
     try {
       const rawSteps = localStorage.getItem(stepsStorageKey);
@@ -130,8 +253,17 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
     } catch {
       setCompletedIds([]);
     }
+
+    try {
+      const rawAlerted = localStorage.getItem(alertedStorageKey);
+      const parsed = rawAlerted ? JSON.parse(rawAlerted) : [];
+      alertedSetRef.current = new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      alertedSetRef.current = new Set();
+    }
+
     setIsEditing(false);
-  }, [stepsStorageKey, doneStorageKey]);
+  }, [stepsStorageKey, doneStorageKey, alertedStorageKey]);
 
   const toggleVisibility = () => {
     setIsVisible((prev) => {
@@ -139,6 +271,19 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
       try {
         localStorage.setItem(visStorageKey, next ? '1' : '0');
       } catch {}
+      return next;
+    });
+  };
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(soundStorageKey, next ? '1' : '0');
+      } catch {}
+      if (next) {
+        try { audioService.unlockAudio(); } catch {}
+      }
       return next;
     });
   };
@@ -187,8 +332,10 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
   const resetPlan = () => {
     persistSteps(DEFAULT_STEPS);
     setCompletedIds([]);
+    alertedSetRef.current = new Set();
     try {
       localStorage.removeItem(doneStorageKey);
+      localStorage.removeItem(alertedStorageKey);
     } catch {}
   };
 
@@ -225,11 +372,54 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
       cursor = to;
       return {
         ...step,
+        fromMin: from,
+        toMin: to,
+        durationMin: scaledDuration,
         fromText: formatMinutesArabic(from),
         toText: formatMinutesArabic(to)
       };
     });
   }, [steps, startTime, endTime, matchedTimeRange]);
+
+  const activeStep = useMemo(() => {
+    return (
+      scheduledSteps.find(
+        (s) => nowMinutes >= s.fromMin && nowMinutes < s.toMin && !completedIds.includes(s.id)
+      ) || null
+    );
+  }, [scheduledSteps, nowMinutes, completedIds]);
+
+  // Trigger audio chime + Arabic voice announcement + bright glow once per step start
+  useEffect(() => {
+    if (!activeStep || !soundEnabled) return;
+    const alertKey = `${activeStep.id}_${activeStep.fromMin}`;
+    if (alertedSetRef.current.has(alertKey)) return;
+
+    alertedSetRef.current.add(alertKey);
+    try {
+      localStorage.setItem(alertedStorageKey, JSON.stringify(Array.from(alertedSetRef.current)));
+    } catch {}
+
+    playStepVoiceAlert(activeStep.label, activeStep.durationMin, false);
+    setRecentAlertText(`🔔 حان الآن موعد: ${activeStep.label} (${activeStep.fromText})`);
+    setFlashingStepId(activeStep.id);
+    const t1 = setTimeout(() => setFlashingStepId(null), 9000);
+    const t2 = setTimeout(() => setRecentAlertText(''), 12000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [activeStep, soundEnabled, alertedStorageKey]);
+
+  const handleTestAlert = () => {
+    const sample = activeStep || scheduledSteps[0];
+    if (!sample) return;
+    playStepVoiceAlert(sample.label, sample.durationMin, true);
+    setRecentAlertText(`🔊 اختبار التنبيه الصوتي: ${sample.label}`);
+    setFlashingStepId(sample.id);
+    setTimeout(() => setFlashingStepId(null), 4500);
+    setTimeout(() => setRecentAlertText(''), 6000);
+  };
 
   const doneCount = scheduledSteps.filter((s) => completedIds.includes(s.id)).length;
   const totalCount = scheduledSteps.length;
@@ -237,15 +427,15 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
 
   if (!isVisible) {
     return (
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-gradient-to-b from-white to-indigo-50/60 dark:from-slate-900 dark:to-slate-900/90 border border-indigo-200/80 dark:border-slate-700 border-b-[3px] border-b-indigo-300/80 dark:border-b-indigo-700/70 shadow-sm">
         <button
           type="button"
           onClick={toggleVisibility}
-          className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+          className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer"
         >
           <ListChecks className="w-4 h-4 text-indigo-500" />
           <span>إظهار خطة عمل المراجعة ({groupName})</span>
-          <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-black font-mono">
+          <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 text-[10px] font-black font-mono border border-indigo-200 dark:border-indigo-700/60">
             {doneCount}/{totalCount}
           </span>
           <ChevronDown className="w-3.5 h-3.5" />
@@ -255,32 +445,61 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
   }
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-slate-800 rounded-2xl px-3 py-2 shadow-xs space-y-2">
+    <div className="bg-gradient-to-b from-white via-slate-50/60 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/60 border-b-[4px] border-b-indigo-300/80 dark:border-b-indigo-700/70 rounded-3xl px-3.5 py-2.5 shadow-[0_6px_18px_-4px_rgba(79,70,229,0.12)] dark:shadow-[0_8px_22px_-4px_rgba(15,23,42,0.55)] space-y-2.5">
       {/* Compact Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <div className="w-7 h-7 rounded-xl bg-gradient-to-b from-indigo-100 to-indigo-200/90 dark:from-indigo-900/80 dark:to-indigo-950 border border-indigo-300 dark:border-indigo-600/70 border-b-2 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0 shadow-xs">
             <ListChecks className="w-3.5 h-3.5" />
           </div>
           <span className="text-xs font-black text-slate-900 dark:text-white truncate">
             خطة المراجعة: {groupName}
           </span>
-          <span className="text-[10px] font-black font-mono px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 shrink-0">
+          <span className="text-[10px] font-black font-mono px-2.5 py-0.5 rounded-full bg-emerald-100/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 shrink-0 shadow-2xs">
             {doneCount}/{totalCount} ({pct}%)
           </span>
-          <div className="hidden sm:block w-20 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden shrink-0">
+          <div className="hidden sm:block w-20 h-2 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden shrink-0 shadow-inner">
             <div
-              className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+              className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </div>
+          {recentAlertText && (
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/60 text-[10px] font-black animate-pulse shadow-xs">
+              {recentAlertText}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+          <button
+            type="button"
+            onClick={toggleSound}
+            className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer border border-b-2 transition-all active:translate-y-[1px] ${
+              soundEnabled
+                ? 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/70 dark:to-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-600/70 border-b-amber-400 dark:border-b-amber-500'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-700 border-b-slate-400'
+            }`}
+            title={soundEnabled ? 'التنبيه الصوتي مُفعّل تلقائياً عند موعد كل خطوة' : 'التنبيه الصوتي متوقف — اضغط للتفعيل'}
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>{soundEnabled ? 'صوت مُفعّل' : 'صامت'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleTestAlert}
+            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/70 dark:to-sky-900/60 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/70 border-b-2 border-b-sky-400/80 dark:border-b-sky-500/80 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
+            title="تجربة صوت وإضاءة التنبيه الآن"
+          >
+            <Bell className="w-3 h-3" />
+            <span className="hidden sm:inline">تجربة</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setIsEditing((p) => !p)}
-            className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
             title="تعديل خطوات الخطة"
           >
             <Pencil className="w-3 h-3" />
@@ -289,7 +508,7 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
           <button
             type="button"
             onClick={resetPlan}
-            className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
             title="تصفير العلامات واستعادة الخطة الافتراضية"
           >
             <RotateCcw className="w-3 h-3" />
@@ -297,7 +516,7 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
           <button
             type="button"
             onClick={toggleVisibility}
-            className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
           >
             <span>إخفاء</span>
             <ChevronUp className="w-3.5 h-3.5" />
@@ -305,30 +524,44 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
         </div>
       </div>
 
-      {/* Single-Row Side-by-Side Ordered Timeline Chips */}
-      <div className="flex items-stretch gap-1.5 overflow-x-auto pb-0.5">
+      {/* 3D Soft-Colored Tactile Timeline Step Cards with Live Active Glow */}
+      <div className="flex items-stretch gap-2 overflow-x-auto pb-1.5 pt-0.5 px-0.5">
         {scheduledSteps.map((step, index) => {
           const isDone = completedIds.includes(step.id);
+          const isActiveNow = activeStep?.id === step.id;
+          const isFlashing = flashingStepId === step.id;
           const isCurrentTab = step.targetTab === activeTab;
+          const minsLeft = isActiveNow ? Math.max(1, step.toMin - nowMinutes) : 0;
+          const palette = STEP_3D_PALETTES[index % STEP_3D_PALETTES.length];
+
+          const cardToneClass = isDone
+            ? 'bg-gradient-to-b from-emerald-50 to-emerald-100/95 dark:from-emerald-950/75 dark:to-emerald-900/65 border-emerald-300 dark:border-emerald-700/70 border-b-emerald-500/90 dark:border-b-emerald-500 text-emerald-950 dark:text-emerald-100 shadow-[0_4px_10px_-2px_rgba(16,185,129,0.2)]'
+            : isActiveNow || isFlashing
+            ? 'bg-gradient-to-b from-amber-50 via-yellow-50 to-amber-100 dark:from-amber-900/80 dark:via-amber-950/85 dark:to-orange-950/80 border-amber-400 dark:border-amber-400 border-b-amber-600 dark:border-b-amber-500 text-amber-950 dark:text-amber-50 ring-2 ring-amber-400/90 shadow-[0_0_22px_rgba(251,191,36,0.55),0_5px_0_rgba(217,119,6,0.35)] dark:shadow-[0_0_26px_rgba(251,191,36,0.45),0_5px_0_rgba(245,158,11,0.4)] -translate-y-0.5'
+            : `${palette.idle} ${isCurrentTab ? 'ring-2 ring-indigo-400/80 dark:ring-indigo-400/70 -translate-y-[1px]' : ''}`;
+
           return (
             <div
               key={step.id}
-              className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all ${
-                isDone
-                  ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
-                  : isCurrentTab
-                  ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-400 dark:border-indigo-500/60 text-indigo-950 dark:text-indigo-100'
-                  : 'bg-slate-50 dark:bg-slate-950/80 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-              }`}
+              className={`relative shrink-0 flex items-center gap-2 px-3 py-2 rounded-2xl border border-b-[4px] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-[1px] ${cardToneClass}`}
             >
+              {(isActiveNow || isFlashing) && (
+                <span className="absolute -top-2 left-2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black shadow-sm flex items-center gap-1 border border-amber-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping" />
+                  <span>الآن{minsLeft > 0 ? ` • ${minsLeft} د` : ''}</span>
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => toggleDone(step.id)}
                 aria-label={isDone ? 'إلغاء الإنجاز' : 'تحديد كمُنجَز'}
-                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                className={`w-5 h-5 rounded-lg border border-b-2 flex items-center justify-center shrink-0 transition-all cursor-pointer active:translate-y-[1px] ${
                   isDone
-                    ? 'bg-emerald-600 border-emerald-600 text-white'
-                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-indigo-500'
+                    ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                    : isActiveNow
+                    ? 'bg-white dark:bg-slate-900 border-amber-500 hover:bg-amber-100'
+                    : 'bg-white/95 dark:bg-slate-900/90 border-slate-300 dark:border-slate-600 hover:border-indigo-500'
                 }`}
               >
                 {isDone && <Check className="w-3 h-3 stroke-[3]" />}
@@ -342,10 +575,25 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
                 className={`text-right flex flex-col leading-tight cursor-pointer ${!step.targetTab ? 'cursor-default' : ''}`}
                 title={step.targetTab ? 'انتقال مباشر لهذا القسم' : undefined}
               >
-                <span className={`text-[11px] font-black whitespace-nowrap ${isDone ? 'line-through opacity-75' : ''}`}>
-                  {index + 1}. {step.label}
+                <span className={`text-[11px] font-black whitespace-nowrap flex items-center gap-1 ${isDone ? 'line-through opacity-75' : ''}`}>
+                  <span className={`w-4 h-4 rounded-md text-[10px] font-black inline-flex items-center justify-center shrink-0 ${
+                    isDone
+                      ? 'bg-emerald-200/90 dark:bg-emerald-800/80 text-emerald-950 dark:text-emerald-100'
+                      : isActiveNow
+                      ? 'bg-amber-400 text-slate-950'
+                      : palette.num
+                  }`}>
+                    {index + 1}
+                  </span>
+                  <span>{step.label}</span>
                 </span>
-                <span className="text-[9px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-0.5 whitespace-nowrap">
+                <span className={`text-[9.5px] font-mono font-bold flex items-center gap-1 whitespace-nowrap mt-0.5 ${
+                  isDone
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : isActiveNow
+                    ? 'text-amber-800 dark:text-amber-200'
+                    : palette.time
+                }`}>
                   <Clock className="w-2.5 h-2.5" />
                   <span>{step.fromText} - {step.toText}</span>
                 </span>
@@ -355,7 +603,7 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
                 <button
                   type="button"
                   onClick={() => removeStep(step.id)}
-                  className="p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-950/60 rounded cursor-pointer"
+                  className="p-1 text-rose-600 hover:bg-rose-200/70 dark:hover:bg-rose-950/70 rounded-lg cursor-pointer"
                   title="حذف الخطوة"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -368,7 +616,7 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
 
       {/* Optional Inline Add-Step Editor */}
       {isEditing && (
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+        <div className="pt-2 border-t border-indigo-200/60 dark:border-slate-700/70 flex flex-wrap items-center gap-2">
           <input
             type="text"
             value={newStepLabel}
@@ -377,7 +625,7 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
               if (e.key === 'Enter') addCustomStep();
             }}
             placeholder="أضف خطوة جديدة للمراجعة (مثال: حل أسئلة الوحدة الثانية)..."
-            className="flex-1 min-w-[180px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+            className="flex-1 min-w-[180px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 shadow-inner"
           />
           <div className="flex items-center gap-1">
             <input
@@ -386,14 +634,14 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
               max={180}
               value={newStepMinutes}
               onChange={(e) => setNewStepMinutes(Number(e.target.value))}
-              className="w-16 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono text-center text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              className="w-16 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono font-bold text-center text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 shadow-inner"
             />
-            <span className="text-[11px] font-bold text-slate-500">دقيقة</span>
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">دقيقة</span>
           </div>
           <button
             type="button"
             onClick={addCustomStep}
-            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] border-b-indigo-800 active:translate-y-[1px] flex items-center gap-1 cursor-pointer shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>إضافة</span>

@@ -465,12 +465,12 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   const [trainerGradeFilter, setTrainerGradeFilter] = useState<string>('all');
   const hasEffectiveGroup = Boolean(effectiveGroupId || effectiveGroupName);
   const [trainerRecapScope, setTrainerRecapScope] = useState<'group' | 'grade' | 'all'>(
-    hasEffectiveGroup ? 'group' : 'all'
+    hasEffectiveGroup ? 'grade' : 'all'
   );
 
   useEffect(() => {
     if (effectiveGroupId || effectiveGroupName) {
-      setTrainerRecapScope('group');
+      setTrainerRecapScope('grade');
     } else {
       setTrainerRecapScope('all');
     }
@@ -904,25 +904,36 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     return false;
   };
 
+  const normalizeArRecapText = (text: string) =>
+    String(text || '')
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .trim();
+
   const isRecapMatchingEffectiveGrade = (recap: LectureRecap) => {
-    const hint = `${effectiveGroupName || ''} ${effectiveCourseName || ''} ${currentGradeLevel || ''}`.toLowerCase();
-    const haystack = `${recap.gradeLevel || ''} ${recap.groupName || ''} ${recap.subject || ''} ${(recap as any).courseName || ''}`.toLowerCase();
+    if (effectiveGroupId && String((recap as any).groupId || '').trim() === String(effectiveGroupId).trim()) return true;
+    if (effectiveCourseId && String((recap as any).courseId || '').trim() === String(effectiveCourseId).trim()) return true;
+    const hint = normalizeArRecapText(`${effectiveGroupName || ''} ${effectiveCourseName || ''} ${currentGradeLevel || ''}`);
+    const haystack = normalizeArRecapText(`${recap.gradeLevel || ''} ${recap.groupName || ''} ${recap.subject || ''} ${(recap as any).courseName || ''}`);
     if (haystack.includes('جميع المجموعات') || String((recap as any).groupId || '') === 'all') return true;
     const checks: RegExp[] = [
-      /سادس|grade\s*6|ict\s*6|g6\b/,
-      /خامس|grade\s*5|ict\s*5|g5\b/,
-      /رابع|grade\s*4|ict\s*4|g4\b/,
-      /أول إعدادي|اول اعدادي|اولي اعدادي|prep\s*1|p1\b/,
-      /ثاني إعدادي|تاني اعدادي|prep\s*2|p2\b/,
-      /ثالث إعدادي|تالته اعدادي|prep\s*3|p3\b/,
-      /بكالوريا|بكلوريا|ثاني ثانوي|تاني ثانوي|sec\s*2|s2\b/,
+      /سادس|grade\s*6|primary\s*6|ict\s*-?\s*6|\bg6\b|\b6\s*ب\b/,
+      /خامس|grade\s*5|primary\s*5|ict\s*-?\s*5|\bg5\b|\b5\s*ب\b/,
+      /رابع|grade\s*4|primary\s*4|ict\s*-?\s*4|\bg4\b|\b4\s*ب\b/,
+      /اول\s*اعدادي|اولي\s*اعدادي|الاول\s*الاعدادي|prep\s*-?\s*1|ict\s*-?\s*p1|\bp1\b|\b1\s*ع\b/,
+      /ثاني\s*اعدادي|تاني\s*اعدادي|الثاني\s*الاعدادي|prep\s*-?\s*2|ict\s*-?\s*p2|\bp2\b|\b2\s*ع\b/,
+      /ثالث\s*اعدادي|تالته\s*اعدادي|الثالث\s*الاعدادي|prep\s*-?\s*3|ict\s*-?\s*p3|\bp3\b|\b3\s*ع\b/,
+      /بكالوريا|بكلوريا|ثاني\s*ثانوي|تاني\s*ثانوي|sec\s*-?\s*2|ict\s*-?\s*s2|\bs2\b|\b2\s*ث\b/,
+      /اول\s*ثانوي|اولي\s*ثانوي|sec\s*-?\s*1|ict\s*-?\s*s1|\bs1\b|\b1\s*ث\b/,
+      /ثالث\s*ثانوي|تالته\s*ثانوي|sec\s*-?\s*3|ict\s*-?\s*s3|\bs3\b|\b3\s*ث\b/,
       /بايثون|python/,
       /روبوت|robot/
     ];
     for (const rx of checks) {
       if (rx.test(hint)) return rx.test(haystack);
     }
-    if (effectiveCourseId && String((recap as any).courseId || '') === String(effectiveCourseId)) return true;
     return isRecapMatchingEffectiveGroup(recap);
   };
 
@@ -1411,7 +1422,7 @@ ${getPublicBaseUrl()}/?view=student_portal
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
               }`}
             >
-              نفس الصف ({gradeMatchCount})
+              نفس الصف / الدورة ({gradeMatchCount})
             </button>
             <button
               type="button"
@@ -1422,13 +1433,14 @@ ${getPublicBaseUrl()}/?view=student_portal
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
               }`}
             >
-              كل الملخصات ({recaps.length})
+              الكل ({recaps.length})
             </button>
           </div>
         </div>
       )}
 
-      {/* COMPREHENSIVE GRADE LEVEL CLASSIFICATION & NAVIGATION BAR (كل صف لوحده) */}
+      {/* COMPREHENSIVE GRADE LEVEL CLASSIFICATION & NAVIGATION BAR (hidden when scoped to active group/grade) */}
+      {!(mode === 'trainer_admin' && hasEffectiveGroup && trainerRecapScope !== 'all') && (
       <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
@@ -1485,6 +1497,7 @@ ${getPublicBaseUrl()}/?view=student_portal
           ))}
         </div>
       </div>
+      )}
       {/* Top Header & Targeting Banner - Crisp Light Daylight Luxury */}
       <div className="bg-gradient-to-r from-amber-50 via-white to-blue-50/80 border-2 border-amber-200/90 rounded-3xl p-5 md:p-6 text-slate-900 shadow-sm relative overflow-hidden">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative z-10">

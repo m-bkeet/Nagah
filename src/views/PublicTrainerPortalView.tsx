@@ -1045,7 +1045,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const activeGroupTrainees = trainees.filter(t => t.groupId === selectedGroupId);
 
   return (
-    <div className="fixed inset-0 w-full h-[100dvh] max-h-[100dvh] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col overflow-hidden font-sans selection:bg-indigo-500 selection:text-white" dir="rtl">
+    <div className="portal-root-shell portal-pearl-neutral fixed inset-0 w-full h-[100dvh] max-h-[100dvh] text-slate-900 dark:text-slate-100 flex flex-col overflow-hidden font-sans selection:bg-indigo-500 selection:text-white" dir="rtl">
       
       {/* Toast popup */}
       {toast && (
@@ -1065,6 +1065,17 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           
           {/* Logo & Name (never squished) */}
           <div className="flex items-center gap-2.5 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center gap-1 transition-colors border border-amber-300/70 dark:border-amber-500/40 shrink-0 cursor-pointer"
+                title="الرجوع للصفحة الرئيسية"
+              >
+                <ArrowRight className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">الرئيسية</span>
+              </button>
+            )}
             <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-xs">
               <img
                 src={portalSettings?.logoUrl || '/logo.png'}
@@ -1226,17 +1237,6 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </button>
             )}
 
-            {!standalone && onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center gap-1 transition-colors border border-amber-300/40 dark:border-amber-500/30 shadow-xs"
-                title="الرجوع للصفحة الرئيسية للمركز"
-              >
-                <ArrowRight className="w-3.5 h-3.5" />
-                <span>الرئيسية</span>
-              </button>
-            )}
           </div>
         </div>
       </header>
@@ -1267,13 +1267,14 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 <Unlock className="w-4 h-4" />
                 <span>إدخال الرقم السري لبوابة المدرب 🔓</span>
               </button>
-              {!standalone && onBack && (
+              {onBack && (
                 <button
                   type="button"
                   onClick={onBack}
-                  className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
+                  className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  الرجوع للصفحة الرئيسية
+                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>الرجوع للصفحة الرئيسية</span>
                 </button>
               )}
             </div>
@@ -1370,8 +1371,18 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   <BookOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>عرض وتحميل كتيب تعليمات المدرب والمحصل (ACC) PDF</span>
                 </button>
+                {onBack && (
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span>الرجوع للصفحة الرئيسية</span>
+                  </button>
+                )}
                 <div className="text-[11px] text-slate-500">
-                  مركز النجاح للتدريب والاستشارات - بوابة موحدة للمدربين (TR) والمحصلين (ACC)
+                  النجاح للتدريب والاستشارات - بوابة موحدة للمدربين (TR) والمحصلين (ACC)
                 </div>
               </div>
             </div>

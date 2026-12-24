@@ -1157,7 +1157,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
             return (
               <div
                 key={g.id}
-                className="bg-white dark:bg-gradient-to-b dark:from-slate-850 dark:to-slate-900 border border-slate-200/90 dark:border-slate-700/80 hover:border-amber-500/50 rounded-2xl p-5 shadow-sm dark:shadow-xl flex flex-col justify-between transition-all group relative overflow-hidden"
+                className="bg-white dark:bg-slate-900 dark:bg-gradient-to-b dark:from-slate-850 dark:to-slate-900 border border-slate-200/90 dark:border-slate-700/80 hover:border-amber-500/50 rounded-2xl p-5 shadow-sm dark:shadow-xl flex flex-col justify-between transition-all group relative overflow-hidden"
               >
                 {/* Top Highlight line */}
                 <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-600 opacity-80" />

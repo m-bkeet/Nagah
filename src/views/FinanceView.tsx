@@ -88,7 +88,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const [isBranchRosterModalOpen, setIsBranchRosterModalOpen] = useState(false);
   const [rosterTab, setRosterTab] = useState<'all' | 'paid' | 'unpaid'>('all');
   const [rosterSearch, setRosterSearch] = useState('');
-  const [selectedFinanceBranchId, setSelectedFinanceBranchId] = useState<string>('all');
+  const [selectedFinanceBranchId, setSelectedFinanceBranchId] = useState<string>(activeBranchId || 'all');
+  useEffect(() => {
+    setSelectedFinanceBranchId(activeBranchId || 'all');
+  }, [activeBranchId]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [allPayments, setAllPayments] = useState<Payment[]>([]);
   const [expensesList, setExpensesList] = useState<Expense[]>([]);
@@ -1424,239 +1427,158 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   }, [unifiedTransactions, ledgerTypeFilter, ledgerMonthFilter, ledgerSearchQuery]);
 
   return (
-    <div className="space-y-3 sm:space-y-4">
-      {/* Compact Header & Primary Controls */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 sm:p-4 rounded-2xl shadow-xs space-y-2.5 sm:space-y-3">
-        {/* Row 1: Short Title + Management Actions + Search */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg xl:text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2 whitespace-nowrap">
-              <Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>الخزنة والحسابات</span>
+    <div className="space-y-2.5 sm:space-y-3">
+      {/* Row 1: Ultra-Compact 3D Top Bar (Title + 3 Inline KPI Pills + Period Toggle + Actions — Branch comes from global Header!) */}
+      <div className="bg-gradient-to-b from-white via-slate-50/70 to-emerald-50/35 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/25 border border-slate-200/90 dark:border-slate-700/80 border-b-[4px] border-b-emerald-200/80 dark:border-b-emerald-900/70 px-2.5 sm:px-3 py-2 rounded-2xl shadow-[0_5px_14px_-6px_rgba(16,185,129,0.16)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.5)] flex flex-wrap items-center justify-between gap-2">
+        {/* Left: Short Title + 3 Inline Compact 3D KPI Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0 pl-1">
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-b from-emerald-50 to-emerald-100 dark:from-emerald-950/70 dark:to-emerald-900/60 border border-emerald-200 dark:border-emerald-700/60 border-b-2 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <Wallet className="w-3.5 h-3.5" />
+            </div>
+            <h2 className="text-sm font-black text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              الخزنة
             </h2>
-            <div className="flex items-center gap-1.5 lg:hidden">
-              <button
-                onClick={() => setIsClosingReportModalOpen(true)}
-                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                title="طباعة الفاتورة والحساب الختامي"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>الختامي</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSecretPin('');
-                  setIsVerifiedSecret(false);
-                  setSecretArchives([]);
-                  setSelectedArchiveDetail(null);
-                  setIsSecretArchivesModalOpen(true);
-                }}
-                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                title="السجل السري للمدير وإجراءات التصفير"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>السري</span>
-              </button>
-            </div>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setIsClosingReportModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
-              title="طباعة فاتورة الحساب الختامي الرسمية والتقرير المالي الشامل"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>الحساب الختامي</span>
-            </button>
-
-            <button
-              onClick={() => {
-                setSecretPin('');
-                setIsVerifiedSecret(false);
-                setSecretArchives([]);
-                setSelectedArchiveDetail(null);
-                setIsSecretArchivesModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
-              title="السجل المالي السري للمدير، وإجراءات تصفير الخزنة والأرشيف"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
-              <span>السجل السري</span>
-            </button>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
-              <input
-                type="text"
-                placeholder="بحث برقم الإيصال أو الطالب..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-52"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Period + Branch + Owner Actions (1 compact row on laptop/desktop, 2 tight rows on mobile) */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
-            {/* Period Selector */}
-            <div className="grid grid-cols-2 sm:inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-slate-800 text-[11px] sm:text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setTreasuryViewMode('monthly')}
-                className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                  treasuryViewMode === 'monthly'
-                    ? 'bg-emerald-600 text-white font-black shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Calendar className="w-3.5 h-3.5 shrink-0" />
-                <span>شهر {currentMonthArabicName}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTreasuryViewMode('all_time')}
-                className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                  treasuryViewMode === 'all_time'
-                    ? 'bg-indigo-600 text-white font-black shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Landmark className="w-3.5 h-3.5 shrink-0" />
-                <span>الخزينة التراكمية</span>
-              </button>
-            </div>
-
-            {/* Branch Selector */}
-            <div className="grid grid-cols-3 sm:inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-slate-800 text-[11px] sm:text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setSelectedFinanceBranchId('all')}
-                className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                  selectedFinanceBranchId === 'all'
-                    ? 'bg-amber-500 text-slate-950 font-black shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                كل الفروع
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedFinanceBranchId('branch-1')}
-                className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                  selectedFinanceBranchId === 'branch-1'
-                    ? 'bg-emerald-600 text-white font-black shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                فرع النجاح
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedFinanceBranchId('branch-2')}
-                className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                  selectedFinanceBranchId === 'branch-2'
-                    ? 'bg-emerald-600 text-white font-black shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                فرع بدر
-              </button>
-            </div>
-          </div>
-
-          {/* Primary Management Actions */}
-          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => handleOpenOwnerWithdrawalModal(selectedFinanceBranchId)}
-              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] sm:text-xs rounded-xl shadow-2xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Crown className="w-3.5 h-3.5 shrink-0" />
-              <span>صرف أرباح</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setArchiveTitle(`أرشيف أرباح وخزينة شهر ${currentMonthArabicName}`);
-                setIsResetModalOpen(true);
-              }}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-bold text-[11px] sm:text-xs rounded-xl shadow-2xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>إقفال الشهر</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 3 Truthful KPI Strip: Ultra-compact 3-col strip on Mobile, Executive Cards on Laptop/Desktop */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
-        {/* KPI 1: Net Treasury */}
-        <div className="bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-800 text-white p-2.5 sm:p-4 xl:p-5 rounded-2xl shadow-sm border border-emerald-400/30 flex flex-col justify-between">
-          <div>
-            <span className="text-[10px] sm:text-xs font-bold text-emerald-100 flex items-center gap-1 truncate">
-              <Landmark className="w-3.5 h-3.5 hidden sm:inline shrink-0" />
-              <span className="truncate">{treasuryViewMode === 'monthly' ? `صافي ${currentMonthArabicName}` : 'صافي الخزينة'}</span>
-            </span>
-            <div className="text-base sm:text-2xl xl:text-3xl font-black font-mono tracking-tight mt-1 tabular-nums">
+          {/* Compact 3D KPI 1: Net */}
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-b from-emerald-500 to-teal-600 text-white border border-emerald-600 border-b-[3px] border-b-emerald-800 shadow-xs text-[11px] whitespace-nowrap"
+            title={
+              treasuryViewMode === 'monthly'
+                ? `محصل: ${collectedThisMonth.toLocaleString()} ج.م · منصرف: ${(expensesThisMonth + settlementsThisMonth + ownerWithdrawalsThisMonth).toLocaleString()} ج.م`
+                : `محصل: ${totalCollectedAllTime.toLocaleString()} ج.م · منصرف: ${(totalExpensesPaid + totalSettlementsPaid + totalOwnerWithdrawalsPaid).toLocaleString()} ج.م`
+            }
+          >
+            <Landmark className="w-3 h-3 shrink-0 opacity-90" />
+            <span className="font-bold opacity-90">الصافي</span>
+            <span className="font-black font-mono tabular-nums text-xs">
               {(treasuryViewMode === 'monthly' ? currentMonthNetTreasury : actualNetTreasury).toLocaleString()}
-              <span className="text-[10px] sm:text-xs font-normal mr-0.5">ج.م</span>
-            </div>
-          </div>
-          <div className="hidden md:flex mt-2.5 pt-2 border-t border-white/20 items-center justify-between text-[11px] text-emerald-100 tabular-nums">
-            <span>
-              {treasuryViewMode === 'monthly'
-                ? `محصل: ${collectedThisMonth.toLocaleString()} · منصرف: ${(expensesThisMonth + settlementsThisMonth + ownerWithdrawalsThisMonth).toLocaleString()}`
-                : `محصل: ${totalCollectedAllTime.toLocaleString()} · منصرف: ${(totalExpensesPaid + totalSettlementsPaid + totalOwnerWithdrawalsPaid).toLocaleString()}`}
+              <span className="text-[10px] font-normal mr-0.5">ج</span>
             </span>
           </div>
-        </div>
 
-        {/* KPI 2: Student Arrears */}
-        <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 p-2.5 sm:p-4 xl:p-5 rounded-2xl shadow-xs flex flex-col justify-between">
-          <div>
-            <span className="text-[10px] sm:text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1 truncate">
-              <AlertTriangle className="w-3.5 h-3.5 hidden sm:inline text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="truncate">المتأخرات</span>
-            </span>
-            <div className="text-base sm:text-2xl xl:text-3xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight mt-1 tabular-nums">
+          {/* Compact 3D KPI 2: Arrears */}
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/70 dark:to-amber-900/55 text-amber-950 dark:text-amber-100 border border-amber-200 dark:border-amber-700/60 border-b-[3px] border-b-amber-400/80 dark:border-b-amber-600 shadow-xs text-[11px] whitespace-nowrap"
+            title={`إجمالي الدورة: ${dueThisMonth.toLocaleString()} ج.م`}
+          >
+            <AlertTriangle className="w-3 h-3 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="font-bold text-amber-800 dark:text-amber-300">متأخرات</span>
+            <span className="font-black font-mono tabular-nums text-xs text-amber-700 dark:text-amber-300">
               {debtThisMonth.toLocaleString()}
-              <span className="text-[10px] sm:text-xs font-normal mr-0.5">ج.م</span>
-            </div>
-          </div>
-          <div className="hidden md:flex mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>إجمالي الدورة: {dueThisMonth.toLocaleString()} ج.م</span>
-            <span className="font-bold text-amber-700 dark:text-amber-400">
-              {branchFilteredTrainees.filter((t) => !t.isExempt && getTraineeMonthlyLedger(t, { courses, groups: ctxGroups || [], payments: branchFilteredPayments }).totalArrears > 0).length} طالب
+              <span className="text-[10px] font-normal mr-0.5">ج</span>
+            </span>
+            <span className="px-1.5 py-0.5 rounded-md bg-amber-200/75 dark:bg-amber-800/60 text-amber-950 dark:text-amber-100 text-[9.5px] font-black tabular-nums">
+              {branchFilteredTrainees.filter((t) => !t.isExempt && getTraineeMonthlyLedger(t, { courses, groups: ctxGroups || [], payments: branchFilteredPayments }).totalArrears > 0).length} ط
             </span>
           </div>
+
+          {/* Compact 3D KPI 3: Today (Clickable to toggle Today table) */}
+          <button
+            type="button"
+            onClick={() => setShowTodayTable(!showTodayTable)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-b-[3px] shadow-xs text-[11px] whitespace-nowrap cursor-pointer transition-all hover:-translate-y-[1px] active:translate-y-[1px] ${
+              showTodayTable
+                ? 'bg-gradient-to-b from-teal-500 to-teal-600 text-white border-teal-600 border-b-teal-800'
+                : 'bg-gradient-to-b from-teal-50 to-teal-100 dark:from-teal-950/70 dark:to-teal-900/55 text-teal-950 dark:text-teal-100 border-teal-200 dark:border-teal-700/60 border-b-teal-400/80 dark:border-b-teal-600'
+            }`}
+            title="اضغط لعرض أو إخفاء كشف سندات اليوم"
+          >
+            <TrendingUp className={`w-3 h-3 shrink-0 ${showTodayTable ? 'text-white' : 'text-teal-600 dark:text-teal-400'}`} />
+            <span className="font-bold">اليوم</span>
+            <span className="font-black font-mono tabular-nums text-xs">
+              {todayTotal.toLocaleString()}
+              <span className="text-[10px] font-normal mr-0.5">ج</span>
+            </span>
+            <span className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-black tabular-nums ${
+              showTodayTable
+                ? 'bg-white/20 text-white'
+                : 'bg-teal-200/70 dark:bg-teal-800/60 text-teal-950 dark:text-teal-100'
+            }`}>
+              {todayPayments.length} سند
+            </span>
+          </button>
         </div>
 
-        {/* KPI 3: Today Collections */}
-        <div
-          onClick={() => setShowTodayTable(!showTodayTable)}
-          className="bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-500/30 p-2.5 sm:p-4 xl:p-5 rounded-2xl shadow-xs flex flex-col justify-between cursor-pointer hover:border-teal-400 transition-colors"
-        >
-          <div>
-            <span className="text-[10px] sm:text-xs font-bold text-teal-800 dark:text-teal-300 flex items-center gap-1 truncate">
-              <TrendingUp className="w-3.5 h-3.5 hidden sm:inline text-teal-600 dark:text-teal-400 shrink-0" />
-              <span className="truncate">وارد اليوم</span>
-            </span>
-            <div className="text-base sm:text-2xl xl:text-3xl font-black font-mono text-teal-700 dark:text-teal-300 tracking-tight mt-1 tabular-nums">
-              {todayTotal.toLocaleString()}
-              <span className="text-[10px] sm:text-xs font-normal mr-0.5">ج.م</span>
-            </div>
+        {/* Right: Single Period Toggle + Compact 3D Management Buttons */}
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Single Source of Truth for Period (Month vs All-Time) */}
+          <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setTreasuryViewMode('monthly')}
+              className={`px-2 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                treasuryViewMode === 'monthly'
+                  ? 'bg-emerald-600 text-white font-black shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Calendar className="w-3 h-3 shrink-0" />
+              <span>{currentMonthArabicName}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTreasuryViewMode('all_time')}
+              className={`px-2 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                treasuryViewMode === 'all_time'
+                  ? 'bg-indigo-600 text-white font-black shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Landmark className="w-3 h-3 shrink-0" />
+              <span>تراكمي</span>
+            </button>
           </div>
-          <div className="hidden md:flex mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 items-center justify-between text-[11px] tabular-nums">
-            <span className="text-slate-500 dark:text-slate-400">{todayPayments.length} سند اليوم</span>
-            <span className="text-teal-700 dark:text-teal-400 font-bold">
-              {showTodayTable ? 'إخفاء الكشف' : 'كشف اليوم'}
-            </span>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsClosingReportModalOpen(true)}
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-gradient-to-b from-emerald-50 to-emerald-100 dark:from-emerald-950/65 dark:to-emerald-900/50 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700/60 border-b-[3px] border-b-emerald-300 dark:border-b-emerald-600 hover:-translate-y-[1px] active:translate-y-[1px] font-black text-[11px] rounded-xl transition-all cursor-pointer whitespace-nowrap"
+            title="طباعة فاتورة الحساب الختامي الرسمية"
+          >
+            <Printer className="w-3 h-3" />
+            <span className="hidden sm:inline">الختامي</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSecretPin('');
+              setIsVerifiedSecret(false);
+              setSecretArchives([]);
+              setSelectedArchiveDetail(null);
+              setIsSecretArchivesModalOpen(true);
+            }}
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-gradient-to-b from-indigo-50 to-indigo-100 dark:from-indigo-950/65 dark:to-indigo-900/50 text-indigo-900 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/60 border-b-[3px] border-b-indigo-300 dark:border-b-indigo-600 hover:-translate-y-[1px] active:translate-y-[1px] font-black text-[11px] rounded-xl transition-all cursor-pointer whitespace-nowrap"
+            title="السجل المالي السري للمدير"
+          >
+            <ShieldCheck className="w-3 h-3" />
+            <span className="hidden sm:inline">السري</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenOwnerWithdrawalModal(selectedFinanceBranchId)}
+            className="px-2.5 py-1.5 bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border border-amber-500 border-b-[3px] border-b-amber-700 hover:-translate-y-[1px] active:translate-y-[1px] font-black text-[11px] rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs"
+            title="صرف أرباح صاحب المركز"
+          >
+            <Crown className="w-3 h-3 shrink-0" />
+            <span>أرباح</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setArchiveTitle(`أرشيف أرباح وخزينة شهر ${currentMonthArabicName}`);
+              setIsResetModalOpen(true);
+            }}
+            className="px-2.5 py-1.5 bg-gradient-to-b from-slate-700 to-slate-900 text-slate-100 border border-slate-700 border-b-[3px] border-b-slate-950 hover:-translate-y-[1px] active:translate-y-[1px] font-bold text-[11px] rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs"
+            title="إقفال الشهر وأرشفته"
+          >
+            <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+            <span>إقفال</span>
+          </button>
         </div>
       </div>
 
@@ -1729,109 +1651,122 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         </div>
       )}
 
-      {/* Compact Primary Sub-Navigation Tabs (Clean Grid on Mobile, Single Flex Bar on Desktop) */}
-      <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2.5">
-        <button
-          onClick={() => setActiveTab('groupCollection')}
-          className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-            activeTab === 'groupCollection'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          <Zap className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">التحصيل</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('financialLedger')}
-          className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-            activeTab === 'financialLedger' || activeTab === 'payments'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          <Wallet className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">دفتر الخزينة</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('expenses')}
-          className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-            activeTab === 'expenses'
-              ? 'bg-rose-600 text-white shadow-xs'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          <Receipt className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">المصروفات</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('trainerShares')}
-          className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-            activeTab === 'trainerShares' || activeTab === 'settlements'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          <Award className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">المدربون</span>
-        </button>
-
-        {isManagerOrAccountant && (
+      {/* Row 2: Soft 3D Sub-Navigation Tabs + Unified Search Bar on ONE compact line */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <button
-            onClick={() => setActiveTab('ownerWithdrawals')}
-            className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              activeTab === 'ownerWithdrawals'
-                ? 'bg-amber-500 text-slate-950 shadow-xs'
-                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+            onClick={() => setActiveTab('groupCollection')}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+              activeTab === 'groupCollection'
+                ? 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white border-emerald-600 border-b-emerald-800 shadow-xs'
+                : 'bg-gradient-to-b from-emerald-50 to-emerald-100/80 dark:from-emerald-950/60 dark:to-emerald-900/45 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-700/60 border-b-emerald-300 dark:border-b-emerald-600'
             }`}
           >
-            <Crown className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">المسحوبات</span>
+            <Zap className="w-3.5 h-3.5 shrink-0" />
+            <span>التحصيل</span>
           </button>
-        )}
 
-        <button
-          onClick={() => setActiveTab('gradesBreakdown')}
-          className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-            activeTab === 'gradesBreakdown'
-              ? 'bg-indigo-600 text-white font-black shadow-xs'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">المراحل</span>
-        </button>
-
-        {isManagerOrAccountant && (
           <button
-            onClick={() => setActiveTab('exemptions')}
-            className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              activeTab === 'exemptions'
-                ? 'bg-purple-600 text-white font-black shadow-xs'
-                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+            onClick={() => setActiveTab('financialLedger')}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+              activeTab === 'financialLedger' || activeTab === 'payments'
+                ? 'bg-gradient-to-b from-teal-500 to-teal-600 text-white border-teal-600 border-b-teal-800 shadow-xs'
+                : 'bg-gradient-to-b from-teal-50 to-teal-100/80 dark:from-teal-950/60 dark:to-teal-900/45 text-teal-900 dark:text-teal-200 border-teal-200 dark:border-teal-700/60 border-b-teal-300 dark:border-b-teal-600'
             }`}
           >
-            <Lock className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">الخصومات ({exemptTrainees.length})</span>
+            <Wallet className="w-3.5 h-3.5 shrink-0" />
+            <span>الدفتر</span>
           </button>
-        )}
 
-        {pendingProofs.length > 0 && (
           <button
-            onClick={() => setActiveTab('pendingProofs')}
-            className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              activeTab === 'pendingProofs'
-                ? 'bg-amber-500 text-slate-950 shadow-xs'
-                : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300'
+            onClick={() => setActiveTab('expenses')}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+              activeTab === 'expenses'
+                ? 'bg-gradient-to-b from-rose-500 to-rose-600 text-white border-rose-600 border-b-rose-800 shadow-xs'
+                : 'bg-gradient-to-b from-rose-50 to-rose-100/80 dark:from-rose-950/60 dark:to-rose-900/45 text-rose-900 dark:text-rose-200 border-rose-200 dark:border-rose-700/60 border-b-rose-300 dark:border-b-rose-600'
             }`}
           >
-            <Camera className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">طلبات ({pendingProofs.length})</span>
+            <Receipt className="w-3.5 h-3.5 shrink-0" />
+            <span>المصروفات</span>
           </button>
-        )}
+
+          <button
+            onClick={() => setActiveTab('trainerShares')}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+              activeTab === 'trainerShares' || activeTab === 'settlements'
+                ? 'bg-gradient-to-b from-sky-500 to-sky-600 text-white border-sky-600 border-b-sky-800 shadow-xs'
+                : 'bg-gradient-to-b from-sky-50 to-sky-100/80 dark:from-sky-950/60 dark:to-sky-900/45 text-sky-900 dark:text-sky-200 border-sky-200 dark:border-sky-700/60 border-b-sky-300 dark:border-b-sky-600'
+            }`}
+          >
+            <Award className="w-3.5 h-3.5 shrink-0" />
+            <span>المدربون</span>
+          </button>
+
+          {isManagerOrAccountant && (
+            <button
+              onClick={() => setActiveTab('ownerWithdrawals')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+                activeTab === 'ownerWithdrawals'
+                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-xs'
+                  : 'bg-gradient-to-b from-amber-50 to-amber-100/80 dark:from-amber-950/60 dark:to-amber-900/45 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <span>المسحوبات</span>
+            </button>
+          )}
+
+          <button
+            onClick={() => setActiveTab('gradesBreakdown')}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+              activeTab === 'gradesBreakdown'
+                ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-600 border-b-indigo-800 shadow-xs'
+                : 'bg-gradient-to-b from-indigo-50 to-indigo-100/80 dark:from-indigo-950/60 dark:to-indigo-900/45 text-indigo-900 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300 dark:border-b-indigo-600'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+            <span>المراحل</span>
+          </button>
+
+          {isManagerOrAccountant && (
+            <button
+              onClick={() => setActiveTab('exemptions')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+                activeTab === 'exemptions'
+                  ? 'bg-gradient-to-b from-purple-500 to-purple-600 text-white border-purple-600 border-b-purple-800 shadow-xs'
+                  : 'bg-gradient-to-b from-purple-50 to-purple-100/80 dark:from-purple-950/60 dark:to-purple-900/45 text-purple-900 dark:text-purple-200 border-purple-200 dark:border-purple-700/60 border-b-purple-300 dark:border-b-purple-600'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>الخصومات ({exemptTrainees.length})</span>
+            </button>
+          )}
+
+          {pendingProofs.length > 0 && (
+            <button
+              onClick={() => setActiveTab('pendingProofs')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border border-b-[3px] transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+                activeTab === 'pendingProofs'
+                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-xs'
+                  : 'text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border-amber-300 border-b-amber-400'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 shrink-0" />
+              <span>طلبات ({pendingProofs.length})</span>
+            </button>
+          )}
+        </div>
+
+        <div className="relative flex-1 sm:flex-initial min-w-[170px] sm:w-52">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2" />
+          <input
+            type="text"
+            placeholder="بحث بالطالب أو الإيصال..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
+          />
+        </div>
       </div>
 
       {/* View: Financial Movement Cockpit */}

@@ -9,6 +9,7 @@ import { LectureExcellenceCertificateModal } from '../components/LectureExcellen
 import { PaymentVoucherModal } from '../components/trainees/PaymentVoucherModal';
 import { TraineeCodeAuditModal } from '../components/trainees/TraineeCodeAuditModal';
 import { StudentFlashDriveModal } from '../components/trainees/StudentFlashDriveModal';
+import { getPublicBaseUrl } from '../utils/urlHelper';
 import {
   getVodafoneCashUssdCode,
   executeVodafoneCashPayment,
@@ -1972,9 +1973,7 @@ export const TraineesView: React.FC = () => {
                         </button>
                         <button
                           onClick={() => {
-                            let origin = window.location.origin;
-                            if (origin.includes('ais-dev-')) origin = origin.replace('ais-dev-', 'ais-pre-');
-                            const link = `${origin}/?view=student_portal`;
+                            const link = `${getPublicBaseUrl()}/?view=student_portal`;
                             navigator.clipboard.writeText(link);
                             showToast('تم نسخ رابط بوابة الطالب بنجاح! 📋', 'success');
                             setPortalsDropdownOpen(false);
@@ -1985,9 +1984,7 @@ export const TraineesView: React.FC = () => {
                         </button>
                         <button
                           onClick={() => {
-                            let origin = window.location.origin;
-                            if (origin.includes('ais-dev-')) origin = origin.replace('ais-dev-', 'ais-pre-');
-                            const link = `${origin}/?view=student_portal`;
+                            const link = `${getPublicBaseUrl()}/?view=student_portal`;
                             const msg = encodeURIComponent(`🌟 *بوابة المتدرب الذكية - مركز النجاح للتدريب*\n\nرابط الدخول المباشر لمتابعة الواجبات والأنشطة والدرجات:\n🔗 ${link}`);
                             window.open(`https://wa.me/?text=${msg}`, '_blank');
                             setPortalsDropdownOpen(false);
@@ -2017,9 +2014,7 @@ export const TraineesView: React.FC = () => {
                         </button>
                         <button
                           onClick={() => {
-                            let origin = window.location.origin;
-                            if (origin.includes('ais-dev-')) origin = origin.replace('ais-dev-', 'ais-pre-');
-                            const link = `${origin}/?view=parent_portal`;
+                            const link = `${getPublicBaseUrl()}/?view=parent_portal`;
                             navigator.clipboard.writeText(link);
                             showToast('تم نسخ رابط بوابة ولي الأمر بنجاح! 📋', 'success');
                             setPortalsDropdownOpen(false);
@@ -2030,9 +2025,7 @@ export const TraineesView: React.FC = () => {
                         </button>
                         <button
                           onClick={() => {
-                            let origin = window.location.origin;
-                            if (origin.includes('ais-dev-')) origin = origin.replace('ais-dev-', 'ais-pre-');
-                            const link = `${origin}/?view=parent_portal`;
+                            const link = `${getPublicBaseUrl()}/?view=parent_portal`;
                             const msg = encodeURIComponent(`🌟 *بوابة ولي الأمر ومتابعة الأبناء - مركز النجاح للتدريب*\n\nرابط المتابعة المباشر لتقارير الحضور والدرجات والإيصالات:\n🔗 ${link}`);
                             window.open(`https://wa.me/?text=${msg}`, '_blank');
                             setPortalsDropdownOpen(false);

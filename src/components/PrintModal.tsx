@@ -11,7 +11,7 @@ import { CertificateA4Sheet } from './CertificateA4Sheet';
 import { audioService } from '../services/audioService';
 import confetti from 'canvas-confetti';
 import { getEffectiveCenterLogo, handleLogoError, getResolvedTraineePhoto } from '../utils/centerLogo';
-import { getPublicBaseUrl } from '../utils/urlHelper';
+import { getPublicBaseUrl, sanitizePublicVerificationUrl } from '../utils/urlHelper';
 import { formatArabicDateWithDay, resolveDisplayNextDueDate } from '../utils/paymentUtils';
 import { captureA4CertificateToCanvas, A4_LANDSCAPE_PX } from '../utils/captureUtils';
 import {
@@ -674,7 +674,7 @@ export const PrintModal: React.FC = () => {
                           }}
                         >
                           <QRCodeImage 
-                            value={settings?.qrCodeVerificationUrl ? `${settings.qrCodeVerificationUrl}?id=${encodeURIComponent(serialNo)}` : `${getPublicBaseUrl()}/?verify=${encodeURIComponent(serialNo)}`} 
+                            value={settings?.qrCodeVerificationUrl ? `${sanitizePublicVerificationUrl(settings.qrCodeVerificationUrl)}?id=${encodeURIComponent(serialNo)}` : `${getPublicBaseUrl()}/?verify=${encodeURIComponent(serialNo)}`} 
                             size={field.width || field.fontSize || 64} 
                           />
                         </div>

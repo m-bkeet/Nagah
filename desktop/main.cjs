@@ -27,6 +27,7 @@ function readConfig() {
     if (fs.existsSync(file)) {
       return {
         mode: 'local', // 'local' (LAN server) | 'cloud' (Vercel remote)
+        defaultView: 'admin', // 'admin' (full platform) | 'trainer_portal' | 'kiosk'
         port: DEFAULT_PORT,
         cloudUrl: '',
         autoCheckUpdates: true,
@@ -38,6 +39,7 @@ function readConfig() {
   }
   return {
     mode: 'local',
+    defaultView: 'admin',
     port: DEFAULT_PORT,
     cloudUrl: '',
     autoCheckUpdates: true
@@ -177,6 +179,13 @@ function normalizeUrl(raw) {
   return `https://${s}`;
 }
 
+function buildViewUrl(baseUrl, defaultView) {
+  const clean = baseUrl.replace(/\/$/, '');
+  if (defaultView === 'trainer_portal') return `${clean}/?view=trainer_portal`;
+  if (defaultView === 'kiosk') return `${clean}/?view=kiosk`;
+  return `${clean}/`;
+}
+
 async function navigateToActiveMode() {
   if (!mainWindow) return;
   const cfg = readConfig();
@@ -186,19 +195,19 @@ async function navigateToActiveMode() {
       openSettingsWindow();
       return;
     }
-    await mainWindow.loadURL(target);
+    await mainWindow.loadURL(buildViewUrl(target, cfg.defaultView));
     return;
   }
 
   const res = await startLocalServer(cfg.port || DEFAULT_PORT);
   if (res.ok) {
-    await mainWindow.loadURL(`http://127.0.0.1:${cfg.port || DEFAULT_PORT}/`);
+    await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${cfg.port || DEFAULT_PORT}`, cfg.defaultView));
   } else {
     openSettingsWindow();
     dialog.showMessageBox(mainWindow, {
       type: 'warning',
       title: 'تعذر تشغيل السيرفر المحلي',
-      message: res.error || 'تعذر بدء تشغيل المعمل المحلي على هذا الجهاز.',
+      message: res.error || 'تعذر بدء تشغيل السيرفر المحلي على هذا الجهاز.',
       detail: 'يمكنك التبديل إلى الوضع السحابي (Vercel) مؤقتاً أو إعادة المحاولة من نافذة الإعدادات.'
     });
   }
@@ -213,7 +222,7 @@ function openSettingsWindow() {
     width: 560,
     height: 620,
     resizable: false,
-    title: 'إعدادات تطبيق النجاح (محلي LAN / سحابي Vercel)',
+    title: 'Nagah - إعدادات التطبيق',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -234,10 +243,45 @@ function buildAppMenu() {
 
   const template = [
     {
+      label: 'البوابة والصلاحية',
+      submenu: [
+        {
+          label: 'المنصة الكاملة (المدير والإدارة)',
+          type: 'radio',
+          checked: cfg.defaultView === 'admin',
+          click: async () => {
+            writeConfig({ defaultView: 'admin' });
+            await navigateToActiveMode();
+            buildAppMenu();
+          }
+        },
+        {
+          label: 'بوابة المدربين (صلاحيات مدرب)',
+          type: 'radio',
+          checked: cfg.defaultView === 'trainer_portal',
+          click: async () => {
+            writeConfig({ defaultView: 'trainer_portal' });
+            await navigateToActiveMode();
+            buildAppMenu();
+          }
+        },
+        {
+          label: 'واجهة جهاز الطالب (المعمل - اختياري)',
+          type: 'radio',
+          checked: cfg.defaultView === 'kiosk',
+          click: async () => {
+            writeConfig({ defaultView: 'kiosk' });
+            await navigateToActiveMode();
+            buildAppMenu();
+          }
+        }
+      ]
+    },
+    {
       label: 'وضع التشغيل',
       submenu: [
         {
-          label: 'وضع المعمل المحلي (LAN — سريع وبدون كوتة)',
+          label: 'سيرفر محلي داخل السنتر (LAN — سريع وبدون كوتة)',
           type: 'radio',
           checked: cfg.mode === 'local',
           click: async () => {
@@ -247,7 +291,7 @@ function buildAppMenu() {
           }
         },
         {
-          label: 'الوضع السحابي عن بُعد (Vercel)',
+          label: 'الوضع السحابي عبر الإنترنت (Vercel)',
           type: 'radio',
           checked: cfg.mode === 'cloud',
           click: async () => {
@@ -269,7 +313,7 @@ function buildAppMenu() {
               dialog.showMessageBox(mainWindow, {
                 type: 'info',
                 title: 'تم نسخ الرابط',
-                message: `افتح هذا الرابط على أجهزة الطلاب في نفس الشبكة:\n${kioskUrl}`
+                message: `افتح هذا الرابط على متصفح أجهزة الطلاب (بدون تثبيت التطبيق):\n${kioskUrl}`
               });
             }
           }
@@ -449,7 +493,7 @@ function createMainWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 620,
-    title: 'منصة النجاح - إدارة المعمل والمركز',
+    title: 'Nagah',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

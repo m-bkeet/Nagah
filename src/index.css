@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@theme {
+  --color-slate-550: #55647a;
+  --color-slate-650: #3d4b5f;
+  --color-slate-750: #293548;
+  --color-slate-850: #172033;
+  --color-gray-550: #5a6372;
+  --color-gray-650: #434b59;
+  --color-gray-750: #2d3542;
+  --color-gray-850: #19202b;
+}
+
 @variant dark (&:where(.dark, .dark *));
 
 @layer base {
@@ -241,9 +252,9 @@
     inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.22);
 }
 
-/* Modals: Dark Backdrop Overlay Scrim */
-.light [class*="fixed"][class*="inset-0"]:not(.modal-dialog-box):not(.modal-window),
-.light div[class*="fixed"][class*="inset-0"]:not(.modal-dialog-box):not(.modal-window) {
+/* Modals: Dark Backdrop Overlay Scrim (strictly excluding full-page portal shells) */
+.light [class*="fixed"][class*="inset-0"]:not(.modal-dialog-box):not(.modal-window):not(.portal-root-shell),
+.light div[class*="fixed"][class*="inset-0"]:not(.modal-dialog-box):not(.modal-window):not(.portal-root-shell) {
   background-color: rgba(15, 23, 42, 0.65) !important;
   backdrop-filter: blur(8px) !important;
   -webkit-backdrop-filter: blur(8px) !important;
@@ -326,20 +337,363 @@
   background: rgba(217, 119, 6, 0.8);
 }
 
-/* Tactile Button Feedback */
-button:not(:disabled),
-.btn:not(:disabled) {
-  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
-}
+/* =========================================================================
+   PLATFORM-WIDE SOFT-TINTED 3D INTERACTIVE DESIGN SYSTEM (Screen Only)
+   Harmonizes all cards, rectangles, tabs, selects & buttons in Light & Dark
+   ========================================================================= */
+@media screen {
+  /* Subtle tinted ambient canvas so white 3D cards pop softly in Light Mode */
+  html:not(.dark) body,
+  .light body {
+    background: linear-gradient(180deg, #f4f7fc 0%, #eef3fb 50%, #f5f3ff 100%);
+  }
 
-button:not(:disabled):hover,
-.btn:not(:disabled):hover {
-  transform: translateY(-1px);
-}
+  /* 1. Soft 3D Elevated Cards & Rectangles Across Every View */
+  main :is(.rounded-2xl, .rounded-3xl):where(.border):not(.no-3d):not(.certificate-print-sheet):not(.print-certificate-sheet):not(input):not(select):not(textarea):not(button):not(table):not(thead):not(tbody):not(tr) {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      0 3px 0 rgba(148, 163, 184, 0.22),
+      0 10px 24px -10px rgba(79, 70, 229, 0.14);
+    transition: box-shadow 0.22s ease, transform 0.22s ease, border-color 0.22s ease;
+  }
 
-button:not(:disabled):active,
-.btn:not(:disabled):active {
-  transform: translateY(1px) scale(0.98);
+  /* Subtle soft pastel top-to-bottom sheen for neutral white cards in Light Mode */
+  html:not(.dark) main :is(.rounded-2xl, .rounded-3xl).bg-white:where(.border):not(.no-3d):not(.certificate-print-sheet):not(.print-certificate-sheet):not(button):not(input):not(select):not(textarea) {
+    background-image: linear-gradient(180deg, #ffffff 0%, #f8faff 68%, #f1f5fe 100%);
+    border-color: rgba(199, 210, 254, 0.85);
+    border-bottom-color: rgba(165, 180, 252, 0.95);
+  }
+
+  /* Matching soft luminous 3D slate cards in Dark Mode */
+  .dark main :is(.rounded-2xl, .rounded-3xl):where(.border):not(.no-3d):not(.certificate-print-sheet):not(.print-certificate-sheet):not(input):not(select):not(textarea):not(button) {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 3px 0 rgba(2, 6, 23, 0.65),
+      0 12px 26px -10px rgba(99, 102, 241, 0.22);
+  }
+
+  .dark main :is(.rounded-2xl, .rounded-3xl):where(.dark\:bg-slate-900, .dark\:bg-slate-900\/90, .dark\:bg-slate-900\/85, .dark\:bg-slate-900\/80, .bg-slate-900, .dark\:bg-slate-850, .dark\:bg-slate-850\/90, .dark\:bg-slate-850\/80, .dark\:bg-slate-850\/60, .dark\:bg-slate-800, .dark\:bg-slate-800\/80):where(.border):not(.no-3d):not([class*="bg-gradient-"]):not(button):not(input):not(select):not(textarea) {
+    background-image: linear-gradient(180deg, rgba(30, 38, 66, 0.92) 0%, rgba(19, 25, 46, 0.95) 65%, rgba(14, 19, 36, 0.98) 100%);
+    border-color: rgba(129, 140, 248, 0.24);
+    border-bottom-color: rgba(99, 102, 241, 0.36);
+  }
+
+  /* 2. Balanced Tactile 3D Buttons & Tabs (Symmetric Top Highlight + Bottom Depth + Soft Color) */
+  :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full) {
+    border-width: 1px;
+    box-shadow:
+      inset 0 2px 1px rgba(255, 255, 255, 0.58),
+      inset 0 -2px 2px rgba(15, 23, 42, 0.14),
+      0 3px 6px -2px rgba(15, 23, 42, 0.16),
+      0 1px 2px rgba(15, 23, 42, 0.08);
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, filter 0.16s ease, background-color 0.16s ease;
+  }
+
+  .dark :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full) {
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.18),
+      inset 0 -2px 2px rgba(2, 6, 23, 0.48),
+      0 4px 10px -3px rgba(0, 0, 0, 0.52);
+  }
+
+  :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full):hover {
+    transform: translateY(-1.5px);
+    filter: brightness(1.03);
+    box-shadow:
+      inset 0 2px 1px rgba(255, 255, 255, 0.68),
+      inset 0 -2px 2px rgba(15, 23, 42, 0.16),
+      0 6px 12px -3px rgba(79, 70, 229, 0.2),
+      0 2px 4px rgba(15, 23, 42, 0.08);
+  }
+
+  .dark :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full):hover {
+    filter: brightness(1.08);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.24),
+      inset 0 -2px 2px rgba(2, 6, 23, 0.52),
+      0 7px 14px -4px rgba(129, 140, 248, 0.28);
+  }
+
+  :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full):active {
+    transform: translateY(1px) scale(0.985);
+    box-shadow:
+      inset 0 2px 3px rgba(15, 23, 42, 0.18),
+      0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+
+  /* 3. Soft Harmonious Pastel Cycling for Neutral Inactive Tab/Button Rows */
+  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 1) {
+    background-image: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
+    border-color: rgba(125, 211, 252, 0.72);
+    border-bottom-color: rgba(56, 189, 248, 0.78);
+    color: #0c4a6e;
+  }
+  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 2) {
+    background-image: linear-gradient(180deg, #eef2ff 0%, #e0e7ff 100%);
+    border-color: rgba(165, 180, 252, 0.75);
+    border-bottom-color: rgba(129, 140, 248, 0.8);
+    color: #1e1b4b;
+  }
+  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 3) {
+    background-image: linear-gradient(180deg, #f0fdfa 0%, #ccfbf1 100%);
+    border-color: rgba(94, 234, 212, 0.72);
+    border-bottom-color: rgba(45, 212, 191, 0.78);
+    color: #134e4a;
+  }
+  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 4) {
+    background-image: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+    border-color: rgba(252, 211, 77, 0.78);
+    border-bottom-color: rgba(245, 158, 11, 0.75);
+    color: #78350f;
+  }
+  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 5) {
+    background-image: linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%);
+    border-color: rgba(196, 181, 253, 0.75);
+    border-bottom-color: rgba(167, 139, 250, 0.8);
+    color: #2e1065;
+  }
+  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n) {
+    background-image: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
+    border-color: rgba(253, 164, 175, 0.72);
+    border-bottom-color: rgba(251, 113, 133, 0.76);
+    color: #881337;
+  }
+
+  /* Matching Dark Mode Soft Luminous Tints for Neutral Inactive Buttons/Tabs */
+  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 1) {
+    background-image: linear-gradient(180deg, rgba(14, 116, 144, 0.24) 0%, rgba(12, 74, 110, 0.32) 100%);
+    border-color: rgba(56, 189, 248, 0.32);
+    border-bottom-color: rgba(14, 165, 233, 0.5);
+    color: #bae6fd;
+  }
+  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 2) {
+    background-image: linear-gradient(180deg, rgba(79, 70, 229, 0.24) 0%, rgba(49, 46, 129, 0.34) 100%);
+    border-color: rgba(129, 140, 248, 0.34);
+    border-bottom-color: rgba(99, 102, 241, 0.52);
+    color: #c7d2fe;
+  }
+  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 3) {
+    background-image: linear-gradient(180deg, rgba(15, 118, 110, 0.24) 0%, rgba(19, 78, 74, 0.32) 100%);
+    border-color: rgba(45, 212, 191, 0.32);
+    border-bottom-color: rgba(20, 184, 166, 0.5);
+    color: #99f6e4;
+  }
+  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 4) {
+    background-image: linear-gradient(180deg, rgba(180, 83, 9, 0.24) 0%, rgba(120, 53, 15, 0.32) 100%);
+    border-color: rgba(251, 191, 36, 0.32);
+    border-bottom-color: rgba(245, 158, 11, 0.5);
+    color: #fde68a;
+  }
+  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 5) {
+    background-image: linear-gradient(180deg, rgba(109, 40, 217, 0.24) 0%, rgba(76, 29, 149, 0.34) 100%);
+    border-color: rgba(167, 139, 250, 0.34);
+    border-bottom-color: rgba(139, 92, 246, 0.52);
+    color: #ddd6fe;
+  }
+  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n) {
+    background-image: linear-gradient(180deg, rgba(190, 18, 60, 0.22) 0%, rgba(136, 19, 55, 0.32) 100%);
+    border-color: rgba(251, 113, 133, 0.32);
+    border-bottom-color: rgba(244, 63, 94, 0.5);
+    color: #fecdd3;
+  }
+
+  /* 4. Elevated 3D Dropdown Selects (main solid selects only — never header/transparent selects) */
+  main select:not(.no-3d):not(.bg-transparent) {
+    border-bottom-width: 3px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.7),
+      0 2px 0 rgba(99, 102, 241, 0.16);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .dark main select:not(.no-3d):not(.bg-transparent) {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 2px 0 rgba(2, 6, 23, 0.55);
+  }
+
+  /* Fallback smooth feedback for non-positioned buttons */
+  button:not(:disabled):not(.absolute):not(.fixed),
+  .btn:not(:disabled):not(.absolute):not(.fixed) {
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, filter 0.15s ease;
+  }
+
+  button:not(:disabled):not(.absolute):not(.fixed):hover,
+  .btn:not(:disabled):not(.absolute):not(.fixed):hover {
+    transform: translateY(-1px);
+  }
+
+  button:not(:disabled):not(.absolute):not(.fixed):active,
+  .btn:not(:disabled):not(.absolute):not(.fixed):active {
+    transform: translateY(1px) scale(0.985);
+  }
+
+  /* 5. Nagah Book Joyful Celebration Animations */
+  @keyframes nagah-confetti-fall {
+    0% {
+      transform: translate3d(0, -10vh, 0) rotate(0deg) scale(1);
+      opacity: 1;
+    }
+    80% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate3d(var(--confetti-drift, 24px), 105vh, 0) rotate(720deg) scale(0.85);
+      opacity: 0;
+    }
+  }
+
+  @keyframes nagah-float-gentle {
+    0%, 100% {
+      transform: translateY(0px);
+    }
+    50% {
+      transform: translateY(-5px);
+    }
+  }
+
+  @keyframes nagah-shimmer-sweep {
+    0% {
+      transform: translateX(-120%) skewX(-18deg);
+    }
+    100% {
+      transform: translateX(220%) skewX(-18deg);
+    }
+  }
+
+  .nagah-confetti-piece {
+    position: fixed;
+    top: 0;
+    z-index: 9999;
+    pointer-events: none;
+    animation: nagah-confetti-fall var(--confetti-duration, 2.8s) cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  }
+
+  .nagah-float-gold {
+    animation: nagah-float-gentle 3.4s ease-in-out infinite;
+  }
+
+  .nagah-float-silver {
+    animation: nagah-float-gentle 4s ease-in-out 0.35s infinite;
+  }
+
+  .nagah-float-bronze {
+    animation: nagah-float-gentle 4.4s ease-in-out 0.7s infinite;
+  }
+
+  .nagah-podium-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+    animation: nagah-shimmer-sweep 4.8s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  /* 6. Gender-Adaptive Pearlescent Ripple Portal Shells (Light + Dark Modes) */
+  .portal-pearl-female {
+    background-color: #fff9fb !important;
+    background-image:
+      radial-gradient(ellipse 85% 58% at 12% 8%, rgba(251, 207, 232, 0.72) 0%, transparent 56%),
+      radial-gradient(ellipse 75% 52% at 88% 16%, rgba(255, 228, 236, 0.78) 0%, transparent 54%),
+      radial-gradient(ellipse 90% 60% at 50% 60%, rgba(253, 242, 248, 0.85) 0%, transparent 62%),
+      radial-gradient(ellipse 70% 50% at 18% 92%, rgba(245, 208, 254, 0.45) 0%, transparent 55%),
+      linear-gradient(135deg, #fffdfd 0%, #fff0f6 38%, #fef6fa 68%, #ffffff 100%) !important;
+    transition: background-image 0.35s ease, background-color 0.35s ease;
+  }
+  .dark .portal-pearl-female {
+    background-color: #130b18 !important;
+    background-image:
+      radial-gradient(ellipse 80% 55% at 14% 10%, rgba(236, 72, 153, 0.22) 0%, transparent 58%),
+      radial-gradient(ellipse 70% 50% at 86% 18%, rgba(190, 24, 93, 0.2) 0%, transparent 56%),
+      radial-gradient(ellipse 85% 60% at 52% 88%, rgba(126, 34, 206, 0.16) 0%, transparent 60%),
+      linear-gradient(145deg, #170d1e 0%, #120b18 48%, #0c0914 100%) !important;
+  }
+
+  .portal-pearl-male {
+    background-color: #f6fbff !important;
+    background-image:
+      radial-gradient(ellipse 85% 58% at 14% 8%, rgba(186, 230, 253, 0.72) 0%, transparent 56%),
+      radial-gradient(ellipse 75% 52% at 88% 16%, rgba(219, 234, 254, 0.78) 0%, transparent 54%),
+      radial-gradient(ellipse 90% 60% at 50% 60%, rgba(240, 249, 255, 0.85) 0%, transparent 62%),
+      radial-gradient(ellipse 70% 50% at 82% 92%, rgba(199, 210, 254, 0.45) 0%, transparent 55%),
+      linear-gradient(135deg, #fbfdff 0%, #eaf6ff 38%, #f3f9ff 68%, #ffffff 100%) !important;
+    transition: background-image 0.35s ease, background-color 0.35s ease;
+  }
+  .dark .portal-pearl-male {
+    background-color: #07101f !important;
+    background-image:
+      radial-gradient(ellipse 80% 55% at 14% 10%, rgba(56, 189, 248, 0.2) 0%, transparent 58%),
+      radial-gradient(ellipse 70% 50% at 86% 18%, rgba(37, 99, 235, 0.22) 0%, transparent 56%),
+      radial-gradient(ellipse 85% 60% at 52% 88%, rgba(14, 165, 233, 0.14) 0%, transparent 60%),
+      linear-gradient(145deg, #0a172c 0%, #071122 48%, #060b16 100%) !important;
+  }
+
+  .portal-pearl-neutral {
+    background-color: #f9fafd !important;
+    background-image:
+      radial-gradient(ellipse 80% 55% at 14% 8%, rgba(224, 231, 255, 0.6) 0%, transparent 56%),
+      radial-gradient(ellipse 75% 50% at 86% 14%, rgba(207, 250, 254, 0.55) 0%, transparent 54%),
+      radial-gradient(ellipse 85% 58% at 50% 88%, rgba(252, 231, 243, 0.42) 0%, transparent 60%),
+      linear-gradient(135deg, #ffffff 0%, #f4f7fe 48%, #f8f5ff 100%) !important;
+    transition: background-image 0.35s ease, background-color 0.35s ease;
+  }
+  .dark .portal-pearl-neutral {
+    background-color: #080d1a !important;
+    background-image:
+      radial-gradient(ellipse 80% 55% at 14% 10%, rgba(99, 102, 241, 0.18) 0%, transparent 58%),
+      radial-gradient(ellipse 70% 50% at 86% 18%, rgba(14, 165, 233, 0.14) 0%, transparent 56%),
+      linear-gradient(145deg, #0c1224 0%, #080d1a 52%, #060913 100%) !important;
+  }
+
+  /* Balanced pillowy 3D bevel for explicit multi-color portal tab buttons (top highlight + bottom shade) */
+  .portal-tab-3d {
+    border-width: 1px;
+    box-shadow:
+      inset 0 2px 1.5px rgba(255, 255, 255, 0.62),
+      inset 0 -2px 2px rgba(15, 23, 42, 0.14),
+      0 3px 7px -2px rgba(15, 23, 42, 0.16),
+      0 1px 2px rgba(15, 23, 42, 0.08);
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, filter 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+  }
+  .portal-tab-3d:hover {
+    transform: translateY(-1.5px);
+    filter: brightness(1.03);
+    box-shadow:
+      inset 0 2.5px 1.5px rgba(255, 255, 255, 0.72),
+      inset 0 -2px 2px rgba(15, 23, 42, 0.16),
+      0 6px 14px -3px rgba(15, 23, 42, 0.2),
+      0 2px 4px rgba(15, 23, 42, 0.08);
+  }
+  .portal-tab-3d:active {
+    transform: translateY(1px) scale(0.985);
+    box-shadow:
+      inset 0 2px 3px rgba(15, 23, 42, 0.18),
+      0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  .dark .portal-tab-3d {
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.2),
+      inset 0 -2px 2.5px rgba(2, 6, 23, 0.5),
+      0 4px 10px -3px rgba(0, 0, 0, 0.52);
+  }
+  .dark .portal-tab-3d:hover {
+    filter: brightness(1.08);
+    box-shadow:
+      inset 0 2px 1.5px rgba(255, 255, 255, 0.26),
+      inset 0 -2px 2.5px rgba(2, 6, 23, 0.55),
+      0 6px 14px -3px rgba(0, 0, 0, 0.6);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nagah-float-gold,
+    .nagah-float-silver,
+    .nagah-float-bronze,
+    .nagah-podium-shimmer::after,
+    .nagah-confetti-piece {
+      animation: none !important;
+    }
+  }
 }
 
 /* Print CSS - High Quality, High Contrast White Background */

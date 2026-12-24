@@ -64,7 +64,7 @@ import {
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult, ExamQuestion } from '../types';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
-import { renderHighlightedQuestionText, resolveArabicQuestionExplanation } from '../utils/examKeywordHighlighter';
+import { renderHighlightedQuestionText, resolveArabicQuestionExplanation, SmartQuestionTranslationBox } from '../utils/examKeywordHighlighter';
 import { formatArabicDate, formatArabicTime } from '../utils/timeFormat';
 import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
 import {
@@ -241,6 +241,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [labStudentMessages, setLabStudentMessages] = useState<TrainerLabMessage[]>([]);
   const [labStudentScreens, setLabStudentScreens] = useState<TrainerStudentScreen[]>([]);
   const trainerWsRef = useRef<LabWsConnection | null>(null);
+  const lastDevicesSigRef = useRef<string>('');
+  const lastLabStateSigRef = useRef<string>('');
+  const lastLiveMonitorSigRef = useRef<string>('');
 
   // Date and Persistence for Attendance
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
@@ -389,12 +392,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [selectedLabLessonId, setSelectedLabLessonId] = useState<string>('g4_t1_u1_l1');
   const [awardedLabSteps, setAwardedLabSteps] = useState<Record<string, Record<string, boolean>>>({});
 
-  // Load Lab Devices (preserve last valid list on transient network failure)
+  // Load Lab Devices (preserve last valid list & skip redundant re-renders when unchanged)
   const loadDevices = useCallback(async () => {
     try {
       const devList = await api.getDevices();
       if (Array.isArray(devList)) {
-        setDevices(devList);
+        const sig = devList
+          .map((d: any) => `${d.id}|${d.status}|${d.currentTraineeId || ''}|${d.currentTraineeCode || ''}|${d.currentTraineeName || ''}|${d.currentTraineePhoto ? 1 : 0}`)
+          .join(';');
+        if (sig !== lastDevicesSigRef.current) {
+          lastDevicesSigRef.current = sig;
+          setDevices(devList);
+        }
       }
     } catch (e) {
       console.warn('Error loading lab devices:', e);
@@ -487,7 +496,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     };
   }, [isTrainerScoped]);
 
-  // Poll current active Question & External Activity from Server (authenticated as staff via signed Bearer token)
+  // Poll current active Question & External Activity from Server (skip re-renders when unchanged)
   const fetchActiveLabState = useCallback(async () => {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
@@ -496,14 +505,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       const json = await res.json();
       if (json) {
-        setActiveQuickQuestion(json.data || null);
-        setActiveBroadcast(json.externalActivity || null);
-        if (json.externalActivity) {
-          if (json.externalActivity.gamePin) {
-            setExternalPin(json.externalActivity.gamePin);
-          }
-          if (json.externalActivity.platform) {
-            setExternalPlatform(json.externalActivity.platform);
+        const sig = JSON.stringify({ q: json.data || null, ext: json.externalActivity || null });
+        if (sig !== lastLabStateSigRef.current) {
+          lastLabStateSigRef.current = sig;
+          setActiveQuickQuestion(json.data || null);
+          setActiveBroadcast(json.externalActivity || null);
+          if (json.externalActivity) {
+            if (json.externalActivity.gamePin) {
+              setExternalPin(json.externalActivity.gamePin);
+            }
+            if (json.externalActivity.platform) {
+              setExternalPlatform(json.externalActivity.platform);
+            }
           }
         }
       }
@@ -647,7 +660,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     } catch {}
 
-    // Zero-quota local RAM sync while visible; on Vercel serverless hosts also refresh active lab state every 8s
+    // Zero-quota local RAM sync while visible (calm intervals so UI stays snappy)
     const isVercelHost =
       typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
     const labPollTimer = setInterval(() => {
@@ -656,7 +669,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (isVercelHost) {
         fetchActiveLabState();
       }
-    }, isVercelHost ? 8000 : 4000);
+    }, isVercelHost ? 15000 : 12000);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -2608,12 +2621,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       const data = await res.json();
       if (data?.success) {
-        if (data.activity !== undefined) setActiveBroadcast(data.activity);
-        if (Array.isArray(data.connectedStudents)) setLiveConnectedStudents(data.connectedStudents);
-        if (data.liveProgress && typeof data.liveProgress === 'object') {
-          setLiveExamProgressMap(data.liveProgress);
+        const nextSig = JSON.stringify({
+          a: data.activity !== undefined ? data.activity : null,
+          c: Array.isArray(data.connectedStudents) ? data.connectedStudents : [],
+          p: data.liveProgress && typeof data.liveProgress === 'object' ? data.liveProgress : {}
+        });
+        const changed = nextSig !== lastLiveMonitorSigRef.current;
+        if (changed) {
+          lastLiveMonitorSigRef.current = nextSig;
+          if (data.activity !== undefined) setActiveBroadcast(data.activity);
+          if (Array.isArray(data.connectedStudents)) setLiveConnectedStudents(data.connectedStudents);
+          if (data.liveProgress && typeof data.liveProgress === 'object') {
+            setLiveExamProgressMap(data.liveProgress);
+          }
         }
-        setLiveMonitorLastSync(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        if (changed || !silentOnly) {
+          setLiveMonitorLastSync(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        }
       }
       if (!silentOnly) {
         if (targetExamId) {
@@ -2629,16 +2653,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } finally {
       if (!silentOnly) setIsRefreshingLiveMonitor(false);
     }
-  }, [selectedExamId, activeBroadcast?.examId, getStaffAuthHeaders, loadSelectedExamResults, loadDevices, showToast]);
+  }, [selectedExamId, activeBroadcast?.examId, activeBranchId, getStaffAuthHeaders, loadSelectedExamResults, loadDevices, showToast]);
 
   useEffect(() => {
     if (activeTab === 'exams' && selectedExamId) {
       refreshLiveExamMonitor(selectedExamId, false, false);
-      // Silent zero-quota LAN auto-refresh every 6s (RAM-only, no spinner flicker, no Firestore reads!)
+      // Silent zero-quota LAN auto-refresh every 12s (RAM-only, skips re-renders if unchanged)
       const iv = setInterval(() => {
         if (typeof document !== 'undefined' && document.hidden) return;
         refreshLiveExamMonitor(selectedExamId, false, true);
-      }, 6000);
+      }, 12000);
       return () => clearInterval(iv);
     }
   }, [activeTab, selectedExamId, refreshLiveExamMonitor]);
@@ -3177,17 +3201,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   return (
     <div className="space-y-4 animate-fadeIn pb-16 font-sans dir-rtl text-right w-full max-w-full overflow-x-hidden" dir="rtl">
       
-      {/* ADAPTIVE 3-PROFILE HEADER: Mobile Compact Top Bar + Top 5-Tab Switcher / 14" Laptop Single-Row / 24" Desktop Expanded */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-2.5 lg:px-3.5 py-2 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-2 relative z-30">
-        {/* Desktop & 14" Laptop Primary Tabs (5 clean tabs — Calendar removed per user preference, NagahHoot lives inside Activities) */}
-        <div className="hidden md:flex items-center gap-1 shrink-0">
+      {/* ADAPTIVE 3-PROFILE HEADER: Soft 3D Elevated Bar & Tactile Dual-Theme Tabs */}
+      <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950/90 border border-slate-200/90 dark:border-slate-700/80 border-b-[4px] border-b-indigo-200/90 dark:border-b-indigo-900/80 px-2.5 lg:px-3.5 py-2.5 rounded-2xl shadow-[0_6px_18px_-6px_rgba(79,70,229,0.16)] dark:shadow-[0_8px_22px_-6px_rgba(0,0,0,0.5)] flex flex-col md:flex-row md:items-center justify-between gap-2 relative z-30">
+        {/* Desktop & 14" Laptop Primary 3D Tabs */}
+        <div className="hidden md:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('roster')}
-            className={`px-2.5 xl:px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
               activeTab === 'roster'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-600 border-b-indigo-800 shadow-[0_4px_12px_rgba(99,102,241,0.38)]'
+                : 'bg-gradient-to-b from-indigo-50 to-indigo-100/90 dark:from-indigo-950/65 dark:to-indigo-900/50 text-indigo-900 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300 dark:border-b-indigo-600/80 hover:from-indigo-100 hover:to-indigo-200/80 dark:hover:from-indigo-900/75 dark:hover:to-indigo-900/70'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -3197,10 +3221,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <button
             type="button"
             onClick={() => setActiveTab('studio')}
-            className={`px-2.5 xl:px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
               activeTab === 'studio'
-                ? 'bg-orange-600 text-white shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                ? 'bg-gradient-to-b from-orange-500 to-orange-600 text-white border-orange-600 border-b-orange-800 shadow-[0_4px_12px_rgba(249,115,22,0.38)]'
+                : 'bg-gradient-to-b from-orange-50 to-orange-100/90 dark:from-orange-950/65 dark:to-orange-900/50 text-orange-900 dark:text-orange-200 border-orange-200 dark:border-orange-700/60 border-b-orange-300 dark:border-b-orange-600/80 hover:from-orange-100 hover:to-orange-200/80 dark:hover:from-orange-900/75 dark:hover:to-orange-900/70'
             }`}
           >
             <MonitorUp className="w-3.5 h-3.5" />
@@ -3210,10 +3234,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <button
             type="button"
             onClick={() => setActiveTab('activities')}
-            className={`px-2.5 xl:px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
               activeTab === 'activities'
-                ? 'bg-sky-600 text-white shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                ? 'bg-gradient-to-b from-sky-500 to-sky-600 text-white border-sky-600 border-b-sky-800 shadow-[0_4px_12px_rgba(14,165,233,0.38)]'
+                : 'bg-gradient-to-b from-sky-50 to-sky-100/90 dark:from-sky-950/65 dark:to-sky-900/50 text-sky-900 dark:text-sky-200 border-sky-200 dark:border-sky-700/60 border-b-sky-300 dark:border-b-sky-600/80 hover:from-sky-100 hover:to-sky-200/80 dark:hover:from-sky-900/75 dark:hover:to-sky-900/70'
             }`}
           >
             <Tv className="w-3.5 h-3.5" />
@@ -3223,10 +3247,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <button
             type="button"
             onClick={() => setActiveTab('recap')}
-            className={`px-2.5 xl:px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
               activeTab === 'recap'
-                ? 'bg-amber-500 text-slate-950 shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-[0_4px_12px_rgba(245,158,11,0.38)]'
+                : 'bg-gradient-to-b from-amber-50 to-amber-100/90 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80 hover:from-amber-100 hover:to-amber-200/80 dark:hover:from-amber-900/75 dark:hover:to-amber-900/70'
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
@@ -3236,10 +3260,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           <button
             type="button"
             onClick={() => setActiveTab('exams')}
-            className={`px-2.5 xl:px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
               activeTab === 'exams'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                ? 'bg-gradient-to-b from-rose-500 to-rose-600 text-white border-rose-600 border-b-rose-800 shadow-[0_4px_12px_rgba(244,63,94,0.38)]'
+                : 'bg-gradient-to-b from-rose-50 to-rose-100/90 dark:from-rose-950/65 dark:to-rose-900/50 text-rose-900 dark:text-rose-200 border-rose-200 dark:border-rose-700/60 border-b-rose-300 dark:border-b-rose-600/80 hover:from-rose-100 hover:to-rose-200/80 dark:hover:from-rose-900/75 dark:hover:to-rose-900/70'
             }`}
           >
             <FileCheck2 className="w-3.5 h-3.5" />
@@ -3274,17 +3298,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             })}
           </select>
 
-          {/* Direct Color-Coded Daily Tool Icon Buttons with Tooltips (Single Clean Row) */}
-          <div className="flex items-center gap-1 shrink-0">
+          {/* Direct Color-Coded 3D Daily Tool Icon Buttons with Tooltips (Single Clean Row) */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Raised Hands / Help Messages / Student Screens LAN Inbox */}
             <button
               type="button"
               onClick={() => setIsLabInboxOpen(true)}
               title="الأيدي المرفوعة ورسائل وشاشات الطلاب (شبكة محلية)"
-              className={`relative p-1.5 xl:px-2.5 xl:py-1.5 rounded-xl font-black text-xs flex items-center gap-1 transition-all cursor-pointer border whitespace-nowrap ${
+              className={`relative p-1.5 xl:px-2.5 xl:py-1.5 rounded-xl font-black text-xs flex items-center gap-1 transition-all cursor-pointer border border-b-[3px] whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
                 labRaisedHands.length > 0 || labStudentScreens.length > 0
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
-                  : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-[0_3px_10px_rgba(245,158,11,0.4)]'
+                  : 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80 shadow-xs'
               }`}
             >
               <Hand className={`w-3.5 h-3.5 ${labRaisedHands.length > 0 ? 'animate-bounce' : ''}`} />
@@ -3300,7 +3324,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => handleMassAwardPresent(5)}
               title="+5 نجوم لجميع الحاضرين (وحدة كتابة واحدة فقط)"
-              className="p-1.5 xl:px-2 xl:py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-xs font-black flex items-center gap-1 cursor-pointer transition-colors"
+              className="p-1.5 xl:px-2 xl:py-1.5 rounded-xl bg-gradient-to-b from-emerald-50 to-emerald-100 dark:from-emerald-950/65 dark:to-emerald-900/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700/60 border-b-[3px] border-b-emerald-300 dark:border-b-emerald-600/80 hover:-translate-y-[1px] active:translate-y-[1px] text-xs font-black flex items-center gap-1 cursor-pointer transition-all shadow-xs"
             >
               <Star className="w-3.5 h-3.5 fill-current" />
               <span className="hidden 2xl:inline">+5 نجوم</span>
@@ -3310,7 +3334,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setIsFortuneWheelOpen(true)}
               title="عجلة الحظ"
-              className="hidden sm:flex p-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 items-center justify-center cursor-pointer transition-colors"
+              className="hidden sm:flex p-1.5 rounded-xl bg-gradient-to-b from-orange-50 to-orange-100 dark:from-orange-950/65 dark:to-orange-900/50 text-orange-800 dark:text-orange-200 border border-orange-200 dark:border-orange-700/60 border-b-[3px] border-b-orange-300 dark:border-b-orange-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
@@ -3319,7 +3343,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setIsWhiteboardOpen(true)}
               title="السبورة الذكية"
-              className="hidden sm:flex p-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 items-center justify-center cursor-pointer transition-colors"
+              className="hidden sm:flex p-1.5 rounded-xl bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/65 dark:to-sky-900/50 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/60 border-b-[3px] border-b-sky-300 dark:border-b-sky-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
             >
               <Sparkles className="w-3.5 h-3.5" />
             </button>
@@ -3328,10 +3352,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setShowRevisionPlanBar((v) => !v)}
               title={showRevisionPlanBar ? 'إخفاء خطة الحصة' : 'إظهار خطة الحصة'}
-              className={`flex p-1.5 rounded-xl border items-center justify-center cursor-pointer transition-colors ${
+              className={`flex p-1.5 rounded-xl border border-b-[3px] items-center justify-center cursor-pointer transition-all hover:-translate-y-[1px] active:translate-y-[1px] shadow-xs ${
                 showRevisionPlanBar
-                  ? 'bg-indigo-600 text-white border-indigo-500'
-                  : 'bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
+                  ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-600 border-b-indigo-800'
+                  : 'bg-gradient-to-b from-indigo-50 to-indigo-100 dark:from-indigo-950/65 dark:to-indigo-900/50 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300 dark:border-b-indigo-600/80'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -3341,7 +3365,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setIsQuickRecapOpen((prev) => !prev)}
               title="إنهاء الحصة وكتابة الملخص"
-              className="hidden lg:flex p-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30 items-center justify-center cursor-pointer transition-colors"
+              className="hidden lg:flex p-1.5 rounded-xl bg-gradient-to-b from-purple-50 to-purple-100 dark:from-purple-950/65 dark:to-purple-900/50 text-purple-800 dark:text-purple-200 border border-purple-200 dark:border-purple-700/60 border-b-[3px] border-b-purple-300 dark:border-b-purple-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
             >
               <BookOpen className="w-3.5 h-3.5" />
             </button>
@@ -3350,7 +3374,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={handleEndSessionAndCeremony}
               title="حفل التتويج"
-              className="hidden lg:flex p-1.5 rounded-xl bg-yellow-50 hover:bg-yellow-100 dark:bg-yellow-500/15 text-yellow-700 dark:text-yellow-300 border border-yellow-200 dark:border-yellow-500/30 items-center justify-center cursor-pointer transition-colors"
+              className="hidden lg:flex p-1.5 rounded-xl bg-gradient-to-b from-yellow-50 to-yellow-100 dark:from-yellow-950/65 dark:to-yellow-900/50 text-yellow-800 dark:text-yellow-200 border border-yellow-200 dark:border-yellow-700/60 border-b-[3px] border-b-yellow-300 dark:border-b-yellow-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
             >
               <Trophy className="w-3.5 h-3.5" />
             </button>
@@ -3360,7 +3384,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 type="button"
                 onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
                 title="إضافة طالب جديد"
-                className="hidden xl:flex p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 items-center justify-center cursor-pointer transition-colors"
+                className="hidden xl:flex p-1.5 rounded-xl bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-[3px] border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
               >
                 <UserPlus className="w-3.5 h-3.5" />
               </button>
@@ -5345,10 +5369,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {/* 7. TAB 5: EXAMS, PDF-TO-LAB & INCREMENTAL PAPER GRADING HUB */}
       {activeTab === 'exams' && (
         <div className="space-y-4 animate-fadeIn">
-          {/* Calm Single-Row Action Strip */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 sm:px-4 py-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 w-full max-w-full min-w-0">
+          {/* Calm 3D Soft-Colored Action Strip */}
+          <div className="bg-gradient-to-b from-white via-rose-50/25 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-rose-200/70 dark:border-slate-700/80 border-b-[4px] border-b-rose-200/90 dark:border-b-rose-900/70 rounded-2xl px-3 sm:px-4 py-3 shadow-[0_6px_18px_-6px_rgba(244,63,94,0.14)] dark:shadow-[0_8px_22px_-6px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 w-full max-w-full min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-rose-50 to-rose-100 dark:from-rose-950/70 dark:to-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/60 border-b-2 border-b-rose-300 dark:border-b-rose-600/80 flex items-center justify-center shrink-0 shadow-xs">
                 <FileCheck2 className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -5362,17 +5386,63 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+              {/* Quick Exam Switcher Dropdown (when group/grade has multiple exams) */}
+              {examsList.length > 0 && (
+                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+                  <select
+                    value={selectedExamId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      if (nextId) {
+                        setSelectedExamId(nextId);
+                        setIsSavedExamsDrawerOpen(false);
+                      }
+                    }}
+                    className="max-w-[210px] sm:max-w-[280px] bg-gradient-to-b from-white to-indigo-50/70 dark:from-slate-800 dark:to-slate-900 border border-indigo-200 dark:border-indigo-700/70 border-b-[3px] border-b-indigo-300 dark:border-b-indigo-600 text-slate-900 dark:text-white rounded-xl px-2.5 py-1.5 text-xs font-black focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer truncate shadow-xs"
+                    aria-label="اختيار الاختبار"
+                    title="التبديل السريع بين اختبارات المجموعة أو الصف"
+                  >
+                    {prioritizedExams.length === 0 ? (
+                      <option value="">لا توجد اختبارات مطابقة</option>
+                    ) : (
+                      prioritizedExams.map((ex) => {
+                        const matchScore = getExamMatchScore(ex);
+                        const isLive = activeBroadcast?.examId === ex.id;
+                        const prefix = isLive ? '🔴 ' : matchScore === 3 ? '★ ' : matchScore === 2 ? '◆ ' : '';
+                        return (
+                          <option key={ex.id} value={ex.id}>
+                            {prefix}{ex.title} ({ex.totalMarks} د)
+                          </option>
+                        );
+                      })
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setExamListScopeFilter((prev) => (prev === 'matching' ? 'all' : 'matching'))}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border border-b-[3px] cursor-pointer whitespace-nowrap transition-all hover:-translate-y-[1px] active:translate-y-[1px] shadow-xs ${
+                      examListScopeFilter === 'matching'
+                        ? 'bg-gradient-to-b from-emerald-50 to-emerald-100 dark:from-emerald-950/65 dark:to-emerald-900/50 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-700/60 border-b-emerald-300 dark:border-b-emerald-600/80'
+                        : 'bg-gradient-to-b from-indigo-50 to-indigo-100 dark:from-indigo-950/65 dark:to-indigo-900/50 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300 dark:border-b-indigo-600/80'
+                    }`}
+                    title="التبديل بين اختبارات المجموعة والصف أو كل الاختبارات"
+                  >
+                    {examListScopeFilter === 'matching' ? `المجموعة والصف (${matchingExamsCount})` : `الكل (${examsList.length})`}
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setIsSavedExamsDrawerOpen((v) => !v)}
-                className={`px-2.5 sm:px-3 py-2 font-black text-xs rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-2 font-black text-xs rounded-xl border border-b-[3px] flex items-center gap-1.5 cursor-pointer transition-all hover:-translate-y-[1px] active:translate-y-[1px] whitespace-nowrap shadow-xs ${
                   isSavedExamsDrawerOpen || !selectedExamObj
-                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950'
-                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700'
+                    ? 'bg-gradient-to-b from-slate-800 to-slate-950 text-white border-slate-900 border-b-slate-950 dark:from-white dark:to-slate-100 dark:text-slate-950 dark:border-slate-300'
+                    : 'bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700 border-b-slate-300 dark:border-b-slate-600'
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>الاختبارات ({prioritizedExams.length})</span>
+                <span>{activeBroadcast?.examId && !isSavedExamsDrawerOpen ? 'تبديل الاختبار' : `القائمة (${prioritizedExams.length})`}</span>
               </button>
 
               <button
@@ -5381,7 +5451,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   setManualGradeTargetExamId(undefined);
                   setIsManualGradeModalOpen(true);
                 }}
-                className="px-2.5 sm:px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 sm:px-3 py-2 bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white border border-emerald-600 border-b-[3px] border-b-emerald-800 hover:-translate-y-[1px] active:translate-y-[1px] font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs transition-all"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>ورقي</span>
@@ -5390,7 +5460,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <button
                 type="button"
                 onClick={() => setIsAIExamUploadModalOpen(true)}
-                className="px-2.5 sm:px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 sm:px-3 py-2 bg-gradient-to-b from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white border border-indigo-600 border-b-[3px] border-b-indigo-800 hover:-translate-y-[1px] active:translate-y-[1px] font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs transition-all"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>رفع PDF</span>
@@ -5403,7 +5473,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   refreshLiveExamMonitor(selectedExamId || undefined, true);
                 }}
                 disabled={isRefreshingLiveMonitor || isLoadingExams}
-                className="px-2.5 sm:px-3 py-2 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                className="px-2.5 sm:px-3 py-2 bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/65 dark:to-sky-900/50 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/60 border-b-[3px] border-b-sky-300 dark:border-b-sky-600/80 hover:-translate-y-[1px] active:translate-y-[1px] font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-xs transition-all"
                 title="تحديث فوري على الشبكة المحلية"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLiveMonitor || isLoadingExams ? 'animate-spin' : ''}`} />
@@ -5621,6 +5691,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExamMainViewTab('questions');
+                            document.getElementById('nagah-exam-questions-cockpit')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                            examMainViewTab === 'questions'
+                              ? 'bg-amber-500 text-slate-950 border border-amber-600'
+                              : 'bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700'
+                          }`}
+                          title="فتح أسئلة الاختبار لمتابعتها مع الطلاب وشرحها وترجمتها"
+                        >
+                          <HelpCircle className="w-3.5 h-3.5" />
+                          <span>متابعة الأسئلة ({selectedExamQuestions.length || selectedExamObj.questionsCount || 0})</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => {
@@ -6220,7 +6307,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                   {/* 1. Questions Cockpit & Per-Question Live Radar */}
                   {examMainViewTab === 'questions' && (
-                    <div className="space-y-4 animate-fadeIn">
+                    <div id="nagah-exam-questions-cockpit" className="space-y-4 animate-fadeIn">
                       {/* Top Questions Quick Navigator & Filter Strip */}
                       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-sm space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -6464,16 +6551,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     </div>
                                   )}
 
-                                  {/* Prominent Explanation / Translation Box */}
-                                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-50/90 to-indigo-50/90 dark:from-amber-950/30 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-800/60 space-y-1">
-                                    <div className="flex items-center gap-1.5 text-xs font-black text-amber-900 dark:text-amber-200">
-                                      <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                                      <span>💡 الشرح والتوضيح وترجمة السؤال ومفاتيح الحل:</span>
-                                    </div>
-                                    <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed">
-                                      {resolveArabicQuestionExplanation(q)}
-                                    </p>
-                                  </div>
+                                  {/* Prominent Full-Question Arabic Translation & Explanation Box */}
+                                  <SmartQuestionTranslationBox
+                                    question={q}
+                                    showAnswer={true}
+                                    autoFetch={false}
+                                    compact={true}
+                                  />
 
                                   {/* Live Per-Question Student Radar Strip */}
                                   <div className="p-3.5 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">

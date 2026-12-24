@@ -40,7 +40,7 @@ import {
 } from '../components/exams/PrintableInteractiveExamPaper';
 import {
   renderHighlightedQuestionText,
-  resolveArabicQuestionExplanation,
+  SmartQuestionTranslationBox,
   ExamPrivacyOverlay
 } from '../utils/examKeywordHighlighter';
 import {
@@ -2231,7 +2231,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   {renderHighlightedQuestionText(currentQ.questionText, currentQ.keywords)}
                 </h3>
 
-                {/* On-demand Arabic Explanation Toggle */}
+                {/* On-demand Full Arabic Translation & Explanation Toggle */}
                 <div className="pt-1">
                   <button
                     type="button"
@@ -2239,13 +2239,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
-                    <span>{userExplanationsOpen[currentQ.id] ? 'إخفاء الشرح والتوضيح 💡' : 'إظهار الشرح والتوضيح (تلميح مفتاح الحل) 💡'}</span>
+                    <span>
+                      {userExplanationsOpen[currentQ.id]
+                        ? 'إخفاء الترجمة والشرح الكامل 💡'
+                        : 'ترجمة وشرح السؤال بالكامل مع تلوين الكلمات المفتاحية 💡'}
+                    </span>
                   </button>
 
-                  {userExplanationsOpen[currentQ.id] && (
-                    <div className="mt-2.5 p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-950 dark:text-indigo-200 leading-relaxed space-y-1 animate-in fade-in">
-                      <strong className="font-black">💡 الشرح والتوضيح ومفاتيح الحل:</strong>
-                      <p>{resolveArabicQuestionExplanation(currentQ)}</p>
+                  {(userExplanationsOpen[currentQ.id] || (isPracticeMode && userExplanationsOpen[currentQ.id] !== false)) && (
+                    <div className="mt-2.5 animate-in fade-in">
+                      <SmartQuestionTranslationBox
+                        question={currentQ}
+                        showAnswer={false}
+                        autoFetch={true}
+                      />
                     </div>
                   )}
                 </div>
@@ -2461,12 +2468,16 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         ✓ الإجابة الصحيحة: {practiceCheckMap[currentQ.id].correctAnswer}
                       </div>
                     )}
-                    {(practiceCheckMap[currentQ.id].explanation || practiceCheckMap[currentQ.id].feedback) && (
-                      <div className="text-xs leading-relaxed bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200">
-                        <strong className="text-indigo-700 dark:text-indigo-300 ml-1">💡 الشرح والتوضيح:</strong>
-                        {practiceCheckMap[currentQ.id].explanation || practiceCheckMap[currentQ.id].feedback}
-                      </div>
-                    )}
+                    <SmartQuestionTranslationBox
+                      question={{
+                        ...currentQ,
+                        correctAnswer: practiceCheckMap[currentQ.id].correctAnswer || currentQ.correctAnswer,
+                        explanation: practiceCheckMap[currentQ.id].explanation || practiceCheckMap[currentQ.id].feedback || currentQ.explanation
+                      }}
+                      showAnswer={true}
+                      autoFetch={true}
+                      compact={true}
+                    />
                   </div>
                 )}
               </div>

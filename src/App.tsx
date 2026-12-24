@@ -355,11 +355,16 @@ const AppContent: React.FC = () => {
       case 'lab':
       case 'lab_kiosk':
       case 'student_kiosk':
-        return <StudentKioskView />;
+        return <StudentKioskView onBack={() => setActiveTab('public_home')} />;
+      case 'interactive_sessions':
+        if (!isAuthenticated && typeof window !== 'undefined' && sessionStorage.getItem('nagah_trainer_passcode_unlocked') === 'true') {
+          return <StudentKioskView onBack={() => setActiveTab('public_home')} />;
+        }
+        return null;
       case 'nagahhoot':
       case 'nagah_hoot':
       case 'hoot':
-        return <NagahHootPlayerArena standalone={true} />;
+        return <NagahHootPlayerArena standalone={true} onClose={() => setActiveTab('public_home')} />;
       case 'interactive-exam':
       case 'interactive_exam':
       case 'exam':
@@ -433,7 +438,7 @@ const AppContent: React.FC = () => {
       case 'teacher_portal':
         return (
           <PortalAccessGuard portalKey="trainer" portalLabel="بوابة المدرب" onBack={() => setActiveTab('public_home')}>
-            <PublicTrainerPortalView standalone={true} />
+            <PublicTrainerPortalView standalone={true} onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
       case 'verify_document':
