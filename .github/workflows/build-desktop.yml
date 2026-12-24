@@ -25,7 +25,7 @@ jobs:
 
       - name: Install root dependencies
         shell: pwsh
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: Build web frontend & Express server (Windows-safe)
         shell: pwsh
@@ -50,11 +50,7 @@ jobs:
           if (Test-Path "firebase-applet-config.json") { Copy-Item -Force "firebase-applet-config.json" "$runtime/firebase-applet-config.json" }
           if (Test-Path "public") { Copy-Item -Recurse -Force "public" "$runtime/public" }
           Push-Location $runtime
-          if (Test-Path "package-lock.json") {
-            npm ci --omit=dev --no-audit --no-fund
-          } else {
-            npm install --omit=dev --no-audit --no-fund
-          }
+          npm install --omit=dev --no-audit --no-fund
           Pop-Location
 
       - name: Install desktop dependencies
