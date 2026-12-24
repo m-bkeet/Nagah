@@ -3,26 +3,12 @@ import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CenterProvider, useCenter } from './context/CenterContext';
 
-// Navigation & Layout Components
-import { Header } from './components/Header';
-import { Sidebar } from './components/Sidebar';
-import { MobileAppNavigation } from './components/MobileAppNavigation';
-
-// Global Overlays & Modals
+// Global Overlays & Guards
 import { ToastContainer } from './components/ToastContainer';
-import { PrintModal } from './components/PrintModal';
-import { GlobalSearchModal } from './components/GlobalSearchModal';
-import { AiAssistantsModal } from './components/AiAssistantsModal';
-import { FloatingTeachingToolsOverlay } from './components/FloatingTeachingToolsOverlay';
 import { AudioAutoplayUnlockBanner } from './components/AudioAutoplayUnlockBanner';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalAccessGuard } from './components/PortalAccessGuard';
-
-// Immediate Loading Critical Views
-import { LoginView } from './views/LoginView';
-import { DashboardView } from './views/DashboardView';
-import { PublicExcellenceWall } from './components/PublicExcellenceWall';
 
 // Resilient Lazy Import Helper with Auto-Retry and Failover for Dynamic Chunk Hash Changes
 const lazyWithRetry = <T extends React.ComponentType<any>>(
@@ -45,6 +31,20 @@ const lazyWithRetry = <T extends React.ComponentType<any>>(
       throw error;
     }
   });
+
+// Code-Split Shell, Auth & Dashboard Views (keeps initial public homepage ultra-light)
+const Header = lazyWithRetry(() => import('./components/Header').then(m => ({ default: m.Header })));
+const Sidebar = lazyWithRetry(() => import('./components/Sidebar').then(m => ({ default: m.Sidebar })));
+const MobileAppNavigation = lazyWithRetry(() => import('./components/MobileAppNavigation').then(m => ({ default: m.MobileAppNavigation })));
+const PrintModal = lazyWithRetry(() => import('./components/PrintModal').then(m => ({ default: m.PrintModal })));
+const GlobalSearchModal = lazyWithRetry(() => import('./components/GlobalSearchModal').then(m => ({ default: m.GlobalSearchModal })));
+const AiAssistantsModal = lazyWithRetry(() => import('./components/AiAssistantsModal').then(m => ({ default: m.AiAssistantsModal })));
+const FloatingTeachingToolsOverlay = lazyWithRetry(() => import('./components/FloatingTeachingToolsOverlay').then(m => ({ default: m.FloatingTeachingToolsOverlay })));
+const LoginView = lazyWithRetry(() => import('./views/LoginView').then(m => ({ default: m.LoginView })));
+const DashboardView = lazyWithRetry(() => import('./views/DashboardView').then(m => ({ default: m.DashboardView })));
+const PublicExcellenceWall = lazyWithRetry(() => import('./components/PublicExcellenceWall').then(m => ({ default: m.PublicExcellenceWall })));
+
+// All views use the shared lazyWithRetry helper defined above.
 
 // Code-Split Dynamic Views (Lazy Loaded on demand to make initial bundle feather-light)
 const TrainersView = lazyWithRetry(() => import('./views/TrainersView').then(m => ({ default: m.TrainersView })));
@@ -471,7 +471,11 @@ const AppContent: React.FC = () => {
   }
 
   if (!isAuthenticated) {
-    return <LoginView />;
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <LoginView />
+      </Suspense>
+    );
   }
 
   // Render Active Tab View Directly & Safely
@@ -565,23 +569,27 @@ const AppContent: React.FC = () => {
       dir="rtl"
     >
       {/* Top Header - Locked & Stationary */}
-      <Header 
-        toggleSidebar={() => setIsSidebarCollapsed(prev => !prev)} 
-        onNavigate={setActiveTab} 
-      />
+      <Suspense fallback={<div className="h-14 shrink-0 border-b border-slate-200 dark:border-slate-800" />}>
+        <Header 
+          toggleSidebar={() => setIsSidebarCollapsed(prev => !prev)} 
+          onNavigate={setActiveTab} 
+        />
+      </Suspense>
 
       {/* Main Body with Sidebar and Content */}
       <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden relative bg-white dark:bg-[#080a14]">
         {/* Right Sidebar (in RTL) */}
-        <Sidebar 
-          currentView={activeTab}
-          activeTab={activeTab}
-          onNavigate={setActiveTab}
-          onTabChange={setActiveTab}
-          isCollapsed={isSidebarCollapsed}
-          setIsCollapsed={setIsSidebarCollapsed}
-          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-        />
+        <Suspense fallback={null}>
+          <Sidebar 
+            currentView={activeTab}
+            activeTab={activeTab}
+            onNavigate={setActiveTab}
+            onTabChange={setActiveTab}
+            isCollapsed={isSidebarCollapsed}
+            setIsCollapsed={setIsSidebarCollapsed}
+            onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+          />
+        </Suspense>
 
         {/* Dynamic Main View Area - Independent Touch & Momentum Scroll Container */}
         <main 
@@ -599,24 +607,28 @@ const AppContent: React.FC = () => {
       </div>
 
       {/* Mobile App Navigation (Bottom Bar on small screens) */}
-      <MobileAppNavigation 
-        activeTab={activeTab} 
-        onTabChange={setActiveTab} 
-      />
+      <Suspense fallback={null}>
+        <MobileAppNavigation 
+          activeTab={activeTab} 
+          onTabChange={setActiveTab} 
+        />
+      </Suspense>
 
       {/* Global Overlays, Modals, and Widgets */}
       <ToastContainer />
-      <PrintModal />
-      <GlobalSearchModal onNavigate={(view) => setActiveTab(view)} />
-      <AiAssistantsModal 
-        isOpen={isAiModalOpen} 
-        onClose={() => setIsAiModalOpen(false)} 
-        initialTab={aiModalTab} 
-      />
-      {/* Conditional Floating Tools (Trainer Portal and Interactive Sessions / Attendance only) */}
-      {(activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
-        <FloatingTeachingToolsOverlay />
-      )}
+      <Suspense fallback={null}>
+        <PrintModal />
+        <GlobalSearchModal onNavigate={(view) => setActiveTab(view)} />
+        <AiAssistantsModal 
+          isOpen={isAiModalOpen} 
+          onClose={() => setIsAiModalOpen(false)} 
+          initialTab={aiModalTab} 
+        />
+        {/* Conditional Floating Tools (Trainer Portal and Interactive Sessions / Attendance only) */}
+        {(activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
+          <FloatingTeachingToolsOverlay />
+        )}
+      </Suspense>
       <AudioAutoplayUnlockBanner />
       <PwaUpdateToast />
       <IdleSleepWatcher />

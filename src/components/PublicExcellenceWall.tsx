@@ -430,6 +430,8 @@ const LocalResilientImg: React.FC<{
     <img
       src={resolvedSrc}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       onClick={onClick}
       onError={async () => {
         if (triedRef.current) return;
@@ -590,8 +592,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   // Lightbox viewer state
   const [lightbox, setLightbox] = useState<WallLightboxState | null>(null);
 
-  // Filter state
+  // Filter & incremental feed pagination state (keeps initial render crisp even with 100+ posts)
   const [feedFilter, setFeedFilter] = useState<'all' | 'certificates' | 'posts' | 'media' | 'saved'>('all');
+  const [visiblePostCount, setVisiblePostCount] = useState<number>(8);
+
+  useEffect(() => {
+    setVisiblePostCount(externalSearchQuery?.trim() ? 15 : 8);
+  }, [feedFilter, externalSearchQuery]);
 
   // Likes, Facebook Reactions & Comments state
   const [userReactionsMap, setUserReactionsMap] = useState<Record<string, WallReactionKey>>(() => {
@@ -3042,9 +3049,24 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           );
         };
 
+        const visiblePosts = filteredPosts.slice(0, visiblePostCount);
+        const remainingPosts = Math.max(0, filteredPosts.length - visiblePosts.length);
+
         return (
           <div className="space-y-4 2xl:space-y-5">
-            {filteredPosts.map(renderPostCard)}
+            {visiblePosts.map(renderPostCard)}
+            {remainingPosts > 0 && (
+              <div className="flex justify-center pt-1 pb-2">
+                <button
+                  type="button"
+                  onClick={() => setVisiblePostCount((prev) => prev + 10)}
+                  className="portal-tab-3d px-6 py-2.5 rounded-2xl bg-gradient-to-b from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 dark:from-amber-500/20 dark:to-amber-600/25 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 text-xs font-black flex items-center gap-2 cursor-pointer"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                  <span>عرض المزيد من المنشورات والشهادات (متبقي {remainingPosts})</span>
+                </button>
+              </div>
+            )}
           </div>
         );
       })()}

@@ -1,8 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import JSZip from 'jszip';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+// Heavy PDF/PPT engines (pdfjs-dist, jszip) are dynamically imported only when processing a file.
 
 export type WallMediaKind = 'image' | 'video' | 'pdf' | 'ppt';
 
@@ -329,6 +325,11 @@ export async function generatePdfSlidePreviews(
   file: File,
   maxSlides = 15
 ): Promise<ProcessedWallSlides> {
+  const [pdfjsLib, workerMod] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+  ]);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
   const buf = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(buf),
@@ -889,6 +890,7 @@ export async function generatePptxSlidePreviews(
   }
 
   try {
+    const { default: JSZip } = await import('jszip');
     const buf = await file.arrayBuffer();
     const zip = await JSZip.loadAsync(buf);
     const parser = new DOMParser();

@@ -232,13 +232,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
         <img
           src={nagahBookHeroImg}
           alt=""
-          className="w-full h-full object-cover object-center opacity-22 dark:opacity-18 scale-105 blur-[1px]"
+          decoding="async"
+          className="w-full h-full object-cover object-center opacity-20 dark:opacity-16"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-amber-50/78 via-white/82 to-sky-50/86 dark:from-slate-950/84 dark:via-slate-950/88 dark:to-indigo-950/90" />
+        <div className="absolute inset-0 bg-gradient-to-b from-amber-50/80 via-white/84 to-sky-50/88 dark:from-slate-950/84 dark:via-slate-950/88 dark:to-indigo-950/90" />
       </div>
 
       {/* 1. Header: Full-Width Edge-Aligned RTL Bar (Logo Right · Share + Search + Theme Center · Login Left) */}
-      <header className="shrink-0 sticky top-0 bg-white/88 dark:bg-slate-900/86 border-b border-amber-200/70 dark:border-slate-800 backdrop-blur-xl px-2.5 sm:px-4 lg:px-6 py-2 shadow-xs z-30 safe-top relative">
+      <header className="shrink-0 sticky top-0 bg-white/92 dark:bg-slate-900/90 border-b border-amber-200/70 dark:border-slate-800 backdrop-blur-md px-2.5 sm:px-4 lg:px-6 py-2 shadow-xs z-30 safe-top relative">
         <div className="max-w-[1440px] w-full mx-auto flex flex-col gap-2">
           <div className="w-full flex items-center justify-between gap-2 sm:gap-4">
             {/* Far Right (RTL Start): Logo + Brand Name + Nagah Book (keeps 5-tap hidden gate) */}

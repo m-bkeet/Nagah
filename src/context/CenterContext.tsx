@@ -893,12 +893,17 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try { return await p; } catch (e) { console.warn('[CenterContext] API fetch warning:', e); return null; }
       };
 
+      const hasStaffToken = isAuthenticated || (
+        typeof window !== 'undefined' &&
+        Boolean(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'))
+      );
+
       const [branchesRes, settingsRes, notifsRes, sysRes, devRes] = await Promise.all([
         safeCall(api.getBranches()),
         safeCall(api.getSettings()),
-        safeCall(api.getNotifications()),
-        safeCall(api.getSystemInfo()),
-        safeCall(api.getDevices())
+        hasStaffToken ? safeCall(api.getNotifications()) : Promise.resolve(null),
+        hasStaffToken ? safeCall(api.getSystemInfo()) : Promise.resolve(null),
+        hasStaffToken ? safeCall(api.getDevices()) : Promise.resolve(null)
       ]);
 
       if (Array.isArray(branchesRes)) {
