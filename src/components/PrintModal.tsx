@@ -1213,3 +1213,5 @@ export const PrintModal: React.FC = () => {
 
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
+
+export default PrintModal;

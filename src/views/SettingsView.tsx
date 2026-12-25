@@ -26,6 +26,7 @@ import { downloadWindowsDiskBridgeInstaller } from '../utils/windowsDiskBridgeIn
 import {
   Settings,
   Building,
+  Laptop,
   Save,
   Download,
   Upload,
@@ -2116,6 +2117,80 @@ export const SettingsView: React.FC = () => {
       {/* TAB 3: Roles & Permissions */}
       {activeMainTab === 'roles_permissions' && (
         <div className="space-y-4">
+        {/* Desktop Application Settings & Quick Launch Card */}
+        <div className="bg-gradient-to-l from-indigo-950/20 via-slate-900/10 to-transparent p-4 sm:p-5 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-white dark:bg-slate-900 shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-indigo-100 dark:border-indigo-900/40">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                <Laptop className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
+                    تطبيق الديسكتوب والويندوز والتحديثات التلقائية
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    Windows Desktop
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  التحكم في وضع التشغيل (الوضع المزدوج LAN + السحابة)، الصلاحية الافتراضية، التحديثات عبر GitHub، وتعيين رمز الحماية
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  const desktopBridge = (window as any).nagahDesktop;
+                  if (desktopBridge && typeof desktopBridge.openSettings === 'function') {
+                    desktopBridge.openSettings();
+                  } else {
+                    showToast('نافذة إعدادات الديسكتوب متاحة عند تشغيل التطبيق المثبت على جهازك (Windows). الاختصار: Ctrl + Shift + Alt + S', 'info');
+                  }
+                }}
+                className="w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-md shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+                <span>فتح لوحة إعدادات وصلاحيات الديسكتوب</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+              <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                ⌨️ اختصار الفتح السريع:
+              </span>
+              <kbd className="font-mono text-[11px] font-bold px-2 py-1 rounded bg-slate-200 dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 border border-slate-300 dark:border-slate-600 inline-block" dir="ltr">
+                Ctrl + Shift + Alt + S
+              </kbd>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                يفتح نافذة الإعدادات المحمية في أي وقت ومن أي شاشة داخل تطبيق الديسكتوب.
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+              <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                🔄 التحديثات التلقائية:
+              </span>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                يتحقق التطبيق تلقائياً من وجود تحديث جديد عند التشغيل أو عبر زر <strong>"التحقق من التحديثات"</strong> داخل نافذة الإعدادات.
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+              <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                🌐 وضع التشغيل المزدوج (LAN + Cloud):
+              </span>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                يعمل المعمل محلياً بأقصى سرعة وصفر استهلاك للكوتة، بينما تتزامن بيانات الطلاب والمدربين مع السحابة وVercel تلقائياً.
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Roles & Permissions Editor Card */}
         <div className="space-y-1">
           <div

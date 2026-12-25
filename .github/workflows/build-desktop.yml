@@ -2,9 +2,17 @@ name: Build Nagah (Windows)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish release to GitHub Releases for Auto-Update? (نشر التحديث كإصدار)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -63,6 +71,23 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
           npm install --no-audit --no-fund
 
+      - name: Synchronize version for Auto-Update
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkgPath = "package.json"
+          $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $tagVer = "${{ github.ref_name }}".TrimStart('v')
+            $pkg.version = $tagVer
+          } elseif ("${{ github.ref_name }}" -eq "main" -or "${{ github.event_name }}" -eq "workflow_dispatch") {
+            $baseVer = "1.1." + "${{ github.run_number }}"
+            $pkg.version = $baseVer
+          }
+          Write-Host "Nagah installer target version: $($pkg.version)"
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content $pkgPath -Encoding UTF8
+
       - name: Build Nagah Windows installer (.exe)
         working-directory: desktop
         shell: pwsh
@@ -71,9 +96,12 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           $ErrorActionPreference = "Stop"
-          if ("${{ github.ref }}" -like "refs/tags/v*") {
+          $shouldPublish = ("${{ github.ref }}" -like "refs/tags/v*") -or ("${{ github.ref_name }}" -eq "main") -or ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ github.event.inputs.publish_release }}" -ne "false")
+          if ($shouldPublish) {
+            Write-Host "Publishing to GitHub Releases for auto-update..."
             npx electron-builder --win nsis --publish always
           } else {
+            Write-Host "Building locally without publishing..."
             npx electron-builder --win nsis --publish never
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

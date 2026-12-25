@@ -576,10 +576,14 @@ async function triggerUpdateCheck(manual = false) {
     }
   } catch (err) {
     if (manual && mainWindow) {
+      const errMsg = String(err?.message || err);
+      const is404 = errMsg.includes('404') || errMsg.includes('latest.yml');
       dialog.showMessageBox(mainWindow, {
-        type: 'warning',
-        title: 'تعذر التحقق من التحديثات',
-        message: String(err?.message || err)
+        type: 'info',
+        title: 'التحقق من التحديثات',
+        message: is404
+          ? 'لم يتم العثور على ملف التحديث (latest.yml) في إصدارات GitHub Releases بعد.\n\nبمجرد نشر إصدار (Release) جديد على GitHub، سيتمكن التطبيق من تحديث نفسه تلقائياً.'
+          : `تعذر التحقق من التحديثات: ${errMsg}`
       });
     }
   }

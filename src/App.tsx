@@ -51,9 +51,9 @@ const lazyWithRetry = <T extends React.ComponentType<any>>(
 // Immediate Loading Critical Views & Lazy Global Overlays
 import { LoginView } from './views/LoginView';
 import { DashboardView } from './views/DashboardView';
-const PrintModal = lazyWithRetry(() => import('./components/PrintModal').then(m => ({ default: m.PrintModal })));
-const GlobalSearchModal = lazyWithRetry(() => import('./components/GlobalSearchModal').then(m => ({ default: m.GlobalSearchModal })));
-const AiAssistantsModal = lazyWithRetry(() => import('./components/AiAssistantsModal').then(m => ({ default: m.AiAssistantsModal })));
+const PrintModal = lazyWithRetry(() => import('./components/PrintModal').then(m => ({ default: m.PrintModal || m.default })));
+const GlobalSearchModal = lazyWithRetry(() => import('./components/GlobalSearchModal').then(m => ({ default: m.GlobalSearchModal || m.default })));
+const AiAssistantsModal = lazyWithRetry(() => import('./components/AiAssistantsModal').then(m => ({ default: m.AiAssistantsModal || m.default })));
 const FloatingTeachingToolsOverlay = lazyWithRetry(() => import('./components/FloatingTeachingToolsOverlay').then(m => ({ default: m.FloatingTeachingToolsOverlay })));
 const PublicExcellenceWall = lazyWithRetry(() => import('./components/PublicExcellenceWall').then(m => ({ default: m.PublicExcellenceWall })));
 
@@ -124,7 +124,7 @@ const AccessDeniedView: React.FC<{ tabId: string; onGoHome: () => void }> = ({ t
 
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading } = useAuth();
-  const { isAiModalOpen, setIsAiModalOpen, aiModalTab, settings, showToast } = useCenter();
+  const { isAiModalOpen, setIsAiModalOpen, aiModalTab, settings, showToast, printData, isSearchOpen } = useCenter();
   const { themeConfig } = useTheme();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
@@ -490,7 +490,7 @@ const AppContent: React.FC = () => {
       <Suspense fallback={<ViewLoadingFallback />}>
         {standaloneView}
         <ToastContainer />
-        <PrintModal />
+        {printData?.isOpen && <PrintModal />}
         <PwaUpdateToast />
         <LocalVaultConsentModal />
         <RemoteUpdatePromptBanner />
@@ -643,13 +643,15 @@ const AppContent: React.FC = () => {
       {/* Global Overlays, Modals, and Widgets */}
       <ToastContainer />
       <Suspense fallback={null}>
-        <PrintModal />
-        <GlobalSearchModal onNavigate={(view) => setActiveTab(view)} />
-        <AiAssistantsModal 
-          isOpen={isAiModalOpen} 
-          onClose={() => setIsAiModalOpen(false)} 
-          initialTab={aiModalTab} 
-        />
+        {printData?.isOpen && <PrintModal />}
+        {isSearchOpen && <GlobalSearchModal onNavigate={(view) => setActiveTab(view)} />}
+        {isAiModalOpen && (
+          <AiAssistantsModal 
+            isOpen={isAiModalOpen} 
+            onClose={() => setIsAiModalOpen(false)} 
+            initialTab={aiModalTab} 
+          />
+        )}
         {/* Conditional Floating Tools (Trainer Portal and Interactive Sessions / Attendance only) */}
         {(activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
           <FloatingTeachingToolsOverlay />

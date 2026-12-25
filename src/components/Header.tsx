@@ -31,6 +31,7 @@ import {
   Clock,
   ExternalLink,
   Monitor,
+  Laptop,
   Share2,
   Download,
   ChevronDown,
@@ -1249,6 +1250,33 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                     <span>مركز الذكاء الاصطناعي</span>
                   </div>
                   <Sparkles className="w-3 h-3 text-amber-600 dark:text-amber-400 animate-pulse" />
+                </button>
+              </div>
+
+              {/* Desktop App Settings, Roles & Auto-Update Launcher */}
+              <div className="py-1.5 border-b border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUserMenu(false);
+                    const desktopBridge = (window as any).nagahDesktop;
+                    if (desktopBridge && typeof desktopBridge.openSettings === 'function') {
+                      desktopBridge.openSettings();
+                    } else if (onNavigate) {
+                      onNavigate('settings');
+                      showToast('إعدادات الديسكتوب تعمل في تطبيق الويندوز (أو اختصار: Ctrl + Shift + Alt + S)', 'info');
+                    }
+                  }}
+                  className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="فتح لوحة إعدادات الديسكتوب والشبكة المحلية والتحديثات (Ctrl + Shift + Alt + S)"
+                >
+                  <div className="flex items-center gap-2">
+                    <Laptop className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>إعدادات الديسكتوب والتحديثات</span>
+                  </div>
+                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                    Ctrl+Shift+Alt+S
+                  </span>
                 </button>
               </div>
 
