@@ -125,7 +125,11 @@ export const MobileAppNavigation: React.FC<MobileAppNavigationProps> = ({
                   <h3 className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">{user?.fullName || 'مستخدم المنظومة'}</h3>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="text-[11px] text-amber-700 dark:text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
-                      {user?.role === 'admin' || user?.role === 'super_admin' ? 'مدير المنظومة' : 'مدرب معتمد'}
+                      {user?.role === 'admin' || user?.role === 'super_admin'
+                        ? 'مدير المنظومة'
+                        : user?.role === 'accountant'
+                        ? 'محاسب مالي'
+                        : 'مدرب معتمد'}
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">مركز النجاح</span>
                   </div>

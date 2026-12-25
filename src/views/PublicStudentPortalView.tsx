@@ -138,12 +138,27 @@ interface TrainerData {
   specialization?: string;
 }
 
+export interface LabTrainerPreviewSession {
+  trainer: { id: string; code: string; name: string; branchId?: string };
+  initialPayload: any;
+  previewToken: string;
+  previewStudents?: Array<{ id: string; code: string; fullName: string; groupName?: string }>;
+}
+
 interface PublicStudentPortalViewProps {
   onBack?: () => void;
   directTaskId?: string | null;
+  labTrainerPreview?: LabTrainerPreviewSession | null;
+  onReturnToLab?: () => void;
 }
 
-export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = ({ onBack, directTaskId }) => {
+export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = ({
+  onBack,
+  directTaskId,
+  labTrainerPreview,
+  onReturnToLab
+}) => {
+  const isLabTrainerPreview = Boolean(labTrainerPreview?.initialPayload?.student);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -209,10 +224,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     return null;
   };
 
-  const initialSession = getInitialStudentSession();
+  const initialSession = labTrainerPreview?.initialPayload?.student
+    ? labTrainerPreview.initialPayload
+    : getInitialStudentSession();
+  const [previewSwitching, setPreviewSwitching] = useState(false);
 
   const { urlPrefillCode, isQrCheckinIntent } = useMemo(() => {
-    if (typeof window === 'undefined') return { urlPrefillCode: '', isQrCheckinIntent: false };
+    if (typeof window === 'undefined' || isLabTrainerPreview) return { urlPrefillCode: '', isQrCheckinIntent: false };
     try {
       const sp = new URLSearchParams(window.location.search);
       const rawCode = sp.get('code') || sp.get('studentCode') || '';
@@ -225,7 +243,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     } catch {
       return { urlPrefillCode: '', isQrCheckinIntent: false };
     }
-  }, []);
+  }, [isLabTrainerPreview]);
 
   // Login State - always start clean unless manually entered or pre-filled from QR code (auth still required)
   const [studentCodeInput, setStudentCodeInput] = useState(() => (initialSession?.student ? '' : urlPrefillCode));
@@ -233,7 +251,43 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [loginError, setLoginError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!initialSession?.student);
 
+  const handleSwitchPreviewStudent = async (targetTraineeId: string) => {
+    if (!labTrainerPreview?.previewToken || !targetTraineeId || previewSwitching) return;
+    setPreviewSwitching(true);
+    try {
+      const res = await fetch('/api/lab/trainer-student-portal-switch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${labTrainerPreview.previewToken}`
+        },
+        body: JSON.stringify({ traineeId: targetTraineeId })
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json?.payload?.student) {
+        const p = json.payload;
+        setStudent(p.student);
+        setTrainer(p.trainer || null);
+        setBadges(p.badges || []);
+        setHomeworks(p.homeworks || []);
+        setExams(p.exams || []);
+        setHomeworkArchiveNotes(p.homeworkArchiveNotes || []);
+        setLabSchedules(p.labSchedules || []);
+        setGroupTasks(p.groupTasks || []);
+        setCertificates(p.certificates || []);
+        setPortalMessages(p.portalMessages || []);
+        setLatestSessionSummary(p.latestSessionSummary || null);
+        setLiveLecture(sanitizeStudentLiveLecture(p.liveLecture || null));
+      }
+    } catch {}
+    setPreviewSwitching(false);
+  };
+
   const handleLogout = () => {
+    if (isLabTrainerPreview) {
+      onReturnToLab?.();
+      return;
+    }
     if (student?.id || student?.code) {
       try {
         fetch('/api/portal/log-exit', {
@@ -648,7 +702,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   // Token-authenticated SWR revalidation on mount (NEVER auto-login from URL ?code=)
   useEffect(() => {
     const runSessionRestore = async () => {
-      if (typeof window === 'undefined') return;
+      if (typeof window === 'undefined' || isLabTrainerPreview) return;
       localStorage.removeItem('student_session_password');
 
       const portalToken =
@@ -2042,7 +2096,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           
           {/* Brand & Compact Student Identity */}
           <div className="flex items-center gap-2.5 min-w-0">
-            {onBack && (
+            {isLabTrainerPreview && onReturnToLab ? (
+              <button
+                type="button"
+                onClick={onReturnToLab}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow-xs"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>العودة للمعمل</span>
+              </button>
+            ) : onBack ? (
               <button
                 type="button"
                 onClick={onBack}
@@ -2052,7 +2115,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <ArrowRight className="w-4 h-4" />
                 <span className="hidden lg:inline">الرئيسية</span>
               </button>
-            )}
+            ) : null}
             <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
               <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
             </div>
@@ -2070,7 +2133,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
           {/* Direct Clean Action Icons */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {isLoggedIn && (
+            {isLoggedIn && !isLabTrainerPreview && (
               <>
                 <button
                   type="button"
@@ -2120,7 +2183,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <HelpCircle className="w-4 h-4" />
             </button>
 
-            {isLoggedIn && (
+            {isLoggedIn && !isLabTrainerPreview && (
               <button
                 type="button"
                 onClick={handleLogout}
@@ -2134,6 +2197,39 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           </div>
         </div>
       </header>
+
+      {isLabTrainerPreview && labTrainerPreview && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800/60 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+            <span>🎓 وضع المدرب داخل المعمل: {labTrainerPreview.trainer.name} ({labTrainerPreview.trainer.code}) — معاينة معزولة</span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {Array.isArray(labTrainerPreview.previewStudents) && labTrainerPreview.previewStudents.length > 0 && (
+              <select
+                value={student?.id || ''}
+                disabled={previewSwitching}
+                onChange={(e) => handleSwitchPreviewStudent(e.target.value)}
+                className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white font-bold text-xs focus:outline-none"
+              >
+                {labTrainerPreview.previewStudents.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.fullName} ({st.code}){st.groupName ? ` — ${st.groupName}` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+            {onReturnToLab && (
+              <button
+                type="button"
+                onClick={onReturnToLab}
+                className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer"
+              >
+                العودة للمعمل
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Offline Status & Resilient Sync Queue Banner */}
       {isLoggedIn && (!isOnline || isOfflineFallbackData || failoverActive) && (
@@ -2466,7 +2562,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             </div>
 
             {/* Security Prompt Banner when using default first-time phone login */}
-            {student && (student.mustChangePassword || student.hasPassword === false) && (
+            {!isLabTrainerPreview && student && (student.mustChangePassword || student.hasPassword === false) && (
               <div className="rounded-3xl bg-amber-50/95 dark:bg-amber-950/75 border-2 border-amber-400 dark:border-amber-500/60 p-4 flex flex-wrap items-center justify-between gap-3 shadow-md">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
@@ -3480,7 +3576,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     model: 'model1',
                                     studentName: student?.fullName,
                                     includeAnswerKey: false,
-                                    authorName: trainer?.name || 'د. محمد رمضان'
+                                    authorName: trainer?.name || 'د. محمد رمضان بخيت'
                                   });
                                   printHtmlAsA4Iframe(html, bookletProfile.examModel1LabelAr);
                                 }}
@@ -3498,7 +3594,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     model: 'model2',
                                     studentName: student?.fullName,
                                     includeAnswerKey: false,
-                                    authorName: trainer?.name || 'د. محمد رمضان'
+                                    authorName: trainer?.name || 'د. محمد رمضان بخيت'
                                   });
                                   printHtmlAsA4Iframe(html, bookletProfile.examModel2LabelAr);
                                 }}
@@ -3515,7 +3611,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     buildRevisionBookletHtml({
                                       packId: bookletProfile.packId,
                                       includeAnswerKey: true,
-                                      authorName: trainer?.name || 'د. محمد رمضان'
+                                      authorName: trainer?.name || 'د. محمد رمضان بخيت'
                                     }),
                                     bookletProfile.bookletTitleAr
                                   );
@@ -4564,7 +4660,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <div className="space-y-5">
                 <GradeStudyAndPracticeHub
                   student={student}
-                  authorName={trainer?.name || 'د. محمد رمضان'}
+                  authorName={trainer?.name || 'د. محمد رمضان بخيت'}
                   onToast={showPortalToast}
                   defaultSection="summary"
                 />

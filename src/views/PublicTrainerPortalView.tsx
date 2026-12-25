@@ -71,6 +71,9 @@ import { NagahCupLeaderboardPanel } from '../components/kahoot/NagahCupLeaderboa
 import { SmartGroupDispatchModal } from '../components/homeworks/SmartGroupDispatchModal';
 import { NightBeforeExamPlanner } from '../components/schedule/NightBeforeExamPlanner';
 import { SubstituteTrainerModal } from '../components/SubstituteTrainerModal';
+import { LabAgentInstallerModal } from '../components/lab/LabAgentInstallerModal';
+import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
+import { MobileShortcutPromptModal } from '../components/MobileShortcutPromptModal';
 import { UserPlus } from 'lucide-react';
 
 interface PublicTrainerPortalViewProps {
@@ -120,7 +123,28 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [substituteGroupMeta, setSubstituteGroupMeta] = useState<Record<string, any>>({});
   const [allTrainersCatalog, setAllTrainersCatalog] = useState<any[]>([]);
   const [isSubstituteModalOpen, setIsSubstituteModalOpen] = useState(false);
-  const isCollector = trainer?.portalRole === 'collector' || String(trainer?.code || '').toUpperCase().startsWith('ACC');
+
+  // Unified Nagah TR RBAC: server-verified capability check (trainer | collector | dual)
+  const rawPortalRole = String((trainer as any)?.portalRole || '').toLowerCase();
+  const upperTrainerCode = String(trainer?.code || '').toUpperCase();
+  const isCodeAcc = upperTrainerCode.startsWith('ACC') || upperTrainerCode.startsWith('TMPAC-') || upperTrainerCode.startsWith('NMHS');
+  const canActAsTrainer = rawPortalRole === 'dual' || rawPortalRole === 'trainer' || (!rawPortalRole && !isCodeAcc);
+  const canActAsAccountant = rawPortalRole === 'dual' || rawPortalRole === 'collector' || isCodeAcc;
+  const isDualRole = Boolean(trainer && canActAsTrainer && canActAsAccountant);
+
+  const [activeTrMode, setActiveTrMode] = useState<'trainer' | 'accountant'>(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search);
+      const qMode = (p.get('trMode') || p.get('mode') || '').toLowerCase();
+      if (qMode === 'accountant' || qMode === 'collector') return 'accountant';
+    }
+    return 'trainer';
+  });
+
+  // Effective view mode derived strictly from server-verified role + allowed dual switcher
+  const isCollector = Boolean(
+    trainer && (!canActAsTrainer || (isDualRole && activeTrMode === 'accountant'))
+  );
   const [activeTrainerChatTraineeId, setActiveTrainerChatTraineeId] = useState<string | null>(null);
   const [trainerReplyInput, setTrainerReplyInput] = useState<string>('');
   const [isSendingTrainerReply, setIsSendingTrainerReply] = useState<boolean>(false);
@@ -173,6 +197,46 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [isTrainerDispatchOpen, setIsTrainerDispatchOpen] = useState<boolean>(false);
   const [sessionInitialTab, setSessionInitialTab] = useState<'roster' | 'studio' | 'activities' | 'recap' | 'calendar' | 'exams'>('roster');
   const [nagahHootSignal, setNagahHootSignal] = useState<number>(0);
+  const [isLabInstallerModalOpen, setIsLabInstallerModalOpen] = useState<boolean>(false);
+  const [isTrDownloadModalOpen, setIsTrDownloadModalOpen] = useState<boolean>(false);
+  const [showMobileShortcutModal, setShowMobileShortcutModal] = useState<boolean>(false);
+  const hiddenLogoTapsRef = useRef<number[]>([]);
+
+  const isAuthorizedAdminForInstaller = useMemo(() => {
+    try {
+      const adminToken = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token');
+      const rawUser = sessionStorage.getItem('success_v7_user') || localStorage.getItem('success_v7_user');
+      if (adminToken && rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (['super_admin', 'admin', 'branch_manager'].includes(String(parsed?.role || '').toLowerCase())) {
+          return true;
+        }
+      }
+      if (trainer && ['super_admin', 'admin', 'branch_manager'].includes(String((trainer as any)?.role || '').toLowerCase())) {
+        return true;
+      }
+    } catch {}
+    return false;
+  }, [trainer, isLabInstallerModalOpen]);
+
+  const handleHiddenAdminLogoTap = () => {
+    const configured = Number(portalSettings?.trainerDownloadTapCount || 3);
+    const threshold = Math.max(3, Math.min(10, Number.isFinite(configured) && configured > 0 ? configured : 3));
+    const now = Date.now();
+    const recent = [...hiddenLogoTapsRef.current.filter((t) => now - t <= 3500), now];
+    hiddenLogoTapsRef.current = recent;
+    if (recent.length >= threshold) {
+      hiddenLogoTapsRef.current = [];
+      const isMobile =
+        typeof window !== 'undefined' &&
+        (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '') || window.innerWidth < 768);
+      if (isMobile) {
+        setShowMobileShortcutModal(true);
+      } else {
+        setIsTrDownloadModalOpen(true);
+      }
+    }
+  };
 
   // Credentials & Mandatory Password Setup State
   const [newPhone, setNewPhone] = useState('');
@@ -275,15 +339,18 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       } else {
         setMustChangePasswordOpen(false);
       }
-      if (trainer.portalRole === 'collector' || String(trainer.code || '').toUpperCase().startsWith('ACC')) {
+      if ((trainer.portalRole as string) === 'collector' || (!canActAsTrainer && isCodeAcc)) {
+        setActiveTrMode('accountant');
         setActiveTab(prev => (['finances', 'groups', 'credentials'].includes(prev) ? prev : 'finances'));
         setFinancesSubTab('collections');
+      } else if (trainer.portalRole === 'trainer') {
+        setActiveTrMode('trainer');
       }
       // Check initial lab status and auto-activate if trainer is logged in
       const currentActive = isTrainerSessionActive(trainer.branchId || 'b1');
       setIsLabActive(currentActive);
     }
-  }, [trainer]);
+  }, [trainer, canActAsTrainer, isCodeAcc]);
 
   const handleToggleLabSession = async () => {
     if (!trainer) return;
@@ -620,9 +687,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         setAllTrainersCatalog(data.allTrainersCatalog || data.trainers || []);
         fetchTrainerNotifications(overrideToken);
 
-        if (data.trainer.portalRole === 'collector' || String(data.trainer.code || '').toUpperCase().startsWith('ACC')) {
+        const upperDataCode = String(data.trainer.code || '').toUpperCase();
+        if (data.trainer.portalRole === 'collector' || upperDataCode.startsWith('ACC') || upperDataCode.startsWith('TMPAC-') || upperDataCode.startsWith('NMHS')) {
+          setActiveTrMode('accountant');
           setActiveTab(prev => (['finances', 'groups', 'credentials'].includes(prev) ? prev : 'finances'));
           setFinancesSubTab('collections');
+        } else if (data.trainer.portalRole === 'trainer') {
+          setActiveTrMode('trainer');
         }
 
         localStorage.setItem('nagah_active_trainer_id', data.trainer.id);
@@ -914,14 +985,21 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            actorRole: 'trainer',
+            actorRole: isCollector ? 'accountant' : 'trainer',
             actorId: trainer.id,
             actorName: trainer.name || 'مدرب',
             actorCode: trainer.code,
-            detail: 'تسجيل خروج المدرب من البوابة'
+            detail: 'تسجيل خروج من بوابة نجاح TR'
           }),
           keepalive: true
         }).catch(() => {});
+        if ((trainer as any).isTemporaryAccess || (trainer as any).isSandboxTest || /^TMP|^TEST-/i.test(String(trainer.code || ''))) {
+          fetch('/api/temp-access/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: trainer.code })
+          }).catch(() => {});
+        }
       } catch {}
     }
     localStorage.removeItem('nagah_active_trainer_id');
@@ -1134,8 +1212,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {trainer
-                  ? `${isCollector ? 'المحصل' : 'بوابة المدرب'} · ${trainer.name}`
-                  : 'بوابة المدربين'}
+                  ? `${isDualRole ? 'نجاح TR الموحد' : isCollector ? 'المحاسب المالي' : 'بوابة المدرب'} · ${trainer.name}`
+                  : 'نجاح TR — بوابة المدرب والمحاسب'}
               </p>
             </div>
           </div>
@@ -1325,12 +1403,20 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           ) : (
             <div className="max-w-md mx-auto my-12 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl dark:shadow-2xl space-y-6 animate-fade-in">
               <div className="text-center space-y-2">
-                <div className="w-20 h-20 mx-auto rounded-3xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center shadow-md">
-                  <GraduationCap className="w-10 h-10 text-indigo-600 dark:text-indigo-400" />
+                <div
+                  onClick={handleHiddenAdminLogoTap}
+                  className="w-20 h-20 mx-auto rounded-3xl bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center p-2.5 shadow-md select-none cursor-default"
+                >
+                  <img
+                    src={portalSettings?.logoUrl || '/logo.png'}
+                    alt="شعار مركز النجاح"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                    className="w-full h-full object-contain pointer-events-none"
+                  />
                 </div>
-                <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">تسجيل دخول المدرب / المحصل المالي</h2>
+                <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">تسجيل دخول المدرب والمحاسب (نجاح TR)</h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  أدخل رقم الهاتف المسجل بالمركز أو الكود (مثل TR01 أو ACC01) للوصول إلى بوابتك
+                  أدخل رقم الهاتف أو الكود أو التصريح المؤقت (حرف + 3 أرقام مثل T123 / M456) — تعمل الواجهة بالكامل من متصفح الهاتف أيضاً بدون تثبيت تطبيق
                 </p>
               </div>
 
@@ -1413,7 +1499,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span>عرض وتحميل كتيب تعليمات المدرب والمحصل (ACC) PDF</span>
+                  <span>عرض وتحميل كتيب تعليمات المدرب والمحاسب (ACC) PDF</span>
                 </button>
                 {onBack && (
                   <button
@@ -1426,7 +1512,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   </button>
                 )}
                 <div className="text-[11px] text-slate-500">
-                  النجاح للتدريب والاستشارات - بوابة موحدة للمدربين (TR) والمحصلين (ACC)
+                  النجاح للتدريب والاستشارات - بوابة موحدة للمدربين (TR) والمحاسبين (ACC)
                 </div>
               </div>
             </div>
@@ -1481,9 +1567,49 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     <h2 className="text-sm sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
                       {trainer.name}
                     </h2>
+                    {((trainer as any)?.isTemporaryAccess || (trainer as any)?.isSandboxTest) && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-500/30">
+                        ⏱️ وصول مؤقت ({trainer.code})
+                      </span>
+                    )}
+                    {isDualRole && (
+                      <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTrMode('trainer');
+                            if (activeTab === 'finances') setActiveTab('interactive_sessions');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
+                            activeTrMode === 'trainer'
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          وضع المدرب
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTrMode('accountant');
+                            if (!['finances', 'nagah_book', 'groups', 'credentials'].includes(activeTab)) {
+                              setActiveTab('finances');
+                            }
+                            setFinancesSubTab('collections');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
+                            activeTrMode === 'accountant'
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          وضع المحاسب
+                        </button>
+                      </div>
+                    )}
                     {isCollector ? (
                       <span className="text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30">
-                        💰 صلاحية التحصيل والحسابات الشاملة ({trainer.code || 'ACC'})
+                        💰 المحاسب والتحصيل المالي ({trainer.code || 'ACC'})
                       </span>
                     ) : (
                       <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 ${
@@ -1496,7 +1622,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     )}
                   </div>
                   <p className="text-[11px] sm:text-xs text-indigo-600 dark:text-indigo-400 font-bold mt-0.5 truncate">
-                    {isCollector ? (trainer.specialty || 'محصل ومراجع مالي') : (trainer.specialty || 'مدرب معتمد')} {trainer.phone ? `• ${trainer.phone}` : ''}
+                    {isCollector ? (trainer.specialty || 'محاسب ومحصّل مالي') : (trainer.specialty || 'مدرب معتمد')} {trainer.phone ? `• ${trainer.phone}` : ''}
                   </p>
                 </div>
               </div>
@@ -1655,7 +1781,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   name: trainer.name || 'مدرب بالمركز',
                   code: trainer.code,
                   photo: trainer.photoUrl || '',
-                  subtitle: isCollector ? 'محصل مالي' : 'مدرب بالمركز'
+                  subtitle: isCollector ? 'محاسب مالي' : 'مدرب بالمركز'
                 }}
                 onProfileUpdated={(patch) => {
                   if (patch.photoUrl !== undefined) {
@@ -3249,7 +3375,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 { label: 'استمارة تسجيل طالب جديد بالمركز', path: '/?view=register' },
                 { label: 'شاشة معمل الطالب المباشرة (Kiosk)', path: '/?view=kiosk' },
                 { label: 'ساحة مسابقة نجاح هوت الحية (NagahHoot)', path: '/?view=nagahhoot' },
-                { label: 'بوابة المدرب والمحصل', path: '/?view=trainer_portal' }
+                { label: 'بوابة المدرب والمحاسب', path: '/?view=trainer_portal' }
               ].map((item) => {
                 const fullUrl = `${window.location.origin}${item.path}`;
                 return (
@@ -3418,6 +3544,43 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           onChanged={() => loadTrainerData(trainer.id)}
         />
       )}
+
+      <LabAgentInstallerModal
+        isOpen={isLabInstallerModalOpen}
+        onClose={() => setIsLabInstallerModalOpen(false)}
+        isAuthorizedAdmin={isAuthorizedAdminForInstaller}
+      />
+
+      <MobileShortcutPromptModal
+        isOpen={showMobileShortcutModal}
+        onClose={() => setShowMobileShortcutModal(false)}
+        title="اختصار بوابة المدرب والمحاسب على الهاتف"
+        subtitle="دخول مباشر من الشاشة الرئيسية مع اختيار وضع محلي / سحابي / مزدوج"
+        showConnectionModes={true}
+      />
+
+      <AppDownloadPopupModal
+        isOpen={isTrDownloadModalOpen}
+        onClose={() => setIsTrDownloadModalOpen(false)}
+        appKey="nagah_tr"
+        extraFooter={
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>للمحاسب على الهاتف: يعمل مباشرة من المتصفح دون تثبيت.</span>
+            {isAuthorizedAdminForInstaller && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsTrDownloadModalOpen(false);
+                  setIsLabInstallerModalOpen(true);
+                }}
+                className="text-indigo-600 dark:text-indigo-400 font-black hover:underline cursor-pointer shrink-0"
+              >
+                عرض حزم المعمل الأخرى
+              </button>
+            )}
+          </div>
+        }
+      />
 
       {/* Mobile Bottom Navigation Bar for Trainer / Collector */}
       {trainer && (

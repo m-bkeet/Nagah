@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, Suspense, lazy } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useCenter } from '../context/CenterContext';
@@ -20,16 +20,27 @@ import {
 } from 'lucide-react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
-import { PlatformGuideModal } from '../components/PlatformGuideModal';
 
-export const LoginView: React.FC = () => {
+const PlatformGuideModal = lazy(() =>
+  import('../components/PlatformGuideModal').then((m) => ({ default: m.PlatformGuideModal }))
+);
+const AppDownloadPopupModal = lazy(() =>
+  import('../components/AppDownloadPopupModal').then((m) => ({ default: m.AppDownloadPopupModal }))
+);
+
+export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
   const { login, alwaysRequireLogin, setAlwaysRequireLogin } = useAuth();
   const { isDark } = useTheme();
   const { settings } = useCenter();
   
   const effectiveLogo = settings?.logoUrl || localStorage.getItem('nagah_custom_logo') || '/icon-512.png';
   const effectiveCenterName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
-  const effectiveSubtitle = settings?.centerSubtitle || 'نظام الإدارة والتشغيل السحابي المتكامل';
+  const effectiveSubtitle =
+    appRole === 'tr' || appRole === 'accountant' || appRole === 'teacher'
+      ? 'نجاح TR — بوابة المدرب والمحاسب الموحدة'
+      : appRole === 'admin' || appRole === 'nagah'
+      ? 'تطبيق الإدارة (نجاح) — منظومة التشغيل والتحكم الكاملة'
+      : settings?.centerSubtitle || 'نظام الإدارة والتشغيل السحابي المتكامل';
   
   const isDeviceUnlocked = () =>
     sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' ||
@@ -47,6 +58,21 @@ export const LoginView: React.FC = () => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showDesktopDownloadModal, setShowDesktopDownloadModal] = useState(false);
+  const adminLogoTapTimesRef = useRef<number[]>([]);
+
+  const handleAdminLogoSecretTap = () => {
+    // Only allow Admin Desktop Download trigger AFTER passcode unlock so visitors never see admin download pre-auth
+    if (!isPasscodeUnlocked) return;
+    const threshold = Math.max(3, Math.min(15, Number(settings?.desktopDownloadTapCount || settings?.labSetupTapCount || 5)));
+    const now = Date.now();
+    const recent = [...adminLogoTapTimesRef.current.filter((t) => now - t <= 3500), now];
+    adminLogoTapTimesRef.current = recent;
+    if (recent.length >= threshold) {
+      adminLogoTapTimesRef.current = [];
+      setShowDesktopDownloadModal(true);
+    }
+  };
 
   // Admin login handler
   const handleAdminSubmit = async (e: React.FormEvent) => {
@@ -91,11 +117,14 @@ export const LoginView: React.FC = () => {
           <div>
             {/* Logo with 3D Golden Metallic Ring */}
             <div className="flex flex-col items-center text-center gap-3 mb-6">
-              <div className="w-28 h-28 rounded-full bg-white dark:bg-slate-800 border-4 border-amber-400 p-1.5 shadow-xl shadow-amber-500/25 shrink-0 flex items-center justify-center overflow-hidden relative">
+              <div
+                onClick={handleAdminLogoSecretTap}
+                className="w-28 h-28 rounded-full bg-white dark:bg-slate-800 border-4 border-amber-400 p-1.5 shadow-xl shadow-amber-500/25 shrink-0 flex items-center justify-center overflow-hidden relative select-none"
+              >
                 <img 
                   src={effectiveLogo} 
                   alt={effectiveCenterName} 
-                  className="w-full h-full object-contain rounded-full"
+                  className="w-full h-full object-contain rounded-full pointer-events-none"
                   onError={(e) => {
                     (e.target as HTMLElement).setAttribute('src', '/icon-512.png');
                   }}
@@ -116,10 +145,18 @@ export const LoginView: React.FC = () => {
             <div className="p-4 bg-white/90 dark:bg-slate-800/80 rounded-2xl border border-amber-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-2 leading-relaxed shadow-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                 <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span>منظومة الإدارة والتدريب المعتمدة</span>
+                <span>
+                  {appRole === 'accountant'
+                    ? 'بوابة المحاسب المالي المعزولة'
+                    : appRole === 'teacher'
+                    ? 'بوابة المدرب المعتمدة'
+                    : 'منظومة الإدارة والتدريب المعتمدة'}
+                </span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                بوابة مخصصة للإدارة العامة، رؤساء الأقسام، والمحاضرين لإدارة الجداول والحصص والتقارير الأكاديمية والمالية.
+                {appRole === 'accountant'
+                  ? 'واجهة مالية معزولة مخصصة لحساب المحاسب فقط لإدارة الإيصالات والخزنة والمصروفات والتقارير المالية.'
+                  : 'بوابة مخصصة للإدارة العامة، رؤساء الأقسام، والمحاضرين لإدارة الجداول والحصص والتقارير الأكاديمية والمالية.'}
               </p>
             </div>
           </div>
@@ -314,20 +351,34 @@ export const LoginView: React.FC = () => {
         }}
       />
 
-      <PlatformGuideModal
-        isOpen={showGuideModal && isPasscodeUnlocked}
-        onClose={() => setShowGuideModal(false)}
-        initialRole="catalog"
-        allowedRoles={['catalog', 'trainer', 'collector', 'parent', 'student']}
-        liveSnapshot={{
-          centerName: settings?.centerName,
-          centerSubtitle: settings?.centerSubtitle,
-          phone: settings?.phone,
-          vodafoneCash: settings?.vodafoneCash,
-          instapay: settings?.instapay,
-          logoUrl: settings?.logoUrl
-        }}
-      />
+      {showGuideModal && isPasscodeUnlocked && (
+        <Suspense fallback={null}>
+          <PlatformGuideModal
+            isOpen={showGuideModal && isPasscodeUnlocked}
+            onClose={() => setShowGuideModal(false)}
+            initialRole="catalog"
+            allowedRoles={['catalog', 'trainer', 'collector', 'parent', 'student']}
+            liveSnapshot={{
+              centerName: settings?.centerName,
+              centerSubtitle: settings?.centerSubtitle,
+              phone: settings?.phone,
+              vodafoneCash: settings?.vodafoneCash,
+              instapay: settings?.instapay,
+              logoUrl: settings?.logoUrl
+            }}
+          />
+        </Suspense>
+      )}
+
+      {showDesktopDownloadModal && isPasscodeUnlocked && (
+        <Suspense fallback={null}>
+          <AppDownloadPopupModal
+            isOpen={showDesktopDownloadModal && isPasscodeUnlocked}
+            onClose={() => setShowDesktopDownloadModal(false)}
+            appKey="nagah"
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

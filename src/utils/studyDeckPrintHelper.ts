@@ -17,9 +17,17 @@ import {
   PREP3_ICT_2027_BANK
 } from '../data/grades56Prep3IctBank';
 import {
-  SEC2_LESSONS_META,
+  SEC2_BILINGUAL_LESSON_SUMMARIES,
   SEC2_BACCALAUREATE_BANK
 } from '../data/sec2BaccalaureateQuestionBank';
+import {
+  PREP2_ICT_TERM1_SUMMARIES,
+  PREP2_ICT_TERM1_BANK
+} from '../data/prep2IctTerm1';
+import {
+  SEC1_ICT_TERM1_SUMMARIES,
+  SEC1_ICT_TERM1_BANK
+} from '../data/sec1IctTerm1';
 
 export interface UnifiedStudyQuestion {
   id: string;
@@ -132,22 +140,32 @@ export function getUnifiedGradeStudyData(packId: BookletPackId): UnifiedGradeStu
     gradeLabelEn = 'Grade 6 ICT';
     rawSummaries = GRADE6_ICT_SUMMARIES;
     rawBank = GRADE6_ICT_BANK;
+  } else if (packId === 'prep2_full') {
+    gradeLabelAr = 'الصف الثاني الإعدادي';
+    gradeLabelEn = 'Prep 2 ICT & Web Design';
+    rawSummaries = PREP2_ICT_TERM1_SUMMARIES;
+    rawBank = PREP2_ICT_TERM1_BANK;
   } else if (packId === 'prep3_full') {
     gradeLabelAr = 'الصف الثالث الإعدادي';
     gradeLabelEn = 'Prep 3 ICT & Python';
     rawSummaries = PREP3_ICT_2027_SUMMARIES;
     rawBank = PREP3_ICT_2027_BANK;
+  } else if (packId === 'sec1_full') {
+    gradeLabelAr = 'الصف الأول الثانوي';
+    gradeLabelEn = 'Sec 1 Programming & AI';
+    rawSummaries = SEC1_ICT_TERM1_SUMMARIES;
+    rawBank = SEC1_ICT_TERM1_BANK;
   } else if (packId === 'sec2_full') {
     gradeLabelAr = 'الصف الثاني الثانوي (بكالوريا)';
     gradeLabelEn = 'Sec 2 Baccalaureate';
-    rawSummaries = SEC2_LESSONS_META.map((m) => ({
+    rawSummaries = SEC2_BILINGUAL_LESSON_SUMMARIES.map((m) => ({
       lessonId: m.lessonId,
       unitNumber: m.unitNumber,
       titleEn: m.titleEn,
       titleAr: m.titleAr,
-      keyPointsEn: [`Pages ${m.pages} — Core concepts and exam questions covered in Model ${m.code}.`],
-      keyPointsAr: [`الصفحات ${m.pages} — المفاهيم الأساسية وأسئلة الامتحان.`],
-      keyTerms: []
+      keyPointsEn: m.lines.map((l) => l.en),
+      keyPointsAr: m.lines.map((l) => l.ar),
+      keyTerms: m.keyTerms
     }));
     rawBank = SEC2_BACCALAUREATE_BANK;
   } else {
@@ -220,8 +238,8 @@ export function getUnifiedGradeStudyData(packId: BookletPackId): UnifiedGradeStu
     };
   });
 
-  // Build dynamic Dec 23 → Jan 2 revision plan aligned with official exams (Prep 1: Sat 2/1, G4/5/6: Sun 3/1)
-  const isPrep1 = packId === 'prep1';
+  // Build dynamic revision plan aligned with official exams (Prep 1: Saturday, Prep 2: Sunday 4-6 PM)
+  const isPrep1 = packId === 'prep1_full';
   const calendarDays = isPrep1
     ? [
         { dateLabel: '23 ديسمبر', dayAr: 'الأربعاء' },
@@ -310,13 +328,15 @@ export function buildThreePageSummaryHtml(
 ): string {
   const data = getUnifiedGradeStudyData(packId);
   const centerName = escapeHtml(opts?.centerName || 'مركز النجاح للتدريب والاستشارات');
-  const authorName = escapeHtml(opts?.authorName || 'د. محمد رمضان');
+  const authorName = escapeHtml(opts?.authorName || 'د. محمد رمضان بخيت');
   const mid = Math.ceil(data.lessons.length / 2);
   const part1 = data.lessons.slice(0, mid);
   const part2 = data.lessons.slice(mid);
   const allTerms = data.lessons.flatMap((l) => l.keyTerms).slice(0, 18);
 
-  const renderLessonCard = (l: UnifiedStudyLesson) => `
+  const renderLessonCard = (l: UnifiedStudyLesson) => {
+    const isPairedBilingual = l.keyPointsEn.length > 0 && l.keyPointsAr.length === l.keyPointsEn.length;
+    return `
     <div class="l-card">
       <div class="l-head">
         <span class="l-num">L${l.modelNumber}</span>
@@ -325,12 +345,28 @@ export function buildThreePageSummaryHtml(
           <div class="l-ar" dir="rtl">${escapeHtml(l.titleAr)}</div>
         </div>
       </div>
-      <ul class="l-pts">
-        ${l.keyPointsEn.slice(0, 4).map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
-      </ul>
-      ${l.keyPointsAr.length ? `<div class="l-ar-note" dir="rtl">${l.keyPointsAr.slice(0, 2).map((p) => escapeHtml(p)).join(' • ')}</div>` : ''}
+      ${
+        isPairedBilingual
+          ? `<div style="display:flex;flex-direction:column;gap:3px;">
+              ${l.keyPointsEn
+                .slice(0, 4)
+                .map(
+                  (enPt, idx) => `
+                <div style="border-bottom:1px dashed #e2e8f0;padding-bottom:2px;">
+                  <div style="font-size:9px;color:#0f172a;">• ${escapeHtml(enPt)}</div>
+                  <div dir="rtl" style="font-size:8.6px;color:#0f766e;font-weight:600;margin-top:1px;">↳ ${escapeHtml(l.keyPointsAr[idx] || '')}</div>
+                </div>`
+                )
+                .join('')}
+            </div>`
+          : `<ul class="l-pts">
+              ${l.keyPointsEn.slice(0, 4).map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
+            </ul>
+            ${l.keyPointsAr.length ? `<div class="l-ar-note" dir="rtl">${l.keyPointsAr.slice(0, 2).map((p) => escapeHtml(p)).join(' • ')}</div>` : ''}`
+      }
     </div>
   `;
+  };
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -448,7 +484,7 @@ export function buildLessonWorkbookHtml(
 ): string {
   const data = getUnifiedGradeStudyData(packId);
   const centerName = escapeHtml(opts?.centerName || 'مركز النجاح للتدريب والاستشارات');
-  const authorName = escapeHtml(opts?.authorName || 'د. محمد رمضان');
+  const authorName = escapeHtml(opts?.authorName || 'د. محمد رمضان بخيت');
   const studentLine = opts?.studentName ? escapeHtml(opts.studentName) : '..................................';
   const lessons = opts?.lessonId ? data.lessons.filter((l) => l.lessonId === opts.lessonId) : data.lessons;
 

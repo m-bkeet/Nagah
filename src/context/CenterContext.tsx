@@ -75,6 +75,11 @@ interface CenterContextType {
   updateTrainerOptimistic: (trainerId: string, updates: Partial<Trainer>) => Promise<boolean>;
 }
 
+const PURGED_DEMO_TRAINER_IDS = new Set(['tr-1']);
+const PURGED_DEMO_GROUP_IDS = new Set(['grp-1']);
+const PURGED_DEMO_COURSE_IDS = new Set(['crs-1']);
+const PURGED_DEMO_TRAINEE_IDS = new Set(['st-1', 'tr-perm-1', 'trainee-1787347401956-karm']);
+
 export function deduplicateTraineeList(list: Trainee[]): Trainee[] {
   if (!Array.isArray(list) || list.length === 0) return [];
   const byId = new Map<string, Trainee>();
@@ -84,7 +89,7 @@ export function deduplicateTraineeList(list: Trainee[]): Trainee[] {
   for (const t of list) {
     if (!t || typeof t !== 'object') continue;
     const id = t.id ? String(t.id).trim() : '';
-    if (!id) continue;
+    if (!id || PURGED_DEMO_TRAINEE_IDS.has(id)) continue;
 
     // Filter out any unwanted test/demo trainees
     if (/تجريبي|test|demo/i.test(t.fullName || '')) {
@@ -203,7 +208,10 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [courses, setCourses] = useState<Course[]>(() => {
     try {
       const cached = localStorage.getItem('nagah_courses');
-      return cached ? JSON.parse(cached) : [];
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((c: any) => c && !PURGED_DEMO_COURSE_IDS.has(String(c.id || '').trim()) && !/^python basics$/i.test(String(c.name || '').trim()))
+        : [];
     } catch {
       return [];
     }
@@ -211,7 +219,10 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [groups, setGroups] = useState<Group[]>(() => {
     try {
       const cached = localStorage.getItem('nagah_groups');
-      return cached ? JSON.parse(cached) : [];
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((g: any) => g && !PURGED_DEMO_GROUP_IDS.has(String(g.id || '').trim()) && !PURGED_DEMO_COURSE_IDS.has(String(g.courseId || '').trim()))
+        : [];
     } catch {
       return [];
     }
@@ -219,7 +230,10 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [trainers, setTrainers] = useState<Trainer[]>(() => {
     try {
       const cached = localStorage.getItem('nagah_trainers');
-      return cached ? JSON.parse(cached) : [];
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((t: any) => t && !PURGED_DEMO_TRAINER_IDS.has(String(t.id || '').trim()))
+        : [];
     } catch {
       return [];
     }
@@ -869,16 +883,19 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (window as any).lastCoreDataFetchTime = Date.now();
       }
       if (Array.isArray(coursesRes)) {
-        setCourses(coursesRes);
-        try { localStorage.setItem('nagah_courses', JSON.stringify(coursesRes)); } catch {}
+        const cleanCourses = coursesRes.filter((c: any) => c && !PURGED_DEMO_COURSE_IDS.has(String(c.id || '').trim()) && !/^python basics$/i.test(String(c.name || '').trim()));
+        setCourses(cleanCourses);
+        try { localStorage.setItem('nagah_courses', JSON.stringify(cleanCourses)); } catch {}
       }
       if (Array.isArray(groupsRes)) {
-        setGroups(groupsRes);
-        try { localStorage.setItem('nagah_groups', JSON.stringify(groupsRes)); } catch {}
+        const cleanGroups = groupsRes.filter((g: any) => g && !PURGED_DEMO_GROUP_IDS.has(String(g.id || '').trim()) && !PURGED_DEMO_COURSE_IDS.has(String(g.courseId || '').trim()));
+        setGroups(cleanGroups);
+        try { localStorage.setItem('nagah_groups', JSON.stringify(cleanGroups)); } catch {}
       }
       if (Array.isArray(trainersRes)) {
-        setTrainers(trainersRes);
-        try { localStorage.setItem('nagah_trainers', JSON.stringify(trainersRes)); } catch {}
+        const cleanTrainers = trainersRes.filter((t: any) => t && !PURGED_DEMO_TRAINER_IDS.has(String(t.id || '').trim()));
+        setTrainers(cleanTrainers);
+        try { localStorage.setItem('nagah_trainers', JSON.stringify(cleanTrainers)); } catch {}
       }
     } catch (err) {
       console.error('Error refreshing core data:', err);

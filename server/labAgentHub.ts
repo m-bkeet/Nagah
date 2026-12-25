@@ -1,0 +1,1173 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+
+import { verifyBranchPairingKey } from './branchGatewayAndTestStore.ts';
+
+export type LabConnectionMode = 'cloud' | 'local' | 'dual';
+export type ReleaseChannel = 'stable' | 'testing';
+export type CanonicalDesktopApp = 'nagah' | 'nagah_lab' | 'nagah_tr';
+export type DesktopAppRole = CanonicalDesktopApp | 'student' | 'teacher' | 'admin' | 'accountant' | 'lab' | 'tr';
+export type UpdateRingPhase = 'idle' | 'downloading' | 'verifying' | 'installing' | 'installed' | 'rollback' | 'failed';
+
+export function normalizeDesktopAppRole(raw?: string | null): CanonicalDesktopApp {
+  const key = String(raw || '').trim().toLowerCase();
+  if (key === 'nagah' || key === 'admin') return 'nagah';
+  if (key === 'nagah_tr' || key === 'tr' || key === 'teacher' || key === 'trainer' || key === 'accountant' || key === 'collector') {
+    return 'nagah_tr';
+  }
+  return 'nagah_lab';
+}
+
+export type LabAgentCommandType =
+  | 'lock_session'
+  | 'unlock_session'
+  | 'focus_lock'
+  | 'focus_unlock'
+  | 'sign_out_student'
+  | 'start_session'
+  | 'end_session'
+  | 'restart_pc'
+  | 'shutdown_pc'
+  | 'notify_student'
+  | 'set_allowed_apps'
+  | 'update_policy'
+  | 'trigger_update'
+  | 'collect_diagnostics'
+  | 'request_screen_share'
+  | 'remote_control_start'
+  | 'remote_control_stop'
+  | 'remote_mouse_move'
+  | 'remote_mouse_click'
+  | 'remote_key_press'
+  | 'launch_approved_app'
+  | 'distribute_file'
+  | 'collect_file'
+  | 'broadcast_screen_start'
+  | 'broadcast_screen_stop';
+
+export interface LabConnectionPolicy {
+  mode: LabConnectionMode;
+  localServerUrl: string;
+  cloudServerUrl: string;
+  localPriority: boolean;
+  autoFailoverToCloud: boolean;
+  heartbeatIntervalSec: number;
+  kioskEnabled: boolean;
+  autoLaunchStudentUi: boolean;
+  allowTaskManager: boolean;
+  allowUsbStorage: boolean;
+  autoCloseSessionOnTimeout: boolean;
+  sessionTimeoutMinutes: number;
+  allowedApps: string[];
+  targetAgentVersion: string;
+  releaseChannel: ReleaseChannel;
+  silentUpdateEnabled: boolean;
+  deferUpdateDuringActiveSession: boolean;
+  policyVersion: number;
+  updatedBy?: string;
+  updatedAt: string;
+  signature?: string;
+}
+
+export interface LabAgentRecord {
+  deviceId: string;
+  machineName: string;
+  labSeatLabel?: string;
+  branchId: string;
+  branchName?: string;
+  labName: string;
+  macAddress?: string;
+  ipAddress?: string;
+  osVersion?: string;
+  agentVersion: string;
+  appRole?: DesktopAppRole;
+  connectionMode: LabConnectionMode;
+  activeServerUrl?: string;
+  status: 'online' | 'offline' | 'revoked';
+  registeredAt: string;
+  lastHeartbeatAt: string;
+  latencyMs?: number;
+  cpuPercent?: number;
+  memoryPercent?: number;
+  diskFreeGb?: number;
+  currentStudentCode?: string | null;
+  currentStudentName?: string | null;
+  currentStudentPhoto?: string | null;
+  currentGroupId?: string | null;
+  sessionActive: boolean;
+  sessionLocked: boolean;
+  focusLocked?: boolean;
+  remoteControlActive?: boolean;
+  updateStatus: 'up_to_date' | 'available' | 'downloading' | 'verifying' | 'installing' | 'deferred_until_session_end' | 'installed' | 'rollback' | 'failed';
+  updatePhase?: UpdateRingPhase;
+  downloadProgressPct?: number;
+  stagedVersion?: string;
+  rollbackReason?: string;
+  updateMessage?: string;
+  lastCommandId?: string;
+  lastCommandType?: LabAgentCommandType;
+  lastCommandStatus?: string;
+  lastCommandAt?: string;
+  alerts: string[];
+  deviceTokenHash: string;
+  revokedAt?: string;
+}
+
+export interface SignedLabCommand {
+  commandId: string;
+  idempotencyKey: string;
+  deviceId: string;
+  branchId?: string;
+  labName?: string;
+  type: LabAgentCommandType;
+  payload: Record<string, any>;
+  nonce: string;
+  issuedAt: string;
+  expiresAt: string;
+  issuedById: string;
+  issuedByName: string;
+  issuedByRole: string;
+  signature: string;
+  status: 'queued' | 'dispatched' | 'executed' | 'failed' | 'rejected' | 'expired';
+  dispatchedAt?: string;
+  executedAt?: string;
+  exitCode?: number;
+  resultMessage?: string;
+  diagnostics?: Record<string, any>;
+}
+
+export interface LabAgentAuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  deviceId?: string;
+  branchId?: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  status: 'ok' | 'failed' | 'denied';
+  details: string;
+}
+
+export interface LabReleaseManifest {
+  canonicalApp: CanonicalDesktopApp;
+  appRole?: DesktopAppRole;
+  product: string;
+  productAr: string;
+  subtitleAr?: string;
+  shortcutName?: string;
+  triggerLocation?: string;
+  channel: ReleaseChannel;
+  version: string;
+  minCompatibleVersion: string;
+  packageType: 'nsis-exe' | 'portable-zip';
+  fileName: string;
+  downloadUrl: string;
+  releasePageUrl: string;
+  sha256: string;
+  sizeBytes: number;
+  signatureAlgorithm: string;
+  signatureStatus: string;
+  releasedAt: string;
+  hasPublishedAsset?: boolean;
+  releaseSource?: 'github_releases_api' | 'local_manifest' | 'configured_fallback';
+  releaseNotes?: string;
+  notesAr: string[];
+  notesEn: string[];
+  components: string[];
+}
+
+interface LabAgentHubState {
+  policy: LabConnectionPolicy;
+  devices: Record<string, LabAgentRecord>;
+  commands: SignedLabCommand[];
+  auditLogs: LabAgentAuditEntry[];
+  usedNonces: Record<string, number>;
+}
+
+const COMMAND_TTL_MS = 10 * 60 * 1000; // 10 minutes anti-replay window
+const HEARTBEAT_ONLINE_WINDOW_MS = 90 * 1000; // 90 seconds
+
+function getDataDir(): string {
+  return (process.env.NAGAH_LOCAL_DATA_DIR || '').trim() || path.join(process.cwd(), 'data');
+}
+
+function getHubFilePath(): string {
+  return path.join(getDataDir(), 'lab-agents-hub.json');
+}
+
+function getSigningKey(): string {
+  const envKey = (process.env.LAB_COMMAND_SIGNING_SECRET || process.env.SESSION_SECRET || '').trim();
+  if (envKey.length >= 24) return envKey;
+  const keyFile = path.join(getDataDir(), '.lab_signing_secret');
+  try {
+    if (fs.existsSync(keyFile)) {
+      const existing = fs.readFileSync(keyFile, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(48).toString('hex');
+    fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+    fs.writeFileSync(keyFile, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.createHash('sha256').update(process.cwd() + ':nagah_lab_hub').digest('hex');
+  }
+}
+
+export function deriveDeviceCommandKey(deviceId: string): string {
+  return crypto
+    .createHmac('sha256', getSigningKey())
+    .update(`nagah-device-cmd-key:${String(deviceId || '').trim()}`)
+    .digest('hex');
+}
+
+function canonicalizeValue(val: any): any {
+  if (Array.isArray(val)) return val.map(canonicalizeValue);
+  if (val && typeof val === 'object') {
+    const out: Record<string, any> = {};
+    for (const k of Object.keys(val).sort()) {
+      if (val[k] !== undefined) out[k] = canonicalizeValue(val[k]);
+    }
+    return out;
+  }
+  return val;
+}
+
+export function signLabPayload(payload: Record<string, any>, secretOverride?: string): string {
+  const canonical = JSON.stringify(canonicalizeValue(payload));
+  return crypto.createHmac('sha256', secretOverride || getSigningKey()).update(canonical).digest('hex');
+}
+
+export function hashDeviceToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+function defaultPolicy(): LabConnectionPolicy {
+  const base: LabConnectionPolicy = {
+    mode: 'dual',
+    localServerUrl: process.env.NAGAH_LOCAL_LAN_URL || 'http://192.168.1.10:3000',
+    cloudServerUrl: process.env.APP_URL || 'https://ngah.vercel.app',
+    localPriority: true,
+    autoFailoverToCloud: true,
+    heartbeatIntervalSec: 15,
+    kioskEnabled: false,
+    autoLaunchStudentUi: true,
+    allowTaskManager: true,
+    allowUsbStorage: true,
+    autoCloseSessionOnTimeout: true,
+    sessionTimeoutMinutes: 90,
+    allowedApps: ['NagahLabStudent', 'msedge.exe', 'chrome.exe', 'code.exe', 'notepad.exe'],
+    targetAgentVersion: '1.2.0',
+    releaseChannel: 'stable',
+    silentUpdateEnabled: true,
+    deferUpdateDuringActiveSession: true,
+    policyVersion: 1,
+    updatedBy: 'system',
+    updatedAt: new Date().toISOString()
+  };
+  base.signature = signLabPayload({
+    mode: base.mode,
+    localServerUrl: base.localServerUrl,
+    cloudServerUrl: base.cloudServerUrl,
+    policyVersion: base.policyVersion,
+    targetAgentVersion: base.targetAgentVersion
+  });
+  return base;
+}
+
+let hubState: LabAgentHubState | null = null;
+
+function loadHub(): LabAgentHubState {
+  if (hubState) return hubState;
+  try {
+    const filePath = getHubFilePath();
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      hubState = {
+        policy: { ...defaultPolicy(), ...(parsed.policy || {}) },
+        devices: parsed.devices || {},
+        commands: Array.isArray(parsed.commands) ? parsed.commands.slice(-400) : [],
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(-500) : [],
+        usedNonces: parsed.usedNonces || {}
+      };
+      return hubState;
+    }
+  } catch {}
+  hubState = {
+    policy: defaultPolicy(),
+    devices: {},
+    commands: [],
+    auditLogs: [],
+    usedNonces: {}
+  };
+  return hubState;
+}
+
+function persistHub() {
+  try {
+    const h = loadHub();
+    const filePath = getHubFilePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmp = `${filePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(h, null, 2), 'utf-8');
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    console.warn('[LabAgentHub] Persist failed:', err);
+  }
+}
+
+export function appendLabAudit(entry: Omit<LabAgentAuditEntry, 'id' | 'timestamp'>) {
+  const h = loadHub();
+  h.auditLogs.unshift({
+    id: `labaud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    ...entry
+  });
+  if (h.auditLogs.length > 500) h.auditLogs = h.auditLogs.slice(0, 500);
+  persistHub();
+}
+
+export function getLabConnectionPolicy(): LabConnectionPolicy {
+  return { ...loadHub().policy };
+}
+
+export function updateLabConnectionPolicy(
+  patch: Partial<LabConnectionPolicy>,
+  actor: { id: string; name: string; role: string }
+): LabConnectionPolicy {
+  const h = loadHub();
+  const nextVersion = (h.policy.policyVersion || 0) + 1;
+  const updated: LabConnectionPolicy = {
+    ...h.policy,
+    ...patch,
+    allowedApps: Array.isArray(patch.allowedApps) ? patch.allowedApps : h.policy.allowedApps,
+    policyVersion: nextVersion,
+    updatedBy: actor.name,
+    updatedAt: new Date().toISOString()
+  };
+  updated.signature = signLabPayload({
+    mode: updated.mode,
+    localServerUrl: updated.localServerUrl,
+    cloudServerUrl: updated.cloudServerUrl,
+    policyVersion: updated.policyVersion,
+    targetAgentVersion: updated.targetAgentVersion
+  });
+  h.policy = updated;
+  appendLabAudit({
+    action: 'policy_updated',
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    status: 'ok',
+    details: `Mode=${updated.mode}, Local=${updated.localServerUrl}, TargetVersion=${updated.targetAgentVersion}, v${nextVersion}`
+  });
+  return { ...updated };
+}
+
+export function registerLabAgentDevice(params: {
+  deviceId?: string;
+  machineName: string;
+  labSeatLabel?: string;
+  branchId: string;
+  branchName?: string;
+  branchApiKey?: string;
+  labName: string;
+  macAddress?: string;
+  ipAddress?: string;
+  osVersion?: string;
+  agentVersion?: string;
+  appRole?: DesktopAppRole;
+  actor: { id: string; name: string; role: string };
+}): { device: Omit<LabAgentRecord, 'deviceTokenHash'>; deviceToken: string; commandSigningSecret: string; policy: LabConnectionPolicy } | { error: string; statusCode?: number } {
+  const branchCheck = verifyBranchPairingKey(params.branchId, params.branchApiKey);
+  if (!branchCheck.valid) {
+    appendLabAudit({
+      action: 'device_register_rejected_branch_key',
+      deviceId: params.deviceId,
+      branchId: params.branchId,
+      actorId: params.actor.id,
+      actorName: params.actor.name,
+      actorRole: params.actor.role,
+      status: 'denied',
+      details: branchCheck.reason || 'Branch key mismatch'
+    });
+    return { error: branchCheck.reason || 'مفتاح الفرع غير صالح', statusCode: 403 };
+  }
+
+  const h = loadHub();
+  const cleanLab = String(params.labName || 'LAB1').replace(/[^A-Za-z0-9_-]/g, '').toUpperCase() || 'LAB1';
+  const cleanMachine = String(params.machineName || 'PC').trim();
+  const existingByName = Object.values(h.devices).find(
+    (d) =>
+      d.status !== 'revoked' &&
+      ((params.deviceId && d.deviceId === params.deviceId) ||
+        (d.branchId === params.branchId && d.machineName.toLowerCase() === cleanMachine.toLowerCase()) ||
+        (params.macAddress && d.macAddress && d.macAddress.toLowerCase() === params.macAddress.toLowerCase()))
+  );
+
+  // Prevent cross-branch hijacking of an existing deviceId bound to a different branch
+  if (existingByName && existingByName.branchId && existingByName.branchId !== params.branchId) {
+    return {
+      error: `403 Forbidden: معرف الجهاز (${existingByName.deviceId}) مسجل لفرع آخر (${existingByName.branchId}) ولا يمكن استخدامه هنا.`,
+      statusCode: 403
+    };
+  }
+
+  const deviceId =
+    existingByName?.deviceId ||
+    params.deviceId ||
+    `WIN-${cleanLab}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  const rawDeviceToken = `nglab_${crypto.randomBytes(24).toString('base64url')}`;
+  const nowIso = new Date().toISOString();
+
+  const record: LabAgentRecord = {
+    deviceId,
+    machineName: cleanMachine,
+    labSeatLabel: params.labSeatLabel || existingByName?.labSeatLabel || cleanMachine,
+    branchId: params.branchId,
+    branchName: params.branchName || existingByName?.branchName,
+    labName: params.labName || 'المعمل الرئيسي',
+    macAddress: params.macAddress || existingByName?.macAddress,
+    ipAddress: params.ipAddress || existingByName?.ipAddress,
+    osVersion: params.osVersion || existingByName?.osVersion || 'Windows 10/11 x64',
+    agentVersion: params.agentVersion || h.policy.targetAgentVersion,
+    appRole: params.appRole || existingByName?.appRole || 'student',
+    connectionMode: h.policy.mode,
+    activeServerUrl: h.policy.mode === 'cloud' ? h.policy.cloudServerUrl : h.policy.localServerUrl,
+    status: 'online',
+    registeredAt: existingByName?.registeredAt || nowIso,
+    lastHeartbeatAt: nowIso,
+    currentStudentCode: existingByName?.currentStudentCode || null,
+    currentStudentName: existingByName?.currentStudentName || null,
+    currentStudentPhoto: existingByName?.currentStudentPhoto || null,
+    currentGroupId: existingByName?.currentGroupId || null,
+    sessionActive: existingByName?.sessionActive || false,
+    sessionLocked: existingByName?.sessionLocked || false,
+    focusLocked: existingByName?.focusLocked || false,
+    updateStatus: 'up_to_date',
+    updatePhase: 'idle',
+    downloadProgressPct: 0,
+    alerts: [],
+    deviceTokenHash: hashDeviceToken(rawDeviceToken)
+  };
+
+  h.devices[deviceId] = record;
+  appendLabAudit({
+    action: 'device_registered',
+    deviceId,
+    branchId: record.branchId,
+    actorId: params.actor.id,
+    actorName: params.actor.name,
+    actorRole: params.actor.role,
+    status: 'ok',
+    details: `Registered ${record.machineName} (${record.labName}, role=${record.appRole}) in branch ${record.branchId}`
+  });
+
+  const { deviceTokenHash: _hidden, ...publicDevice } = record;
+  return {
+    device: publicDevice,
+    deviceToken: rawDeviceToken,
+    commandSigningSecret: deriveDeviceCommandKey(deviceId),
+    policy: getLabConnectionPolicy()
+  };
+}
+
+export function authenticateLabAgentToken(deviceId: string, bearerToken: string): LabAgentRecord | null {
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev || dev.status === 'revoked') return null;
+  const providedHash = hashDeviceToken(bearerToken);
+  try {
+    const a = Buffer.from(providedHash, 'utf8');
+    const b = Buffer.from(dev.deviceTokenHash, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    return dev;
+  } catch {
+    return null;
+  }
+}
+
+export function revokeLabAgentDevice(deviceId: string, actor: { id: string; name: string; role: string }): boolean {
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev) return false;
+  dev.status = 'revoked';
+  dev.revokedAt = new Date().toISOString();
+  dev.deviceTokenHash = crypto.randomBytes(32).toString('hex'); // immediately invalidate old token
+  appendLabAudit({
+    action: 'device_revoked',
+    deviceId,
+    branchId: dev.branchId,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    status: 'ok',
+    details: `Revoked & unregistered device ${dev.machineName}`
+  });
+  return true;
+}
+
+export function processLabAgentHeartbeat(
+  deviceId: string,
+  payload: {
+    branchId?: string;
+    ipAddress?: string;
+    osVersion?: string;
+    agentVersion?: string;
+    appRole?: DesktopAppRole;
+    connectionMode?: LabConnectionMode;
+    activeServerUrl?: string;
+    latencyMs?: number;
+    cpuPercent?: number;
+    memoryPercent?: number;
+    diskFreeGb?: number;
+    currentStudentCode?: string | null;
+    currentStudentName?: string | null;
+    currentStudentPhoto?: string | null;
+    currentGroupId?: string | null;
+    sessionActive?: boolean;
+    sessionLocked?: boolean;
+    focusLocked?: boolean;
+    remoteControlActive?: boolean;
+    updateStatus?: LabAgentRecord['updateStatus'];
+    updatePhase?: UpdateRingPhase;
+    downloadProgressPct?: number;
+    stagedVersion?: string;
+    rollbackReason?: string;
+    updateMessage?: string;
+    alerts?: string[];
+  }
+): {
+  policy: LabConnectionPolicy;
+  pendingCommands: SignedLabCommand[];
+  releaseManifest: LabReleaseManifest;
+} | null {
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev || dev.status === 'revoked') return null;
+  if (payload.branchId && dev.branchId && payload.branchId !== dev.branchId) {
+    return null;
+  }
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  dev.status = 'online';
+  dev.lastHeartbeatAt = nowIso;
+  if (payload.ipAddress) dev.ipAddress = payload.ipAddress;
+  if (payload.osVersion) dev.osVersion = payload.osVersion;
+  if (payload.agentVersion) dev.agentVersion = payload.agentVersion;
+  if (payload.appRole) dev.appRole = payload.appRole;
+  if (payload.connectionMode) dev.connectionMode = payload.connectionMode;
+  if (payload.activeServerUrl) dev.activeServerUrl = payload.activeServerUrl;
+  if (typeof payload.latencyMs === 'number') dev.latencyMs = payload.latencyMs;
+  if (typeof payload.cpuPercent === 'number') dev.cpuPercent = payload.cpuPercent;
+  if (typeof payload.memoryPercent === 'number') dev.memoryPercent = payload.memoryPercent;
+  if (typeof payload.diskFreeGb === 'number') dev.diskFreeGb = payload.diskFreeGb;
+  if (payload.currentStudentCode !== undefined) dev.currentStudentCode = payload.currentStudentCode;
+  if (payload.currentStudentName !== undefined) dev.currentStudentName = payload.currentStudentName;
+  if (payload.currentStudentPhoto !== undefined) dev.currentStudentPhoto = payload.currentStudentPhoto;
+  if (payload.currentGroupId !== undefined) dev.currentGroupId = payload.currentGroupId;
+  if (typeof payload.sessionActive === 'boolean') dev.sessionActive = payload.sessionActive;
+  if (typeof payload.sessionLocked === 'boolean') dev.sessionLocked = payload.sessionLocked;
+  if (typeof payload.focusLocked === 'boolean') dev.focusLocked = payload.focusLocked;
+  if (typeof payload.remoteControlActive === 'boolean') dev.remoteControlActive = payload.remoteControlActive;
+  if (payload.updateStatus) dev.updateStatus = payload.updateStatus;
+  if (payload.updatePhase) dev.updatePhase = payload.updatePhase;
+  if (typeof payload.downloadProgressPct === 'number') dev.downloadProgressPct = Math.max(0, Math.min(100, payload.downloadProgressPct));
+  if (payload.stagedVersion !== undefined) dev.stagedVersion = payload.stagedVersion;
+  if (payload.rollbackReason !== undefined) dev.rollbackReason = payload.rollbackReason;
+  if (payload.updateMessage !== undefined) dev.updateMessage = payload.updateMessage;
+  if (Array.isArray(payload.alerts)) dev.alerts = payload.alerts.slice(0, 10);
+
+  // Expire stale queued commands & collect fresh queued commands for this device
+  const pendingCommands: SignedLabCommand[] = [];
+  for (const cmd of h.commands) {
+    if (cmd.deviceId !== deviceId) continue;
+    if (cmd.status === 'queued' || cmd.status === 'dispatched') {
+      if (new Date(cmd.expiresAt).getTime() < now) {
+        cmd.status = 'expired';
+        continue;
+      }
+      if (cmd.status === 'queued') {
+        cmd.status = 'dispatched';
+        cmd.dispatchedAt = nowIso;
+      }
+      pendingCommands.push(cmd);
+    }
+  }
+
+  persistHub();
+  return {
+    policy: getLabConnectionPolicy(),
+    pendingCommands,
+    releaseManifest: getLabAgentReleaseManifest(dev.appRole || 'student')
+  };
+}
+
+export function enqueueSignedLabCommand(params: {
+  deviceId: string;
+  type: LabAgentCommandType;
+  payload?: Record<string, any>;
+  idempotencyKey?: string;
+  actor: { id: string; name: string; role: string };
+}): SignedLabCommand | { error: string } {
+  const h = loadHub();
+  const dev = h.devices[params.deviceId];
+  if (!dev || dev.status === 'revoked') {
+    return { error: 'الجهاز غير مسجل أو تم إلغاء تسجيله' };
+  }
+
+  const idempotencyKey =
+    params.idempotencyKey ||
+    `cmd:${params.deviceId}:${params.type}:${Math.floor(Date.now() / 3000)}`;
+  const existing = h.commands.find(
+    (c) => c.idempotencyKey === idempotencyKey && c.status !== 'expired'
+  );
+  if (existing) return existing;
+
+  const now = Date.now();
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const commandId = `labcmd-${now}-${crypto.randomBytes(3).toString('hex')}`;
+  const issuedAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + COMMAND_TTL_MS).toISOString();
+  const cmdPayload = params.payload || {};
+
+  const signature = signLabPayload(
+    {
+      commandId,
+      deviceId: params.deviceId,
+      type: params.type,
+      payload: cmdPayload,
+      nonce,
+      issuedAt,
+      expiresAt,
+      issuedById: params.actor.id
+    },
+    deriveDeviceCommandKey(params.deviceId)
+  );
+
+  const cmd: SignedLabCommand = {
+    commandId,
+    idempotencyKey,
+    deviceId: params.deviceId,
+    branchId: dev.branchId,
+    labName: dev.labName,
+    type: params.type,
+    payload: cmdPayload,
+    nonce,
+    issuedAt,
+    expiresAt,
+    issuedById: params.actor.id,
+    issuedByName: params.actor.name,
+    issuedByRole: params.actor.role,
+    signature,
+    status: 'queued'
+  };
+
+  h.commands.unshift(cmd);
+  if (h.commands.length > 400) h.commands = h.commands.slice(0, 400);
+  dev.lastCommandId = commandId;
+  dev.lastCommandType = params.type;
+  dev.lastCommandStatus = 'queued';
+  dev.lastCommandAt = issuedAt;
+
+  appendLabAudit({
+    action: `command_queued:${params.type}`,
+    deviceId: params.deviceId,
+    branchId: dev.branchId,
+    actorId: params.actor.id,
+    actorName: params.actor.name,
+    actorRole: params.actor.role,
+    status: 'ok',
+    details: `Queued signed command ${params.type} (${commandId})`
+  });
+
+  return cmd;
+}
+
+export function acknowledgeLabCommandExecution(
+  deviceId: string,
+  commandId: string,
+  ack: {
+    nonce?: string;
+    status: 'executed' | 'failed' | 'rejected';
+    exitCode?: number;
+    resultMessage?: string;
+    diagnostics?: Record<string, any>;
+  }
+): SignedLabCommand | { error: string } {
+  const h = loadHub();
+  const cmd = h.commands.find((c) => c.commandId === commandId && c.deviceId === deviceId);
+  if (!cmd) return { error: 'الأمر غير موجود لهذا الجهاز' };
+  if (cmd.status === 'executed' || cmd.status === 'failed' || cmd.status === 'rejected') {
+    return cmd; // Idempotent ACK — prevent replay
+  }
+  if (ack.nonce && ack.nonce !== cmd.nonce) {
+    return { error: 'Nonce غير مطابق — تم رفض التأكيد لمنع Replay Attack' };
+  }
+
+  const nowIso = new Date().toISOString();
+  cmd.status = ack.status;
+  cmd.executedAt = nowIso;
+  cmd.exitCode = typeof ack.exitCode === 'number' ? ack.exitCode : ack.status === 'executed' ? 0 : 1;
+  cmd.resultMessage = String(ack.resultMessage || '').slice(0, 500);
+  if (ack.diagnostics) cmd.diagnostics = ack.diagnostics;
+
+  const dev = h.devices[deviceId];
+  if (dev) {
+    dev.lastCommandId = commandId;
+    dev.lastCommandType = cmd.type;
+    dev.lastCommandStatus = ack.status;
+    dev.lastCommandAt = nowIso;
+    if (ack.status === 'executed') {
+      if (cmd.type === 'lock_session') dev.sessionLocked = true;
+      if (cmd.type === 'unlock_session') dev.sessionLocked = false;
+      if (cmd.type === 'focus_lock') dev.focusLocked = true;
+      if (cmd.type === 'focus_unlock') dev.focusLocked = false;
+      if (cmd.type === 'remote_control_start') dev.remoteControlActive = true;
+      if (cmd.type === 'remote_control_stop') dev.remoteControlActive = false;
+      if (cmd.type === 'end_session' || cmd.type === 'sign_out_student') {
+        dev.sessionActive = false;
+        dev.focusLocked = false;
+        dev.remoteControlActive = false;
+        dev.currentStudentCode = null;
+        dev.currentStudentName = null;
+      }
+      if (cmd.type === 'trigger_update') {
+        dev.updateStatus = 'downloading';
+        dev.updatePhase = 'downloading';
+      }
+    }
+  }
+
+  appendLabAudit({
+    action: `command_ack:${cmd.type}`,
+    deviceId,
+    branchId: dev?.branchId,
+    actorId: deviceId,
+    actorName: dev?.machineName || deviceId,
+    actorRole: 'windows_agent',
+    status: ack.status === 'executed' ? 'ok' : 'failed',
+    details: `Command ${commandId} -> ${ack.status} (exit=${cmd.exitCode}): ${cmd.resultMessage || 'OK'}`
+  });
+
+  return cmd;
+}
+
+export function listLabAgentsSummary(branchFilter?: string) {
+  const h = loadHub();
+  const now = Date.now();
+  const devices = Object.values(h.devices)
+    .filter((d) => !branchFilter || branchFilter === 'all' || d.branchId === branchFilter)
+    .map((d) => {
+      const lastMs = new Date(d.lastHeartbeatAt).getTime();
+      const computedStatus =
+        d.status === 'revoked'
+          ? 'revoked'
+          : Number.isFinite(lastMs) && now - lastMs <= HEARTBEAT_ONLINE_WINDOW_MS
+          ? 'online'
+          : 'offline';
+      const { deviceTokenHash: _hidden, ...pub } = d;
+      return { ...pub, status: computedStatus };
+    });
+
+  return {
+    policy: getLabConnectionPolicy(),
+    manifest: getLabAgentReleaseManifest('nagah_lab'),
+    manifests: getAllDesktopReleaseManifests(),
+    devices,
+    recentCommands: h.commands
+      .filter((c) => !branchFilter || branchFilter === 'all' || c.branchId === branchFilter)
+      .slice(0, 80),
+    auditLogs: h.auditLogs
+      .filter((a) => !branchFilter || branchFilter === 'all' || a.branchId === branchFilter)
+      .slice(0, 100)
+  };
+}
+
+function readPackageVersionSafe(relPath: string, fallback: string): string {
+  try {
+    const abs = path.join(process.cwd(), relPath);
+    if (fs.existsSync(abs)) {
+      const pkg = JSON.parse(fs.readFileSync(abs, 'utf-8'));
+      if (pkg?.version) return String(pkg.version);
+    }
+  } catch {}
+  return fallback;
+}
+
+const CANONICAL_APP_DEFS: Record<
+  CanonicalDesktopApp,
+  {
+    product: string;
+    productAr: string;
+    subtitleAr: string;
+    shortcutName: string;
+    triggerLocation: string;
+    filePrefix: string;
+    legacyPrefixes: string[];
+    packageJsonRel: string;
+    defaultVersion: string;
+    notesAr: string[];
+    notesEn: string[];
+    components: string[];
+  }
+> = {
+  nagah: {
+    product: 'Nagah',
+    productAr: 'نجاح',
+    subtitleAr: 'تطبيق الإدارة الكامل للويندوز — إدارة الفروع والمالية وسيرفر المعمل المحلي LAN والسحابة',
+    shortcutName: 'النجاح للتدريب والاستشارات',
+    triggerLocation: 'شعار صفحة تسجيل دخول الإدارة (5 ضغطات متتالية بعد إدخال رمز الإدارة)',
+    filePrefix: 'Nagah-Setup',
+    legacyPrefixes: ['Nagah-Admin-Desktop-Setup'],
+    packageJsonRel: 'desktop/package.json',
+    defaultVersion: '1.1.1',
+    notesAr: [
+      'لوحة الإدارة الكاملة مع أوضاع التشغيل المحلي LAN والسحابي والمزدوج Hybrid',
+      'حفظ قواعد البيانات والبيانات المحلية في مجلد المستخدم الدائم مع نسخة احتياطية قبل التحديث',
+      'تشغيل وإدارة بوابات الفروع وسيرفر المعمل المحلي ومتابعة أسطول الأجهزة والتحديثات'
+    ],
+    notesEn: [
+      'Full Nagah Admin desktop app with Local LAN, Cloud, and Hybrid DUAL modes',
+      'Preserves userData/nagah-data across updates with pre-update config snapshot backup',
+      'Central governance, finance oversight, fleet updates, and branch relay controls'
+    ],
+    components: [
+      'Nagah Admin Console (Local / Cloud / Dual)',
+      'Embedded Express LAN Server & Backup Engine',
+      'Fleet Update & Remote Branch Relay Control',
+      'Electron AutoUpdater (GitHub Releases + Rollback Snapshot)'
+    ]
+  },
+  nagah_lab: {
+    product: 'Nagah Lab',
+    productAr: 'نجاح لاب',
+    subtitleAr: 'تطبيق المعمل وأجهزة الطلاب — الربط بالفرع والمعمل والوضع المحلي ومساحة العمل والتحديث الآمن',
+    shortcutName: 'نجاح لاب',
+    triggerLocation: 'شعار بوابة المعمل والطلاب (/lab)',
+    filePrefix: 'Nagah-Lab-Setup',
+    legacyPrefixes: ['Nagah-Student-Companion-Setup', 'Nagah-Lab-Agent-Setup'],
+    packageJsonRel: 'windows-lab-agent/package.json',
+    defaultVersion: '1.3.0',
+    notesAr: [
+      'شاشة طالب مخصصة للمعمل مع دعم الكود العادي وكود المحاضرة الواحدة وحساب الطالب المؤقت',
+      'مزامنة ذكية للمناهج والتدريبات والتسليمات مع عمل بدون إنترنت داخل الشبكة المحلية',
+      'بث شاشة المدرب، إرسال واستلام الملفات، قفل التركيز، وتحديث تلقائي صامت قابل للاستكمال والتراجع'
+    ],
+    notesEn: [
+      'Dedicated Student & Lab Desktop shell with branch/seat binding and session login',
+      'Offline-ready local workspace (Nagah/), lesson packs, and safe LAN/Cloud sync',
+      'Screen broadcast, file distribution/collection, focus lock, and SHA-256 auto-update'
+    ],
+    components: [
+      'NagahLabService (Background IPC — Never closes student files on stop)',
+      'Nagah Lab Student Shell + Focus Lock & Broadcast Viewer',
+      'Nagah Local Workspace (Nagah/) & Offline Sync Queue',
+      'NagahUpdateManager (Resumable SHA-256 + Rollback)'
+    ]
+  },
+  nagah_tr: {
+    product: 'Nagah TR',
+    productAr: 'نجاح TR',
+    subtitleAr: 'تطبيق المدرب والمحاسب الموحد — عزل صلاحيات صارم من الخادم (مدرب · محاسب · صلاحية مزدوجة)',
+    shortcutName: 'نجاح TR',
+    triggerLocation: 'شعار بوابة المدربين والمحاسبين',
+    filePrefix: 'Nagah-TR-Setup',
+    legacyPrefixes: ['Nagah-Teacher-Companion-Setup', 'Nagah-Accountant-Desktop-Setup'],
+    packageJsonRel: 'windows-lab-agent/package.json',
+    defaultVersion: '1.3.0',
+    notesAr: [
+      'تطبيق ويندوز واحد يجمع أدوات المدرب والمحاسب مع تحقّق صلاحيات صارم من السيرفر',
+      'شريط أدوات المعلم العائم + إدارة المعمل والدرجات والواجبات والحصص التفاعلية',
+      'تبويب المحاسب المعزول للتحصيل والإيصالات والمتأخرات والمصروفات وتقارير الفرع'
+    ],
+    notesEn: [
+      'Unified Trainer & Accountant Windows app with server-enforced RBAC boundary',
+      'Floating Teaching Tools, Lab control, interactive sessions, grades & homework review',
+      'Strict Finance & Receipt Ledger module for accountant / dual-permission users'
+    ],
+    components: [
+      'Unified Role Router (Trainer / Accountant / Dual via Server Token)',
+      'FloatingTeachingToolsOverlay + Live Lab Control Grid',
+      'Finance, Collection & Receipt Audit Workspace (محاسب)',
+      'NagahUpdateManager (Resumable SHA-256 + Rollback)'
+    ]
+  }
+};
+
+function buildBaseCanonicalManifest(canonicalApp: CanonicalDesktopApp, versionOverride?: string): LabReleaseManifest {
+  const def = CANONICAL_APP_DEFS[canonicalApp];
+  const version = versionOverride || readPackageVersionSafe(def.packageJsonRel, def.defaultVersion);
+  const fileName = `${def.filePrefix}-${version}.exe`;
+  const hub = loadHub();
+  return {
+    canonicalApp,
+    appRole: canonicalApp,
+    product: def.product,
+    productAr: def.productAr,
+    subtitleAr: def.subtitleAr,
+    shortcutName: def.shortcutName,
+    triggerLocation: def.triggerLocation,
+    channel: hub.policy.releaseChannel || 'stable',
+    version,
+    minCompatibleVersion: '1.0.0',
+    packageType: 'nsis-exe',
+    fileName,
+    downloadUrl: `https://github.com/m-bkeet/Nagah/releases/latest/download/${fileName}`,
+    releasePageUrl: 'https://github.com/m-bkeet/Nagah/releases',
+    sha256: 'PENDING_GITHUB_RELEASE_BUILD',
+    sizeBytes: 0,
+    signatureAlgorithm: 'SHA-256 + GitHub Release Attestation',
+    signatureStatus: 'unsigned-local-manifest',
+    releasedAt: new Date().toISOString(),
+    hasPublishedAsset: false,
+    releaseSource: 'configured_fallback',
+    notesAr: def.notesAr,
+    notesEn: def.notesEn,
+    components: def.components
+  };
+}
+
+export function getAllDesktopReleaseManifests(): Record<CanonicalDesktopApp, LabReleaseManifest> {
+  const multiManifestPath = path.join(process.cwd(), 'public', 'downloads', 'nagah-apps-manifest.json');
+  const result: Record<CanonicalDesktopApp, LabReleaseManifest> = {
+    nagah: buildBaseCanonicalManifest('nagah'),
+    nagah_lab: buildBaseCanonicalManifest('nagah_lab'),
+    nagah_tr: buildBaseCanonicalManifest('nagah_tr')
+  };
+
+  try {
+    if (fs.existsSync(multiManifestPath)) {
+      const parsed = JSON.parse(fs.readFileSync(multiManifestPath, 'utf-8'));
+      const rawApps = parsed?.apps || {};
+      (['nagah', 'nagah_lab', 'nagah_tr'] as CanonicalDesktopApp[]).forEach((key) => {
+        const candidate =
+          rawApps[key] ||
+          (key === 'nagah' ? rawApps.admin : key === 'nagah_lab' ? rawApps.student : rawApps.teacher);
+        if (candidate && typeof candidate === 'object') {
+          result[key] = {
+            ...result[key],
+            ...candidate,
+            canonicalApp: key,
+            appRole: key,
+            releaseSource: 'local_manifest'
+          };
+        }
+      });
+    }
+  } catch {}
+
+  return result;
+}
+
+export function getLabAgentReleaseManifest(appRole: DesktopAppRole = 'nagah_lab'): LabReleaseManifest {
+  const canonical = normalizeDesktopAppRole(appRole);
+  const all = getAllDesktopReleaseManifests();
+  return all[canonical] || all.nagah_lab;
+}
+
+interface GitHubReleaseCache {
+  fetchedAtMs: number;
+  apps: Record<CanonicalDesktopApp, LabReleaseManifest>;
+  githubSynced: boolean;
+  error?: string;
+  latestReleaseTag?: string;
+}
+
+let githubReleaseCache: GitHubReleaseCache | null = null;
+const GITHUB_RELEASES_CACHE_TTL_MS = 2 * 60 * 1000;
+
+function extractVersionFromAssetName(name: string, prefixes: string[]): string | null {
+  for (const prefix of prefixes) {
+    const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${escaped}-([0-9]+\\.[0-9]+\\.[0-9]+(?:[-.][A-Za-z0-9.]+)?)\\.exe$`, 'i');
+    const match = name.match(re);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+export async function getLiveDesktopReleaseManifests(forceRefresh = false): Promise<{
+  apps: Record<CanonicalDesktopApp, LabReleaseManifest>;
+  aliases: Record<string, LabReleaseManifest>;
+  githubSynced: boolean;
+  checkedAt: string;
+  latestReleaseTag?: string;
+  error?: string;
+}> {
+  const now = Date.now();
+  if (!forceRefresh && githubReleaseCache && now - githubReleaseCache.fetchedAtMs < GITHUB_RELEASES_CACHE_TTL_MS) {
+    const a = githubReleaseCache.apps;
+    return {
+      apps: a,
+      aliases: {
+        admin: a.nagah,
+        student: a.nagah_lab,
+        lab: a.nagah_lab,
+        teacher: a.nagah_tr,
+        trainer: a.nagah_tr,
+        accountant: a.nagah_tr,
+        tr: a.nagah_tr
+      },
+      githubSynced: githubReleaseCache.githubSynced,
+      checkedAt: new Date(githubReleaseCache.fetchedAtMs).toISOString(),
+      latestReleaseTag: githubReleaseCache.latestReleaseTag,
+      error: githubReleaseCache.error
+    };
+  }
+
+  const base = getAllDesktopReleaseManifests();
+  const repoOwner = process.env.NAGAH_GITHUB_OWNER || 'm-bkeet';
+  const repoName = process.env.NAGAH_GITHUB_REPO || 'Nagah';
+  let githubSynced = false;
+  let errorMsg: string | undefined;
+  let latestReleaseTag: string | undefined;
+
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'Nagah-Platform-ReleaseResolver'
+    };
+    const ghToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+    if (ghToken) {
+      headers.Authorization = `Bearer ${ghToken}`;
+    }
+
+    const resp = await fetch(`https://api.github.com/repos/${repoOwner}/${repoName}/releases?per_page=15`, {
+      headers,
+      signal: AbortSignal.timeout(4500)
+    });
+
+    if (!resp.ok) {
+      throw new Error(`GitHub API HTTP ${resp.status}`);
+    }
+
+    const releases = (await resp.json()) as any[];
+    if (Array.isArray(releases)) {
+      githubSynced = true;
+      const nonDraft = releases.filter((r) => r && !r.draft);
+      latestReleaseTag = nonDraft[0]?.tag_name;
+
+      // Collect optional SHA-256 sums from any attached SHA256SUMS.txt or nagah-apps-manifest.json
+      const shaMap: Record<string, string> = {};
+      const manifestAsset = nonDraft
+        .flatMap((r) => (Array.isArray(r.assets) ? r.assets : []))
+        .find((a) => String(a?.name || '').toLowerCase() === 'nagah-apps-manifest.json');
+      if (manifestAsset?.browser_download_url) {
+        try {
+          const mRes = await fetch(manifestAsset.browser_download_url, {
+            headers: { 'User-Agent': 'Nagah-Platform-ReleaseResolver' },
+            signal: AbortSignal.timeout(3000)
+          });
+          if (mRes.ok) {
+            const mJson = await mRes.json();
+            const mApps = mJson?.apps || {};
+            Object.values(mApps).forEach((entry: any) => {
+              if (entry?.fileName && entry?.sha256) {
+                shaMap[String(entry.fileName).toLowerCase()] = String(entry.sha256).toLowerCase();
+              }
+            });
+          }
+        } catch {}
+      }
+
+      const shaAsset = nonDraft
+        .flatMap((r) => (Array.isArray(r.assets) ? r.assets : []))
+        .find((a) => String(a?.name || '').toLowerCase() === 'sha256sums.txt');
+      if (shaAsset?.browser_download_url) {
+        try {
+          const sRes = await fetch(shaAsset.browser_download_url, {
+            headers: { 'User-Agent': 'Nagah-Platform-ReleaseResolver' },
+            signal: AbortSignal.timeout(3000)
+          });
+          if (sRes.ok) {
+            const txt = await sRes.text();
+            txt.split(/\r?\n/).forEach((line) => {
+              const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+              if (m) shaMap[m[2].trim().toLowerCase()] = m[1].toLowerCase();
+            });
+          }
+        } catch {}
+      }
+
+      (['nagah', 'nagah_lab', 'nagah_tr'] as CanonicalDesktopApp[]).forEach((appKey) => {
+        const def = CANONICAL_APP_DEFS[appKey];
+        const prefixes = [def.filePrefix, ...def.legacyPrefixes];
+
+        for (const rel of nonDraft) {
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          // Strictly avoid matching Nagah-Lab-Setup or Nagah-TR-Setup as Nagah-Setup
+          const matchedAsset = assets.find((asset: any) => {
+            const n = String(asset?.name || '');
+            if (appKey === 'nagah' && /^Nagah-(Lab|TR|Student|Teacher|Accountant)-/i.test(n)) {
+              return false;
+            }
+            return Boolean(extractVersionFromAssetName(n, prefixes));
+          });
+
+          if (matchedAsset) {
+            const fileName = String(matchedAsset.name);
+            const resolvedVer = extractVersionFromAssetName(fileName, prefixes) || String(rel.tag_name || '').replace(/^[^0-9]*/, '') || base[appKey].version;
+            const sha =
+              shaMap[fileName.toLowerCase()] ||
+              (typeof matchedAsset.digest === 'string' && matchedAsset.digest.startsWith('sha256:')
+                ? matchedAsset.digest.slice(7)
+                : base[appKey].sha256);
+
+            base[appKey] = {
+              ...base[appKey],
+              canonicalApp: appKey,
+              appRole: appKey,
+              channel: rel.prerelease ? 'testing' : 'stable',
+              version: resolvedVer,
+              fileName,
+              downloadUrl: String(matchedAsset.browser_download_url),
+              releasePageUrl: String(rel.html_url || base[appKey].releasePageUrl),
+              sha256: sha,
+              sizeBytes: Number(matchedAsset.size) || 0,
+              releasedAt: String(rel.published_at || matchedAsset.updated_at || base[appKey].releasedAt),
+              hasPublishedAsset: true,
+              releaseSource: 'github_releases_api',
+              releaseNotes: typeof rel.body === 'string' ? rel.body.slice(0, 1200) : undefined,
+              signatureStatus: sha && !sha.includes('PENDING') && !sha.includes('GENERATED')
+                ? 'github-release-sha256-verified'
+                : base[appKey].signatureStatus
+            };
+            break;
+          }
+        }
+      });
+    }
+  } catch (err: any) {
+    errorMsg = err?.message || 'GitHub Releases API unreachable';
+  }
+
+  githubReleaseCache = {
+    fetchedAtMs: now,
+    apps: base,
+    githubSynced,
+    error: errorMsg,
+    latestReleaseTag
+  };
+
+  return {
+    apps: base,
+    aliases: {
+      admin: base.nagah,
+      student: base.nagah_lab,
+      lab: base.nagah_lab,
+      teacher: base.nagah_tr,
+      trainer: base.nagah_tr,
+      accountant: base.nagah_tr,
+      tr: base.nagah_tr
+    },
+    githubSynced,
+    checkedAt: new Date(now).toISOString(),
+    latestReleaseTag,
+    error: errorMsg
+  };
+}
+

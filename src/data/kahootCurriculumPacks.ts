@@ -7,9 +7,11 @@ import {
 } from './grades56Prep3IctBank';
 import { SEC2_BACCALAUREATE_BANK } from './sec2BaccalaureateQuestionBank';
 
+import type { QuestionDraftByType } from '../utils/nagahHootHelpers';
+
 export interface KahootQuestionItem {
   id: string;
-  type: 'mcq' | 'true_false' | 'fill_blank' | 'short_answer' | 'matching' | 'ordering' | 'puzzle' | 'poll';
+  type: 'mcq' | 'true_false' | 'fill_blank' | 'short_answer' | 'word_bank' | 'matching' | 'ordering' | 'puzzle' | 'poll';
   question: string;
   questionAr?: string;
   questionEn?: string;
@@ -20,14 +22,23 @@ export interface KahootQuestionItem {
   acceptedAnswers?: string[];
   pairs?: Array<{ left: string; right: string }>;
   orderItems?: string[];
+  wordBankWords?: string[];
+  wordBankAnswers?: string[];
   timeLimit: number;
+  timeLimitCustomized?: boolean;
   pointsType: 'normal' | 'double' | 'no_points';
   useSpeed?: boolean;
   explanation: string;
   explanationAr?: string;
   explanationEn?: string;
+  hintAr?: string;
+  sourceLabel?: string;
+  unitLabel?: string;
+  lessonLabel?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
   emojiOrTheme?: string;
   category?: string;
+  draftByType?: QuestionDraftByType;
 }
 
 export interface KahootGamePackage {

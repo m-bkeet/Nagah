@@ -288,37 +288,6 @@ const initialData: DatabaseSchema = {
 ],
   trainees: [
     {
-        "id": "trainee-1787347401956-karm",
-        "code": "A002",
-        "fullName": "كرمه احمد عصام ابو الخير",
-        "grade": "الصف الرابع الابتدائي",
-        "nationalId": "",
-        "birthDate": "",
-        "gender": "female",
-        "phone": "01002345678",
-        "parentPhone": "01002345678",
-        "parentName": "احمد عصام ابو الخير",
-        "address": "",
-        "branchId": "branch-1",
-        "courseId": "course-1787347401956",
-        "groupId": "grp-1787350487970",
-        "trainerId": "trainer-1787349806643",
-        "registrationDate": "2026-08-25",
-        "status": "active",
-        "feeAmount": 200,
-        "discountAmount": 0,
-        "netAmount": 200,
-        "paidAmount": 200,
-        "remainingAmount": 0,
-        "notes": "الصف الرابع الابتدائي - مسجلة بكود A002 المرتب",
-        "totalPoints": 95,
-        "ranking": 4,
-        "points": 95,
-        "courseIds": [
-            "course-1787347401956"
-        ]
-    },
-    {
         "id": "trainee-1787459300939-62ly",
         "code": "A001",
         "fullName": "لين محمد رمضان بخيت",
@@ -2874,7 +2843,7 @@ const initialData: DatabaseSchema = {
         "title": "مسابقة التحدي التفاعلي - بايثون وتطوير الويب",
         "platform": "Kahoot",
         "url": "https://kahoot.ithttps://kahoot.it/challenge/04274914?challenge-id=6f2f94ac-6722-4128-b6c1-72224d86b6ff_1787362624408",
-        "groupId": "grp-1",
+        "groupId": "",
         "branchId": "branch-1",
         "sessionDate": "2026-08-22",
         "notes": "",
@@ -2900,7 +2869,7 @@ const initialData: DatabaseSchema = {
         "title": "مسابقة التحدي التفاعلي - بايثون وتطوير الويب",
         "platform": "Kahoot",
         "url": "https://kahoot.it",
-        "groupId": "grp-1",
+        "groupId": "",
         "branchId": "branch-1",
         "sessionDate": "2026-08-22",
         "notes": ""
@@ -2910,7 +2879,7 @@ const initialData: DatabaseSchema = {
         "title": "مسابقة التحدي التفاعلي - بايثون وتطوير الويب",
         "platform": "Kahoot",
         "url": "https://kahoot.it",
-        "groupId": "grp-1",
+        "groupId": "",
         "branchId": "branch-1",
         "sessionDate": "2026-08-22",
         "notes": "",
@@ -5058,7 +5027,10 @@ class DatabaseManager {
             }
           }
           if (deltaApplied) {
+            this.purgeObsoleteDemoRecords(this.data);
             await this.saveLocalOnly().catch(() => {});
+          } else {
+            this.purgeObsoleteDemoRecords(this.data);
           }
           return;
         }
@@ -5264,6 +5236,7 @@ class DatabaseManager {
           }
 
           reconcileTraineeIntegrity(merged);
+          this.purgeObsoleteDemoRecords(merged);
           this.data = merged;
           this.isFirestoreHydrated = true;
           this.hasSyncedDeltasSinceBoot = true;
@@ -5290,6 +5263,31 @@ class DatabaseManager {
     })();
 
     return this.hydrationPromise;
+  }
+
+  private purgeObsoleteDemoRecords(data: any): void {
+    if (!data || typeof data !== 'object') return;
+    const purgedTrainerIds = new Set(['tr-1']);
+    const purgedGroupIds = new Set(['grp-1']);
+    const purgedCourseIds = new Set(['crs-1']);
+    const purgedTraineeIds = new Set(['st-1', 'tr-perm-1', 'trainee-1787347401956-karm']);
+
+    if (Array.isArray(data.trainers)) {
+      data.trainers = data.trainers.filter((t: any) => t && !purgedTrainerIds.has(String(t.id || '').trim()));
+    }
+    if (Array.isArray(data.groups)) {
+      data.groups = data.groups.filter((g: any) => g && !purgedGroupIds.has(String(g.id || '').trim()) && !purgedCourseIds.has(String(g.courseId || '').trim()));
+    }
+    if (Array.isArray(data.courses)) {
+      data.courses = data.courses.filter((c: any) => c && !purgedCourseIds.has(String(c.id || '').trim()) && !/^python basics$/i.test(String(c.name || '').trim()));
+    }
+    if (Array.isArray(data.trainees)) {
+      data.trainees = data.trainees.filter((t: any) => t && !purgedTraineeIds.has(String(t.id || '').trim()));
+    }
+    const existingDeleted = Array.isArray(data.deletedTraineeIds) ? data.deletedTraineeIds : [];
+    const mergedDeleted = new Set<string>(existingDeleted.map((x: any) => String(x || '').trim()).filter(Boolean));
+    purgedTraineeIds.forEach((id) => mergedDeleted.add(id));
+    data.deletedTraineeIds = Array.from(mergedDeleted);
   }
 
   private ensureDataDir() {
@@ -5400,10 +5398,11 @@ class DatabaseManager {
           console.warn('[DB] Non-critical vault read notice:', e);
         }
 
-        const combinedTraineesList = [...rawTrainees];
-        const localIdSet = new Set(rawTrainees.map((t: any) => t.id));
+        const deletedIdsSet = new Set<string>(Array.isArray(parsed.deletedTraineeIds) ? parsed.deletedTraineeIds : []);
+        const combinedTraineesList = rawTrainees.filter((t: any) => t && t.id && !deletedIdsSet.has(t.id));
+        const localIdSet = new Set(combinedTraineesList.map((t: any) => t.id));
         for (const vt of vaultTrainees) {
-          if (vt && vt.id && !localIdSet.has(vt.id)) {
+          if (vt && vt.id && !deletedIdsSet.has(vt.id) && !localIdSet.has(vt.id)) {
             combinedTraineesList.push(vt);
             localIdSet.add(vt.id);
           }
@@ -5489,6 +5488,7 @@ class DatabaseManager {
             console.log('[DB] Auto-repaired trainee code integrity on load:', integrityReport);
           } catch {}
         }
+        this.purgeObsoleteDemoRecords(loadedDb);
         return loadedDb;
       }
     } catch (err) {
@@ -5559,6 +5559,7 @@ class DatabaseManager {
     }
     try {
       this.ensureDataDir();
+      this.purgeObsoleteDemoRecords(data);
       if (Array.isArray((data as any).deviceCommands)) {
         (data as any).deviceCommands = this.pruneStaleDeviceCommands((data as any).deviceCommands);
       }

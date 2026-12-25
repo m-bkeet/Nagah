@@ -254,7 +254,7 @@ export const TrainersView: React.FC = () => {
             commissionValue: 0,
             commissionRate: 0,
             courseIds: [],
-            specialty: prev.specialty && prev.specialty.trim() ? prev.specialty : 'محصل ومراجع مالي',
+            specialty: prev.specialty && prev.specialty.trim() ? prev.specialty : 'محاسب ومراجع مالي',
             branchId: prev.branchId || 'all'
           }
         : {
@@ -321,7 +321,7 @@ export const TrainersView: React.FC = () => {
       email: '',
       nationalId: '',
       qualification: '',
-      specialty: 'محصل ومراجع مالي',
+      specialty: 'محاسب ومراجع مالي',
       photoUrl: '',
       portalPassword: '',
       commissionType: 'fixed_salary',
@@ -329,7 +329,7 @@ export const TrainersView: React.FC = () => {
       commissionRate: 0,
       status: 'active',
       contractDate: new Date().toISOString().split('T')[0],
-      notes: 'حساب تحصيل اشتراكات وإصدار تقارير مالية بدون صلاحيات أكاديمية',
+      notes: 'حساب محاسب للاشتراكات والتقارير المالية بدون صلاحيات أكاديمية',
       courseIds: [],
       branchId: 'all'
     });
@@ -685,10 +685,10 @@ export const TrainersView: React.FC = () => {
 
             <button
               onClick={handleOpenAddCollectorModal}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs border-b-2 border-emerald-800 active:border-b-0 active:translate-y-px shadow-xs transition-all cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">حساب تحصيل</span>
+              <span className="truncate">حساب محاسب</span>
             </button>
           </div>
         </div>
@@ -751,7 +751,7 @@ export const TrainersView: React.FC = () => {
                           )}
                           {isCollector && (
                             <span className="text-[10px] font-black px-1.5 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40">
-                              محصل مالي / محاسب 💰
+                              محاسب مالي 💰
                             </span>
                           )}
                         </div>
@@ -927,7 +927,7 @@ export const TrainersView: React.FC = () => {
                     title="تعديل البيانات"
                   >
                     <Edit className="w-4 h-4" />
-                    {isCollector && <span>تعديل حساب المحصل</span>}
+                    {isCollector && <span>تعديل حساب المحاسب</span>}
                   </button>
                 </div>
               </div>
@@ -938,42 +938,64 @@ export const TrainersView: React.FC = () => {
 
       {/* ----------------- MODAL: Add Trainer ----------------- */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-xl w-full p-6 text-slate-100 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-amber-400" />
-                <h3 className="font-bold text-sm">إضافة مدرب جديد</h3>
+        <div
+          className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/55 backdrop-blur-xs overflow-hidden"
+          onClick={() => setIsAddModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl sm:rounded-3xl shadow-2xl max-w-xl w-full text-slate-900 dark:text-slate-100 animate-in fade-in zoom-in-95 flex flex-col max-h-[82dvh] sm:max-h-[88dvh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Fixed Header */}
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-l from-indigo-50 via-white to-amber-50/70 dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0 border-b-2 shadow-xs ${
+                  formData.portalRole === 'collector' || formData.prefix === 'ACC'
+                    ? 'bg-emerald-600 border-emerald-800'
+                    : 'bg-indigo-600 border-indigo-800'
+                }`}>
+                  <Plus className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 dark:text-white truncate">
+                  {formData.portalRole === 'collector' || formData.prefix === 'ACC' ? 'إضافة محاسب' : 'إضافة مدرب'}
+                </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsAddModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 border-b-2 border-b-rose-300 active:translate-y-px flex items-center justify-center cursor-pointer shrink-0 transition-all"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveAddTrainer} className="space-y-3.5 text-xs">
+            {/* Scrollable Body */}
+            <form
+              id="add-trainer-form"
+              onSubmit={handleSaveAddTrainer}
+              className="p-3.5 sm:p-5 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3 text-xs"
+            >
               {/* Photo Upload Section */}
-              <div className="bg-slate-800/60 p-3 rounded-2xl border border-slate-700/70 flex flex-col sm:flex-row items-center gap-4">
+              <div className="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-700/70 flex items-center gap-3">
                 <div className="relative group shrink-0">
                   {formData.photoUrl ? (
                     <img
                       src={formData.photoUrl}
-                      alt="صورة المدرب"
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/50 shadow-md"
+                      alt="صورة"
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-400/70 shadow-sm"
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-slate-700 border-2 border-dashed border-slate-600 flex items-center justify-center text-slate-400 font-bold text-xl">
-                      <User className="w-8 h-8 text-slate-500" />
+                    <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-700 border-2 border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-400">
+                      <User className="w-6 h-6" />
                     </div>
                   )}
                 </div>
 
-                <div className="flex-1 space-y-1.5 w-full">
-                  <label className="block text-slate-200 font-bold text-xs">صورة المدرب الشخصية</label>
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <label className="block text-slate-800 dark:text-slate-200 font-bold text-xs">الصورة الشخصية</label>
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer shadow transition-all">
+                    <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer border-b-2 border-amber-600 active:translate-y-px shadow-xs transition-all">
                       <Upload className="w-3.5 h-3.5" />
                       <span>رفع صورة</span>
                       <input
@@ -987,41 +1009,40 @@ export const TrainersView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setFormData({ ...formData, photoUrl: '' })}
-                        className="px-2.5 py-1.5 rounded-xl bg-red-500/20 text-red-300 hover:bg-red-500/30 text-xs font-semibold transition-all"
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 border-b-2 text-xs font-bold cursor-pointer transition-all"
                       >
-                        حذف الصورة
+                        حذف
                       </button>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-400">اختر صورة من جهازك بصيغة JPG أو PNG</p>
                 </div>
               </div>
 
-              {/* Prefix & Auto Generated Trainer Code */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-950/70 p-3 rounded-2xl border border-amber-500/30">
+              {/* Prefix & Auto Generated Code */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-indigo-50/60 dark:bg-slate-950/60 p-3 rounded-2xl border border-indigo-200/80 dark:border-indigo-500/30">
                 <div>
-                  <label className="block text-amber-300 font-bold mb-1">بادئة لقب المدرب *</label>
+                  <label className="block text-indigo-900 dark:text-amber-300 font-black mb-1">اللقب / النوع *</label>
                   <select
                     value={formData.prefix || 'TR'}
                     onChange={(e) => handlePrefixSelect(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-bold text-xs"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold text-xs focus:outline-none focus:border-indigo-500"
                   >
-                    <option value="DR">دكتور (DR) - كود يبدأ بـ DR</option>
-                    <option value="ENG">مهندس (ENG) - كود يبدأ بـ ENG</option>
-                    <option value="MR">أستاذ (MR) - كود يبدأ بـ MR</option>
-                    <option value="TR">مدرب عام (TR) - كود يبدأ بـ TR</option>
-                    <option value="ACC">محصل / محاسب (ACC) - حساب تحصيل وتقارير مالية</option>
+                    <option value="DR">دكتور (DR)</option>
+                    <option value="ENG">مهندس (ENG)</option>
+                    <option value="MR">أستاذ (MR)</option>
+                    <option value="TR">مدرب (TR)</option>
+                    <option value="ACC">محاسب (ACC)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-amber-300 font-bold mb-1">كود المدرب المعتمد (2 رقم بعد البادئة) *</label>
+                  <label className="block text-indigo-900 dark:text-amber-300 font-black mb-1">الكود *</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
                       required
                       value={formData.code || ''}
                       onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase().trim() })}
-                      className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-amber-300 font-mono font-black text-sm tracking-widest text-center"
+                      className="w-full bg-white dark:bg-slate-900 border border-indigo-300 dark:border-amber-500/50 rounded-xl px-3 py-2 text-indigo-800 dark:text-amber-300 font-mono font-black text-sm tracking-widest text-center focus:outline-none focus:border-indigo-500"
                     />
                     <button
                       type="button"
@@ -1029,102 +1050,98 @@ export const TrainersView: React.FC = () => {
                         const nextC = generateNextTrainerCode(formData.prefix || 'TR', trainers);
                         setFormData({ ...formData, code: nextC });
                       }}
-                      className="px-3 py-2 bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-slate-950 rounded-xl font-bold text-[11px] shrink-0 border border-amber-500/30"
-                      title="إعادة توليد الكود التالي"
+                      className="px-3 py-2 bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 rounded-xl font-black text-[11px] shrink-0 border border-amber-300 dark:border-amber-500/30 border-b-2 border-b-amber-400 active:translate-y-px cursor-pointer"
+                      title="إعادة توليد الكود"
                     >
                       توليد
                     </button>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    الدخول لأول مرة يكون برقم هاتف المدرب في خانة كلمة المرور ثم يطالب بتعيين كلمة سر جديدة.
-                  </p>
                 </div>
               </div>
 
               {/* Basic Fields */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">اسم المدرب *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الاسم *</label>
                   <input
                     type="text"
                     required
-                    placeholder="مثال: د. ياسر عبد المنعم"
+                    placeholder="الاسم الكامل"
                     value={formData.name ?? ''}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">التخصص التدريبي *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">التخصص *</label>
                   <input
                     type="text"
                     required
-                    placeholder="مثال: برمجة بايثون والذكاء الاصطناعي"
+                    placeholder="مثال: برمجة / محاسبة"
                     value={formData.specialty ?? ''}
                     onChange={(e) => setFormData({ ...formData, specialty: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">رقم الهاتف *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">رقم الهاتف *</label>
                   <input
                     type="text"
                     required
                     placeholder="010XXXXXXXX"
                     value={formData.phone ?? ''}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-mono"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-400 font-semibold mb-1">البريد الإلكتروني</label>
+                  <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">البريد الإلكتروني</label>
                   <input
                     type="email"
                     placeholder="example@domain.com"
                     value={formData.email ?? ''}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
 
-              {/* Additional Data */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">الرقم القومي / الهوية</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الرقم القومي</label>
                   <input
                     type="text"
                     placeholder="14 رقم قومي"
                     value={formData.nationalId ?? ''}
                     onChange={(e) => setFormData({ ...formData, nationalId: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-mono"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">المؤهل العلمي / الشهادات</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المؤهل</label>
                   <input
                     type="text"
-                    placeholder="مثال: بكالوريوس حاسبات ومعلومات"
+                    placeholder="مثال: بكالوريوس"
                     value={formData.qualification ?? ''}
                     onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">الفرع الأساسي *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الفرع *</label>
                   <select
                     value={formData.branchId ?? ''}
                     onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   >
                     {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
-                      <option value="all">جميع الفروع (صلاحية عامة للتحصيل)</option>
+                      <option value="all">جميع الفروع</option>
                     )}
                     {(branches || []).map((b) => (
                       <option key={b.id} value={b.id}>
@@ -1134,153 +1151,175 @@ export const TrainersView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">تاريخ التعاقد</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">تاريخ التعاقد</label>
                   <input
                     type="date"
                     value={formData.contractDate ?? ''}
                     onChange={(e) => setFormData({ ...formData, contractDate: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-mono"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-1 gap-3">
-                <div>
-                  <label className="block text-amber-400 font-bold mb-1">كلمة مرور بوابة المدرب (اختيارية — اتركها فارغة للدخول برقم الهاتف أول مرة)</label>
-                  <input
-                    type="text"
-                    placeholder="اتركه فارغاً ليستخدم المدرب رقم هاتفه لأول مرة"
-                    value={formData.portalPassword ?? ''}
-                    onChange={(e) => setFormData({ ...formData, portalPassword: e.target.value })}
-                    className="w-full bg-slate-800 border border-amber-500/40 rounded-xl px-3 py-2 text-white font-mono"
-                  />
-                </div>
-              </div>
-
-              {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
-                <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-[11px] leading-relaxed">
-                  <strong>طريقة دخول المحصل:</strong> لا توجد بوابة منفصلة؛ يدخل المحصل من <strong>نفس رابط بوابة المدرب</strong> باستخدام كوده (<span className="font-mono font-bold text-amber-300">{formData.code || 'ACC01'}</span>) أو رقم هاتفه المسجل، فتفتح له تلقائياً واجهة التحصيل وتقارير الخزنة فقط.
-                </div>
-              )}
-
-              {/* Commission System (Hidden for collector accounts) */}
-              {!(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
-              <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-2xl space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-300 text-xs">نظام العمولة والمستحقات المالية</span>
-                  <span className="text-[10px] bg-amber-500/20 text-amber-200 px-2 py-0.5 rounded-full font-semibold">
-                    افتراضي 50%
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-300 font-semibold mb-1">طريقة حساب المستحقات</label>
-                    <select
-                      value={formData.commissionType ?? 'percentage'}
-                      onChange={(e) => setFormData({ ...formData, commissionType: e.target.value })}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
-                    >
-                      <option value="percentage">نسبة مئوية من رسوم الدورة (%)</option>
-                      <option value="per_trainee">مبلغ ثابت لكل متدرب (ج.م)</option>
-                      <option value="per_hour">أجر بالساعة التدريبية (ج.م)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-amber-300 font-bold mb-1">
-                      {formData.commissionType === 'percentage'
-                        ? 'النسبة المئوية (%)'
-                        : formData.commissionType === 'per_hour'
-                        ? 'الأجر بالساعة (ج.م)'
-                        : 'المبلغ لكل متدرب (ج.م)'}
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      value={formData.commissionValue ?? 50}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setFormData({ ...formData, commissionValue: val, commissionRate: val });
-                      }}
-                      className="w-full bg-slate-800 border border-amber-500 rounded-xl px-3 py-2 text-amber-300 font-mono font-bold text-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-              )}
 
               <div>
-                <label className="block text-slate-400 font-semibold mb-1">ملاحظات إضافية</label>
-                <textarea
-                  rows={2}
-                  placeholder="أي تفاصيل أو ملاحظات شروط التعاقد..."
-                  value={formData.notes ?? ''}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs"
+                <label className="block text-slate-700 dark:text-amber-300 font-bold mb-1">كلمة مرور البوابة (اختياري)</label>
+                <input
+                  type="text"
+                  placeholder="فارغ = الدخول برقم الهاتف أول مرة"
+                  value={formData.portalPassword ?? ''}
+                  onChange={(e) => setFormData({ ...formData, portalPassword: e.target.value })}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-amber-500/40 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-800 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-lg"
-                >
-                  حفظ المدرب
-                </button>
+              {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200 text-[11px]">
+                  يدخل المحاسب من نفس بوابة المدرب بكوده (<span className="font-mono font-black">{formData.code || 'ACC01'}</span>) وتظهر له الشاشة المالية فقط.
+                </div>
+              )}
+
+              {/* Commission System (Hidden for accountant accounts) */}
+              {!(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
+                <div className="bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-amber-900 dark:text-amber-300 text-xs">العمولة</span>
+                    <span className="text-[10px] bg-amber-200/70 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded-full font-bold">
+                      افتراضي 50%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">الطريقة</label>
+                      <select
+                        value={formData.commissionType ?? 'percentage'}
+                        onChange={(e) => setFormData({ ...formData, commissionType: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="percentage">نسبة مئوية (%)</option>
+                        <option value="per_trainee">لكل متدرب (ج.م)</option>
+                        <option value="per_hour">بالساعة (ج.م)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-amber-900 dark:text-amber-300 font-bold mb-1">
+                        {formData.commissionType === 'percentage'
+                          ? 'النسبة (%)'
+                          : formData.commissionType === 'per_hour'
+                          ? 'الأجر/ساعة (ج.م)'
+                          : 'لكل متدرب (ج.م)'}
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        value={formData.commissionValue ?? 50}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setFormData({ ...formData, commissionValue: val, commissionRate: val });
+                        }}
+                        className="w-full bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-500 rounded-xl px-3 py-2 text-amber-900 dark:text-amber-300 font-mono font-black text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">ملاحظات</label>
+                <textarea
+                  rows={2}
+                  placeholder="ملاحظات اختيارية..."
+                  value={formData.notes ?? ''}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:border-indigo-500"
+                />
               </div>
             </form>
+
+            {/* Fixed Sticky Footer */}
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                form="add-trainer-form"
+                className={`flex-1 py-2.5 text-xs sm:text-sm font-black rounded-xl border-b-4 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all ${
+                  formData.portalRole === 'collector' || formData.prefix === 'ACC'
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-800'
+                    : 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-800'
+                }`}
+              >
+                {formData.portalRole === 'collector' || formData.prefix === 'ACC' ? 'حفظ المحاسب' : 'حفظ المدرب'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 rounded-xl font-bold text-xs cursor-pointer transition-all"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* ----------------- MODAL: Edit Trainer ----------------- */}
       {isEditModalOpen && activeTrainer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-xl w-full p-6 text-slate-100 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <div className="flex items-center gap-2">
-                <Edit className="w-5 h-5 text-blue-400" />
-                <h3 className="font-bold text-sm">تعديل بيانات المدرب: {activeTrainer.name}</h3>
+        <div
+          className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/55 backdrop-blur-xs overflow-hidden"
+          onClick={() => setIsEditModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl sm:rounded-3xl shadow-2xl max-w-xl w-full text-slate-900 dark:text-slate-100 flex flex-col max-h-[82dvh] sm:max-h-[88dvh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Fixed Header */}
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-l from-blue-50 via-white to-indigo-50/70 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-600 text-white border-b-2 border-blue-800 flex items-center justify-center shrink-0">
+                  <Edit className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 dark:text-white truncate">
+                  تعديل: {activeTrainer.name}
+                </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsEditModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 border-b-2 border-b-rose-300 active:translate-y-px flex items-center justify-center cursor-pointer shrink-0 transition-all"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditTrainer} className="space-y-3.5 text-xs">
+            {/* Scrollable Body */}
+            <form
+              id="edit-trainer-form"
+              onSubmit={handleSaveEditTrainer}
+              className="p-3.5 sm:p-5 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3 text-xs"
+            >
               {/* Photo Upload Section */}
-              <div className="bg-slate-800/60 p-3 rounded-2xl border border-slate-700/70 flex flex-col sm:flex-row items-center gap-4">
+              <div className="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-700/70 flex items-center gap-3">
                 <div className="relative group shrink-0">
                   {formData.photoUrl ? (
                     <img
                       src={formData.photoUrl}
-                      alt="صورة المدرب"
+                      alt="صورة"
                       onError={() => setFormData((prev: any) => ({ ...prev, photoUrl: '' }))}
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-500/50 shadow-md"
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-blue-400 shadow-sm"
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-slate-700 border-2 border-dashed border-slate-600 flex items-center justify-center text-slate-400 font-bold text-xl">
-                      <User className="w-8 h-8 text-slate-500" />
+                    <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-700 border-2 border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-400">
+                      <User className="w-6 h-6" />
                     </div>
                   )}
                 </div>
 
-                <div className="flex-1 space-y-1.5 w-full">
-                  <label className="block text-slate-200 font-bold text-xs">تغيير صورة المدرب</label>
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <label className="block text-slate-800 dark:text-slate-200 font-bold text-xs">الصورة الشخصية</label>
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs cursor-pointer shadow transition-all">
+                    <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs cursor-pointer border-b-2 border-blue-800 active:translate-y-px shadow-xs transition-all">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>رفع صورة جديدة</span>
+                      <span>رفع صورة</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1292,41 +1331,40 @@ export const TrainersView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setFormData({ ...formData, photoUrl: '' })}
-                        className="px-2.5 py-1.5 rounded-xl bg-red-500/20 text-red-300 hover:bg-red-500/30 text-xs font-semibold transition-all"
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 border-b-2 text-xs font-bold cursor-pointer transition-all"
                       >
-                        حذف الصورة
+                        حذف
                       </button>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-400">اختر صورة جديدة لتحديث البروفايل الشخصي للمدرب</p>
                 </div>
               </div>
 
-              {/* Prefix & Auto Generated Trainer Code */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-950/70 p-3 rounded-2xl border border-blue-500/30">
+              {/* Prefix & Auto Generated Code */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-blue-50/60 dark:bg-slate-950/60 p-3 rounded-2xl border border-blue-200/80 dark:border-blue-500/30">
                 <div>
-                  <label className="block text-blue-300 font-bold mb-1">بادئة لقب المدرب *</label>
+                  <label className="block text-blue-900 dark:text-blue-300 font-black mb-1">اللقب / النوع *</label>
                   <select
                     value={formData.prefix || 'TR'}
                     onChange={(e) => handlePrefixSelect(e.target.value as any)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-bold text-xs"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-bold text-xs focus:outline-none focus:border-blue-500"
                   >
-                    <option value="DR">دكتور (DR) - كود يبدأ بـ DR</option>
-                    <option value="ENG">مهندس (ENG) - كود يبدأ بـ ENG</option>
-                    <option value="MR">أستاذ (MR) - كود يبدأ بـ MR</option>
-                    <option value="TR">مدرب عام (TR) - كود يبدأ بـ TR</option>
-                    <option value="ACC">محصل / محاسب (ACC) - حساب تحصيل وتقارير مالية</option>
+                    <option value="DR">دكتور (DR)</option>
+                    <option value="ENG">مهندس (ENG)</option>
+                    <option value="MR">أستاذ (MR)</option>
+                    <option value="TR">مدرب (TR)</option>
+                    <option value="ACC">محاسب (ACC)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-blue-300 font-bold mb-1">كود المدرب المعتمد (2 رقم بعد البادئة) *</label>
+                  <label className="block text-blue-900 dark:text-blue-300 font-black mb-1">الكود *</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
                       required
                       value={formData.code || ''}
                       onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase().trim() })}
-                      className="w-full bg-slate-900 border border-blue-500/50 rounded-xl px-3 py-2 text-blue-300 font-mono font-black text-sm tracking-widest text-center"
+                      className="w-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-500/50 rounded-xl px-3 py-2 text-blue-800 dark:text-blue-300 font-mono font-black text-sm tracking-widest text-center focus:outline-none focus:border-blue-500"
                     />
                     <button
                       type="button"
@@ -1334,98 +1372,93 @@ export const TrainersView: React.FC = () => {
                         const nextC = generateNextTrainerCode(formData.prefix || 'TR', trainers);
                         setFormData({ ...formData, code: nextC });
                       }}
-                      className="px-3 py-2 bg-blue-500/20 hover:bg-blue-500 text-blue-200 hover:text-white rounded-xl font-bold text-[11px] shrink-0 border border-blue-500/30"
+                      className="px-3 py-2 bg-blue-100 hover:bg-blue-200 dark:bg-blue-500/20 text-blue-900 dark:text-blue-200 rounded-xl font-black text-[11px] shrink-0 border border-blue-300 dark:border-blue-500/30 border-b-2 border-b-blue-400 active:translate-y-px cursor-pointer"
                       title="إعادة توليد الكود"
                     >
                       توليد
                     </button>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    تغيير كلمة المرور يتم فقط من زر كلمة المرور في بطاقة المدرب أو بواسطة المدرب نفسه.
-                  </p>
                 </div>
               </div>
 
               {/* Basic Fields */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">اسم المدرب *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الاسم *</label>
                   <input
                     type="text"
                     required
                     value={formData.name ?? ''}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">التخصص التدريبي *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">التخصص *</label>
                   <input
                     type="text"
                     required
                     value={formData.specialty ?? ''}
                     onChange={(e) => setFormData({ ...formData, specialty: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">رقم الهاتف *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">رقم الهاتف *</label>
                   <input
                     type="text"
                     required
                     value={formData.phone ?? ''}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-mono"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-400 font-semibold mb-1">البريد الإلكتروني</label>
+                  <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">البريد الإلكتروني</label>
                   <input
                     type="email"
                     value={formData.email ?? ''}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
-              {/* Additional Data */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">الرقم القومي / الهوية</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الرقم القومي</label>
                   <input
                     type="text"
                     placeholder="14 رقم قومي"
                     value={formData.nationalId ?? ''}
                     onChange={(e) => setFormData({ ...formData, nationalId: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 font-mono"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">المؤهل العلمي / الشهادات</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المؤهل</label>
                   <input
                     type="text"
-                    placeholder="مثال: بكالوريوس حاسبات ومعلومات"
                     value={formData.qualification ?? ''}
                     onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">الفرع الأساسي *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الفرع *</label>
                   <select
                     value={formData.branchId ?? ''}
                     onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   >
                     {(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
-                      <option value="all">جميع الفروع (صلاحية عامة للتحصيل)</option>
+                      <option value="all">جميع الفروع</option>
                     )}
                     {(branches || []).map((b) => (
                       <option key={b.id} value={b.id}>
@@ -1435,11 +1468,11 @@ export const TrainersView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">حالة الحساب</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الحالة</label>
                   <select
                     value={formData.status ?? 'active'}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   >
                     <option value="active">نشط</option>
                     <option value="inactive">غير نشط</option>
@@ -1447,253 +1480,245 @@ export const TrainersView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Commission System (Hidden for collector accounts) */}
+              {/* Commission System (Hidden for accountant accounts) */}
               {!(formData.portalRole === 'collector' || formData.prefix === 'ACC') && (
-              <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-2xl space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-300 text-xs">نظام العمولة والمستحقات المالية</span>
-                  <span className="text-[10px] bg-amber-500/20 text-amber-200 px-2 py-0.5 rounded-full font-semibold">
-                    العمولة الحالية
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-300 font-semibold mb-1">طريقة حساب المستحقات</label>
-                    <select
-                      value={formData.commissionType ?? 'percentage'}
-                      onChange={(e) => setFormData({ ...formData, commissionType: e.target.value })}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
-                    >
-                      <option value="percentage">نسبة مئوية من رسوم الدورة (%)</option>
-                      <option value="per_trainee">مبلغ ثابت لكل متدرب (ج.م)</option>
-                      <option value="per_hour">أجر بالساعة التدريبية (ج.م)</option>
-                    </select>
+                <div className="bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-amber-900 dark:text-amber-300 text-xs">العمولة</span>
                   </div>
-                  <div>
-                    <label className="block text-amber-300 font-bold mb-1">
-                      {formData.commissionType === 'percentage'
-                        ? 'النسبة المئوية (%)'
-                        : formData.commissionType === 'per_hour'
-                        ? 'الأجر بالساعة (ج.م)'
-                        : 'المبلغ لكل متدرب (ج.م)'}
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      value={formData.commissionValue ?? 50}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setFormData({ ...formData, commissionValue: val, commissionRate: val });
-                      }}
-                      className="w-full bg-slate-800 border border-amber-500 rounded-xl px-3 py-2 text-amber-300 font-mono font-bold text-sm"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">الطريقة</label>
+                      <select
+                        value={formData.commissionType ?? 'percentage'}
+                        onChange={(e) => setFormData({ ...formData, commissionType: e.target.value })}
+                        className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="percentage">نسبة مئوية (%)</option>
+                        <option value="per_trainee">لكل متدرب (ج.م)</option>
+                        <option value="per_hour">بالساعة (ج.م)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-amber-900 dark:text-amber-300 font-bold mb-1">
+                        {formData.commissionType === 'percentage'
+                          ? 'النسبة (%)'
+                          : formData.commissionType === 'per_hour'
+                          ? 'الأجر/ساعة (ج.م)'
+                          : 'لكل متدرب (ج.م)'}
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        value={formData.commissionValue ?? 50}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setFormData({ ...formData, commissionValue: val, commissionRate: val });
+                        }}
+                        className="w-full bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-500 rounded-xl px-3 py-2 text-amber-900 dark:text-amber-300 font-mono font-black text-sm"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
               )}
 
               <div>
-                <label className="block text-slate-400 font-semibold mb-1">ملاحظات إضافية</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">ملاحظات</label>
                 <textarea
                   rows={2}
                   value={formData.notes ?? ''}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100 text-xs"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:border-blue-500"
                 />
               </div>
-
-              <div className="pt-3 border-t border-slate-800 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl shadow-lg"
-                >
-                  حفظ التعديلات
-                </button>
-              </div>
             </form>
+
+            {/* Fixed Sticky Footer */}
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                form="edit-trainer-form"
+                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm rounded-xl border-b-4 border-blue-800 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all"
+              >
+                حفظ التعديلات
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
+                className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 rounded-xl font-bold text-xs cursor-pointer transition-all"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* ----------------- MODAL: Trainer Settlement ----------------- */}
       {isSettlementModalOpen && activeTrainer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
+        <div
+          className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/55 backdrop-blur-xs overflow-hidden"
+          onClick={() => setIsSettlementModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl sm:rounded-3xl shadow-2xl max-w-lg w-full text-slate-900 dark:text-slate-100 flex flex-col max-h-[82dvh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-l from-emerald-50 via-white to-teal-50/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
-                <DollarSign className="w-5 h-5 text-emerald-400" />
-                <h3 className="font-bold text-sm">سند صرف مستحقات تدريبية</h3>
+                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white border-b-2 border-emerald-800 flex items-center justify-center shrink-0">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">صرف مستحقات</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsSettlementModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 border-b-2 border-b-rose-300 active:translate-y-px flex items-center justify-center cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSettlement} className="space-y-3.5 text-xs">
-              <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                <p className="text-slate-300 font-bold">المدرب: {activeTrainer.name}</p>
-                <p className="text-slate-400 mt-1">
-                  إجمالي المستحق له: <span className="font-mono text-slate-200">{activeTrainer.totalEarnings || 0} ج.م</span> | المتبقي للصرف: <span className="font-mono font-bold text-amber-400">{activeTrainer.remainingDues || 0} ج.م</span>
+            <form
+              id="trainer-settlement-form"
+              onSubmit={handleSaveSettlement}
+              className="p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3 text-xs"
+            >
+              <div className="bg-emerald-50/70 dark:bg-slate-800/80 p-3 rounded-xl border border-emerald-200 dark:border-slate-700">
+                <p className="text-slate-900 dark:text-slate-200 font-black">{activeTrainer.name}</p>
+                <p className="text-slate-600 dark:text-slate-400 mt-1">
+                  المستحق: <span className="font-mono font-bold text-slate-900 dark:text-slate-200">{activeTrainer.totalEarnings || 0} ج.م</span> | المتبقي: <span className="font-mono font-black text-amber-700 dark:text-amber-400">{activeTrainer.remainingDues || 0} ج.م</span>
                 </p>
               </div>
 
               <div>
-                <label className="block text-emerald-400 font-bold mb-1">المبلغ المصروف الآن (ج.م) *</label>
+                <label className="block text-emerald-800 dark:text-emerald-400 font-bold mb-1">المبلغ (ج.م) *</label>
                 <input
                   type="number"
                   required
                   min={1}
                   value={settlementAmount}
                   onChange={(e) => setSettlementAmount(Number(e.target.value))}
-                  className="w-full bg-slate-800 border border-emerald-500 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold text-base focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-emerald-400 dark:border-emerald-500 rounded-xl px-3 py-2 text-emerald-900 dark:text-emerald-300 font-mono font-black text-base focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">طريقة الصرف</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">طريقة الصرف</label>
                 <select
                   value={settlementMethod}
                   onChange={(e) => setSettlementMethod(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="cash">نقداً من خزينة المركز</option>
+                  <option value="cash">نقداً</option>
                   <option value="vodafone_cash">فودافون كاش</option>
-                  <option value="instapay">انستاباي InstaPay</option>
+                  <option value="instapay">انستاباي</option>
                   <option value="bank_transfer">تحويل بنكي</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-400 font-semibold mb-1">البيان / الملاحظات</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-bold mb-1">ملاحظات</label>
                 <input
                   type="text"
                   value={settlementNotes}
                   onChange={(e) => setSettlementNotes(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-100"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
-
-              <div className="pt-3 border-t border-slate-800 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsSettlementModalOpen(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-lg"
-                >
-                  تأكيد الصرف وحفظ السند
-                </button>
-              </div>
             </form>
+
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                form="trainer-settlement-form"
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm rounded-xl border-b-4 border-emerald-800 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all"
+              >
+                تأكيد الصرف
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSettlementModalOpen(false)}
+                className="px-4 py-2.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 rounded-xl font-bold text-xs cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* ----------------- MODAL: Trainer Personal Schedule ----------------- */}
       {isScheduleModalOpen && activeTrainer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-w-4xl w-full p-6 text-slate-100 max-h-[92vh] overflow-y-auto" dir="rtl">
-            
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-800 gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
-                  <Calendar className="w-5 h-5" />
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/55 backdrop-blur-xs overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl max-w-4xl w-full text-slate-900 dark:text-slate-100 max-h-[84dvh] flex flex-col overflow-hidden" dir="rtl">
+
+            {/* Fixed Header */}
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/40 flex items-center justify-center text-indigo-700 dark:text-indigo-400 shrink-0">
+                  <Calendar className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="font-black text-base text-slate-100 flex items-center gap-2">
-                    <span>جدول الحصص الأسبوعي للمعلم / المدرب: {activeTrainer.name}</span>
+                <div className="min-w-0">
+                  <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
+                    جدول الحصص: {activeTrainer.name}
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {activeTrainer.specialty} • هاتف: <span className="font-mono text-slate-300">{activeTrainer.phone}</span>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {activeTrainer.specialty} • <span className="font-mono text-slate-700 dark:text-slate-300">{activeTrainer.phone}</span>
                   </p>
                 </div>
               </div>
 
-              {/* Action Buttons: WhatsApp & Print */}
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleSendTrainerScheduleWhatsApp(activeTrainer, trainerScheduleSlots)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/20 transition-all"
-                  title="إرسال جدول الحصص للمدرب عبر واتساب"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>إرسال واتساب</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/20 transition-all"
-                  title="طباعة جدول الحصص الأسبوعي"
-                >
-                  <Printer className="w-3.5 h-3.5 text-amber-300" />
-                  <span>طباعة الجدول</span>
-                </button>
-
-                <button
-                  onClick={() => setIsScheduleModalOpen(false)}
-                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setIsScheduleModalOpen(false)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-rose-600 dark:text-slate-300 border border-rose-200 dark:border-slate-700 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            {/* Official School/Teacher Timetable Grid */}
-            <div className="py-4 space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between text-xs bg-slate-800/60 p-3 rounded-2xl border border-slate-700/80 gap-3">
-                <span className="font-bold text-amber-300 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  جدول حصص المحاضر الرسمي (موزع حسب أيام الأسبوع)
+            {/* Scrollable Body */}
+            <div className="p-3.5 sm:p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between text-xs bg-indigo-50/70 dark:bg-slate-800/60 p-3 rounded-xl border border-indigo-100 dark:border-slate-700/80 gap-2.5">
+                <span className="font-bold text-indigo-800 dark:text-amber-300 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
+                  الجدول الأسبوعي للمدرب
                 </span>
-                
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-                  <span className="text-slate-400 font-bold shrink-0">ترتيب الحصص:</span>
+
+                <div className="flex flex-wrap items-center gap-2 justify-between sm:justify-end">
                   <select
                     value={scheduleSortOrder}
                     onChange={(e: any) => setScheduleSortOrder(e.target.value)}
-                    className="bg-slate-900 border border-slate-700 text-slate-200 font-bold px-3 py-1.5 rounded-xl text-xs focus:outline-none focus:border-amber-500 transition-all cursor-pointer"
+                    className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold px-2.5 py-1.5 rounded-xl text-xs focus:outline-none focus:border-indigo-500 transition-all cursor-pointer"
                   >
-                    <option value="time-asc">🕒 التوقيت (من المبكر إلى المتأخر)</option>
-                    <option value="time-desc">🕒 التوقيت (من المتأخر إلى المبكر)</option>
-                    <option value="group-name">🔤 أبجدي حسب اسم المجموعة</option>
+                    <option value="time-asc">التوقيت: من المبكر للمتأخر</option>
+                    <option value="time-desc">التوقيت: من المتأخر للمبكر</option>
+                    <option value="group-name">أبجدي حسب المجموعة</option>
                   </select>
-                  <span className="font-mono font-bold bg-slate-900 border border-slate-700 text-slate-200 px-3 py-1.5 rounded-xl shrink-0">
+                  <span className="font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 rounded-xl shrink-0">
                     {trainerScheduleSlots.length} محاضرة
                   </span>
                 </div>
               </div>
 
               {/* Timetable Table Grid */}
-              <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-slate-950/60 shadow-inner">
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-950/60">
                 <table className="w-full text-right border-collapse text-xs">
                   <thead>
-                    <tr className="bg-slate-900 text-slate-300 border-b border-slate-800 font-bold">
-                      <th className="p-3 border-l border-slate-800 w-28 text-center bg-slate-900/90">يوم الأسبوع</th>
-                      <th className="p-3 border-l border-slate-800 text-center">تفاصيل المحاضرة والبرنامج</th>
-                      <th className="p-3 border-l border-slate-800 w-44 text-center">الموعد والتوقيت</th>
-                      <th className="p-3 border-l border-slate-800 w-32 text-center">القاعة</th>
-                      <th className="p-3 w-20 text-center">حذف</th>
+                    <tr className="bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800 font-bold">
+                      <th className="p-2.5 border-l border-slate-200 dark:border-slate-800 w-24 text-center">اليوم</th>
+                      <th className="p-2.5 border-l border-slate-200 dark:border-slate-800 text-center">المجموعة والدورة</th>
+                      <th className="p-2.5 border-l border-slate-200 dark:border-slate-800 w-40 text-center">التوقيت</th>
+                      <th className="p-2.5 border-l border-slate-200 dark:border-slate-800 w-28 text-center">القاعة</th>
+                      <th className="p-2.5 w-16 text-center">حذف</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/80">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80">
                     {['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'].map(day => {
                       const daySlots = trainerScheduleSlots.filter(s => {
                         const normS = s.dayOfWeek === 'الاثنين' ? 'الإثنين' : (s.dayOfWeek === 'الاحد' ? 'الأحد' : (s.dayOfWeek === 'الاربعاء' ? 'الأربعاء' : s.dayOfWeek));
@@ -1710,48 +1735,49 @@ export const TrainersView: React.FC = () => {
                       });
                       if (daySlots.length === 0) {
                         return (
-                          <tr key={day} className="hover:bg-slate-900/40 transition-colors">
-                            <td className="p-3 border-l border-slate-800 font-bold text-slate-400 bg-slate-900/40 text-center">
+                          <tr key={day} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-colors">
+                            <td className="p-2.5 border-l border-slate-200 dark:border-slate-800 font-bold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/40 text-center">
                               {day}
                             </td>
-                            <td colSpan={4} className="p-3 text-center text-slate-600 text-xs italic">
-                              لا توجد حصص مجدولة لهذا اليوم
+                            <td colSpan={4} className="p-2.5 text-center text-slate-400 dark:text-slate-600 text-xs">
+                              لا توجد حصص مجدولة
                             </td>
                           </tr>
                         );
                       }
 
                       return daySlots.map((slot, idx) => (
-                        <tr key={slot.id} className="hover:bg-slate-900/80 transition-colors">
+                        <tr key={slot.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/80 transition-colors">
                           {idx === 0 && (
                             <td
                               rowSpan={daySlots.length}
-                              className="p-3 border-l border-slate-800 font-black text-amber-300 bg-slate-900/60 text-center align-middle"
+                              className="p-2.5 border-l border-slate-200 dark:border-slate-800 font-black text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-slate-900/60 text-center align-middle"
                             >
                               <div className="space-y-1">
                                 <div>{day}</div>
-                                <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-mono">
+                                <span className="text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-full font-mono">
                                   {daySlots.length} حصة
                                 </span>
                               </div>
                             </td>
                           )}
-                          <td className="p-3 border-l border-slate-800">
-                            <div className="font-bold text-slate-100 text-sm">{slot.groupName}</div>
-                            <div className="text-xs text-indigo-300 mt-0.5">{slot.courseName}</div>
+                          <td className="p-2.5 border-l border-slate-200 dark:border-slate-800">
+                            <div className="font-bold text-slate-900 dark:text-slate-100 text-xs sm:text-sm">{slot.groupName}</div>
+                            <div className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-0.5">{slot.courseName}</div>
                           </td>
-                          <td className="p-3 border-l border-slate-800 text-center">
-                            <div className="inline-block bg-indigo-950/80 border border-indigo-500/40 px-3 py-1 rounded-xl text-indigo-200 font-mono font-bold text-xs">
+                          <td className="p-2.5 border-l border-slate-200 dark:border-slate-800 text-center">
+                            <div className="inline-block bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-500/40 px-2.5 py-1 rounded-xl text-indigo-800 dark:text-indigo-200 font-mono font-bold text-[11px]">
                               {formatTimeAMPM(slot.startTime)} ➔ {formatTimeAMPM(slot.endTime)}
                             </div>
                           </td>
-                          <td className="p-3 border-l border-slate-800 text-center">
-                            <span className="text-xs font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-1 rounded-lg inline-block">
-                              📍 {slot.roomName}
+                          <td className="p-2.5 border-l border-slate-200 dark:border-slate-800 text-center">
+                            <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-500/30 px-2 py-1 rounded-lg inline-block">
+                              {slot.roomName}
                             </span>
                           </td>
-                          <td className="p-3 text-center">
+                          <td className="p-2.5 text-center">
                             <button
+                              type="button"
                               onClick={async () => {
                                 if (!confirm('هل أنت متأكد من حذف هذه المحاضرة من جدول المدرب؟')) return;
                                 try {
@@ -1768,7 +1794,7 @@ export const TrainersView: React.FC = () => {
                                   console.error(e);
                                 }
                               }}
-                              className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/50 rounded-lg transition-all"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-all cursor-pointer"
                               title="حذف المحاضرة"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1780,20 +1806,36 @@ export const TrainersView: React.FC = () => {
                   </tbody>
                 </table>
               </div>
-
-              {/* Footer Note */}
-              <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
-                <span>* تم استخراج الجدول الزمني آلياً من نظام إدارة المعامل والمجموعات - مركز النجاح</span>
-                <button
-                  type="button"
-                  onClick={() => setIsScheduleModalOpen(false)}
-                  className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl"
-                >
-                  إغلاق Window
-                </button>
-              </div>
             </div>
 
+            {/* Sticky Footer */}
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSendTrainerScheduleWhatsApp(activeTrainer, trainerScheduleSlots)}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs border-b-4 border-emerald-800 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>واتساب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs border-b-4 border-indigo-800 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>طباعة</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsScheduleModalOpen(false)}
+                className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 font-bold text-xs rounded-xl cursor-pointer transition-all"
+              >
+                إغلاق
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1827,32 +1869,46 @@ export const TrainersView: React.FC = () => {
 
       {/* ----------------- MODAL: Password Reset for Trainer ----------------- */}
       {isPasswordResetModalOpen && passwordResetTrainer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
+        <div
+          className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/55 backdrop-blur-xs overflow-hidden"
+          onClick={() => setIsPasswordResetModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl sm:rounded-3xl shadow-2xl max-w-md w-full text-slate-900 dark:text-slate-100 animate-in fade-in zoom-in-95 flex flex-col max-h-[82dvh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-l from-amber-50 via-white to-indigo-50/70 dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
-                <Lock className="w-5 h-5 text-amber-400" />
-                <h3 className="font-bold text-sm">تخصيص / استرجاع كلمة السر للمدرب</h3>
+                <div className="w-8 h-8 rounded-xl bg-amber-400 text-slate-950 border-b-2 border-amber-600 flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">كلمة المرور</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsPasswordResetModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 border-b-2 border-b-rose-300 active:translate-y-px flex items-center justify-center cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSavePasswordReset} className="space-y-4 text-xs">
-              <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-1">
-                <span className="font-bold text-slate-200 block">{passwordResetTrainer.name}</span>
-                <p className="text-[11px] text-slate-400">
-                  الكود: <span className="font-mono text-amber-300 font-bold">{passwordResetTrainer.code || 'غير محدد'}</span> | الهاتف: <span className="font-mono text-slate-200">{passwordResetTrainer.phone}</span>
+            <form
+              id="trainer-pwd-form"
+              onSubmit={handleSavePasswordReset}
+              className="p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3 text-xs"
+            >
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
+                <span className="font-black text-slate-900 dark:text-slate-200 block">{passwordResetTrainer.name}</span>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  الكود: <span className="font-mono text-indigo-700 dark:text-amber-300 font-bold">{passwordResetTrainer.code || '—'}</span> | الهاتف: <span className="font-mono text-slate-800 dark:text-slate-200">{passwordResetTrainer.phone}</span>
                 </p>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1.5">
-                  كلمة المرور / الرقم السري الجديد للبوابة:
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
+                  كلمة المرور الجديدة
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -1860,8 +1916,8 @@ export const TrainersView: React.FC = () => {
                     required
                     value={passwordResetValue}
                     onChange={(e) => setPasswordResetValue(e.target.value)}
-                    placeholder="أدخل كلمة المرور الجديدة..."
-                    className="w-full bg-slate-950 border border-amber-500/50 rounded-xl px-3 py-2 text-white font-mono font-bold text-sm"
+                    placeholder="أدخل كلمة المرور..."
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-400 dark:border-amber-500/50 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-mono font-bold text-sm focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1869,35 +1925,32 @@ export const TrainersView: React.FC = () => {
                       const phoneVal = String(passwordResetTrainer.phone || '').trim();
                       setPasswordResetValue(phoneVal);
                     }}
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 rounded-xl font-bold shrink-0 border border-amber-500/30 text-[11px]"
-                    title="استخدام رقم الهاتف ككلمة مرور مؤقتة"
+                    className="px-3 py-2 bg-amber-100 hover:bg-amber-200 dark:bg-slate-800 text-amber-900 dark:text-amber-300 rounded-xl font-black shrink-0 border border-amber-300 dark:border-amber-500/30 border-b-2 text-[11px] cursor-pointer"
                   >
-                    رقم الهاتف
+                    الهاتف
                   </button>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  💡 يتم حفظ كلمة المرور مشفرة بالكامل، ويمكن للمدرب تغييرها من داخل بوابتة في أي وقت.
-                </p>
-              </div>
-
-              <div className="pt-3 border-t border-slate-800 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsPasswordResetModalOpen(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingPasswordReset}
-                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-lg flex items-center gap-1.5"
-                >
-                  {isSavingPasswordReset && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>حفظ كلمة السر</span>
-                </button>
               </div>
             </form>
+
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                form="trainer-pwd-form"
+                disabled={isSavingPasswordReset}
+                className="flex-1 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl border-b-4 border-amber-600 active:border-b-0 active:translate-y-0.5 shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {isSavingPasswordReset && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                <span>حفظ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPasswordResetModalOpen(false)}
+                className="px-4 py-2.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 rounded-xl font-bold text-xs cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}

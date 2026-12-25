@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   BookOpen,
@@ -13,6 +13,7 @@ import {
 import {
   BookletPackId,
   buildRevisionBookletHtml,
+  measureRenderedA4PageCount,
   printHtmlAsA4Iframe
 } from '../../utils/bookletPrintHelper';
 
@@ -68,16 +69,28 @@ const BOOKLET_PACKS: Array<{
     pagesLabel: '5 صفحات A4'
   },
   {
+    id: 'prep2_full',
+    titleAr: 'مذكرة المراجعة النهائية — الصف الثاني الإعدادي (الأنظمة الذكية والبيانات الضخمة وHTML/CSS)',
+    subtitleEn: 'Prep 2 Term 1 · 7 Official Lessons (Smart Systems, Cyber, Big Data, AI, UI/UX, HTML/CSS)',
+    pagesLabel: 'قياس تلقائي A4'
+  },
+  {
     id: 'prep3_full',
     titleAr: 'مذكرة المراجعة النهائية 2027 — الصف الثالث الإعدادي (AI & Python)',
     subtitleEn: 'Prep 3 2026/2027 · Computational Thinking, ML Datasets, Python Functions & IP',
-    pagesLabel: '5 صفحات A4'
+    pagesLabel: 'قياس تلقائي A4'
+  },
+  {
+    id: 'sec1_full',
+    titleAr: 'مذكرة المراجعة النهائية — الصف الأول الثانوي (البرمجة والذكاء الاصطناعي)',
+    subtitleEn: 'Sec 1 Term 1 · 12 Lessons (Information Ethics, CIA Security, Binary/Hex, LLMs & Python)',
+    pagesLabel: 'قياس تلقائي A4'
   },
   {
     id: 'sec2_full',
     titleAr: 'مذكرة المراجعة النهائية — الثاني الثانوي بكالوريا (البرمجة والذكاء الاصطناعي)',
     subtitleEn: 'Sec 2 Baccalaureate · 14 Official Lessons (IT, AI, Cyber, Web Apps, UX Media)',
-    pagesLabel: '7 صفحات A4'
+    pagesLabel: 'قياس تلقائي A4'
   }
 ];
 
@@ -91,7 +104,8 @@ export const RevisionBookletStudioModal: React.FC<RevisionBookletStudioModalProp
 }) => {
   const [selectedPackId, setSelectedPackId] = useState<BookletPackId>(defaultPackId);
   const [includeAnswerKey, setIncludeAnswerKey] = useState<boolean>(true);
-  const [authorName, setAuthorName] = useState<string>('د. محمد رمضان');
+  const [authorName, setAuthorName] = useState<string>('د. محمد رمضان بخيت');
+  const [measuredPages, setMeasuredPages] = useState<number | null>(null);
 
   const previewHtml = useMemo(
     () =>
@@ -105,9 +119,28 @@ export const RevisionBookletStudioModal: React.FC<RevisionBookletStudioModalProp
     [selectedPackId, includeAnswerKey, centerName, authorName, logoUrl]
   );
 
+  useEffect(() => {
+    if (!isOpen || !previewHtml) return;
+    let cancelled = false;
+    measureRenderedA4PageCount(previewHtml)
+      .then((pages) => {
+        if (!cancelled && Number.isFinite(pages) && pages > 0) {
+          setMeasuredPages(pages);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, previewHtml]);
+
   if (!isOpen) return null;
 
-  const activePack = BOOKLET_PACKS.find((p) => p.id === selectedPackId) || BOOKLET_PACKS[0];
+  const basePack = BOOKLET_PACKS.find((p) => p.id === selectedPackId) || BOOKLET_PACKS[0];
+  const activePack = {
+    ...basePack,
+    pagesLabel: measuredPages ? `${measuredPages} صفحة A4 (قياس فعلي)` : basePack.pagesLabel
+  };
 
   const handlePrint = () => {
     printHtmlAsA4Iframe(previewHtml);

@@ -438,20 +438,20 @@ function injectAutoHideHoverBar() {
       'left:16px',
       'transform:translateY(-115%)',
       'opacity:0',
-      'transition:transform 220ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease',
+      'transition:transform 220ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease, background-color 180ms ease, border-color 180ms ease',
       'z-index:2147483647',
       'display:flex',
       'align-items:center',
       'gap:5px',
       'padding:4px 8px',
       'border-radius:0 0 12px 12px',
-      'background:rgba(15, 23, 42, 0.78)',
+      'background:rgba(241, 245, 249, 0.94)',
       'backdrop-filter:blur(12px)',
       '-webkit-backdrop-filter:blur(12px)',
-      'border:1px solid rgba(255,255,255,0.16)',
+      'border:1px solid rgba(148, 163, 184, 0.45)',
       'border-top:none',
-      'box-shadow:0 8px 24px rgba(0,0,0,0.28)',
-      'color:#f8fafc',
+      'box-shadow:0 8px 24px rgba(15, 23, 42, 0.16)',
+      'color:#0f172a',
       'font-family:"Segoe UI",Tahoma,sans-serif',
       'font-size:11px',
       'font-weight:700',
@@ -459,35 +459,61 @@ function injectAutoHideHoverBar() {
       'pointer-events:auto'
     ].join(';');
 
-    const winBtnStyle = 'border:none;background:rgba(255,255,255,0.12);color:#f8fafc;width:26px;height:24px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:background 150ms;-webkit-app-region:no-drag;';
+    const winBtnStyle = 'border:none;color:#ffffff;width:26px;height:24px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:background-color 150ms;-webkit-app-region:no-drag;';
 
     const brand = document.createElement('div');
     brand.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:0 5px;-webkit-app-region:drag;cursor:grab;';
-    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:17px;height:17px;border-radius:50%;background:#fff;padding:1px;object-fit:contain;" />` : '')} + '<span style="color:#fde68a;font-size:11px;">النجاح</span>';
+    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:17px;height:17px;border-radius:50%;background:#fff;padding:1px;object-fit:contain;" />` : '')} + '<span id="nagah-hover-bar-label" style="color:#0f172a;font-size:11px;">النجاح</span>';
     bar.appendChild(brand);
 
-    const makeBtn = (label, title, onClick, extraCss) => {
+    const applyBarThemeColors = () => {
+      const isDark = document.documentElement.classList.contains('dark') || document.body?.classList.contains('dark');
+      const labelEl = bar.querySelector('#nagah-hover-bar-label');
+      if (isDark) {
+        bar.style.background = 'rgba(30, 41, 59, 0.92)';
+        bar.style.borderColor = 'rgba(148, 163, 184, 0.28)';
+        bar.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.36)';
+        bar.style.color = '#f8fafc';
+        if (labelEl) labelEl.style.color = '#fde68a';
+      } else {
+        bar.style.background = 'rgba(241, 245, 249, 0.95)';
+        bar.style.borderColor = 'rgba(148, 163, 184, 0.48)';
+        bar.style.boxShadow = '0 8px 24px rgba(15, 23, 42, 0.16)';
+        bar.style.color = '#0f172a';
+        if (labelEl) labelEl.style.color = '#0f172a';
+      }
+    };
+
+    const makeBtn = (label, title, onClick, baseBg, hoverBg) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
       b.title = title;
-      b.style.cssText = (extraCss || winBtnStyle);
-      b.onmouseenter = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? '#e11d48' : 'rgba(255,255,255,0.24)'; };
-      b.onmouseleave = () => { b.style.background = extraCss && extraCss.includes('#e11d48') ? 'rgba(225,29,72,0.84)' : 'rgba(255,255,255,0.12)'; };
+      b.style.cssText = winBtnStyle + 'background:' + baseBg + ';';
+      b.onmouseenter = () => { b.style.background = hoverBg; };
+      b.onmouseleave = () => { b.style.background = baseBg; };
       b.onclick = (e) => { e.stopPropagation(); onClick(); };
       return b;
     };
 
     // Settings, mode, portal/permissions & update controls are intentionally hidden from this bar
     // Admin shortcut: Ctrl + Shift + Alt + S
-    bar.appendChild(makeBtn('🔄', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow(), winBtnStyle));
-    bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), winBtnStyle));
-    bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), winBtnStyle));
-    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), winBtnStyle + 'background:rgba(225,29,72,0.84);'));
+    // Button order, size, icons, and behavior strictly preserved; colors updated for visual clarity
+    bar.appendChild(makeBtn('🔄', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow(), '#0d9488', '#0f766e'));
+    bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), '#64748b', '#475569'));
+    bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), '#2563eb', '#1d4ed8'));
+    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), '#dc2626', '#b91c1c'));
+
+    applyBarThemeColors();
+    try {
+      const themeObserver = new MutationObserver(applyBarThemeColors);
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    } catch {}
 
     let hideTimer = null;
     const show = () => {
       if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      applyBarThemeColors();
       bar.style.transform = 'translateY(0)';
       bar.style.opacity = '1';
     };
@@ -515,6 +541,27 @@ function injectAutoHideHoverBar() {
   mainWindow.webContents.executeJavaScript(script).catch(() => {});
 }
 
+function saveRollbackSnapshot(reason = 'pre-update') {
+  try {
+    const backupDir = path.join(app.getPath('userData'), 'rollback-backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const cfg = readConfig();
+    const snap = {
+      reason,
+      appVersion: app.getVersion(),
+      createdAt: new Date().toISOString(),
+      dataDir: DATA_DIR(),
+      config: { ...cfg, settingsPin: undefined }
+    };
+    fs.writeFileSync(path.join(backupDir, 'pre-update-snapshot.json'), JSON.stringify(snap, null, 2), 'utf-8');
+    writeConfig({ lastKnownGoodVersion: app.getVersion(), lastSnapshotAt: snap.createdAt });
+    return snap;
+  } catch (err) {
+    console.warn('[RollbackSnapshot] failed:', err?.message || err);
+    return null;
+  }
+}
+
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
   autoUpdater.autoDownload = false;
@@ -525,21 +572,23 @@ function setupAutoUpdater() {
       type: 'info',
       title: 'تحديث جديد متاح',
       message: `يتوفر إصدار جديد (${info.version}) من تطبيق منصة النجاح.`,
-      detail: 'هل تريد تنزيل التحديث الآن؟',
+      detail: 'هل تريد تنزيل التحديث الآن؟ سيتم حفظ نسخة احتياطية لإعداداتك قبل التثبيت.',
       buttons: ['تنزيل التحديث', 'لاحقاً'],
       defaultId: 0
     });
     if (res.response === 0) {
+      saveRollbackSnapshot('before-download');
       autoUpdater.downloadUpdate();
     }
   });
 
   autoUpdater.on('update-downloaded', async () => {
+    saveRollbackSnapshot('before-install');
     const res = await dialog.showMessageBox({
       type: 'info',
       title: 'التحديث جاهز للتثبيت',
       message: 'تم تنزيل التحديث بنجاح.',
-      detail: 'أعد تشغيل التطبيق لتثبيت الإصدار الجديد.',
+      detail: 'أعد تشغيل التطبيق لتثبيت الإصدار الجديد مع الحفاظ على قاعدة البيانات المحلية.',
       buttons: ['إعادة التشغيل الآن', 'عند الإغلاق'],
       defaultId: 0
     });
@@ -659,6 +708,19 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('nagah:check-for-updates', () => triggerUpdateCheck(true));
+  ipcMain.handle('nagah:get-release-status', () => {
+    const cfg = readConfig();
+    return {
+      appId: 'com.nagah.app',
+      productAr: 'نجاح',
+      version: app.getVersion(),
+      lastKnownGoodVersion: cfg.lastKnownGoodVersion || app.getVersion(),
+      lastSnapshotAt: cfg.lastSnapshotAt || null,
+      mode: cfg.mode || 'hybrid',
+      dataDir: DATA_DIR(),
+      isPackaged: app.isPackaged
+    };
+  });
   ipcMain.handle('nagah:clear-cache', async () => {
     await clearAppCacheSafely({ reload: true });
     return { ok: true };

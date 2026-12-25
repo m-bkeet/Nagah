@@ -271,10 +271,12 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const [textAnswerInput, setTextAnswerInput] = useState<string>('');
   const [matchingSelection, setMatchingSelection] = useState<Record<string, string>>({});
   const [orderingItems, setOrderingItems] = useState<string[]>([]);
+  const [wordBankSlots, setWordBankSlots] = useState<string[]>([]);
   const [hasSubmittedComplex, setHasSubmittedComplex] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [lastAckKey, setLastAckKey] = useState<string>('');
+  const [restoredRoundNotice, setRestoredRoundNotice] = useState<string>('');
   const [liveReactions, setLiveReactions] = useState<Array<{ id: string; emoji: string; fromName: string }>>([]);
   const reactionCooldownRef = useRef<number>(0);
   const lastFeedbackQRef = useRef<string>('');
@@ -329,6 +331,10 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         .then((json) => {
           if (json?.success && json?.state) {
             applyInternalState(json.state);
+            if (event === 'nagahhoot:join' && json?.reconnected && (json?.restoredScore > 0 || json?.restoredAnsweredCurrent)) {
+              setRestoredRoundNotice('تمت استعادة جولتك ونقاطك بنجاح');
+              setTimeout(() => setRestoredRoundNotice(''), 4000);
+            }
             if (event === 'nagahhoot:answer') {
               setLastAckKey(`${data?.questionIndex ?? qIndexRef.current}:${data?.questionEpoch ?? qEpochRef.current}`);
             }
@@ -486,6 +492,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       setHasSubmittedComplex(false);
       setLastAckKey('');
       setOrderingItems(Array.isArray(currentQ?.orderPool) ? [...currentQ.orderPool] : []);
+      const slotCount = Math.max(1, Number(currentQ?.wordBankSlotCount) || (Array.isArray(currentQ?.wordBankAnswers) ? currentQ.wordBankAnswers.length : 1));
+      setWordBankSlots(currentQ?.type === 'word_bank' ? Array.from({ length: slotCount }, () => '') : []);
       setShowTranslation(assistLevel === 'training');
     } else if (stage === 'question') {
       const answeredIds: string[] = Array.isArray(roomState?.answeredPlayerIds) ? roomState.answeredPlayerIds : [];
@@ -496,6 +504,10 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         setLastAckKey((prev) => prev || `${currentQIndex}:${qEpoch}`);
         if (typeof myPlayerRecord?.lastAnswerIndex === 'number') {
           setSelectedOption((prev) => (prev !== null ? prev : myPlayerRecord.lastAnswerIndex));
+        }
+        if ((myPlayerRecord?.score ?? 0) > 0 && !restoredRoundNotice) {
+          setRestoredRoundNotice('تمت استعادة جولتك ونقاطك بنجاح');
+          setTimeout(() => setRestoredRoundNotice(''), 4000);
         }
       }
       if (Array.isArray(currentQ?.orderPool) && orderingItems.length === 0) {
@@ -625,11 +637,12 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       optionIndex: optIdx,
       questionIndex: currentQIndex,
       questionId: currentQ?.id,
-      questionEpoch: Number(roomState?.questionEpoch || 0)
+      questionEpoch: Number(roomState?.questionEpoch || 0),
+      roundId: roomState?.roundId
     });
   };
 
-  const handleSubmitComplexAnswer = (payload: { textAnswer?: string; pairs?: Record<string, string>; order?: string[] }) => {
+  const handleSubmitComplexAnswer = (payload: { textAnswer?: string; pairs?: Record<string, string>; order?: string[]; wordBank?: string[] }) => {
     if (stage !== 'question') return;
     setHasSubmittedComplex(true);
     setSelectedOption(0);
@@ -657,6 +670,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       questionIndex: currentQIndex,
       questionId: currentQ?.id,
       questionEpoch: Number(roomState?.questionEpoch || 0),
+      roundId: roomState?.roundId,
       ...payload
     });
   };
@@ -797,6 +811,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               {(roomState?.masteryRoundCount ?? 0) > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[9px] font-black text-amber-200 whitespace-nowrap shrink-0">
                   🛡️ حارس الإتقان 2x
+                </span>
+              )}
+              {restoredRoundNotice && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-black text-emerald-200 whitespace-nowrap shrink-0">
+                  {restoredRoundNotice}
                 </span>
               )}
             </div>
@@ -1412,11 +1431,104 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                       </button>
                     </div>
                   )
-                ) : currentQ.type === 'ordering' && orderingItems.length > 0 ? (
+                ) : currentQ.type === 'word_bank' && Array.isArray(currentQ.wordBankPool) && currentQ.wordBankPool.length > 0 ? (
                   hasSubmittedComplex || selectedOption !== null ? (
                     <div className="bg-slate-950/85 border border-emerald-400/40 rounded-2xl p-4 text-center space-y-1.5">
                       <Lock className="w-5 h-5 text-emerald-300 mx-auto" />
-                      <div className="text-xs font-black text-emerald-200">تم حفظ الترتيب بسرية</div>
+                      <div className="text-xs font-black text-emerald-200">تم حفظ إجابتك من بنك الكلمات بسرية</div>
+                      <button
+                        type="button"
+                        onClick={() => { setHasSubmittedComplex(false); setSelectedOption(null); }}
+                        className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-amber-200 cursor-pointer"
+                      >
+                        تغيير الإجابة
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-950/85 border border-teal-400/35 rounded-2xl p-3 space-y-2.5 text-right">
+                      <div className="text-[11px] font-bold text-teal-200 text-center">
+                        اسحب الكلمة إلى الفراغ أو اضغط عليها لتعبئة الفراغ التالي (اضغط على الفراغ لإزالتها)
+                      </div>
+                      {/* Drop / Tap Slots */}
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {wordBankSlots.map((slotVal, sIdx) => (
+                          <button
+                            key={sIdx}
+                            type="button"
+                            disabled={isReadOpts}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const dropped = e.dataTransfer.getData('text/plain');
+                              if (!dropped || isReadOpts) return;
+                              setWordBankSlots((prev) => prev.map((v, idx) => (idx === sIdx ? dropped : v)));
+                            }}
+                            onClick={() => {
+                              if (isReadOpts || !slotVal) return;
+                              setWordBankSlots((prev) => prev.map((v, idx) => (idx === sIdx ? '' : v)));
+                            }}
+                            className={`min-w-[100px] px-3 py-2 rounded-xl border-2 border-dashed text-xs font-black transition-all cursor-pointer ${
+                              slotVal
+                                ? 'bg-teal-600/80 border-teal-300 text-white'
+                                : 'bg-slate-900/90 border-slate-600 text-slate-400'
+                            }`}
+                          >
+                            {slotVal ? `${sIdx + 1}. ${slotVal} ✕` : `فراغ ${sIdx + 1}`}
+                          </button>
+                        ))}
+                      </div>
+                      {/* Word Bank Pool */}
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                        {currentQ.wordBankPool.map((word: string, wIdx: number) => {
+                          const alreadyUsed = wordBankSlots.includes(word);
+                          return (
+                            <button
+                              key={`${word}-${wIdx}`}
+                              type="button"
+                              draggable={!isReadOpts && !alreadyUsed}
+                              disabled={isReadOpts || alreadyUsed}
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData('text/plain', word);
+                              }}
+                              onClick={() => {
+                                if (isReadOpts || alreadyUsed) return;
+                                setWordBankSlots((prev) => {
+                                  const emptyIdx = prev.findIndex((s) => !s);
+                                  if (emptyIdx === -1) return prev;
+                                  const next = [...prev];
+                                  next[emptyIdx] = word;
+                                  return next;
+                                });
+                              }}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-black transition-all ${
+                                alreadyUsed
+                                  ? 'bg-slate-900/40 border-slate-800 text-slate-600 cursor-default'
+                                  : 'bg-indigo-600 hover:bg-indigo-500 border-indigo-400 text-white cursor-grab active:scale-95'
+                              }`}
+                              dir="auto"
+                            >
+                              {word}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isReadOpts || wordBankSlots.some((s) => !s)}
+                        onClick={() => handleSubmitComplexAnswer({ wordBank: wordBankSlots })}
+                        className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        إرسال إجابة بنك الكلمات
+                      </button>
+                    </div>
+                  )
+                ) : (currentQ.type === 'ordering' || currentQ.type === 'puzzle') && orderingItems.length > 0 ? (
+                  hasSubmittedComplex || selectedOption !== null ? (
+                    <div className="bg-slate-950/85 border border-emerald-400/40 rounded-2xl p-4 text-center space-y-1.5">
+                      <Lock className="w-5 h-5 text-emerald-300 mx-auto" />
+                      <div className="text-xs font-black text-emerald-200">
+                        {currentQ.type === 'puzzle' ? 'تم حفظ حل اللغز بسرية' : 'تم حفظ الترتيب بسرية'}
+                      </div>
                       <button
                         type="button"
                         onClick={() => { setHasSubmittedComplex(false); setSelectedOption(null); }}
@@ -1459,7 +1571,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                         onClick={() => handleSubmitComplexAnswer({ order: orderingItems })}
                         className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-50"
                       >
-                        إرسال الترتيب
+                        {currentQ.type === 'puzzle' ? 'إرسال حل اللغز' : 'إرسال الترتيب'}
                       </button>
                     </div>
                   )
@@ -1561,10 +1673,14 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                   <span className="text-amber-300" dir="auto">
                     {currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
                       ? (currentQ.acceptedAnswers?.[0] || currentQ.options?.[currentQ.correctIndex] || currentQ.options?.[0] || '')
+                      : currentQ.type === 'word_bank' && Array.isArray(currentQ.wordBankAnswers)
+                      ? currentQ.wordBankAnswers.join(' ← ')
                       : currentQ.type === 'matching' && Array.isArray(currentQ.pairs)
                       ? currentQ.pairs.map((p: any) => `${p.left} ← ${p.right}`).join(' | ')
-                      : currentQ.type === 'ordering' && Array.isArray(currentQ.orderItems)
+                      : (currentQ.type === 'ordering' || currentQ.type === 'puzzle') && Array.isArray(currentQ.orderItems)
                       ? currentQ.orderItems.join(' ← ')
+                      : currentQ.type === 'poll'
+                      ? 'تم تسجيل رأيك بنجاح في الاستطلاع'
                       : currentQ.options?.[currentQ.correctIndex]}
                   </span>
                 </div>
@@ -1579,7 +1695,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
                 <div className="text-xs font-bold text-emerald-300 text-center">{currentQ.questionAr}</div>
               )}
-              {Array.isArray(currentQ.options) && currentQ.options.length > 0 && currentQ.type !== 'fill_blank' && currentQ.type !== 'short_answer' && currentQ.type !== 'matching' && currentQ.type !== 'ordering' && (
+              {Array.isArray(currentQ.options) && currentQ.options.length > 0 && currentQ.type !== 'fill_blank' && currentQ.type !== 'short_answer' && currentQ.type !== 'word_bank' && currentQ.type !== 'matching' && currentQ.type !== 'ordering' && currentQ.type !== 'puzzle' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                   {currentQ.options.map((optText: string, idx: number) => {
                     const st = OPTION_STYLES[idx % 4];
@@ -1786,6 +1902,40 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 ))}
               </div>
             )}
+
+            {myPlayerRecord && (() => {
+              const totalQ = Math.max(1, roomState?.questionsPlayed || roomState?.totalQuestions || 1);
+              const acc =
+                typeof myPlayerRecord.accuracyPct === 'number'
+                  ? myPlayerRecord.accuracyPct
+                  : Math.min(100, Math.round(((myPlayerRecord.correctCount || 0) / totalQ) * 100));
+              const topics: string[] = Array.isArray(myPlayerRecord.missedTopics) ? myPlayerRecord.missedTopics : [];
+              const missedQs: Array<{ questionText: string }> = Array.isArray(myPlayerRecord.missedQuestions)
+                ? myPlayerRecord.missedQuestions
+                : [];
+              const avgSec = myPlayerRecord.avgResponseMs ? (myPlayerRecord.avgResponseMs / 1000).toFixed(1) : null;
+              let tipText = `دقتك في هذه الجولة ${acc}% (${myPlayerRecord.correctCount || 0}/${totalQ}) — واصل التقدم!`;
+              if ((myPlayerRecord.answeredCount || 0) === 0) {
+                tipText = 'لم تُسجّل إجاباتك في هذه الجولة — تأكد من اختيار الإجابة قبل انتهاء الوقت.';
+              } else if (topics.length > 0) {
+                tipText = `توصية مراجعة: ركّز على موضوع (${topics.slice(0, 2).join('، ')}) لرفع دقتك من ${acc}% إلى 100%.`;
+              } else if (missedQs.length > 0) {
+                const sample = String(missedQs[0].questionText || '').trim();
+                tipText = `راجع السؤال الذي أخطأت فيه: «${sample.length > 55 ? `${sample.slice(0, 55)}...` : sample}» وجرّب جولة حارس الإتقان.`;
+              } else if (acc >= 90 && avgSec && Number(avgSec) > 10) {
+                tipText = `إتقان ممتاز (${acc}%) — تدرّب على تسريع الحل (متوسط ${avgSec}ث للسؤال).`;
+              } else if (acc >= 90) {
+                tipText = `أداء متقن (${acc}% · ${myPlayerRecord.correctCount || 0}/${totalQ}) — أحسنت يا بطل!`;
+              }
+              return (
+                <div className="bg-sky-950/60 border border-sky-400/40 rounded-xl p-2.5 text-right space-y-1">
+                  <div className="text-[11px] font-black text-sky-200">توصيتك التعليمية من هذه الجولة</div>
+                  <p className="text-xs font-bold text-white leading-snug" dir="auto">
+                    {tipText}
+                  </p>
+                </div>
+              );
+            })()}
 
             {roomState?.gameMode === 'teams' && Array.isArray(roomState?.teamStandings) && roomState.teamStandings.length > 0 && (
               <div className="bg-slate-900/80 border border-amber-400/30 rounded-xl p-2.5 text-right space-y-1">

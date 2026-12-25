@@ -32,7 +32,15 @@ import {
   Crown,
   Crosshair,
   Eye,
-  EyeOff
+  EyeOff,
+  Maximize2,
+  Minimize2,
+  Expand,
+  Shrink,
+  Info,
+  Save,
+  Trash2,
+  FolderOpen
 } from 'lucide-react';
 import { Group, Course, Trainee } from '../../types';
 import { api } from '../../services/api';
@@ -47,6 +55,11 @@ import {
   KahootQuestionItem,
   KahootGamePackage
 } from '../../data/kahootCurriculumPacks';
+import {
+  computeRecommendedQuestionTime,
+  switchQuestionTypeNonDestructively,
+  NagahHootQuestionType
+} from '../../utils/nagahHootHelpers';
 import { connectLabWebSocket, LabWsConnection } from '../../utils/labRealtimeClient';
 import {
   listLocalCourseFiles,
@@ -66,6 +79,7 @@ interface NagahHootPhaseDurations {
   readOptions: number;
   answer: number;
   reveal: number;
+  allAnsweredGraceSec?: number;
 }
 
 interface TeamStandingRow {
@@ -447,6 +461,82 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
   const [draftQuestions, setDraftQuestions] = useState<KahootQuestionItem[]>([]);
+  const [savedQuizzes, setSavedQuizzes] = useState<Array<KahootGamePackage & { updatedAt?: string }>>([]);
+  const [showSavedQuizzesMenu, setShowSavedQuizzesMenu] = useState<boolean>(false);
+  const [isSavingQuiz, setIsSavingQuiz] = useState<boolean>(false);
+
+  const getQuizAuthHeaders = (): Record<string, string> => {
+    const token =
+      sessionStorage.getItem('success_v7_token') ||
+      localStorage.getItem('success_v7_token') ||
+      sessionStorage.getItem('nagah_trainer_portal_token') ||
+      localStorage.getItem('nagah_trainer_portal_token') ||
+      '';
+    return {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+  };
+
+  const fetchSavedQuizzes = async () => {
+    try {
+      const res = await fetch('/api/nagahhoot/quizzes', { headers: getQuizAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data?.quizzes)) {
+        setSavedQuizzes(data.quizzes);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetchSavedQuizzes();
+  }, []);
+
+  const handleSaveQuizPermanently = async (pkg: KahootGamePackage) => {
+    if (!pkg || !Array.isArray(pkg.questions) || pkg.questions.length === 0) {
+      onShowToast('أضف سؤالاً واحداً على الأقل قبل الحفظ الدائم', 'error');
+      return;
+    }
+    setIsSavingQuiz(true);
+    try {
+      const res = await fetch('/api/nagahhoot/quizzes', {
+        method: 'POST',
+        headers: getQuizAuthHeaders(),
+        body: JSON.stringify({
+          id: pkg.id,
+          title: pkg.title,
+          description: pkg.description,
+          subject: pkg.subject,
+          grade: pkg.grade,
+          coverEmoji: pkg.coverEmoji,
+          timeLimitDefault: pkg.timeLimitDefault,
+          questions: pkg.questions,
+          createdBy: trainerName || 'المدرب'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'تعذر حفظ المسابقة');
+      await fetchSavedQuizzes();
+      onShowToast(`تم حفظ المسابقة "${pkg.title}" بشكل دائم (${pkg.questions.length} سؤال)`, 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'فشل الحفظ الدائم للمسابقة', 'error');
+    } finally {
+      setIsSavingQuiz(false);
+    }
+  };
+
+  const handleDeleteSavedQuiz = async (quizId: string) => {
+    try {
+      const res = await fetch(`/api/nagahhoot/quizzes/${encodeURIComponent(quizId)}`, {
+        method: 'DELETE',
+        headers: getQuizAuthHeaders()
+      });
+      if (res.ok) {
+        setSavedQuizzes((prev) => prev.filter((q) => q.id !== quizId));
+        onShowToast('تم حذف المسابقة من المكتبة المحفوظة', 'info');
+      }
+    } catch {}
+  };
 
   // Authoritative Server Room State (Zero-Quota LAN WebSocket)
   const wsConnRef = useRef<LabWsConnection | null>(null);
@@ -470,9 +560,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     readQuestion: 15,
     readOptions: 15,
     answer: 15,
-    reveal: 15
+    reveal: 15,
+    allAnsweredGraceSec: 2
   });
   const [maxStarsPerMatch, setMaxStarsPerMatch] = useState<number>(10);
+  const studioRootRef = useRef<HTMLDivElement | null>(null);
+  const [isExpandedWorkspace, setIsExpandedWorkspace] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [reduceMotion, setReduceMotion] = useState<boolean>(false);
+  const [trainerVoiceCue, setTrainerVoiceCue] = useState<boolean>(false);
   const [teamStandings, setTeamStandings] = useState<TeamStandingRow[]>([]);
   const [questionStats, setQuestionStats] = useState<Record<string, NagahHootQuestionStatItem>>({});
   const [missedQuestions, setMissedQuestions] = useState<NagahHootQuestionStatItem[]>([]);
@@ -492,6 +588,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [questionsPlayed, setQuestionsPlayed] = useState<number>(0);
   const [currentMaxDurationSec, setCurrentMaxDurationSec] = useState<number>(20);
   const [easiestQuestion, setEasiestQuestion] = useState<NagahHootQuestionStatItem | null>(null);
+  const [lessonAnalytics, setLessonAnalytics] = useState<any[]>([]);
+  const [unlinkedQuestionCount, setUnlinkedQuestionCount] = useState<number>(0);
+  const [suspiciousActivity, setSuspiciousActivity] = useState<Array<{ id: string; playerId: string; playerName: string; reason: string; severity: 'low' | 'medium' | 'high'; questionIndex: number; reactionMs?: number; timestamp: number; reviewed?: boolean }>>([]);
   const [specialAwards, setSpecialAwards] = useState<SpecialAwardItem[]>([]);
   const [liveReactions, setLiveReactions] = useState<Array<{ id: string; emoji: string; fromName: string }>>([]);
   const [cupStandings, setCupStandings] = useState<CupStandingRow[]>([]);
@@ -639,6 +738,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       setEndedEarly(false);
       setQuestionsPlayed(0);
       setEasiestQuestion(null);
+      setLessonAnalytics([]);
+      setUnlinkedQuestionCount(0);
+      setSuspiciousActivity([]);
       setSpecialAwards([]);
       setHighlightedWordIndices([]);
       setHostLaserPos(null);
@@ -672,6 +774,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     if (typeof s.questionsPlayed === 'number') setQuestionsPlayed(s.questionsPlayed);
     if (typeof s.currentMaxDurationSec === 'number') setCurrentMaxDurationSec(s.currentMaxDurationSec);
     if (s.easiestQuestion !== undefined) setEasiestQuestion(s.easiestQuestion || null);
+    if (Array.isArray(s.lessonAnalytics)) setLessonAnalytics(s.lessonAnalytics);
+    if (typeof s.unlinkedQuestionCount === 'number') setUnlinkedQuestionCount(s.unlinkedQuestionCount);
+    if (Array.isArray(s.suspiciousActivity)) setSuspiciousActivity(s.suspiciousActivity);
     if (Array.isArray(s.specialAwards)) setSpecialAwards(s.specialAwards);
     if (Array.isArray(s.highlightedWordIndices)) setHighlightedWordIndices(s.highlightedWordIndices);
     if (typeof s.answerKeyColor === 'string') setAnswerKeyColor(s.answerKeyColor);
@@ -1258,8 +1363,58 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     );
   };
 
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (!trainerVoiceCue || isAudioMuted || hostStage !== 'question' || typeof window === 'undefined') return;
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance('ابدأوا الإجابة الآن');
+      utter.lang = 'ar-EG';
+      utter.rate = 1.08;
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  }, [hostStage, currentQuestionIndex, trainerVoiceCue, isAudioMuted]);
+
+  const handleToggleRealFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        const target = studioRootRef.current || document.documentElement;
+        if (target && typeof target.requestFullscreen === 'function') {
+          await target.requestFullscreen();
+        } else {
+          setIsExpandedWorkspace((v) => !v);
+        }
+      }
+    } catch {
+      setIsExpandedWorkspace((v) => !v);
+      onShowToast('تم تفعيل وضع التوسيع الكامل داخل المنصة (مع إبقاء الشريط العلوي ظاهراً)', 'info');
+    }
+  };
+
   return (
-    <div className={`flex flex-col gap-1.5 ${embeddedMode ? 'h-full min-h-0' : 'h-full min-h-0 max-w-6xl mx-auto w-full'}`} dir="rtl">
+    <div
+      ref={studioRootRef}
+      className={`flex flex-col gap-1.5 ${
+        isExpandedWorkspace && !isFullscreen
+          ? 'fixed inset-x-0 bottom-0 top-14 z-30 bg-slate-950 p-2 sm:p-3 overflow-hidden'
+          : isFullscreen
+          ? 'h-screen w-screen bg-slate-950 p-2 sm:p-3 overflow-hidden'
+          : embeddedMode
+          ? 'h-full min-h-0'
+          : 'h-full min-h-0 max-w-6xl mx-auto w-full'
+      }`}
+      dir="rtl"
+    >
       {/* Ultra-Compact 2-Row Studio Header */}
       <div className="bg-slate-900/95 border border-slate-800 rounded-xl px-2.5 py-1.5 shadow-lg text-white shrink-0 space-y-1">
         {/* Row 1: Brand + Tabs + Primary Actions */}
@@ -1396,6 +1551,32 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             >
               <RotateCcw className="w-2.5 h-2.5 text-amber-400" />
               <span className="tabular-nums font-mono text-amber-300">{gamePin}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExpandedWorkspace((v) => !v)}
+              title={isExpandedWorkspace ? 'تصغير مساحة العمل' : 'توسيع مساحة العمل (مع إبقاء شريط المنصة العلوي)'}
+              className={`p-1 rounded-lg border cursor-pointer ${
+                isExpandedWorkspace
+                  ? 'bg-indigo-600 border-indigo-400 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+              }`}
+            >
+              {isExpandedWorkspace ? <Shrink className="w-3.5 h-3.5" /> : <Expand className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleRealFullscreen}
+              title={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة بالكامل'}
+              className={`p-1 rounded-lg border cursor-pointer ${
+                isFullscreen
+                  ? 'bg-amber-500 border-amber-300 text-slate-950'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+              }`}
+            >
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </button>
 
             {roomActiveOnServer && (
@@ -1549,6 +1730,50 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 ))}
               </div>
             )}
+
+            <label
+              className="hidden sm:inline-flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-slate-300"
+              title="مهلة بعد إجابة جميع المتصلين قبل الإغلاق المبكر"
+            >
+              <span>مهلة</span>
+              <select
+                value={phaseDurations.allAnsweredGraceSec ?? 2}
+                onChange={(e) => handleUpdatePhaseDuration('allAnsweredGraceSec' as any, Number(e.target.value))}
+                className="bg-transparent text-emerald-300 font-mono font-black outline-none cursor-pointer tabular-nums"
+              >
+                {[0, 1, 2, 3, 5].map((sec) => (
+                  <option key={sec} value={sec} className="bg-slate-900 text-emerald-300">
+                    {sec}ث
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setReduceMotion((v) => !v)}
+              title="تخفيف الحركة والاحتفالات للجلسات الهادئة"
+              className={`px-1.5 py-0.5 rounded-md font-bold border cursor-pointer ${
+                reduceMotion
+                  ? 'bg-teal-600 text-white border-teal-400'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              {reduceMotion ? 'حركة هادئة' : 'حركة'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTrainerVoiceCue((v) => !v)}
+              title="إشارة صوتية ناطقة على جهاز المدرب فقط عند فتح الإجابة"
+              className={`px-1.5 py-0.5 rounded-md font-bold border cursor-pointer ${
+                trainerVoiceCue
+                  ? 'bg-emerald-600 text-white border-emerald-400'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              {trainerVoiceCue ? 'نطق ✓' : 'نطق'}
+            </button>
           </div>
         </div>
       </div>
@@ -1871,6 +2096,29 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 : 'bg-gradient-to-b from-slate-950/75 via-indigo-950/70 to-slate-950/90'
             }`} />
             <div className="relative z-10 h-full flex flex-col justify-center">
+            {suspiciousActivity.filter((a) => !a.reviewed).length > 0 && (
+              <div className="mb-2 p-2.5 rounded-xl bg-amber-950/85 border border-amber-400/50 text-right space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-black text-amber-200">
+                  <span>تنبيه نزاهة الجولة ({suspiciousActivity.filter((a) => !a.reviewed).length}) — للمدرب فقط (لم تُحذف النقاط تلقائياً)</span>
+                </div>
+                <div className="space-y-1 max-h-24 overflow-y-auto">
+                  {suspiciousActivity.filter((a) => !a.reviewed).slice(0, 4).map((al) => (
+                    <div key={al.id} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-950/80 text-[10px]">
+                      <span className="text-white truncate">
+                        <strong>{al.playerName}</strong> (س{al.questionIndex + 1}) · {al.reason}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => sendHostCommand('nagahhoot:review_anomaly', { anomalyId: al.id })}
+                        className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black shrink-0 cursor-pointer"
+                      >
+                        تمت المراجعة
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {liveReactions.length > 0 && (
               <div className="pointer-events-none fixed top-20 left-6 z-40 flex flex-col gap-1 items-start">
                 {liveReactions.map((r) => (
@@ -1931,6 +2179,71 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     >
                       تعديل الأسئلة
                     </button>
+
+                    <button
+                      type="button"
+                      disabled={isSavingQuiz}
+                      onClick={() => handleSaveQuizPermanently(activeGame)}
+                      className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      title="حفظ المسابقة بشكل دائم في مكتبة المركز لإعادة استخدامها لاحقاً"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{isSavingQuiz ? 'جاري الحفظ...' : 'حفظ دائم'}</span>
+                    </button>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowSavedQuizzesMenu((prev) => !prev)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-black flex items-center gap-1 cursor-pointer"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
+                        <span>المحفوظة ({savedQuizzes.length})</span>
+                      </button>
+
+                      {showSavedQuizzesMenu && (
+                        <div className="absolute left-0 mt-1.5 w-72 max-h-64 overflow-y-auto rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-2 z-50 text-right space-y-1">
+                          <div className="text-[10px] font-black text-slate-400 px-2 py-1 border-b border-slate-800">
+                            المسابقات المحفوظة بشكل دائم
+                          </div>
+                          {savedQuizzes.length === 0 ? (
+                            <div className="text-[11px] text-slate-400 py-4 text-center">
+                              لا توجد مسابقات محفوظة بعد — اضغط «حفظ دائم» لحفظ المسابقة الحالية.
+                            </div>
+                          ) : (
+                            savedQuizzes.map((sq) => (
+                              <div
+                                key={sq.id}
+                                className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg hover:bg-slate-800"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveGame(sq);
+                                    setShowSavedQuizzesMenu(false);
+                                    onShowToast(`تم تحميل المسابقة المحفوظة: ${sq.title}`, 'success');
+                                  }}
+                                  className="text-right flex-1 min-w-0 cursor-pointer"
+                                >
+                                  <div className="text-xs font-bold text-white truncate">{sq.title}</div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {sq.questions?.length || 0} سؤال · {sq.grade || 'عام'}
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSavedQuiz(sq.id)}
+                                  className="p-1 text-rose-400 hover:bg-rose-500/20 rounded cursor-pointer"
+                                  title="حذف المسابقة المحفوظة"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
 
                     {roomActiveOnServer && (
                       <button
@@ -2030,10 +2343,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           ? 'صح/خطأ'
                           : currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
                           ? 'أكمل'
+                          : currentQ.type === 'word_bank'
+                          ? 'بنك كلمات'
                           : currentQ.type === 'matching'
                           ? 'توصيل'
                           : currentQ.type === 'ordering'
                           ? 'ترتيب'
+                          : currentQ.type === 'puzzle'
+                          ? 'لغز تسلسل'
+                          : currentQ.type === 'poll'
+                          ? 'استطلاع'
                           : 'اختيار'}
                       </span>
                       <span
@@ -2227,6 +2546,27 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         );
                       })}
                     </h3>
+                    {/* Trainer-only Hover Hint Pill (never sent to students in exam mode) */}
+                    {(currentQ.hintAr || currentQ.explanationAr || currentQ.explanation || currentQ.sourceLabel) && (
+                      <div className="group/hint relative inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-amber-400/40 text-[10px] font-bold text-amber-200 cursor-help">
+                        <Info className="w-3 h-3 text-amber-300" />
+                        <span>بطاقة مساعدة للمدرب (مرّر الماوس)</span>
+                        <div className="pointer-events-none opacity-0 group-hover/hint:opacity-100 transition-opacity duration-150 absolute top-full mt-1.5 right-1/2 translate-x-1/2 w-72 sm:w-96 z-30 bg-slate-950 border border-amber-400/60 rounded-xl p-2.5 text-right shadow-2xl space-y-1">
+                          {currentQ.sourceLabel && (
+                            <div className="text-[10px] font-bold text-sky-300">المصدر: {currentQ.sourceLabel}</div>
+                          )}
+                          {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
+                            <div className="text-[11px] font-bold text-emerald-200">الترجمة: {currentQ.questionAr}</div>
+                          )}
+                          {currentQ.hintAr && (
+                            <div className="text-[11px] font-bold text-amber-200">تلميح: {currentQ.hintAr}</div>
+                          )}
+                          {(currentQ.explanationAr || currentQ.explanation) && (
+                            <div className="text-[11px] text-slate-200">التوضيح: {currentQ.explanationAr || currentQ.explanation}</div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     {showHostTranslation && (currentQ.questionAr || currentQ.questionEn || currentQ.explanation) && (
                       <div className="mt-2 pt-2 border-t border-indigo-800/50 text-xs sm:text-sm text-emerald-200 space-y-0.5">
                         {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
@@ -2295,7 +2635,26 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : currentQ.type === 'ordering' && Array.isArray(currentQ.orderItems) && currentQ.orderItems.length > 0 ? (
+                  ) : currentQ.type === 'word_bank' ? (
+                    <div className={`bg-slate-950/85 border border-teal-500/40 rounded-2xl p-3.5 text-center space-y-2 ${isReadOpts ? 'opacity-75' : ''}`}>
+                      <div className="text-xs font-bold text-teal-200">
+                        {isReadOpts ? 'سيسحب الطلاب الكلمات للفراغات في المرحلة التالية 🔒' : 'بنك الكلمات — يسحب الطلاب الكلمات المناسبة الآن'}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {(currentQ.wordBankWords || currentQ.wordBankAnswers || []).map((w, wIdx) => (
+                          <span key={wIdx} className="px-2.5 py-1 rounded-lg bg-slate-900 border border-teal-500/40 text-xs font-bold text-white" dir="auto">
+                            {w}
+                          </span>
+                        ))}
+                      </div>
+                      {showReviewAnswers && Array.isArray(currentQ.wordBankAnswers) && currentQ.wordBankAnswers.length > 0 && (
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-xs font-bold text-emerald-200">
+                          <span>الترتيب الصحيح للفراغات:</span>
+                          <span className="text-white">{currentQ.wordBankAnswers.join(' ← ')}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (currentQ.type === 'ordering' || currentQ.type === 'puzzle') && Array.isArray(currentQ.orderItems) && currentQ.orderItems.length > 0 ? (
                     <div className={`space-y-2 ${isReadOpts ? 'opacity-75' : ''}`}>
                       {showReviewAnswers ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2313,7 +2672,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         </div>
                       ) : (
                         <div className="bg-slate-950/80 border border-fuchsia-500/35 rounded-2xl p-4 text-center space-y-1.5">
-                          <div className="text-xs font-bold text-fuchsia-200">الطلاب يرتبون العناصر الآن على أجهزتهم</div>
+                          <div className="text-xs font-bold text-fuchsia-200">
+                            {currentQ.type === 'puzzle' ? 'الطلاب يحلون لغز التسلسل الآن على أجهزتهم' : 'الطلاب يرتبون العناصر الآن على أجهزتهم'}
+                          </div>
                           <button
                             type="button"
                             onClick={() => setShowReviewAnswers(true)}
@@ -2395,9 +2756,11 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             {/* ANSWER REVEAL STAGE */}
             {hostStage === 'reveal_answer' && currentQ && (() => {
               const isTextType = currentQ.type === 'fill_blank' || currentQ.type === 'short_answer';
+              const isWordBankType = currentQ.type === 'word_bank' && Array.isArray(currentQ.wordBankAnswers) && currentQ.wordBankAnswers.length > 0;
               const isMatchingType = currentQ.type === 'matching' && Array.isArray(currentQ.pairs) && currentQ.pairs.length > 0;
-              const isOrderingType = currentQ.type === 'ordering' && Array.isArray(currentQ.orderItems) && currentQ.orderItems.length > 0;
-              const isNonMcq = isTextType || isMatchingType || isOrderingType;
+              const isOrderingType = (currentQ.type === 'ordering' || currentQ.type === 'puzzle') && Array.isArray(currentQ.orderItems) && currentQ.orderItems.length > 0;
+              const isPollType = currentQ.type === 'poll';
+              const isNonMcq = isTextType || isWordBankType || isMatchingType || isOrderingType;
               return (
               <div className="space-y-3 text-center">
                 <div className="bg-slate-950 border border-emerald-700/60 p-3.5 rounded-2xl space-y-2">
@@ -2412,14 +2775,27 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   )}
 
                   <div className="pt-1 border-t border-slate-800/80">
-                    <div className="text-[11px] font-bold text-emerald-400 mb-0.5">✅ الإجابة الصحيحة</div>
-                    {isTextType ? (
+                    <div className="text-[11px] font-bold text-emerald-400 mb-0.5">
+                      {isPollType ? '📊 نتائج استطلاع الرأي' : '✅ الإجابة الصحيحة'}
+                    </div>
+                    {isPollType ? (
+                      <div className="text-xs font-bold text-sky-200">استطلاع تفاعلي بدون إجابة خاطئة — تم رصد جميع الآراء بالأسفل</div>
+                    ) : isTextType ? (
                       <h3 className="text-lg sm:text-xl font-black text-white" dir="auto">
                         {(currentQ.acceptedAnswers && currentQ.acceptedAnswers.length > 0
                           ? currentQ.acceptedAnswers
                           : [currentQ.options?.[currentQ.correctIndex] || '']
                         ).filter(Boolean).join(' / ') || '—'}
                       </h3>
+                    ) : isWordBankType ? (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-3xl mx-auto">
+                        {currentQ.wordBankAnswers!.map((w, wIdx) => (
+                          <span key={wIdx} className="bg-teal-950/70 border border-teal-400/50 rounded-lg px-2.5 py-1 text-xs font-black text-white flex items-center gap-1">
+                            <span className="text-teal-300 tabular-nums">({wIdx + 1})</span>
+                            <span dir="auto">{w}</span>
+                          </span>
+                        ))}
+                      </div>
                     ) : isMatchingType ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-w-2xl mx-auto text-right">
                         {currentQ.pairs!.map((pair, pIdx) => (
@@ -2850,6 +3226,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   questionStats={questionStats}
                   missedQuestions={missedQuestions}
                   easiestQuestion={easiestQuestion}
+                  lessonAnalytics={lessonAnalytics}
+                  unlinkedQuestionCount={unlinkedQuestionCount}
                   specialAwards={specialAwards}
                   activeGroupCupRank={activeGroupCupRank}
                   masteryRoundCount={masteryRoundCount}
@@ -3340,17 +3718,37 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
           onClick={() => setShowPreviewModal(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl text-white overflow-hidden"
+            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950 flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <Search className="w-4 h-4 text-violet-400" />
                 <h3 className="font-black text-sm">
-                  معاينة وتعديل أسئلة المسابقة ({draftQuestions.length} سؤال)
+                  استوديو معاينة وتعديل أسئلة المسابقة ({draftQuestions.length} سؤال)
                 </h3>
+                <span className="hidden sm:inline-block text-[10px] font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-600/40 px-2 py-0.5 rounded-md">
+                  حفظ تلقائي لبيانات كل نوع عند التبديل
+                </span>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftQuestions((prev) =>
+                      prev.map((q) => ({
+                        ...q,
+                        timeLimit: computeRecommendedQuestionTime(q),
+                        timeLimitCustomized: false
+                      }))
+                    );
+                    onShowToast('تم ضبط الزمن الذكي المناسب لكل سؤال حسب نوعه وصعوبته', 'success');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold cursor-pointer"
+                  title="ضبط زمن مناسب تلقائياً لكل سؤال حسب نوعه وطوله"
+                >
+                  ⏱️ زمن ذكي للكل
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -3381,10 +3779,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             </div>
 
             <div className="p-4 overflow-y-auto space-y-4 flex-1">
-              {draftQuestions.map((q, idx) => (
-                <div key={q.id || idx} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+              {draftQuestions.map((q, idx) => {
+                const recommendedSec = computeRecommendedQuestionTime(q);
+                return (
+                <div key={q.id || idx} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                    <div className="flex items-center gap-2 flex-1 min-w-[220px]">
                       <span className="w-7 h-7 rounded-full bg-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">
                         {idx + 1}
                       </span>
@@ -3405,94 +3805,45 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                       <select
-                        value={
-                          q.type === 'short_answer'
-                            ? 'fill_blank'
-                            : q.type === 'true_false' || q.type === 'fill_blank' || q.type === 'matching' || q.type === 'ordering'
-                            ? q.type
-                            : 'mcq'
-                        }
+                        value={q.type || 'mcq'}
                         onChange={(e) => {
-                          const nextType = e.target.value as KahootQuestionItem['type'];
+                          const nextType = e.target.value as NagahHootQuestionType;
                           setDraftQuestions((prev) =>
-                            prev.map((item, i) => {
-                              if (i !== idx) return item;
-                              if (nextType === 'true_false') {
-                                return {
-                                  ...item,
-                                  type: 'true_false',
-                                  options: ['صح (صواب)', 'خطأ'],
-                                  correctIndex: item.correctIndex === 1 ? 1 : 0
-                                };
-                              }
-                              if (nextType === 'fill_blank') {
-                                const fallback = item.acceptedAnswers?.length
-                                  ? item.acceptedAnswers
-                                  : [item.options?.[item.correctIndex] || ''].filter(Boolean);
-                                return {
-                                  ...item,
-                                  type: 'fill_blank',
-                                  acceptedAnswers: fallback.length > 0 ? fallback : ['']
-                                };
-                              }
-                              if (nextType === 'matching') {
-                                return {
-                                  ...item,
-                                  type: 'matching',
-                                  pairs:
-                                    item.pairs && item.pairs.length >= 2
-                                      ? item.pairs
-                                      : [
-                                          { left: 'العنصر 1', right: 'المطابق 1' },
-                                          { left: 'العنصر 2', right: 'المطابق 2' },
-                                          { left: 'العنصر 3', right: 'المطابق 3' }
-                                        ]
-                                };
-                              }
-                              if (nextType === 'ordering') {
-                                return {
-                                  ...item,
-                                  type: 'ordering',
-                                  orderItems:
-                                    item.orderItems && item.orderItems.length >= 2
-                                      ? item.orderItems
-                                      : ['الخطوة الأولى', 'الخطوة الثانية', 'الخطوة الثالثة']
-                                };
-                              }
-                              const paddedOpts =
-                                item.options && item.options.length >= 4
-                                  ? item.options.slice(0, 4)
-                                  : ['الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4'];
-                              return {
-                                ...item,
-                                type: 'mcq',
-                                options: paddedOpts,
-                                correctIndex: Math.min(item.correctIndex || 0, paddedOpts.length - 1)
-                              };
-                            })
+                            prev.map((item, i) =>
+                              i === idx ? switchQuestionTypeNonDestructively(item, nextType) : item
+                            )
                           );
                         }}
                         className="bg-slate-900 border border-violet-500/50 rounded-lg px-2 py-1 text-[11px] font-bold text-violet-200"
                       >
-                        <option value="mcq">اختيار متعدد</option>
+                        <option value="mcq">اختيار متعدد (MCQ)</option>
                         <option value="true_false">صح / خطأ</option>
-                        <option value="fill_blank">أكمل / قصيرة</option>
-                        <option value="matching">توصيل</option>
-                        <option value="ordering">ترتيب</option>
+                        <option value="fill_blank">أكمل الفراغ</option>
+                        <option value="short_answer">إجابة قصيرة</option>
+                        <option value="word_bank">بنك كلمات (سحب وإفلات)</option>
+                        <option value="matching">توصيل أزواج</option>
+                        <option value="ordering">ترتيب خطوات</option>
+                        <option value="puzzle">لغز تسلسل</option>
+                        <option value="poll">استطلاع رأي</option>
                       </select>
 
                       <select
-                        value={q.timeLimit || 20}
+                        value={q.timeLimit || recommendedSec}
                         onChange={(e) => {
-                          const t = Number(e.target.value) || 20;
+                          const t = Number(e.target.value) || recommendedSec;
                           setDraftQuestions((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, timeLimit: t } : item))
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, timeLimit: t, timeLimitCustomized: true } : item
+                            )
                           );
                         }}
+                        title={`الزمن المقترح لهذا النوع: ${recommendedSec} ثانية`}
                         className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-amber-300"
                       >
-                        {[10, 15, 20, 30, 45, 60].map((sec) => (
-                          <option key={sec} value={sec}>{sec}ث</option>
+                        {Array.from(new Set([10, 15, 20, 25, 30, 40, 45, 60, 90, recommendedSec])).sort((a, b) => a - b).map((sec) => (
+                          <option key={sec} value={sec}>
+                            {sec}ث {sec === recommendedSec ? '(مقترح)' : ''}
+                          </option>
                         ))}
                       </select>
 
@@ -3502,7 +3853,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           setDraftQuestions((prev) =>
                             prev.map((item, i) =>
                               i === idx
-                                ? { ...item, pointsType: item.pointsType === 'double' ? 'normal' : 'double' }
+                                ? { ...item, pointsType: item.pointsType === 'double' ? 'normal' : item.pointsType === 'normal' ? 'no_points' : 'double' }
                                 : item
                             )
                           );
@@ -3510,11 +3861,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                           q.pointsType === 'double'
                             ? 'bg-amber-500 text-slate-950 border-amber-400'
-                            : 'bg-slate-900 text-slate-400 border-slate-700'
+                            : q.pointsType === 'no_points'
+                            ? 'bg-slate-800 text-slate-400 border-slate-600'
+                            : 'bg-slate-900 text-slate-300 border-slate-700'
                         }`}
-                        title="نقاط مضاعفة"
+                        title="التبديل بين عادي / مضاعف 2x / بدون نقاط"
                       >
-                        2x
+                        {q.pointsType === 'double' ? '2x' : q.pointsType === 'no_points' ? '0ن' : '1x'}
                       </button>
 
                       <button
@@ -3553,11 +3906,11 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* Type-specific editor */}
+                  {/* Type-specific editor (non-destructive) */}
                   {q.type === 'fill_blank' || q.type === 'short_answer' ? (
                     <div className="space-y-1.5">
                       <label className="block text-[11px] font-bold text-emerald-300">
-                        الإجابات المقبولة (افصل بين البدائل بفاصلة ، أو ,)
+                        الإجابات المقبولة (افصل بين البدائل والمرادفات بفاصلة ، أو , — التصحيح محلي ومرن)
                       </label>
                       <input
                         type="text"
@@ -3572,6 +3925,54 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         placeholder="مثال: لوحة المفاتيح , keyboard"
                         className="w-full bg-emerald-950/30 border border-emerald-600/60 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
                       />
+                    </div>
+                  ) : q.type === 'word_bank' ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-teal-950/20 border border-teal-600/40 rounded-xl p-3">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-teal-300">
+                          الكلمات الصحيحة للفراغات بالترتيب (افصل بفاصلة ،)
+                        </label>
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={(q.wordBankAnswers || []).join(' , ')}
+                          onChange={(e) => {
+                            const answers = e.target.value.split(/[،,]/).map((s) => s.trim()).filter(Boolean);
+                            setDraftQuestions((prev) =>
+                              prev.map((item, i) => {
+                                if (i !== idx) return item;
+                                const existingPool = item.wordBankWords || [];
+                                const mergedPool = Array.from(new Set([...answers, ...existingPool.filter((w) => w.trim())]));
+                                return {
+                                  ...item,
+                                  wordBankAnswers: answers.length ? answers : [e.target.value],
+                                  wordBankWords: mergedPool
+                                };
+                              })
+                            );
+                          }}
+                          placeholder="مثال: المعالج , الذاكرة"
+                          className="w-full bg-slate-900 border border-teal-600/60 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-amber-300">
+                          جميع كلمات البنك (تشمل الصحيحة + المشتتات، افصل بفاصلة ،)
+                        </label>
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={(q.wordBankWords || []).join(' , ')}
+                          onChange={(e) => {
+                            const words = e.target.value.split(/[،,]/).map((s) => s.trim()).filter(Boolean);
+                            setDraftQuestions((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, wordBankWords: words } : item))
+                            );
+                          }}
+                          placeholder="مثال: المعالج , الذاكرة , الطابعة , الشاشة"
+                          className="w-full bg-slate-900 border border-amber-500/40 rounded-lg px-2.5 py-1.5 text-xs font-bold text-amber-100 outline-none"
+                        />
+                      </div>
                     </div>
                   ) : q.type === 'matching' ? (
                     <div className="space-y-2">
@@ -3647,10 +4048,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         + إضافة زوج
                       </button>
                     </div>
-                  ) : q.type === 'ordering' ? (
+                  ) : q.type === 'ordering' || q.type === 'puzzle' ? (
                     <div className="space-y-2">
                       <div className="text-[11px] font-bold text-fuchsia-300">
-                        اكتب العناصر بالترتيب الصحيح (من الأول للأخير)
+                        {q.type === 'puzzle'
+                          ? 'اكتب قطع اللغز بالترتيب الصحيح (ستُخلط تلقائياً للطلاب)'
+                          : 'اكتب العناصر بالترتيب الصحيح (من الأول للأخير)'}
                       </div>
                       {(q.orderItems || []).map((step, sIdx) => (
                         <div key={sIdx} className="flex items-center gap-2">
@@ -3709,75 +4112,129 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       </button>
                     </div>
                   ) : (
-                    /* MCQ & True/False Options with click-to-mark correct answer */
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {q.options.map((opt, oIdx) => {
-                        const isCorrect = oIdx === q.correctIndex;
-                        return (
-                          <div
-                            key={oIdx}
-                            className={`p-2 rounded-xl border flex items-center gap-2 ${
-                              isCorrect
-                                ? 'bg-emerald-950/50 border-emerald-500'
-                                : 'bg-slate-900 border-slate-800'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDraftQuestions((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, correctIndex: oIdx } : item))
-                                );
-                              }}
-                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 cursor-pointer ${
+                    /* MCQ, True/False & Poll Options */
+                    <div className="space-y-2">
+                      {q.type === 'poll' && (
+                        <div className="text-[11px] font-bold text-sky-300">
+                          استطلاع رأي — جميع الاختيارات مقبولة دون خصم أو خطأ
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {q.options.map((opt, oIdx) => {
+                          const isCorrect = q.type !== 'poll' && oIdx === q.correctIndex;
+                          return (
+                            <div
+                              key={oIdx}
+                              className={`p-2 rounded-xl border flex items-center gap-2 ${
                                 isCorrect
-                                  ? 'bg-emerald-500 text-slate-950'
-                                  : 'bg-slate-800 text-slate-300 hover:bg-emerald-700'
+                                  ? 'bg-emerald-950/50 border-emerald-500'
+                                  : 'bg-slate-900 border-slate-800'
                               }`}
-                              title="تعيين كإجابة صحيحة"
                             >
-                              {isCorrect ? '✓' : String.fromCharCode(65 + oIdx)}
-                            </button>
-                            <input
-                              type="text"
-                              value={opt}
-                              dir="auto"
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setDraftQuestions((prev) =>
-                                  prev.map((item, i) => {
-                                    if (i !== idx) return item;
-                                    const nextOpts = [...item.options];
-                                    nextOpts[oIdx] = val;
-                                    return { ...item, options: nextOpts };
-                                  })
-                                );
-                              }}
-                              className="flex-1 bg-transparent text-xs font-semibold text-white outline-none min-w-0"
-                              placeholder={`الاختيار ${oIdx + 1}`}
-                            />
-                          </div>
-                        );
-                      })}
+                              <button
+                                type="button"
+                                disabled={q.type === 'poll'}
+                                onClick={() => {
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, correctIndex: oIdx } : item))
+                                  );
+                                }}
+                                className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
+                                  q.type === 'poll'
+                                    ? 'bg-sky-700 text-white cursor-default'
+                                    : isCorrect
+                                    ? 'bg-emerald-500 text-slate-950 cursor-pointer'
+                                    : 'bg-slate-800 text-slate-300 hover:bg-emerald-700 cursor-pointer'
+                                }`}
+                                title={q.type === 'poll' ? 'خيار استطلاع' : 'تعيين كإجابة صحيحة'}
+                              >
+                                {isCorrect ? '✓' : String.fromCharCode(65 + oIdx)}
+                              </button>
+                              <input
+                                type="text"
+                                value={opt}
+                                dir="auto"
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item, i) => {
+                                      if (i !== idx) return item;
+                                      const nextOpts = [...item.options];
+                                      nextOpts[oIdx] = val;
+                                      return { ...item, options: nextOpts };
+                                    })
+                                  );
+                                }}
+                                className="flex-1 bg-transparent text-xs font-semibold text-white outline-none min-w-0"
+                                placeholder={`الاختيار ${oIdx + 1}`}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 
-                  {/* Explanation */}
-                  <input
-                    type="text"
-                    value={q.explanation || ''}
-                    dir="auto"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDraftQuestions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, explanation: val } : item))
-                      );
-                    }}
-                    className="w-full bg-slate-900/70 border border-slate-800 focus:border-amber-400 rounded-lg px-3 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 outline-none"
-                    placeholder="💡 شرح / توضيح الإجابة الصحيحة (اختياري)..."
-                  />
+                  {/* Bilingual translation, explanation, hint & source (all preserved on save) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={q.questionAr || ''}
+                      dir="rtl"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftQuestions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, questionAr: val } : item))
+                        );
+                      }}
+                      className="w-full bg-slate-900/70 border border-slate-800 focus:border-emerald-400 rounded-lg px-3 py-1.5 text-[11px] text-emerald-100 placeholder-slate-500 outline-none"
+                      placeholder="🌐 الترجمة العربية للسؤال (اختياري للمدارس اللغات)..."
+                    />
+                    <input
+                      type="text"
+                      value={q.hintAr || ''}
+                      dir="rtl"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftQuestions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, hintAr: val } : item))
+                        );
+                      }}
+                      className="w-full bg-slate-900/70 border border-slate-800 focus:border-amber-400 rounded-lg px-3 py-1.5 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
+                      placeholder="🧭 تلميح / مساعدة للمدرب عند تمرير الماوس (لا تكشف الإجابة للطلاب)..."
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={q.explanation || ''}
+                      dir="auto"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftQuestions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, explanation: val } : item))
+                        );
+                      }}
+                      className="md:col-span-2 w-full bg-slate-900/70 border border-slate-800 focus:border-amber-400 rounded-lg px-3 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 outline-none"
+                      placeholder="💡 شرح / توضيح الإجابة الصحيحة (اختياري)..."
+                    />
+                    <input
+                      type="text"
+                      value={q.sourceLabel || ''}
+                      dir="auto"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftQuestions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, sourceLabel: val } : item))
+                        );
+                      }}
+                      className="w-full bg-slate-900/70 border border-slate-800 focus:border-sky-400 rounded-lg px-3 py-1.5 text-[11px] text-sky-200 placeholder-slate-500 outline-none"
+                      placeholder="📚 المصدر / الوحدة / الدرس..."
+                    />
+                  </div>
                 </div>
-              ))}
+                );
+              })}
               {draftQuestions.length === 0 && (
                 <div className="py-10 text-center text-xs text-slate-400">
                   لا توجد أسئلة — اضغط "+ إضافة سؤال" بالأعلى!
@@ -3787,7 +4244,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
             <div className="px-4 py-3 border-t border-slate-800 bg-slate-950 flex items-center justify-between gap-2 flex-wrap">
               <span className="text-[11px] text-slate-400">
-                اختر نوع السؤال من القائمة (اختيار / صح وخطأ / أكمل / توصيل / ترتيب)
+                يدعم 9 أنواع غير مدمرة للبيانات (اختيار / صح وخطأ / أكمل / قصيرة / بنك كلمات / توصيل / ترتيب / لغز / استطلاع)
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -3796,6 +4253,27 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer"
                 >
                   إلغاء
+                </button>
+                <button
+                  type="button"
+                  disabled={draftQuestions.length === 0 || isSavingQuiz}
+                  onClick={async () => {
+                    const updatedPkg: KahootGamePackage = {
+                      ...activeGame,
+                      questions: draftQuestions
+                    };
+                    setActiveGame(updatedPkg);
+                    if (roomActiveOnServer) {
+                      sendHostCommand('nagahhoot:update_questions', {
+                        questions: draftQuestions
+                      });
+                    }
+                    await handleSaveQuizPermanently(updatedPkg);
+                    setShowPreviewModal(false);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
+                >
+                  حفظ دائم في المكتبة
                 </button>
                 <button
                   type="button"

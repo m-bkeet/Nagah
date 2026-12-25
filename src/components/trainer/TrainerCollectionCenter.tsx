@@ -977,12 +977,12 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
       {/* Filters & Export Toolbar */}
       <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
         {isCollector && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setCollectionScope('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                   collectionScope === 'all' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -991,7 +991,7 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
               <button
                 type="button"
                 onClick={() => setCollectionScope('mine')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                   collectionScope === 'mine' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -999,11 +999,11 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setReportView('receipts')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                   reportView === 'receipts' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -1012,7 +1012,7 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
               <button
                 type="button"
                 onClick={() => setReportView('shares')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                   reportView === 'shares' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -1225,73 +1225,122 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
               </button>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th className="p-2.5">رقم الوصل</th>
-                    <th className="p-2.5">الطالب</th>
-                    <th className="p-2.5">المجموعة / الشهر</th>
-                    <th className="p-2.5">التاريخ والوقت</th>
-                    <th className="p-2.5">طريقة الدفع</th>
-                    <th className="p-2.5">المبلغ</th>
-                    <th className="p-2.5 text-center print:hidden">الوصل والمشاركة</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
-                  {filteredPayments.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-900/60 transition-colors">
-                      <td className="p-2.5 font-mono font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                        {p.receiptNumber}
-                      </td>
-                      <td className="p-2.5">
-                        <div className="font-bold text-slate-900 dark:text-white">{p.traineeName || 'طالب'}</div>
-                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{p.traineeCode || '-'}</div>
-                      </td>
-                      <td className="p-2.5">
-                        <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">{p.groupName || '-'}</div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">{p.targetMonth || '-'}</div>
-                      </td>
-                      <td className="p-2.5 font-mono text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        <div>{p.date}</div>
-                        {p.time && <div className="text-[10px] text-slate-400">{p.time}</div>}
-                      </td>
-                      <td className="p-2.5">
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
-                          {getPaymentMethodLabel(p.paymentMethod)}
-                        </span>
-                      </td>
-                      <td className="p-2.5 font-mono font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                        {p.amount} ج.م
-                      </td>
-                      <td className="p-2.5 text-center print:hidden">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenReceipt(p)}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                            title="عرض وطباعة وحفظ الإيصال الرسمي"
-                          >
-                            <Receipt className="w-3.5 h-3.5" />
-                            <span>الوصل</span>
-                          </button>
-                          <a
-                            href={buildStudentWhatsAppHref(p)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold flex items-center gap-1"
-                            title="إرسال الإيصال للطالب أو ولي الأمر عبر واتساب"
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span>واتساب</span>
-                          </a>
+            <>
+              {/* Mobile Touch-Friendly Card List for Accountant/Trainer on Phones */}
+              <div className="md:hidden space-y-2.5 print:hidden">
+                {filteredPayments.map((p) => (
+                  <div
+                    key={`m-${p.id}`}
+                    className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-black text-xs text-slate-900 dark:text-white truncate">{p.traineeName || 'طالب'}</div>
+                        <div className="text-[10px] font-mono text-amber-700 dark:text-amber-400">
+                          {p.receiptNumber} · {p.traineeCode || '-'}
                         </div>
-                      </td>
+                      </div>
+                      <span className="font-mono font-black text-sm text-emerald-700 dark:text-emerald-400 shrink-0">
+                        {p.amount} ج.م
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-600 dark:text-slate-300">
+                      <span>{p.groupName || '-'} · {p.targetMonth || '-'}</span>
+                      <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold">
+                        {getPaymentMethodLabel(p.paymentMethod)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenReceipt(p)}
+                        className="flex-1 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>الوصل</span>
+                      </button>
+                      <a
+                        href={buildStudentWhatsAppHref(p)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-xs font-black flex items-center justify-center gap-1"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>واتساب</span>
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto print:block">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5">رقم الوصل</th>
+                      <th className="p-2.5">الطالب</th>
+                      <th className="p-2.5">المجموعة / الشهر</th>
+                      <th className="p-2.5">التاريخ والوقت</th>
+                      <th className="p-2.5">طريقة الدفع</th>
+                      <th className="p-2.5">المبلغ</th>
+                      <th className="p-2.5 text-center print:hidden">الوصل والمشاركة</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
+                    {filteredPayments.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-900/60 transition-colors">
+                        <td className="p-2.5 font-mono font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                          {p.receiptNumber}
+                        </td>
+                        <td className="p-2.5">
+                          <div className="font-bold text-slate-900 dark:text-white">{p.traineeName || 'طالب'}</div>
+                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{p.traineeCode || '-'}</div>
+                        </td>
+                        <td className="p-2.5">
+                          <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">{p.groupName || '-'}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">{p.targetMonth || '-'}</div>
+                        </td>
+                        <td className="p-2.5 font-mono text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <div>{p.date}</div>
+                          {p.time && <div className="text-[10px] text-slate-400">{p.time}</div>}
+                        </td>
+                        <td className="p-2.5">
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
+                            {getPaymentMethodLabel(p.paymentMethod)}
+                          </span>
+                        </td>
+                        <td className="p-2.5 font-mono font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {p.amount} ج.م
+                        </td>
+                        <td className="p-2.5 text-center print:hidden">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenReceipt(p)}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              title="عرض وطباعة وحفظ الإيصال الرسمي"
+                            >
+                              <Receipt className="w-3.5 h-3.5" />
+                              <span>الوصل</span>
+                            </button>
+                            <a
+                              href={buildStudentWhatsAppHref(p)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold flex items-center gap-1"
+                              title="إرسال الإيصال للطالب أو ولي الأمر عبر واتساب"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span>واتساب</span>
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>

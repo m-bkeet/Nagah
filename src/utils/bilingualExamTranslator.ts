@@ -584,6 +584,151 @@ function stripMixedParentheticalTermsForLang(text: string, targetLang: 'en' | 'a
   return text.trim();
 }
 
+const TECHNICAL_PHRASE_MAP_EN_TO_AR: Array<[RegExp, string]> = [
+  [/\bAccording to Moore's Law,?\b/gi, 'وفقاً لقانون مور،'],
+  [/\bWhich of the following\b/gi, 'أي مما يلي'],
+  [/\bWhat is the main purpose of\b/gi, 'ما الغرض الرئيسي من'],
+  [/\bWhat is the function of\b/gi, 'ما وظيفة'],
+  [/\bWhat does\b/gi, 'ماذا يعني'],
+  [/\bstands for\b/gi, 'يرمز إلى'],
+  [/\bis used to\b/gi, 'يُستخدم لـ'],
+  [/\bare used to\b/gi, 'تُستخدم لـ'],
+  [/\bis responsible for\b/gi, 'مسؤول عن'],
+  [/\brefers to\b/gi, 'يشير إلى'],
+  [/\boccurs when\b/gi, 'يحدث عندما'],
+  [/\bTrue or False\b/gi, 'صح أم خطأ'],
+  [/\bComplete the following\b/gi, 'أكمل ما يلي'],
+  [/\bChoose the correct answer\b/gi, 'اختر الإجابة الصحيحة'],
+  [/\bArtificial Intelligence\b/gi, 'الذكاء الاصطناعي (AI)'],
+  [/\bMachine Learning\b/gi, 'تعلم الآلة (ML)'],
+  [/\bDeep Learning\b/gi, 'التعلم العميق (DL)'],
+  [/\bNeural Network(s)?\b/gi, 'الشبكات العصبية'],
+  [/\bSupervised Learning\b/gi, 'التعلم الخاضع للإشراف'],
+  [/\bUnsupervised Learning\b/gi, 'التعلم غير الخاضع للإشراف'],
+  [/\bReinforcement Learning\b/gi, 'التعلم بالتعزيز'],
+  [/\bComputer Vision\b/gi, 'الرؤية الحاسوبية'],
+  [/\bNatural Language Processing\b/gi, 'معالجة اللغات الطبيعية (NLP)'],
+  [/\bEdge Computing\b/gi, 'الحوسبة الطرفية'],
+  [/\bCloud Computing\b/gi, 'الحوسبة السحابية'],
+  [/\bSymmetric encryption\b/gi, 'التشفير المتماثل'],
+  [/\bAsymmetric encryption\b/gi, 'التشفير غير المتماثل'],
+  [/\bZero Trust\b/gi, 'معمارية الثقة الصفرية (Zero Trust)'],
+  [/\bOperating System\b/gi, 'نظام التشغيل'],
+  [/\bCentral Processing Unit\b/gi, 'وحدة المعالجة المركزية (CPU)'],
+  [/\bInput device(s)?\b/gi, 'وحدات الإدخال'],
+  [/\bOutput device(s)?\b/gi, 'وحدات الإخراج'],
+  [/\bAlgorithmic bias\b/gi, 'التحيز الخوارزمي'],
+  [/\bCyberbullying\b/gi, 'التنمر الإلكتروني'],
+  [/\bPhishing\b/gi, 'التصيد الاحتيالي'],
+  [/\bFirewall\b/gi, 'الجدار الناري (Firewall)'],
+  [/\bDatabase\b/gi, 'قاعدة البيانات'],
+  [/\bPrimary Key\b/gi, 'المفتاح الأساسي'],
+  [/\bWeb Application(s)?\b/gi, 'تطبيقات الويب'],
+  [/\bUser Experience\b/gi, 'تجربة المستخدم (UX)'],
+  [/\bUser Interface\b/gi, 'واجهة المستخدم (UI)'],
+  [/\bResponsive Design\b/gi, 'التصميم المتجاوب'],
+  [/\bLossless compression\b/gi, 'الضغط غير الفاقد'],
+  [/\bLossy compression\b/gi, 'الضغط الفاقد'],
+  [/\bComputational Thinking\b/gi, 'التفكير الحاسوبي'],
+  [/\bDecomposition\b/gi, 'تقسيم المشكلة (Decomposition)'],
+  [/\bPattern Recognition\b/gi, 'التعرف على الأنماط'],
+  [/\bAbstraction\b/gi, 'التجريد (Abstraction)'],
+  [/\bAlgorithm(s)?\b/gi, 'الخوارزميات'],
+  [/\bInternet Service Provider\b/gi, 'مزود خدمة الإنترنت (ISP)'],
+  [/\bRouter\b/gi, 'الراوتر (جهاز التوجيه)'],
+  [/\bPassword\b/gi, 'كلمة المرور'],
+  [/\bEncryption\b/gi, 'التشفير'],
+  [/\bNetwork\b/gi, 'الشبكة'],
+  [/\bSoftware\b/gi, 'البرمجيات'],
+  [/\bHardware\b/gi, 'المكونات المادية'],
+  [/\bVariable\b/gi, 'المتغير'],
+  [/\bFunction\b/gi, 'الدالة'],
+  [/\bTrue\b/g, 'صح'],
+  [/\bFalse\b/g, 'خطأ']
+];
+
+const SEC2_CONCEPT_GLOSSARY_AR: Array<[RegExp, string]> = [
+  [/Moore'?s\s+Law/i, 'قانون مور (مضاعفة عدد الترانزستورات كل عامين تقريباً)'],
+  [/Edge\s+Computing/i, 'الحوسبة الطرفية (المعالجة قرب مصدر البيانات لتقليل زمن الاستجابة)'],
+  [/Cloud\s+Computing/i, 'الحوسبة السحابية'],
+  [/Narrow\s+AI/i, 'الذكاء الاصطناعي الضيق (المخصص لمهمة واحدة)'],
+  [/Generative\s+AI/i, 'الذكاء الاصطناعي التوليدي'],
+  [/Hallucination/i, 'الهلوسة (توليد معلومات غير صحيحة بثقة)'],
+  [/Predictive\s+Maintenance/i, 'الصيانة التنبؤية للأعطال'],
+  [/Black[- ]box/i, 'مشكلة الصندوق الأسود (صعوبة تفسير قرار النموذج)'],
+  [/Proxy\s+variable/i, 'المتغيرات البديلة المسببة للتحيز'],
+  [/HTTPS|TLS\s+Handshake/i, 'بروتوكول HTTPS ومصافحة TLS للتشفير'],
+  [/Public[- ]key|Asymmetric/i, 'التشفير بالمفتاح العام (غير المتماثل)'],
+  [/Common[- ]key|Symmetric/i, 'التشفير بالمفتاح المشترك (المتماثل)'],
+  [/MFA|Multi[- ]Factor/i, 'المصادقة متعددة العوامل (MFA)'],
+  [/VPN/i, 'الشبكة الخاصة الافتراضية (VPN)'],
+  [/Defense\s+in\s+Depth/i, 'الدفاع متعدد الطبقات (4 طبقات حماية)'],
+  [/Incident\s+Response/i, 'مراحل الاستجابة للحوادث السيبرانية (6 مراحل)'],
+  [/Risk\s*=|Risk\s+Evaluation/i, 'تقييم المخاطر (المخاطرة = الأثر × الاحتمالية)'],
+  [/Three[- ]Tier/i, 'المعمارية ثلاثية الطبقات (العرض، التطبيق، قاعدة البيانات)'],
+  [/Client[- ]Server/i, 'نموذج العميل والخادم (Client-Server)'],
+  [/GET\s+vs\s+POST|\bGET\b.*\bPOST\b/i, 'الفرق بين طلبي HTTP (GET لجلب البيانات وPOST لإرسالها)'],
+  [/React|Vue|Next\.js|Framework/i, 'أطر عمل تطوير الويب الحديثة'],
+  [/Media\s+Mixing/i, 'مزج الوسائط الرقمية'],
+  [/Persona/i, 'شخصية المستخدم المستهدف (Persona)'],
+  [/Wireframe/i, 'المخطط الهيكلي الأولي (Wireframe)'],
+  [/CRAP\s+Principles/i, 'مبادئ التصميم الأربعة (التباين، التكرار، المحاذاة، التقارب)'],
+  [/UCD|User[- ]Centered/i, 'التصميم المتمحور حول المستخدم (UCD)'],
+  [/Qualitative|Quantitative/i, 'التحليل النوعي مقابل التحليل الكمي'],
+  [/\bPV\b|\bCVR\b|Conversion\s+Rate/i, 'مؤشرات الأداء (عدد المشاهدات PV ومعدل التحويل CVR)'],
+  [/Design\s+Thinking/i, 'التفكير التصميمي (5 مراحل)'],
+  [/A\/B\s+Testing/i, 'اختبار A/B للمقارنة بين نسختين'],
+  [/Statistical\s+Significance/i, 'الدلالة الإحصائية للنتائج'],
+  [/\bIoT\b|Internet\s+of\s+Things/i, 'إنترنت الأشياء (IoT)'],
+  [/\bAR\b|\bVR\b/i, 'الواقع المعزز (AR) والواقع الافتراضي (VR)'],
+  [/\bBias\b/i, 'التحيز في بيانات وتدريب الذكاء الاصطناعي'],
+  [/Firewall/i, 'جدار الحماية (Firewall)'],
+  [/Phishing/i, 'التصيد الإلكتروني (Phishing)'],
+  [/Ransomware/i, 'برمجيات الفدية (Ransomware)']
+];
+
+export function translateTechnicalEnglishToArabic(rawText?: string): string {
+  const text = String(rawText || '').trim();
+  if (!text) return '';
+  // Already predominantly Arabic
+  const arChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const enChars = (text.match(/[A-Za-z]/g) || []).length;
+  if (arChars >= enChars || enChars < 4) return text;
+
+  // Short option / single term: clean glossary match or pure phrase replacement
+  if (text.length <= 45 && !text.includes('?')) {
+    if (/^true$/i.test(text)) return 'صح (True)';
+    if (/^false$/i.test(text)) return 'خطأ (False)';
+    for (const [pattern, arLabel] of SEC2_CONCEPT_GLOSSARY_AR) {
+      if (pattern.test(text)) {
+        return `${arLabel} — ${text}`;
+      }
+    }
+    return text;
+  }
+
+  // Full English exam question stem: NEVER mangle mid-sentence into broken hybrid Arabic/English.
+  // Instead, translate the lesson tag cleanly + append clear Arabic concept guide + keep intact English stem.
+  const lessonMatch = text.match(/^\[Lesson\s+([^\]|]+)\|\s*p\.?\s*([^\]]+)\]\s*(.*)$/i);
+  const lessonPrefix = lessonMatch ? `【درس ${lessonMatch[1].trim()} · ص ${lessonMatch[2].trim()}】 ` : '';
+  const cleanStem = lessonMatch ? lessonMatch[3].trim() : text;
+
+  const matchedConcepts: string[] = [];
+  for (const [pattern, arLabel] of SEC2_CONCEPT_GLOSSARY_AR) {
+    if (pattern.test(cleanStem) && !matchedConcepts.includes(arLabel)) {
+      matchedConcepts.push(arLabel);
+      if (matchedConcepts.length >= 2) break;
+    }
+  }
+
+  const hintHeader =
+    matchedConcepts.length > 0
+      ? `المفهوم بالعربية: ${matchedConcepts.join(' • ')}`
+      : 'سؤال منهج اللغات (بالنص الإنجليزي المعتمد):';
+
+  return `${lessonPrefix}${hintHeader}\n${cleanStem}`;
+}
+
 export function localizeSingleQuestion(q: any, targetLang: 'en' | 'ar'): any {
   if (!q) return q;
   const qId = String(q.id || '').trim();
@@ -615,18 +760,41 @@ export function localizeSingleQuestion(q: any, targetLang: 'en' | 'ar'): any {
     };
   }
 
-  // Fallback for True/False options & custom bilingual fields
+  // Fallback for True/False options, custom bilingual fields (Prep 2 / Sec 1), and clean bilingual Sec 2 display
   const localized: any = { ...q };
-  if (targetLang === 'en' && q.questionTextEn) localized.questionText = q.questionTextEn;
-  else if (targetLang === 'ar' && q.questionTextAr) localized.questionText = q.questionTextAr;
-  else localized.questionText = stripMixedParentheticalTermsForLang(q.questionText, targetLang);
+  if (targetLang === 'en' && q.questionTextEn) {
+    localized.questionText = q.questionTextEn;
+  } else if (targetLang === 'ar' && q.questionTextAr) {
+    localized.questionText = q.questionTextAr;
+  } else if (targetLang === 'ar') {
+    localized.questionText = translateTechnicalEnglishToArabic(
+      stripMixedParentheticalTermsForLang(q.questionText, targetLang)
+    );
+  } else {
+    localized.questionText = stripMixedParentheticalTermsForLang(q.questionText, targetLang);
+  }
 
   if (String(q.questionType || '').toLowerCase() === 'true_false') {
     localized.options = targetLang === 'en' ? ['True', 'False'] : ['صح', 'خطأ'];
+    if (targetLang === 'ar' && q.correctAnswerAr) {
+      localized.correctAnswer = q.correctAnswerAr;
+    } else if (targetLang === 'ar' && typeof q.correctAnswer === 'string') {
+      if (/^true$/i.test(q.correctAnswer.trim())) localized.correctAnswer = 'صح';
+      else if (/^false$/i.test(q.correctAnswer.trim())) localized.correctAnswer = 'خطأ';
+    }
   } else if (targetLang === 'en' && Array.isArray(q.optionsEn)) {
     localized.options = q.optionsEn;
   } else if (targetLang === 'ar' && Array.isArray(q.optionsAr)) {
     localized.options = q.optionsAr;
+    if (q.correctAnswerAr) localized.correctAnswer = q.correctAnswerAr;
+  } else if (targetLang === 'ar' && Array.isArray(q.options)) {
+    localized.options = q.options.map((opt: string) => translateTechnicalEnglishToArabic(opt));
+  }
+
+  if (targetLang === 'ar' && q.explanationAr) {
+    localized.explanation = q.explanationAr;
+  } else if (targetLang === 'ar' && q.explanation && !/[\u0600-\u06FF]/.test(String(q.explanation))) {
+    localized.explanation = translateTechnicalEnglishToArabic(q.explanation);
   }
 
   return localized;

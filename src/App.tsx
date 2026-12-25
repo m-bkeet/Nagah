@@ -3,20 +3,11 @@ import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CenterProvider, useCenter } from './context/CenterContext';
 
-// Navigation & Layout Components
-import { Header } from './components/Header';
-import { Sidebar } from './components/Sidebar';
-import { MobileAppNavigation } from './components/MobileAppNavigation';
-
 // Global Overlays & Guards
 import { ToastContainer } from './components/ToastContainer';
 import { AudioAutoplayUnlockBanner } from './components/AudioAutoplayUnlockBanner';
-import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalAccessGuard } from './components/PortalAccessGuard';
-import { LocalVaultConsentModal } from './components/LocalVaultConsentModal';
-import { RemoteUpdatePromptBanner } from './components/RemoteUpdatePromptBanner';
-import { ModalAutoFitController } from './components/ModalAutoFitController';
 import { attachVaultWindowLifecycle } from './services/localCourseVaultService';
 
 // Resilient Lazy Import Helper with In-Place Retry (avoids reload storms that trigger Rate Exceeded)
@@ -48,9 +39,20 @@ const lazyWithRetry = <T extends React.ComponentType<any>>(
     }
   });
 
-// Immediate Loading Critical Views & Lazy Global Overlays
-import { LoginView } from './views/LoginView';
-import { DashboardView } from './views/DashboardView';
+// Navigation & Layout Components (Lazy-loaded so login/public portals skip admin shell and initial boot is instant)
+const Header = lazyWithRetry(() => import('./components/Header').then(m => ({ default: m.Header })));
+const Sidebar = lazyWithRetry(() => import('./components/Sidebar').then(m => ({ default: m.Sidebar })));
+const MobileAppNavigation = lazyWithRetry(() => import('./components/MobileAppNavigation').then(m => ({ default: m.MobileAppNavigation })));
+
+// Lazy Loaded Views & Global Overlays (ultra-fast first paint on mobile 4G)
+const LoginView = lazyWithRetry(() => import('./views/LoginView').then(m => ({ default: m.LoginView })));
+const DashboardView = lazyWithRetry(() => import('./views/DashboardView').then(m => ({ default: m.DashboardView })));
+const PwaUpdateToast = lazyWithRetry(() => import('./components/PwaUpdateToast').then(m => ({ default: m.PwaUpdateToast })));
+const LocalVaultConsentModal = lazyWithRetry(() => import('./components/LocalVaultConsentModal').then(m => ({ default: m.LocalVaultConsentModal })));
+const RemoteUpdatePromptBanner = lazyWithRetry(() => import('./components/RemoteUpdatePromptBanner').then(m => ({ default: m.RemoteUpdatePromptBanner })));
+const ModalAutoFitController = lazyWithRetry(() => import('./components/ModalAutoFitController').then(m => ({ default: m.ModalAutoFitController })));
+const IdleSleepWatcher = lazyWithRetry(() => import('./components/IdleSleepWatcher').then(m => ({ default: m.IdleSleepWatcher })));
+const AutoLocalBackupWatcher = lazyWithRetry(() => import('./components/AutoLocalBackupWatcher').then(m => ({ default: m.AutoLocalBackupWatcher })));
 const PrintModal = lazyWithRetry(() => import('./components/PrintModal').then(m => ({ default: m.PrintModal || m.default })));
 const GlobalSearchModal = lazyWithRetry(() => import('./components/GlobalSearchModal').then(m => ({ default: m.GlobalSearchModal || m.default })));
 const AiAssistantsModal = lazyWithRetry(() => import('./components/AiAssistantsModal').then(m => ({ default: m.AiAssistantsModal || m.default })));
@@ -89,8 +91,6 @@ const PublicTrainerPortalView = lazyWithRetry(() => import('./views/PublicTraine
 const PublicInteractiveExamView = lazyWithRetry(() => import('./views/PublicInteractiveExamView').then(m => ({ default: m.PublicInteractiveExamView })));
 const PublicVerificationView = lazyWithRetry(() => import('./views/PublicVerificationView').then(m => ({ default: m.PublicVerificationView })));
 
-import { IdleSleepWatcher } from './components/IdleSleepWatcher';
-import { AutoLocalBackupWatcher } from './components/AutoLocalBackupWatcher';
 import { hasPermission } from './utils/permissions';
 import { ShieldAlert, LayoutDashboard, Loader2 } from 'lucide-react';
 
@@ -162,7 +162,7 @@ const AppContent: React.FC = () => {
     if (pathname && !view) {
       if (['student', 'student-portal', 'student_portal', 'students'].includes(pathname)) view = 'student-portal';
       else if (['parent', 'parent-portal', 'parent_portal', 'parents'].includes(pathname)) view = 'parent-portal';
-      else if (['trainer', 'trainer-portal', 'trainer_portal', 'trainers', 'teacher', 'teacher-portal', 'teacher_portal'].includes(pathname)) view = 'trainer-portal';
+      else if (['trainer', 'trainer-portal', 'trainer_portal', 'trainers', 'teacher', 'teacher-portal', 'teacher_portal', 'accountant'].includes(pathname)) view = 'trainer-portal';
       else if (['kiosk', 'lab', 'student-kiosk', 'student_kiosk'].includes(pathname)) view = 'kiosk';
       else if (['nagahhoot', 'nagah_hoot', 'hoot'].includes(pathname)) view = 'nagahhoot';
       else if (['exam', 'interactive-exam', 'exams'].includes(pathname)) view = 'interactive-exam';
@@ -189,6 +189,22 @@ const AppContent: React.FC = () => {
       view = 'student-portal';
     }
 
+    const appRoleParam = (searchParams.get('appRole') || (typeof window !== 'undefined' ? (window as any)?.nagahDesktop?.getAppRole?.() || sessionStorage.getItem('nagah_desktop_app_role') || '' : '')).toLowerCase();
+    if (appRoleParam && ['lab', 'tr', 'nagah', 'student', 'teacher', 'admin', 'accountant'].includes(appRoleParam)) {
+      try { sessionStorage.setItem('nagah_desktop_app_role', appRoleParam); } catch {}
+    }
+
+    if (!view && (appRoleParam === 'lab' || appRoleParam === 'student')) {
+      return { tab: 'kiosk', taskId };
+    }
+    if (!view && (appRoleParam === 'tr' || appRoleParam === 'teacher')) {
+      return { tab: 'trainer_portal', taskId };
+    }
+    if (!view && appRoleParam === 'accountant') {
+      const hasAdminToken = Boolean(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'));
+      return { tab: hasAdminToken ? 'finance' : 'trainer_portal', taskId };
+    }
+
     if (view) {
       if (['kiosk', 'lab', 'lab_kiosk', 'student_kiosk'].includes(view)) return { tab: 'kiosk', taskId };
       return { tab: view, taskId };
@@ -199,7 +215,7 @@ const AppContent: React.FC = () => {
     if (searchParams.get('role') === 'student' || searchParams.get('student') === 'true') {
       return { tab: 'student_portal', taskId };
     }
-    if (searchParams.get('role') === 'trainer' || searchParams.get('trainer') === 'true' || searchParams.get('role') === 'teacher' || searchParams.get('teacher') === 'true') {
+    if (searchParams.get('role') === 'trainer' || searchParams.get('trainer') === 'true' || searchParams.get('role') === 'teacher' || searchParams.get('teacher') === 'true' || searchParams.get('role') === 'accountant' || searchParams.get('accountant') === 'true') {
       return { tab: 'trainer_portal', taskId };
     }
     if (searchParams.get('role') === 'parent' || searchParams.get('parent') === 'true') {
@@ -273,18 +289,25 @@ const AppContent: React.FC = () => {
     };
   }, []);
 
-  // Automatically transition out of login view into dashboard as soon as login succeeds (no manual refresh needed)
+  const activeDesktopRole =
+    typeof window !== 'undefined'
+      ? (new URLSearchParams(window.location.search).get('appRole') ||
+          sessionStorage.getItem('nagah_desktop_app_role') ||
+          '').toLowerCase()
+      : '';
+
+  // Automatically transition out of login view into dashboard (or finance for Accountant) as soon as login succeeds
   useEffect(() => {
     if (isAuthenticated && (activeTab === 'login' || activeTab === 'signin' || activeTab === 'auth')) {
-      setActiveTab('dashboard');
+      setActiveTab(activeDesktopRole === 'accountant' || user?.role === 'accountant' ? 'finance' : 'dashboard');
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.has('view') || url.pathname === '/login' || url.pathname === '/admin') {
-          window.history.replaceState({}, '', '/');
+          window.history.replaceState({}, '', activeDesktopRole ? `/?appRole=${activeDesktopRole}` : '/');
         }
       } catch {}
     }
-  }, [isAuthenticated, activeTab]);
+  }, [isAuthenticated, activeTab, activeDesktopRole, user?.role]);
 
   // Keep SEO title, canonical URL, and meta description accurate per public route
   useEffect(() => {
@@ -412,7 +435,7 @@ const AppContent: React.FC = () => {
       case 'login':
       case 'signin':
       case 'auth':
-        return isAuthenticated ? null : <LoginView />;
+        return isAuthenticated ? null : <LoginView appRole={activeDesktopRole || undefined} />;
       case 'register':
       case 'apply':
       case 'signup':
@@ -486,9 +509,11 @@ const AppContent: React.FC = () => {
   }, []);
 
   if (standaloneView) {
+    const isTrainerStandalone = ['trainer', 'trainer-portal', 'trainer_portal', 'teacher', 'teacher-portal', 'teacher_portal'].includes(activeTab);
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
         {standaloneView}
+        {isTrainerStandalone && <FloatingTeachingToolsOverlay />}
         <ToastContainer />
         {printData?.isOpen && <PrintModal />}
         <PwaUpdateToast />
@@ -509,15 +534,30 @@ const AppContent: React.FC = () => {
   }
 
   if (!isAuthenticated) {
-    return <LoginView />;
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <LoginView appRole={activeDesktopRole || undefined} />
+      </Suspense>
+    );
+  }
+
+  // Strict desktop app isolation: Accountant Desktop enforces accountant-only tabs; Teacher Desktop locks out admin/finance tabs
+  if (activeDesktopRole === 'accountant' && user && !['accountant', 'super_admin', 'branch_manager'].includes(user.role)) {
+    return <AccessDeniedView tabId="تطبيق المحاسب — مصرح لحساب المحاسب فقط" onGoHome={() => { window.location.href = '/?appRole=accountant'; }} />;
+  }
+  if (activeDesktopRole === 'teacher' && user && user.role === 'accountant') {
+    return <AccessDeniedView tabId="تطبيق المدرب — غير مصرح لحساب المحاسب" onGoHome={() => { window.location.href = '/?appRole=accountant'; }} />;
   }
 
   // Render Active Tab View Directly & Safely
   const renderActiveView = () => {
+    if (activeDesktopRole === 'accountant' && !['dashboard', 'finance', 'expenses', 'reports'].includes(activeTab)) {
+      return <AccessDeniedView tabId={activeTab} onGoHome={() => setActiveTab('finance')} />;
+    }
     // Helper to guard view rendering
     const guard = (permId: string, component: React.ReactNode) => {
       if (!hasPermission(user, settings, permId)) {
-        return <AccessDeniedView tabId={permId} onGoHome={() => setActiveTab('dashboard')} />;
+        return <AccessDeniedView tabId={permId} onGoHome={() => setActiveTab(activeDesktopRole === 'accountant' ? 'finance' : 'dashboard')} />;
       }
       return component;
     };
@@ -603,23 +643,27 @@ const AppContent: React.FC = () => {
       dir="rtl"
     >
       {/* Top Header - Locked & Stationary */}
-      <Header 
-        toggleSidebar={() => setIsSidebarCollapsed(prev => !prev)} 
-        onNavigate={setActiveTab} 
-      />
+      <Suspense fallback={<div className="h-14 w-full bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/70 dark:border-slate-800 shrink-0" />}>
+        <Header 
+          toggleSidebar={() => setIsSidebarCollapsed(prev => !prev)} 
+          onNavigate={setActiveTab} 
+        />
+      </Suspense>
 
       {/* Main Body with Sidebar and Content */}
       <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden relative bg-white dark:bg-[#080a14]">
         {/* Right Sidebar (in RTL) */}
-        <Sidebar 
-          currentView={activeTab}
-          activeTab={activeTab}
-          onNavigate={setActiveTab}
-          onTabChange={setActiveTab}
-          isCollapsed={isSidebarCollapsed}
-          setIsCollapsed={setIsSidebarCollapsed}
-          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-        />
+        <Suspense fallback={null}>
+          <Sidebar 
+            currentView={activeTab}
+            activeTab={activeTab}
+            onNavigate={setActiveTab}
+            onTabChange={setActiveTab}
+            isCollapsed={isSidebarCollapsed}
+            setIsCollapsed={setIsSidebarCollapsed}
+            onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+          />
+        </Suspense>
 
         {/* Dynamic Main View Area - Independent Touch & Momentum Scroll Container */}
         <main 
@@ -635,10 +679,12 @@ const AppContent: React.FC = () => {
       </div>
 
       {/* Mobile App Navigation (Bottom Bar on small screens) */}
-      <MobileAppNavigation 
-        activeTab={activeTab} 
-        onTabChange={setActiveTab} 
-      />
+      <Suspense fallback={null}>
+        <MobileAppNavigation 
+          activeTab={activeTab} 
+          onTabChange={setActiveTab} 
+        />
+      </Suspense>
 
       {/* Global Overlays, Modals, and Widgets */}
       <ToastContainer />
@@ -656,13 +702,13 @@ const AppContent: React.FC = () => {
         {(activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
           <FloatingTeachingToolsOverlay />
         )}
+        <PwaUpdateToast />
+        <IdleSleepWatcher />
+        <AutoLocalBackupWatcher />
+        <LocalVaultConsentModal />
+        <RemoteUpdatePromptBanner />
       </Suspense>
       <AudioAutoplayUnlockBanner />
-      <PwaUpdateToast />
-      <IdleSleepWatcher />
-      <AutoLocalBackupWatcher />
-      <LocalVaultConsentModal />
-      <RemoteUpdatePromptBanner />
     </div>
   );
 };
@@ -673,7 +719,9 @@ export default function App() {
       <AuthProvider>
         <CenterProvider>
           <AppContent />
-          <ModalAutoFitController />
+          <Suspense fallback={null}>
+            <ModalAutoFitController />
+          </Suspense>
         </CenterProvider>
       </AuthProvider>
     </ThemeProvider>

@@ -1,18 +1,13 @@
-name: Build Nagah (Windows)
+name: Build Nagah Admin Only (Manual Dispatch)
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       publish_release:
         description: 'Publish release to GitHub Releases for Auto-Update? (نشر التحديث كإصدار)'
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write

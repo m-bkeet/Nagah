@@ -55,7 +55,13 @@ import {
 } from '../../utils/labCourseLibrary';
 import { connectLabWebSocket, LabWsConnection } from '../../utils/labRealtimeClient';
 import { getStaffAuthHeaders } from '../../utils/authHeaders';
-import { HIGHLIGHTER_COLORS, renderSmoothStroke, DrawPoint } from '../../utils/smartDrawEngine';
+import {
+  HIGHLIGHTER_COLORS,
+  renderSmoothStroke,
+  detectAndSnapShape,
+  drawRecognizedShape,
+  DrawPoint
+} from '../../utils/smartDrawEngine';
 import { SmartWhiteboardModal } from '../SmartWhiteboardModal';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -339,6 +345,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     }
   }, [drawTool, liveLaserPos, sendScreenLaser]);
   const [penColor, setPenColor] = useState('#ef4444');
+  const [smartMarkerEnabled, setSmartMarkerEnabled] = useState<boolean>(true);
   const [highlighterColorId, setHighlighterColorId] = useState<string>('yellow');
   const selectedStudioHighlighter =
     HIGHLIGHTER_COLORS.find((h) => h.id === highlighterColorId) || HIGHLIGHTER_COLORS[0];
@@ -348,6 +355,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const isDrawingRef = useRef(false);
   const pdfStrokePointsRef = useRef<DrawPoint[]>([]);
   const pdfStrokeBaseRef = useRef<ImageData | null>(null);
+  const pdfRenderTaskRef = useRef<any>(null);
+  const renderedPdfPageKeyRef = useRef<string>('');
 
   // AI Snip-to-MCQ Crop Mode
   const [isSnipMode, setIsSnipMode] = useState(false);
@@ -753,11 +762,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     answers: q.answers || {}
   });
 
-  // Sync rendered PDF page at crisp HiDPI resolution + proper white background + optional broadcast frame
+  // Sync rendered PDF page at crisp HiDPI resolution + proper white background + safe cancel of overlapping renders
   const renderPdfPage = useCallback(
     async (doc: any, pNum: number, broadcastToLab = false) => {
       if (!doc || !pdfCanvasRef.current || isNativePdfView) return;
       try {
+        if (pdfRenderTaskRef.current) {
+          try { pdfRenderTaskRef.current.cancel(); } catch {}
+          pdfRenderTaskRef.current = null;
+        }
         const page = await doc.getPage(pNum);
         const baseViewport = page.getViewport({ scale: 1 });
         const containerW = pdfContainerRef.current?.clientWidth || 960;
@@ -767,8 +780,10 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         const viewport = page.getViewport({ scale: cssScale });
 
         const canvas = pdfCanvasRef.current;
-        canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
-        canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+        const targetW = Math.max(1, Math.floor(viewport.width * dpr));
+        const targetH = Math.max(1, Math.floor(viewport.height * dpr));
+        canvas.width = targetW;
+        canvas.height = targetH;
         canvas.style.width = `${Math.floor(viewport.width)}px`;
         canvas.style.height = `${Math.floor(viewport.height)}px`;
 
@@ -779,23 +794,48 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.direction = 'ltr';
 
-        await page.render({
+        const renderTask = page.render({
           canvasContext: ctx,
           viewport,
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
-        }).promise;
+        });
+        pdfRenderTaskRef.current = renderTask;
+        await renderTask.promise;
+        if (pdfRenderTaskRef.current === renderTask) {
+          pdfRenderTaskRef.current = null;
+        }
 
-        // Match BOTH pen and multiply highlighter canvas resolutions & reset history for fresh page
-        if (drawCanvasRef.current) {
-          drawCanvasRef.current.width = canvas.width;
-          drawCanvasRef.current.height = canvas.height;
+        // Preserve pen/highlighter strokes when re-rendering the SAME page (e.g. zoom/fullscreen/tool switch),
+        // and only clear drawing canvases when navigating to a different page or file.
+        const nextPageKey = `${activeFileMeta?.id || 'pdf'}::${pNum}`;
+        const isSamePage = renderedPdfPageKeyRef.current === nextPageKey;
+        renderedPdfPageKeyRef.current = nextPageKey;
+
+        const resizePreservingContent = (layerCanvas: HTMLCanvasElement | null, preserve: boolean) => {
+          if (!layerCanvas) return;
+          if (layerCanvas.width === canvas.width && layerCanvas.height === canvas.height && preserve) {
+            return;
+          }
+          let backup: HTMLCanvasElement | null = null;
+          if (preserve && layerCanvas.width > 0 && layerCanvas.height > 0) {
+            backup = document.createElement('canvas');
+            backup.width = layerCanvas.width;
+            backup.height = layerCanvas.height;
+            backup.getContext('2d')?.drawImage(layerCanvas, 0, 0);
+          }
+          layerCanvas.width = canvas.width;
+          layerCanvas.height = canvas.height;
+          if (backup) {
+            layerCanvas.getContext('2d')?.drawImage(backup, 0, 0, layerCanvas.width, layerCanvas.height);
+          }
+        };
+
+        resizePreservingContent(drawCanvasRef.current, isSamePage);
+        resizePreservingContent(pdfHighlighterCanvasRef.current, isSamePage);
+        if (!isSamePage) {
+          drawHistoryRef.current = [];
+          setCanUndoDraw(false);
         }
-        if (pdfHighlighterCanvasRef.current) {
-          pdfHighlighterCanvasRef.current.width = canvas.width;
-          pdfHighlighterCanvasRef.current.height = canvas.height;
-        }
-        drawHistoryRef.current = [];
-        setCanUndoDraw(false);
 
         if (broadcastToLab) {
           const frame = composeAnnotatedCanvasDataUrl(
@@ -815,11 +855,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             });
           }
         }
-      } catch (err) {
-        console.warn('[PDF Render]', err);
+      } catch (err: any) {
+        if (err?.name !== 'RenderingCancelledException') {
+          console.warn('[PDF Render]', err);
+        }
       }
     },
-    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.fileName, resolvedGradeLabel, relayScreenFrameToAll]
+    [isSlideshowFullscreen, isNativePdfView, pdfZoom, activeFileMeta?.id, activeFileMeta?.fileName, resolvedGradeLabel, relayScreenFrameToAll]
   );
 
   useEffect(() => {
@@ -1280,6 +1322,22 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const endDraw = () => {
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
+
+    // Smart Marker geometric snap: smoothly straightens lines/underlines/circles/rectangles on pen strokes
+    // (pure deterministic local geometry — zero fake OCR claims)
+    if (smartMarkerEnabled && drawTool === 'pen' && drawCanvasRef.current && pdfStrokePointsRef.current.length >= 5) {
+      const snapped = detectAndSnapShape(pdfStrokePointsRef.current);
+      if (snapped) {
+        const penCtx = drawCanvasRef.current.getContext('2d');
+        if (penCtx) {
+          if (pdfStrokeBaseRef.current) {
+            penCtx.putImageData(pdfStrokeBaseRef.current, 0, 0);
+          }
+          drawRecognizedShape(penCtx, snapped, penColor, 4.5);
+        }
+      }
+    }
+
     pdfStrokePointsRef.current = [];
     pdfStrokeBaseRef.current = null;
     if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
@@ -2545,6 +2603,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                           title="اختيار لون القلم"
                         />
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => setSmartMarkerEnabled((v) => !v)}
+                        title="تسوية الخطوط والأشكال الهندسية تلقائياً عند رفع القلم (ماركر ذكي)"
+                        className={`mr-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          smartMarkerEnabled
+                            ? 'bg-emerald-600/80 border-emerald-400 text-white'
+                            : 'bg-slate-800 border-slate-600 text-slate-400'
+                        }`}
+                      >
+                        {smartMarkerEnabled ? 'تسوية ✓' : 'تسوية'}
+                      </button>
                     </div>
                   )}
                   <button
@@ -2630,13 +2700,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 {pdfBlobUrl && (
                   <button
                     type="button"
-                    onClick={() => setIsNativePdfView((v) => !v)}
+                    onClick={() => {
+                      if (isNativePdfView && !pdfDoc) {
+                        onShowToast('تعذر تحليل صفحات هذا الملف بعارض القلم — يظل الملف ظاهراً بالعارض الأصلي، ويمكنك بث النافذة للطلاب بالرسم فوقها.', 'warning');
+                        return;
+                      }
+                      setIsNativePdfView((v) => !v);
+                    }}
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors border ${
                       isNativePdfView
                         ? 'bg-sky-600 border-sky-400 text-white'
                         : 'bg-slate-800 border-white/10 text-slate-200 hover:bg-slate-700'
                     }`}
-                    title="التبديل إلى عارض المتصفح الأصلي لعرض الخطوط والجداول كما هي تماماً"
+                    title="التبديل بين وضع القلم والعارض الأصلي مع الحفاظ على ظهور الملف"
                   >
                     {isNativePdfView ? 'وضع القلم' : 'عرض أصلي'}
                   </button>

@@ -45,6 +45,8 @@ import { FloatingPointsModal } from './FloatingPointsModal';
 import { SmartFortuneWheelModal } from './SmartFortuneWheelModal';
 import { PopoutPortal } from './PopoutPortal';
 import { CelebrationBalloonsOverlay } from './CelebrationBalloonsOverlay';
+import { LogoUpdateProgressRing } from './LogoUpdateProgressRing';
+import { TeacherLabCommandHubModal } from './lab/TeacherLabCommandHubModal';
 import { ExternalLink } from 'lucide-react';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import {
@@ -92,9 +94,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 }) => {
   const { activeBranchId, branches, showToast, refreshKey } = useCenter();
 
-  // Smart Speaker Modal State
+  // Smart Speaker & Teacher Lab Hub Modal State
   const [isSmartSpeakerOpen, setIsSmartSpeakerOpen] = useState(false);
   const [isFloatingPointsOpen, setIsFloatingPointsOpen] = useState(false);
+  const [isLabCommandHubOpen, setIsLabCommandHubOpen] = useState(false);
 
   // Floating Bar Expansion & Position
   const [isPoppedOut, setIsPoppedOut] = useState(false);
@@ -114,9 +117,9 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       }
     } catch (e) {}
     if (typeof window !== 'undefined') {
-      return { x: 14, y: Math.max(120, window.innerHeight - 148) };
+      return { x: Math.max(14, window.innerWidth - 76), y: Math.max(110, Math.round(window.innerHeight * 0.34)) };
     }
-    return { x: 14, y: 420 };
+    return { x: 1100, y: 240 };
   });
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 20, posY: 100 });
@@ -370,6 +373,52 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   useEffect(() => {
     syncBranchStudents(activeBranchId, false, true);
   }, [activeBranchId, refreshKey, syncBranchStudents]);
+
+  // Listen to actions triggered from the Windows Desktop Floating Bubble (TR/Admin mode)
+  useEffect(() => {
+    const onMessage = (evt: MessageEvent) => {
+      const data = evt?.data;
+      if (!data || data.source !== 'nagah-desktop-bubble') return;
+      const action = String(data.action || '');
+      const token =
+        localStorage.getItem('nagah_token') ||
+        localStorage.getItem('token') ||
+        sessionStorage.getItem('nagah_trainer_token') ||
+        '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      if (action === 'focus_lock' || action === 'focus_unlock') {
+        const isOpen = action === 'focus_unlock';
+        fetch('/api/lab/status', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ isOpen, branchId: activeBranchId || 'global' })
+        })
+          .then((r) => {
+            if (r.ok) {
+              showToast(
+                isOpen ? 'تم فتح أجهزة الطلاب من الشريط العائم' : 'تم قفل أجهزة الطلاب «انتظر وتابع الشرح»',
+                'success'
+              );
+            }
+          })
+          .catch(() => {});
+      } else if (action === 'screen_share_start' || action === 'screen_share_stop') {
+        setIsLabCommandHubOpen(true);
+        showToast(
+          action === 'screen_share_start'
+            ? 'اختر بدء البث المباشر لمشاركة شاشتك مع المعمل'
+            : 'يمكنك إيقاف البث المباشر من لوحة المعمل',
+          'info'
+        );
+      } else if (action === 'open_lab') {
+        setIsLabCommandHubOpen(true);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [activeBranchId, showToast]);
 
   // Initialize Canvas for Drawing Overlay
   useEffect(() => {
@@ -802,6 +851,13 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       if (!isPinned) setIsIsOpen(false);
       return;
     }
+    if (toolId === 'lab_hub') {
+      setIsLabCommandHubOpen(true);
+      audioService.playChime([620, 880]);
+      showToast('جاري فتح غرفة قيادة المعمل والتحكم المباشر بأجهزة الطلاب 🖥️', 'info');
+      if (!isPinned) setIsIsOpen(false);
+      return;
+    }
     
     if (toolId === 'clear') {
       clearCanvasOverlay();
@@ -827,9 +883,14 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         showToast('تم تفعيل القلم المتكامل (المنصة + سطح المكتب 🖊️)', 'success');
       } else if (toolId === 'screen_zoom' || toolId === 'lens') {
         try {
-          window.location.href = 'nagah-zoomit://zoom';
+          const bridge = (window as any).nagahLabAgent;
+          if (bridge && typeof bridge.openMagnifier === 'function') {
+            bridge.openMagnifier();
+          } else {
+            window.location.href = 'nagah-zoomit://zoom';
+          }
         } catch (e) {}
-        showToast('تم تفعيل تكبير وزوم سطح المكتب الشامل لبرامج وورد والنوافذ الخارجية (ZoomIt 🔍🔎)', 'success');
+        showToast('تم تفعيل العدسة المكبرة للتكبير فوق المنصة والوورد والباوربوينت 🔍', 'success');
       } else if (toolId === 'focus') {
         showToast('تم تفعيل بقعة التركيز والشاشة المعتمة 🎯', 'success');
       } else if (toolId === 'laser') {
@@ -899,6 +960,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   };
 
   const TOOLS_REGISTRY = [
+    { id: 'lab_hub', label: 'المعمل 🖥️', category: 'تحكم', shortcut: 'Alt+C', icon: Monitor, textColor: 'text-emerald-300 group-hover:text-emerald-200' },
     { id: 'points', label: 'نقاط ⭐️', category: 'تفاعل', shortcut: 'Alt+A', icon: Star, textColor: 'text-amber-400 group-hover:text-amber-300' },
     { id: 'smart_speaker', label: 'صوت 📢', category: 'أدوات', shortcut: 'Alt+S', icon: Volume2, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
     { id: 'pen', label: 'قلم 🖊️', category: 'رسم', shortcut: 'Alt+P', icon: PenTool, textColor: 'text-red-400 group-hover:text-red-300' },
@@ -911,7 +973,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     { id: 'timer', label: 'مؤقت ⏱️', category: 'تفاعل', shortcut: 'Alt+T', icon: Clock, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
     { id: 'wheel', label: 'عجلة 🎡', category: 'تفاعل', shortcut: 'Alt+R', icon: RotateCw, textColor: 'text-yellow-400 group-hover:text-yellow-300' },
     { id: 'picker', label: 'طالب 👥', category: 'تفاعل', shortcut: '', icon: UserCheck, textColor: 'text-sky-400 group-hover:text-sky-300' },
-            { id: 'popout', label: isPoppedOut ? 'استعادة' : 'فصل', category: 'أدوات', shortcut: '', icon: isPoppedOut ? Minimize2 : ExternalLink, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
+    { id: 'popout', label: isPoppedOut ? 'استعادة' : 'فصل', category: 'أدوات', shortcut: '', icon: isPoppedOut ? Minimize2 : ExternalLink, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
     { id: 'clear', label: 'مسح 🧹', category: 'أدوات', shortcut: '', icon: Trash2, textColor: 'text-rose-400 group-hover:text-rose-300' }
   ];
 
@@ -1157,6 +1219,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       >
         <div className="relative flex items-center justify-center">
           {/* Main Floating Nagah Orb Button */}
+          <LogoUpdateProgressRing size={54} strokeWidth={3} showTopBanner={false}>
           <button
             onMouseDown={handleMouseDownDrag}
             onTouchStart={handleTouchStartDrag}
@@ -1203,6 +1266,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
               <Sparkles className="w-6 h-6 text-amber-300 fill-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.95)] animate-pulse" />
             )}
           </button>
+          </LogoUpdateProgressRing>
 
           {/* Pinned State Badge Indicator */}
           {isPinned && (
@@ -1791,6 +1855,12 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         isOpen={isSmartSpeakerOpen}
         onClose={() => setIsSmartSpeakerOpen(false)}
         activeSessionId={activeSessionId}
+      />
+      <TeacherLabCommandHubModal
+        isOpen={isLabCommandHubOpen}
+        onClose={() => setIsLabCommandHubOpen(false)}
+        activeBranchId={activeBranchId}
+        onToast={showToast}
       />
       </ConditionalPopoutWrapper>
 

@@ -71,7 +71,7 @@ const checkShortAnswerMatch = (q: UnifiedStudyQuestion, studentAns: string): boo
 
 export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> = ({
   student,
-  authorName = 'د. محمد رمضان',
+  authorName = 'د. محمد رمضان بخيت',
   onToast,
   defaultSection = 'summary'
 }) => {
@@ -179,8 +179,49 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
         localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {}
     }
+
+    // Sync practice score to server (with Offline Outbox fallback) so Trainer & Admin see results
+    const attemptPayload = {
+      idempotencyKey: `practice:${student?.code || 'guest'}:${packId}:${activeLesson.lessonId}:${liveScore.correct}:${liveScore.total}:${new Date().toISOString().slice(0, 16)}`,
+      studentId: (student as any)?.id,
+      studentCode: student?.code || 'guest',
+      studentName: student?.fullName,
+      groupId: (student as any)?.groupId,
+      branchId: (student as any)?.branchId,
+      gradeKey: packId.replace(/_full$/, ''),
+      packId,
+      lessonId: activeLesson.lessonId,
+      lessonTitle: activeLesson.titleAr,
+      score: liveScore.correct,
+      totalQuestions: liveScore.total,
+      source: 'home'
+    };
+    const token =
+      typeof localStorage !== 'undefined'
+        ? localStorage.getItem('nagah_auth_token') || localStorage.getItem('token') || ''
+        : '';
+    if (typeof fetch !== 'undefined' && student?.code) {
+      fetch('/api/practice/record-attempt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': attemptPayload.idempotencyKey,
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(attemptPayload)
+      }).catch(async () => {
+        try {
+          const { offlineSyncQueue } = await import('../../services/offlineSyncQueue');
+          offlineSyncQueue.enqueue('/api/practice/record-attempt', 'POST', attemptPayload, {
+            idempotencyKey: attemptPayload.idempotencyKey,
+            entity: 'grade'
+          });
+        } catch {}
+      });
+    }
+
     onToast?.(
-      `تم حفظ نتيجتك في Model (${activeLesson.modelNumber}): ${liveScore.correct}/${liveScore.total} (${liveScore.pct}%)`,
+      `تم حفظ ومزامنة نتيجتك في Model (${activeLesson.modelNumber}): ${liveScore.correct}/${liveScore.total} (${liveScore.pct}%)`,
       liveScore.pct >= 70 ? 'success' : 'info'
     );
   };
@@ -247,7 +288,7 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
               className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>ملخص 3 صفحات PDF</span>
+              <span>طباعة الملخص PDF</span>
             </button>
             <button
               type="button"
@@ -326,11 +367,22 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
                       </span>
                     )}
                   </div>
-                  <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300 list-disc pr-4">
-                    {(l.keyPointsAr.length > 0 ? l.keyPointsAr : l.keyPointsEn).slice(0, 3).map((pt, i) => (
-                      <li key={i}>{pt}</li>
+                  <div className="space-y-1.5 text-[11px]">
+                    {Array.from({ length: Math.min(3, Math.max(l.keyPointsEn.length, l.keyPointsAr.length)) }).map((_, i) => (
+                      <div key={i} className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-0.5">
+                        {l.keyPointsEn[i] && (
+                          <div className="text-slate-800 dark:text-slate-200 font-semibold leading-snug" dir="ltr">
+                            • {l.keyPointsEn[i]}
+                          </div>
+                        )}
+                        {l.keyPointsAr[i] && (
+                          <div className="text-indigo-700 dark:text-indigo-300 font-bold leading-snug" dir="rtl">
+                            {l.keyPointsAr[i]}
+                          </div>
+                        )}
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                   <div className="flex items-center gap-1.5 pt-1 flex-wrap">
                     <button
                       type="button"
@@ -695,9 +747,11 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
               <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-indigo-600" />
                 <span>
-                  {studyData.packId === 'prep1'
-                    ? 'خطة المراجعة اليومية (23 ديسمبر ← 1 يناير) — امتحان السبت 2/1'
-                    : 'خطة المراجعة اليومية (23 ديسمبر ← 2 يناير) — امتحان الأحد 3/1'}
+                  {studyData.packId === 'prep1_full'
+                    ? 'خطة المراجعة اليومية — امتحان الصف الأول الإعدادي (السبت)'
+                    : studyData.packId === 'prep2_full'
+                    ? 'خطة المراجعة اليومية — امتحان الصف الثاني الإعدادي (الأحد 4–6 مساءً)'
+                    : `خطة المراجعة اليومية الشاملة — ${studyData.gradeLabelAr}`}
                 </span>
               </h4>
               <p className="text-[11px] text-slate-500">
@@ -768,18 +822,22 @@ export const GradeStudyAndPracticeHub: React.FC<GradeStudyAndPracticeHubProps> =
                 </span>
                 <h3 className="text-xl sm:text-3xl font-black text-white" dir="ltr">{currentSlide.titleEn}</h3>
               </div>
-              <ul className="space-y-2.5 text-sm sm:text-base text-slate-100 list-disc pl-6" dir="ltr">
-                {currentSlide.keyPointsEn.map((p, i) => (
-                  <li key={i}>{p}</li>
+              <div className="space-y-3">
+                {Array.from({ length: Math.max(currentSlide.keyPointsEn.length, currentSlide.keyPointsAr.length) }).map((_, i) => (
+                  <div key={i} className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-1.5">
+                    {currentSlide.keyPointsEn[i] && (
+                      <div className="text-sm sm:text-base text-white font-semibold" dir="ltr">
+                        • {currentSlide.keyPointsEn[i]}
+                      </div>
+                    )}
+                    {currentSlide.keyPointsAr[i] && (
+                      <div className="text-sm sm:text-base text-emerald-200 font-bold" dir="rtl">
+                        {currentSlide.keyPointsAr[i]}
+                      </div>
+                    )}
+                  </div>
                 ))}
-              </ul>
-              {currentSlide.keyPointsAr.length > 0 && (
-                <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 text-sm text-emerald-100 space-y-1">
-                  {currentSlide.keyPointsAr.map((p, i) => (
-                    <div key={i}>• {p}</div>
-                  ))}
-                </div>
-              )}
+              </div>
             </div>
           </div>
 

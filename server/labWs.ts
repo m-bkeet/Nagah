@@ -13,6 +13,11 @@ import {
   gradeMatchingPairs,
   normalizeAnswerText
 } from '../src/utils/flexibleAnswerGrader.ts';
+import {
+  buildNagahHootRoundId,
+  gradeWordBankAnswer,
+  resolveEffectiveAnswerSeconds
+} from '../src/utils/nagahHootHelpers.ts';
 
 interface LabClientMeta {
   ws: WebSocket;
@@ -54,11 +59,12 @@ export interface NagahHootPhaseDurations {
   readOptions: number;
   answer: number;
   reveal: number;
+  allAnsweredGraceSec?: number;
 }
 
 export interface NagahHootQuestion {
   id: string;
-  type: 'mcq' | 'true_false' | 'short_answer' | 'fill_blank' | 'matching' | 'ordering' | 'puzzle' | 'poll';
+  type: 'mcq' | 'true_false' | 'short_answer' | 'fill_blank' | 'word_bank' | 'matching' | 'ordering' | 'puzzle' | 'poll';
   question: string;
   questionAr?: string;
   questionEn?: string;
@@ -69,13 +75,22 @@ export interface NagahHootQuestion {
   acceptedAnswers?: string[];
   pairs?: Array<{ left: string; right: string }>;
   orderItems?: string[];
+  wordBankWords?: string[];
+  wordBankAnswers?: string[];
   timeLimit: number;
+  timeLimitCustomized?: boolean;
   pointsType: 'normal' | 'double' | 'no_points';
   useSpeed?: boolean;
   explanation: string;
   explanationAr?: string;
   explanationEn?: string;
+  hintAr?: string;
+  sourceLabel?: string;
+  unitLabel?: string;
+  lessonLabel?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
   emojiOrTheme?: string;
+  draftByType?: Record<string, any>;
 }
 
 export interface NagahHootPlayer {
@@ -106,6 +121,8 @@ export interface NagahHootPlayer {
   rankDelta?: number;
   starsEarned?: number;
   isBot?: boolean;
+  missedTopics?: string[];
+  missedQuestions?: Array<{ questionText: string; topic?: string }>;
 }
 
 export interface NagahHootQuestionStat {
@@ -113,6 +130,32 @@ export interface NagahHootQuestionStat {
   questionIndex: number;
   questionText: string;
   correctOptionText?: string;
+  lessonLabel?: string;
+  unitLabel?: string;
+  sourceLabel?: string;
+  attempts: number;
+  correct: number;
+  wrong: number;
+  accuracyPct: number;
+}
+
+export interface NagahHootSuspiciousActivity {
+  id: string;
+  reasonCode: 'inhuman_speed' | 'rapid_answer_flips' | 'suspicious_fast_streak';
+  playerId: string;
+  playerName: string;
+  reason: string;
+  severity: 'low' | 'medium' | 'high';
+  questionIndex: number;
+  reactionMs?: number;
+  timestamp: number;
+  reviewed?: boolean;
+}
+
+export interface NagahHootLessonAnalytic {
+  topicLabel: string;
+  sourceTagType: 'lessonLabel' | 'unitLabel' | 'sourceLabel';
+  totalQuestions: number;
   attempts: number;
   correct: number;
   wrong: number;
@@ -147,8 +190,10 @@ interface NagahHootRoom {
   questions: NagahHootQuestion[];
   originalQuestions?: NagahHootQuestion[];
   questionStats: Record<string, NagahHootQuestionStat>;
+  suspiciousActivity: NagahHootSuspiciousActivity[];
   masteryRoundCount: number;
   players: Record<string, NagahHootPlayer>;
+  playerMissedByQuestion?: Record<string, Record<string, { questionText: string; topic?: string }>>;
   answeredThisQuestion: Record<string, number>;
   answerBreakdown: number[];
   cupStandings: GroupCupStanding[];
@@ -584,8 +629,10 @@ let nagahHootRoom: NagahHootRoom = {
   questions: [],
   originalQuestions: [],
   questionStats: {},
+  suspiciousActivity: [],
   masteryRoundCount: 0,
   players: {},
+  playerMissedByQuestion: {},
   answeredThisQuestion: {},
   answerBreakdown: [0, 0, 0, 0],
   cupStandings: [],
@@ -599,6 +646,8 @@ let nagahHootRoom: NagahHootRoom = {
   stageStartedAt: 0,
   updatedAt: 0
 };
+
+const playerAnswerFlipCounts = new Map<string, number>();
 
 let nhTimerInterval: ReturnType<typeof setInterval> | null = null;
 let nhPhaseTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -764,6 +813,16 @@ function getLatencyMapByStudentCode(): Map<string, number> {
   return map;
 }
 
+function getConnectedStudentCodes(): Set<string> {
+  const set = new Set<string>();
+  clients.forEach((c) => {
+    if (c.role !== 'student' || c.ws.readyState !== WebSocket.OPEN) return;
+    const code = String(c.studentCode || '').trim().toUpperCase();
+    if (code) set.add(code);
+  });
+  return set;
+}
+
 function snapshotCurrentQuestionStats(r: NagahHootRoom) {
   const q = r.questions[r.currentQuestionIndex];
   if (!q) return;
@@ -780,17 +839,103 @@ function snapshotCurrentQuestionStats(r: NagahHootRoom) {
   const correctOptionText =
     q.type === 'fill_blank' || q.type === 'short_answer'
       ? ((Array.isArray(q.acceptedAnswers) && q.acceptedAnswers[0]) || q.options?.[q.correctIndex] || '')
+      : q.type === 'word_bank'
+      ? (Array.isArray(q.wordBankAnswers) ? q.wordBankAnswers.join(' ← ') : '')
+      : q.type === 'ordering' || q.type === 'puzzle'
+      ? (Array.isArray(q.orderItems) ? q.orderItems.join(' ← ') : '')
+      : q.type === 'poll'
+      ? 'استطلاع رأي'
       : (q.options?.[q.correctIndex] || '');
   r.questionStats[q.id] = {
     questionId: q.id,
     questionIndex: r.currentQuestionIndex,
     questionText: String(q.question || ''),
     correctOptionText: String(correctOptionText || ''),
+    lessonLabel: q.lessonLabel ? String(q.lessonLabel).trim() : undefined,
+    unitLabel: q.unitLabel ? String(q.unitLabel).trim() : undefined,
+    sourceLabel: q.sourceLabel ? String(q.sourceLabel).trim() : undefined,
     attempts,
     correct,
     wrong,
     accuracyPct
   };
+}
+
+function recordSuspiciousAnomaly(
+  r: NagahHootRoom,
+  entry: Omit<NagahHootSuspiciousActivity, 'id' | 'timestamp'>
+) {
+  if (!Array.isArray(r.suspiciousActivity)) r.suspiciousActivity = [];
+  const exists = r.suspiciousActivity.some(
+    (a) => a.playerId === entry.playerId && a.questionIndex === entry.questionIndex && a.reasonCode === entry.reasonCode
+  );
+  if (exists) return;
+  r.suspiciousActivity.unshift({
+    ...entry,
+    id: `nha-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: Date.now(),
+    reviewed: false
+  });
+  if (r.suspiciousActivity.length > 120) {
+    r.suspiciousActivity = r.suspiciousActivity.slice(0, 120);
+  }
+}
+
+function computeLessonAnalytics(r: NagahHootRoom): {
+  lessonAnalytics: NagahHootLessonAnalytic[];
+  unlinkedQuestionCount: number;
+} {
+  const byTopic = new Map<
+    string,
+    { topicLabel: string; sourceTagType: 'lessonLabel' | 'unitLabel' | 'sourceLabel'; questionIds: Set<string>; attempts: number; correct: number; wrong: number }
+  >();
+  let unlinkedQuestionCount = 0;
+
+  for (const q of r.questions || []) {
+    const lesson = q.lessonLabel ? String(q.lessonLabel).trim() : '';
+    const unit = q.unitLabel ? String(q.unitLabel).trim() : '';
+    const source = q.sourceLabel ? String(q.sourceLabel).trim() : '';
+    const topicLabel = lesson || unit || source;
+    if (!topicLabel) {
+      unlinkedQuestionCount += 1;
+      continue;
+    }
+    const sourceTagType: 'lessonLabel' | 'unitLabel' | 'sourceLabel' = lesson
+      ? 'lessonLabel'
+      : unit
+      ? 'unitLabel'
+      : 'sourceLabel';
+    const stat = r.questionStats?.[q.id];
+    const bucket = byTopic.get(topicLabel) || {
+      topicLabel,
+      sourceTagType,
+      questionIds: new Set<string>(),
+      attempts: 0,
+      correct: 0,
+      wrong: 0
+    };
+    bucket.questionIds.add(q.id);
+    if (stat && stat.attempts > 0) {
+      bucket.attempts += stat.attempts;
+      bucket.correct += stat.correct;
+      bucket.wrong += stat.wrong;
+    }
+    byTopic.set(topicLabel, bucket);
+  }
+
+  const lessonAnalytics: NagahHootLessonAnalytic[] = Array.from(byTopic.values())
+    .map((b) => ({
+      topicLabel: b.topicLabel,
+      sourceTagType: b.sourceTagType,
+      totalQuestions: b.questionIds.size,
+      attempts: b.attempts,
+      correct: b.correct,
+      wrong: b.wrong,
+      accuracyPct: b.attempts > 0 ? Math.round((b.correct / b.attempts) * 100) : 100
+    }))
+    .sort((a, b) => a.accuracyPct - b.accuracyPct || b.wrong - a.wrong);
+
+  return { lessonAnalytics, unlinkedQuestionCount };
 }
 
 function touchNagahHootUpdatedAt() {
@@ -799,6 +944,7 @@ function touchNagahHootUpdatedAt() {
 
 function bumpQuestionEpoch(): number {
   nagahHootRoom.questionEpoch = (nagahHootRoom.questionEpoch || 0) + 1;
+  playerAnswerFlipCounts.clear();
   return nagahHootRoom.questionEpoch;
 }
 
@@ -847,6 +993,11 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
       const shift = (Math.abs(h) % (arr.length - 1)) + 1;
       return [...arr.slice(shift), ...arr.slice(0, shift)];
     };
+    const wbPoolSource = Array.isArray(currentQ.wordBankWords) && currentQ.wordBankWords.length > 0
+      ? currentQ.wordBankWords
+      : Array.isArray(currentQ.wordBankAnswers)
+      ? currentQ.wordBankAnswers
+      : [];
     safeQuestion = {
       id: currentQ.id,
       type: currentQ.type,
@@ -857,9 +1008,15 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
       optionsAr: hideTranslation ? undefined : currentQ.optionsAr,
       optionsEn: hideTranslation ? undefined : currentQ.optionsEn,
       timeLimit: currentQ.timeLimit,
+      timeLimitCustomized: currentQ.timeLimitCustomized,
       pointsType: currentQ.pointsType,
       useSpeed: currentQ.useSpeed,
       emojiOrTheme: currentQ.emojiOrTheme,
+      hintAr: role === 'trainer' || (!hideExplanation && r.assistLevel === 'training') ? currentQ.hintAr : undefined,
+      sourceLabel: role === 'trainer' ? currentQ.sourceLabel : undefined,
+      unitLabel: role === 'trainer' ? currentQ.unitLabel : undefined,
+      lessonLabel: role === 'trainer' ? currentQ.lessonLabel : undefined,
+      difficulty: currentQ.difficulty,
       correctIndex: role === 'trainer' || isRevealedOrBeyond ? currentQ.correctIndex : undefined,
       acceptedAnswers: role === 'trainer' || isRevealedOrBeyond ? currentQ.acceptedAnswers : undefined,
       pairs: role === 'trainer' || isRevealedOrBeyond ? currentQ.pairs : undefined,
@@ -867,6 +1024,9 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
       rightPool: Array.isArray(currentQ.pairs) ? rotateArr(currentQ.pairs.map((p) => p.right), currentQ.id) : undefined,
       orderItems: role === 'trainer' || isRevealedOrBeyond ? currentQ.orderItems : undefined,
       orderPool: Array.isArray(currentQ.orderItems) ? rotateArr([...currentQ.orderItems], currentQ.id) : undefined,
+      wordBankAnswers: role === 'trainer' || isRevealedOrBeyond ? currentQ.wordBankAnswers : undefined,
+      wordBankPool: wbPoolSource.length > 0 ? rotateArr([...wbPoolSource], `${currentQ.id}-wb`) : undefined,
+      wordBankSlotCount: Array.isArray(currentQ.wordBankAnswers) ? currentQ.wordBankAnswers.length : undefined,
       explanation: role === 'trainer' || isRevealedOrBeyond || !hideExplanation ? currentQ.explanation : undefined,
       explanationAr: role === 'trainer' || isRevealedOrBeyond || !hideExplanation ? currentQ.explanationAr : undefined,
       explanationEn: role === 'trainer' || isRevealedOrBeyond || !hideExplanation ? currentQ.explanationEn : undefined
@@ -875,21 +1035,51 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
 
   const latencyMap = getLatencyMapByStudentCode();
   const effectivePlayed = getEffectiveQuestionsPlayed(r);
+  const hidePeerAnswersForStudent =
+    role === 'student' &&
+    r.stage !== 'reveal_answer' &&
+    r.stage !== 'leaderboard' &&
+    r.stage !== 'podium';
+
   const playersArray = sortNagahHootPlayers(Object.values(r.players)).map((p, idx) => {
     const lookupCode = String(p.traineeCode || p.id || '').trim().toUpperCase();
     const liveLatency = lookupCode ? latencyMap.get(lookupCode) : undefined;
     const avgResponseMs = (p.timedAnswersCount || 0) > 0 ? getAvgResponseMs(p) : undefined;
     const denom = Math.max(1, r.stage === 'podium' ? effectivePlayed : (p.answeredCount || effectivePlayed));
     const accuracyPct = p.answeredCount > 0 ? Math.min(100, Math.round(((p.correctCount || 0) / denom) * 100)) : 0;
-    return {
+    const missedMap = r.playerMissedByQuestion?.[p.id] || {};
+    const playerMissedEntries = Object.values(missedMap);
+    const missedTopics = Array.from(
+      new Set(
+        playerMissedEntries
+          .map((m) => String(m.topic || '').trim())
+          .filter(Boolean)
+      )
+    );
+    const exposeCoaching = r.stage === 'podium' || role === 'trainer';
+    const basePlayer: any = {
       ...p,
       rank: idx + 1,
       avgResponseMs,
       accuracyPct,
       maxStreak: Math.max(p.maxStreak || 0, p.streak || 0),
       latencyMs: p.isBot ? 4 : liveLatency,
-      wsOnline: p.isBot ? true : lookupCode ? latencyMap.has(lookupCode) : false
+      wsOnline: p.isBot ? true : lookupCode ? latencyMap.has(lookupCode) : false,
+      ...(exposeCoaching
+        ? {
+            missedTopics,
+            missedQuestions: playerMissedEntries.slice(0, 5)
+          }
+        : {})
     };
+    if (hidePeerAnswersForStudent) {
+      delete basePlayer.lastAnswerIndex;
+      delete basePlayer.lastAnswerCorrect;
+      delete basePlayer.lastEarnedPoints;
+      delete basePlayer.lastAnswerText;
+      delete basePlayer.lastSubmittedAnswer;
+    }
+    return basePlayer;
   });
   const teamMap = new Map<string, { teamName: string; totalScore: number; playersCount: number; correctCount: number }>();
   playersArray.forEach((p) => {
@@ -914,12 +1104,20 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
       : r.stage === 'read_options'
       ? Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.readOptions) || 15)
       : r.stage === 'question'
-      ? Math.max(5, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.answer) || Number(currentQ?.timeLimit) || r.defaultTimeLimit || 15)
+      ? Math.max(
+          5,
+          Number(r.activeStageDurationSec) ||
+            resolveEffectiveAnswerSeconds(currentQ, r.phaseDurations?.answer, r.defaultTimeLimit)
+        )
       : 0;
+  const currentRoundId = buildNagahHootRoundId(r.roomId, r.currentQuestionIndex, r.questionEpoch || 0);
+
+  const { lessonAnalytics, unlinkedQuestionCount } = computeLessonAnalytics(r);
 
   return {
     isActive: r.isActive,
     roomId: r.roomId,
+    roundId: currentRoundId,
     pin: r.pin,
     title: r.title,
     subject: r.subject,
@@ -953,6 +1151,9 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
     questionStats: role === 'trainer' || r.stage === 'podium' ? r.questionStats || {} : undefined,
     missedQuestions: role === 'trainer' || r.stage === 'podium' ? missedQuestions : undefined,
     easiestQuestion: role === 'trainer' || r.stage === 'podium' ? easiestQuestion : undefined,
+    lessonAnalytics: role === 'trainer' || r.stage === 'podium' ? lessonAnalytics : undefined,
+    unlinkedQuestionCount: role === 'trainer' || r.stage === 'podium' ? unlinkedQuestionCount : undefined,
+    suspiciousActivity: role === 'trainer' ? r.suspiciousActivity || [] : undefined,
     specialAwards: r.stage === 'podium' ? computeSpecialAwards(playersArray, effectivePlayed) : undefined,
     masteryRoundCount: r.masteryRoundCount || 0,
     cupStandings: r.stage === 'podium' ? r.cupStandings : undefined,
@@ -1094,12 +1295,13 @@ function openAnswerPhaseServer(qIndex: number) {
   const q = r.questions[qIndex];
   if (!q) return;
   const epoch = bumpQuestionEpoch();
-  const limit = Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15;
+  const roundId = buildNagahHootRoundId(r.roomId, qIndex, epoch);
+  const limit = resolveEffectiveAnswerSeconds(q, r.phaseDurations?.answer, r.defaultTimeLimit);
   const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
   r.stage = 'question';
   r.timerSeconds = limit;
-  r.activeStageDurationSec = undefined;
+  r.activeStageDurationSec = limit;
   r.questionStartedAt = nowTs;
   r.stageStartedAt = nowTs;
   touchNagahHootUpdatedAt();
@@ -1114,9 +1316,12 @@ function openAnswerPhaseServer(qIndex: number) {
       const chosen = Math.random() < 0.72 ? q.correctIndex : Math.floor(Math.random() * optCount);
       applyPlayerAnswerServer(bot.id, {
         optionIndex: chosen,
+        wordBank: q.type === 'word_bank' ? (q.wordBankAnswers || []) : undefined,
+        order: q.type === 'ordering' || q.type === 'puzzle' ? (q.orderItems || []) : undefined,
         questionIndex: qIndex,
         questionId: q.id,
-        questionEpoch: epoch
+        questionEpoch: epoch,
+        roundId
       });
     }, delayMs);
     nhBotTimeouts.push(bt);
@@ -1137,7 +1342,8 @@ function openAnswerPhaseServer(qIndex: number) {
           timerSeconds: r.timerSeconds,
           stage: r.stage,
           questionIndex: r.currentQuestionIndex,
-          questionEpoch: epoch
+          questionEpoch: epoch,
+          roundId
         });
       }
     }, 1000);
@@ -1307,9 +1513,11 @@ function applyPlayerAnswerServer(
     textAnswer?: string;
     pairs?: Record<string, string>;
     order?: string[];
+    wordBank?: string[];
     questionIndex?: number;
     questionId?: string;
     questionEpoch?: number;
+    roundId?: string;
   }
 ) {
   const r = nagahHootRoom;
@@ -1321,7 +1529,12 @@ function applyPlayerAnswerServer(
   const q = r.questions[r.currentQuestionIndex];
   if (!q) return false;
 
-  // Reject delayed/stale packets from a previous question or phase so answers NEVER collide across questions
+  const currentRoundId = buildNagahHootRoundId(r.roomId, r.currentQuestionIndex, r.questionEpoch || 0);
+
+  // Reject delayed/stale packets from a previous question or phase so answers NEVER collide across rounds
+  if (payload.roundId && String(payload.roundId) !== currentRoundId) {
+    return false;
+  }
   if (typeof payload.questionIndex === 'number' && Number.isFinite(payload.questionIndex) && payload.questionIndex !== r.currentQuestionIndex) {
     return false;
   }
@@ -1367,6 +1580,14 @@ function applyPlayerAnswerServer(
     scoreRatio = graded.scoreRatio;
     recordedIndex = isCorrect ? 0 : 1;
     breakdownSlot = recordedIndex;
+  } else if (q.type === 'word_bank' && Array.isArray(q.wordBankAnswers) && q.wordBankAnswers.length > 0) {
+    const submittedWords = Array.isArray(payload.wordBank) ? payload.wordBank.map(String) : [];
+    const graded = gradeWordBankAnswer(submittedWords, q.wordBankAnswers, true);
+    scoreRatio = graded.scoreRatio;
+    isCorrect = graded.isCorrect;
+    isPartial = graded.isPartial;
+    recordedIndex = isCorrect ? 0 : 1;
+    breakdownSlot = recordedIndex;
   } else if (q.type === 'matching' && Array.isArray(q.pairs) && q.pairs.length > 0) {
     const graded = gradeMatchingPairs(payload.pairs || {}, q.pairs, true);
     scoreRatio = graded.scoreRatio;
@@ -1374,7 +1595,7 @@ function applyPlayerAnswerServer(
     isPartial = !isCorrect && scoreRatio > 0;
     recordedIndex = isCorrect ? 0 : 1;
     breakdownSlot = recordedIndex;
-  } else if (q.type === 'ordering' && Array.isArray(q.orderItems) && q.orderItems.length > 0) {
+  } else if ((q.type === 'ordering' || q.type === 'puzzle') && Array.isArray(q.orderItems) && q.orderItems.length > 0) {
     const submitted = Array.isArray(payload.order) ? payload.order : [];
     const total = q.orderItems.length;
     let exactPos = 0;
@@ -1388,6 +1609,15 @@ function applyPlayerAnswerServer(
     isPartial = !isCorrect && scoreRatio >= 0.5;
     recordedIndex = isCorrect ? 0 : 1;
     breakdownSlot = recordedIndex;
+  } else if (q.type === 'poll') {
+    const parsedIdx = Number(payload.optionIndex);
+    if (!Number.isInteger(parsedIdx) || parsedIdx < 0 || parsedIdx >= Math.max(1, q.options.length)) {
+      return false;
+    }
+    recordedIndex = parsedIdx;
+    breakdownSlot = parsedIdx % 4;
+    isCorrect = true;
+    scoreRatio = q.pointsType === 'no_points' ? 0 : 0.5;
   } else {
     const parsedIdx = Number(payload.optionIndex);
     if (!Number.isInteger(parsedIdx) || parsedIdx < 0 || parsedIdx >= Math.max(1, q.options.length)) {
@@ -1413,7 +1643,10 @@ function applyPlayerAnswerServer(
   recomputeAnswerBreakdown(r);
   r.answeredThisQuestion[playerKey] = recordedIndex;
 
-  const limit = Math.max(5, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15);
+  const limit = Math.max(
+    5,
+    Number(r.activeStageDurationSec) || resolveEffectiveAnswerSeconds(q, r.phaseDurations?.answer, r.defaultTimeLimit)
+  );
   const rawElapsedMs = Math.max(0, Date.now() - (r.questionStartedAt || Date.now()));
   const elapsedMsClamped = Math.min(limit * 1000, rawElapsedMs);
   const elapsedSec = elapsedMsClamped / 1000;
@@ -1421,7 +1654,12 @@ function applyPlayerAnswerServer(
   const mult = q.pointsType === 'double' ? 2 : q.pointsType === 'no_points' ? 0 : 1;
 
   let earned = 0;
-  if (scoreRatio > 0) {
+  if (q.type === 'poll') {
+    // Poll: acknowledge participation without penalizing streak or inflating quiz points
+    earned = q.pointsType === 'no_points' ? 0 : Math.round(250 * mult);
+    player.score += earned;
+    player.correctCount += 1;
+  } else if (scoreRatio > 0) {
     if (isCorrect) {
       player.streak += 1;
       player.correctCount += 1;
@@ -1453,11 +1691,67 @@ function applyPlayerAnswerServer(
   player.lastAnswerCorrect = isCorrect;
   player.lastAnswerPartial = isPartial;
   player.lastResponseMs = Math.round(elapsedMsClamped);
-  if (isCorrect) {
+  if (isCorrect && q.type !== 'poll') {
     player.totalResponseMs = (player.totalResponseMs || 0) + Math.round(elapsedMsClamped);
     player.timedAnswersCount = (player.timedAnswersCount || 0) + 1;
   }
   currQuestionOutcomeMap.set(playerKey, Boolean(isCorrect));
+  if (q.type !== 'poll') {
+    if (!r.playerMissedByQuestion || typeof r.playerMissedByQuestion !== 'object') {
+      r.playerMissedByQuestion = {};
+    }
+    if (!r.playerMissedByQuestion[playerKey]) {
+      r.playerMissedByQuestion[playerKey] = {};
+    }
+    if (isCorrect) {
+      delete r.playerMissedByQuestion[playerKey][q.id];
+    } else {
+      const topicTag = String(q.lessonLabel || q.unitLabel || q.sourceLabel || '').trim() || undefined;
+      r.playerMissedByQuestion[playerKey][q.id] = {
+        questionText: String(q.question || '').trim(),
+        ...(topicTag ? { topic: topicTag } : {})
+      };
+    }
+  }
+
+  // Non-destructive anti-cheat anomaly detection (flagged for trainer review; NEVER deletes scores automatically)
+  if (!player.isBot && q.type !== 'poll') {
+    const nextFlips = (playerAnswerFlipCounts.get(playerKey) || 0) + 1;
+    playerAnswerFlipCounts.set(playerKey, nextFlips);
+    if (nextFlips >= 3) {
+      recordSuspiciousAnomaly(r, {
+        reasonCode: 'rapid_answer_flips',
+        playerId: player.id,
+        playerName: player.realName || player.nickname,
+        reason: `تغيير متكرر للإجابة (${nextFlips} مرات) في نفس السؤال`,
+        severity: 'medium',
+        questionIndex: r.currentQuestionIndex,
+        reactionMs: Math.round(rawElapsedMs)
+      });
+    }
+    if (rawElapsedMs < 350) {
+      recordSuspiciousAnomaly(r, {
+        reasonCode: 'inhuman_speed',
+        playerId: player.id,
+        playerName: player.realName || player.nickname,
+        reason: `استجابة فائقة السرعة أقل من 350ms (${Math.round(rawElapsedMs)}ms)`,
+        severity: 'high',
+        questionIndex: r.currentQuestionIndex,
+        reactionMs: Math.round(rawElapsedMs)
+      });
+    } else if (isCorrect && player.streak >= 3 && rawElapsedMs < 500) {
+      recordSuspiciousAnomaly(r, {
+        reasonCode: 'suspicious_fast_streak',
+        playerId: player.id,
+        playerName: player.realName || player.nickname,
+        reason: `تتابع ${player.streak} إجابات صحيحة بسرعة ${Math.round(rawElapsedMs)}ms`,
+        severity: 'medium',
+        questionIndex: r.currentQuestionIndex,
+        reactionMs: Math.round(rawElapsedMs)
+      });
+    }
+  }
+
   touchNagahHootUpdatedAt();
 
   // Direct instant ACK to the student so their UI confirms server-side lock immediately
@@ -1469,17 +1763,35 @@ function applyPlayerAnswerServer(
     questionIndex: r.currentQuestionIndex,
     questionId: q.id,
     questionEpoch: r.questionEpoch || 0,
+    roundId: currentRoundId,
     receivedAt: Date.now()
   });
 
-  const totalPlayers = Object.keys(r.players).length;
-  const answeredCount = Object.keys(r.answeredThisQuestion).length;
+  // Early-close check: count ONLY currently connected active players (open WS sockets or bots),
+  // falling back to all players if no WS students are connected (pure HTTP serverless mode).
+  const connectedStudentCodes = getConnectedStudentCodes();
+  const hasAnyWsStudents = connectedStudentCodes.size > 0;
+  const activeConnectedPlayerKeys = Object.entries(r.players)
+    .filter(([, p]) => {
+      if (p.isBot) return true;
+      if (!hasAnyWsStudents) return true;
+      const code = String(p.traineeCode || p.id || '').trim().toUpperCase();
+      return Boolean(code && connectedStudentCodes.has(code));
+    })
+    .map(([k]) => k);
+
+  const allConnectedAnswered =
+    activeConnectedPlayerKeys.length > 0 &&
+    activeConnectedPlayerKeys.every((k) => r.answeredThisQuestion[k] !== undefined);
+
   broadcastNagahHootState();
-  if (totalPlayers > 0 && answeredCount >= totalPlayers && r.gameMode !== 'trainer_paced') {
+  if (allConnectedAnswered && r.gameMode !== 'trainer_paced') {
     if (nhAllAnsweredTimeout) clearTimeout(nhAllAnsweredTimeout);
     const activeQIdx = r.currentQuestionIndex;
     const activeRoomId = r.roomId;
     const activeEpoch = r.questionEpoch || 0;
+    const graceSec = Math.max(0, Math.min(10, Number(r.phaseDurations?.allAnsweredGraceSec ?? 2)));
+    const graceMs = Math.max(350, graceSec * 1000);
     nhAllAnsweredTimeout = setTimeout(() => {
       if (
         nagahHootRoom.isActive &&
@@ -1490,7 +1802,7 @@ function applyPlayerAnswerServer(
       ) {
         triggerRevealAnswerServer();
       }
-    }, 2200);
+    }, graceMs);
   }
   return true;
 }
@@ -1522,9 +1834,10 @@ export function syncNagahHootClockIfNeeded(nowMs = Date.now()): boolean {
           r.highlightedWordIndices = [];
           r.laserPos = null;
           if (!r.phasedModeEnabled) {
-            const ansSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15);
+            const ansSec = resolveEffectiveAnswerSeconds(q, r.phaseDurations?.answer, r.defaultTimeLimit);
             r.stage = 'question';
             r.timerSeconds = ansSec;
+            r.activeStageDurationSec = ansSec;
             r.questionStartedAt = startMs + 2000;
             r.stageStartedAt = startMs + 2000;
           } else {
@@ -1563,9 +1876,10 @@ export function syncNagahHootClockIfNeeded(nowMs = Date.now()): boolean {
       const durMs = durSec * 1000;
       if (elapsedMs >= durMs) {
         const q = r.questions[r.currentQuestionIndex];
-        const ansSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(q?.timeLimit) || r.defaultTimeLimit || 15);
+        const ansSec = resolveEffectiveAnswerSeconds(q, r.phaseDurations?.answer, r.defaultTimeLimit);
         r.stage = 'question';
         r.timerSeconds = ansSec;
+        r.activeStageDurationSec = ansSec;
         r.questionStartedAt = startMs + durMs;
         r.stageStartedAt = startMs + durMs;
         r.updatedAt = r.stageStartedAt;
@@ -1579,7 +1893,10 @@ export function syncNagahHootClockIfNeeded(nowMs = Date.now()): boolean {
 
     if (r.stage === 'question') {
       const q = r.questions[r.currentQuestionIndex];
-      const durSec = Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.answer) || Number(q?.timeLimit) || r.defaultTimeLimit || 15);
+      const durSec = Math.max(
+        3,
+        Number(r.activeStageDurationSec) || resolveEffectiveAnswerSeconds(q, r.phaseDurations?.answer, r.defaultTimeLimit)
+      );
       const durMs = durSec * 1000;
       if (elapsedMs >= durMs) {
         snapshotCurrentQuestionStats(r);
@@ -1881,7 +2198,13 @@ export function handleNagahHootPlayerJoin(
 
   touchNagahHootUpdatedAt();
   broadcastNagahHootState();
-  return { playerKey, state: sanitizeNagahHootState('student') };
+  return {
+    playerKey,
+    reconnected: !isBrandNew,
+    restoredScore: nagahHootRoom.players[playerKey].score,
+    restoredAnsweredCurrent: nagahHootRoom.answeredThisQuestion[playerKey] !== undefined,
+    state: sanitizeNagahHootState('student')
+  };
 }
 
 export function handleNagahHootPlayerAnswer(
@@ -1891,9 +2214,11 @@ export function handleNagahHootPlayerAnswer(
     textAnswer?: string;
     pairs?: Record<string, string>;
     order?: string[];
+    wordBank?: string[];
     questionIndex?: number;
     questionId?: string;
     questionEpoch?: number;
+    roundId?: string;
     traineeCode?: string;
     traineeId?: string;
     nickname?: string;
@@ -1973,13 +2298,22 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
             ? q.pairs.filter((p: any) => p && p.left && p.right).map((p: any) => ({ left: String(p.left), right: String(p.right) }))
             : undefined,
           orderItems: Array.isArray(q.orderItems) ? q.orderItems.map(String).filter(Boolean) : undefined,
+          wordBankWords: Array.isArray(q.wordBankWords) ? q.wordBankWords.map(String).filter(Boolean) : undefined,
+          wordBankAnswers: Array.isArray(q.wordBankAnswers) ? q.wordBankAnswers.map(String).filter(Boolean) : undefined,
           timeLimit: Number(q.timeLimit) || Number(d.defaultTimeLimit) || 20,
+          timeLimitCustomized: Boolean(q.timeLimitCustomized),
           pointsType: q.pointsType || 'normal',
           useSpeed: typeof q.useSpeed === 'boolean' ? q.useSpeed : undefined,
           explanation: String(q.explanation || ''),
           explanationAr: q.explanationAr,
           explanationEn: q.explanationEn,
-          emojiOrTheme: q.emojiOrTheme
+          hintAr: q.hintAr,
+          sourceLabel: q.sourceLabel,
+          unitLabel: q.unitLabel,
+          lessonLabel: q.lessonLabel,
+          difficulty: q.difficulty,
+          emojiOrTheme: q.emojiOrTheme,
+          draftByType: q.draftByType
         }))
       : [];
 
@@ -2079,9 +2413,10 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
             readQuestion: Math.max(3, Math.min(60, Number(d.phaseDurations.readQuestion) || 15)),
             readOptions: Math.max(3, Math.min(60, Number(d.phaseDurations.readOptions) || 15)),
             answer: Math.max(5, Math.min(120, Number(d.phaseDurations.answer) || 15)),
-            reveal: Math.max(3, Math.min(60, Number(d.phaseDurations.reveal) || 15))
+            reveal: Math.max(3, Math.min(60, Number(d.phaseDurations.reveal) || 15)),
+            allAnsweredGraceSec: Math.max(0, Math.min(10, Number(d.phaseDurations.allAnsweredGraceSec ?? 2)))
           }
-        : nagahHootRoom.phaseDurations || { readQuestion: 15, readOptions: 15, answer: 15, reveal: 15 },
+        : nagahHootRoom.phaseDurations || { readQuestion: 15, readOptions: 15, answer: 15, reveal: 15, allAnsweredGraceSec: 2 },
       maxStarsPerMatch: nagahHootRoom.maxStarsPerMatch || DEFAULT_MAX_STARS_PER_MATCH,
       autoAdvance: Boolean(d.autoAdvance),
       defaultTimeLimit: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
@@ -2091,6 +2426,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       questions: incomingQuestions,
       originalQuestions: incomingQuestions.map((q) => ({ ...q })),
       questionStats: {},
+      suspiciousActivity: [],
       masteryRoundCount: 0,
       players: preservedPlayers,
       answeredThisQuestion: {},
@@ -2098,6 +2434,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       cupStandings: [],
       activeGroupCupRank: null,
       highlightedWordIndices: [],
+      playerMissedByQuestion: {},
       answerKeyColor: nagahHootRoom.answerKeyColor || '#fde047',
       laserPos: null,
       matchRecorded: false,
@@ -2185,12 +2522,22 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
         ? q.pairs.filter((p: any) => p && p.left && p.right).map((p: any) => ({ left: String(p.left), right: String(p.right) }))
         : undefined,
       orderItems: Array.isArray(q.orderItems) ? q.orderItems.map(String).filter(Boolean) : undefined,
+      wordBankWords: Array.isArray(q.wordBankWords) ? q.wordBankWords.map(String).filter(Boolean) : undefined,
+      wordBankAnswers: Array.isArray(q.wordBankAnswers) ? q.wordBankAnswers.map(String).filter(Boolean) : undefined,
       timeLimit: Number(q.timeLimit) || nagahHootRoom.defaultTimeLimit || 20,
+      timeLimitCustomized: Boolean(q.timeLimitCustomized),
       pointsType: q.pointsType || 'normal',
+      useSpeed: typeof q.useSpeed === 'boolean' ? q.useSpeed : undefined,
       explanation: String(q.explanation || ''),
       explanationAr: q.explanationAr,
       explanationEn: q.explanationEn,
-      emojiOrTheme: q.emojiOrTheme
+      hintAr: q.hintAr,
+      sourceLabel: q.sourceLabel,
+      unitLabel: q.unitLabel,
+      lessonLabel: q.lessonLabel,
+      difficulty: q.difficulty,
+      emojiOrTheme: q.emojiOrTheme,
+      draftByType: q.draftByType
     }));
     nagahHootRoom.updatedAt = Date.now();
     broadcastNagahHootState();
@@ -2223,6 +2570,8 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     const epoch = bumpQuestionEpoch();
     const activeRoomId = nagahHootRoom.roomId;
     nagahHootRoom.questionStats = {};
+    nagahHootRoom.playerMissedByQuestion = {};
+    nagahHootRoom.suspiciousActivity = [];
     nagahHootRoom.masteryRoundCount = 0;
     nagahHootRoom.matchRecorded = false;
     nagahHootRoom.endedEarly = false;
@@ -2277,6 +2626,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     const activeRoomId = nagahHootRoom.roomId;
     nagahHootRoom.questions = missedQs;
     nagahHootRoom.questionStats = {};
+    nagahHootRoom.playerMissedByQuestion = {};
     nagahHootRoom.masteryRoundCount = (nagahHootRoom.masteryRoundCount || 0) + 1;
     nagahHootRoom.gameMode = 'mastery';
     nagahHootRoom.matchRecorded = false;
@@ -2421,7 +2771,11 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       readQuestion: Math.max(3, Math.min(60, Number(pd.readQuestion) || 15)),
       readOptions: Math.max(3, Math.min(60, Number(pd.readOptions) || 15)),
       answer: nextAnswer,
-      reveal: Math.max(3, Math.min(60, Number(pd.reveal) || 15))
+      reveal: Math.max(3, Math.min(60, Number(pd.reveal) || 15)),
+      allAnsweredGraceSec: Math.max(
+        0,
+        Math.min(10, Number(pd.allAnsweredGraceSec ?? nagahHootRoom.phaseDurations?.allAnsweredGraceSec ?? 2))
+      )
     };
     nagahHootRoom.defaultTimeLimit = nextAnswer;
     nagahHootRoom.updatedAt = Date.now();
@@ -2488,11 +2842,22 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     return true;
   }
 
+  if (event === 'nagahhoot:review_anomaly' && data?.anomalyId) {
+    if (!nagahHootRoom.isActive) return false;
+    const item = (nagahHootRoom.suspiciousActivity || []).find((a) => a.id === String(data.anomalyId));
+    if (!item) return false;
+    item.reviewed = true;
+    nagahHootRoom.updatedAt = Date.now();
+    broadcastNagahHootState();
+    return true;
+  }
+
   if (event === 'nagahhoot:close') {
     clearNagahHootTimers();
     prevPlayerAnswerSnapshots.clear();
     currQuestionOutcomeMap.clear();
     currQuestionSlotMap.clear();
+    playerAnswerFlipCounts.clear();
     nagahHootRoom.isActive = false;
     nagahHootRoom.stage = 'lobby';
     nagahHootRoom.roomId = '';
@@ -2500,6 +2865,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     nagahHootRoom.answeredThisQuestion = {};
     nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
     nagahHootRoom.questionStats = {};
+    nagahHootRoom.suspiciousActivity = [];
     nagahHootRoom.masteryRoundCount = 0;
     nagahHootRoom.endedEarly = false;
     nagahHootRoom.questionsPlayed = 0;
@@ -2898,9 +3264,27 @@ export function initLabWebSocket(server: HttpServer) {
       isAlive: true
     };
 
+    const evictDuplicateStudentSockets = (code: string | undefined, keepMeta: LabClientMeta) => {
+      if (!code) return;
+      const upper = code.trim().toUpperCase();
+      if (!upper) return;
+      clients.forEach((other) => {
+        if (other === keepMeta || other.role !== 'student') return;
+        if (String(other.studentCode || '').trim().toUpperCase() === upper) {
+          clients.delete(other);
+          try { other.ws.close(4001, 'Replaced by newer connection'); } catch {}
+        }
+      });
+    };
+
+    if (meta.role === 'student' && meta.studentCode) {
+      evictDuplicateStudentSockets(meta.studentCode, meta);
+    }
+
     clients.add(meta);
     ws.on('pong', () => {
       meta.isAlive = true;
+      meta.lastPingAt = Date.now();
     });
 
     const snapshot = stateProvider?.() || {
@@ -2958,6 +3342,9 @@ export function initLabWebSocket(server: HttpServer) {
     broadcastLabStatsByBranch();
 
     ws.on('message', (raw) => {
+      // Any inbound traffic proves the socket is alive (resilient to proxies that drop RFC ping/pong frames)
+      meta.isAlive = true;
+      meta.lastPingAt = Date.now();
       let msg: any = null;
       try {
         msg = JSON.parse(raw.toString());
@@ -2967,8 +3354,6 @@ export function initLabWebSocket(server: HttpServer) {
       if (!msg || typeof msg.event !== 'string') return;
 
       if (msg.event === 'ping') {
-        meta.isAlive = true;
-        meta.lastPingAt = Date.now();
         safeSend(ws, {
           event: 'pong',
           clientTs: typeof msg.clientTs === 'number' ? msg.clientTs : undefined,
@@ -2996,7 +3381,10 @@ export function initLabWebSocket(server: HttpServer) {
         const nextCode = String(msg.data?.studentCode || '').trim().toUpperCase();
         const nextName = String(msg.data?.studentName || '').trim();
         const nextBranch = String(msg.data?.branchId || '').trim();
-        if (nextCode) meta.studentCode = nextCode;
+        if (nextCode) {
+          meta.studentCode = nextCode;
+          evictDuplicateStudentSockets(nextCode, meta);
+        }
         if (nextName) meta.studentName = nextName;
         if (nextBranch && nextBranch !== 'all') meta.branchId = nextBranch;
         broadcastLabStatsByBranch();
@@ -3043,9 +3431,11 @@ export function initLabWebSocket(server: HttpServer) {
           textAnswer: typeof msg.data.textAnswer === 'string' ? msg.data.textAnswer : undefined,
           pairs: msg.data.pairs && typeof msg.data.pairs === 'object' ? msg.data.pairs : undefined,
           order: Array.isArray(msg.data.order) ? msg.data.order.map(String) : undefined,
+          wordBank: Array.isArray(msg.data.wordBank) ? msg.data.wordBank.map(String) : undefined,
           questionIndex: msg.data.questionIndex !== undefined ? Number(msg.data.questionIndex) : undefined,
           questionId: typeof msg.data.questionId === 'string' ? msg.data.questionId : undefined,
           questionEpoch: msg.data.questionEpoch !== undefined ? Number(msg.data.questionEpoch) : undefined,
+          roundId: typeof msg.data.roundId === 'string' ? msg.data.roundId : undefined,
           traineeCode: msg.data.traineeCode || meta.studentCode,
           traineeId: msg.data.traineeId,
           nickname: msg.data.nickname || meta.studentName,

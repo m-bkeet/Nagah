@@ -11,6 +11,11 @@ import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOve
 import { audioService } from '../services/audioService';
 import { buildNagahLabStudentBat } from '../utils/labBatGenerator';
 import { normalizeSecretDigits } from '../utils/normalizeDigits';
+import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
+import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
+import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
+import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
+import { PublicStudentPortalView, LabTrainerPreviewSession } from './PublicStudentPortalView';
 import {
   CheckCircle2,
   Star,
@@ -42,7 +47,9 @@ import {
   AlertTriangle,
   ShieldCheck,
   ArrowRight,
-  Trash2
+  Trash2,
+  PenTool,
+  CircleDot
 } from 'lucide-react';
 
 // Zero-cloud local IndexedDB book cache on student device so received PDFs/notes stay available offline
@@ -265,6 +272,22 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [traineeGroup, setTraineeGroup] = useState<any>(null);
+  const [isPortfolioOpen, setIsPortfolioOpen] = useState(false);
+  const [motivationIndex, setMotivationIndex] = useState<number>(0);
+
+  const MOTIVATIONAL_PHRASES = [
+    'كل خطوة برمجية تتعلمها اليوم تبني مستقبلك الرقمي غداً — أهلاً بك في النجاح 🚀',
+    'التجربة والمحاولة هما طريق الإتقان الحقيقي — ابدأ جلستك بحماس وثقة ✨',
+    'كل مشروع صغير تنجزه اليوم هو بداية لإبداع كبير في مسيرتك التقنية 💡',
+    'انضباطك في الحضور والتركيز يصنع الفارق — نتمنى لك حصة ممتعة ومثمرة 🏆'
+  ];
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setMotivationIndex((prev) => (prev + 1) % 4);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Quick challenge / Question state from trainer
   const [activeQuestion, setActiveQuestion] = useState<QuickQuestionState | null>(null);
@@ -289,7 +312,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [labSetupBusy, setLabSetupBusy] = useState<boolean>(false);
   const [labUrlCopied, setLabUrlCopied] = useState<boolean>(false);
   const [showPwaGuideTip, setShowPwaGuideTip] = useState<boolean>(false);
-  const [labSetupTapCount, setLabSetupTapCount] = useState<number>(7);
+  const [labSetupTapCount, setLabSetupTapCount] = useState<number>(3);
+  const [showLabAppDownloadModal, setShowLabAppDownloadModal] = useState<boolean>(false);
+  const [visitorNameInput, setVisitorNameInput] = useState<string>('');
+  const [visitorPhoneInput, setVisitorPhoneInput] = useState<string>('');
+  const [showTempVisitorFields, setShowTempVisitorFields] = useState<boolean>(false);
+  const [tempPromptMeta, setTempPromptMeta] = useState<{
+    code: string;
+    groupName?: string;
+    branchName?: string;
+    message?: string;
+  } | null>(null);
+  const [allowTrainerStudentPortalInLab, setAllowTrainerStudentPortalInLab] = useState<boolean>(false);
+  const [showTrainerPortalLogin, setShowTrainerPortalLogin] = useState<boolean>(false);
+  const [trainerPreviewAccounts, setTrainerPreviewAccounts] = useState<Array<{ id: string; code: string; name: string; branchId: string }>>([]);
+  const [selectedTrainerId, setSelectedTrainerId] = useState<string>('');
+  const [trainerPortalPassword, setTrainerPortalPassword] = useState<string>('');
+  const [trainerPortalLoading, setTrainerPortalLoading] = useState<boolean>(false);
+  const [trainerPortalError, setTrainerPortalError] = useState<string>('');
+  const [trainerStudentPreview, setTrainerStudentPreview] = useState<LabTrainerPreviewSession | null>(null);
   const [labAdminDeleting, setLabAdminDeleting] = useState<boolean>(false);
   const [labAdminNotice, setLabAdminNotice] = useState<string>('');
   const [labInstallMode, setLabInstallMode] = useState<'lan' | 'cloud'>('lan');
@@ -340,7 +381,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       }
       document.title = 'معمل النجاح — النجاح للتدريب والاستشارات';
     } catch {}
-    // Fetch configurable secret tap count from public settings (default 7)
+    // Fetch configurable secret tap count & trainer-portal opt-in toggle from public settings
     fetch('/api/settings')
       .then((r) => (r.ok ? r.json() : null))
       .then((s) => {
@@ -348,6 +389,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         if (Number.isFinite(n) && n >= 3 && n <= 15) {
           setLabSetupTapCount(Math.round(n));
         }
+        setAllowTrainerStudentPortalInLab(s?.allowTrainerStudentPortalInLab === true);
       })
       .catch(() => {});
     const onBeforeInstall = (e: Event) => {
@@ -720,6 +762,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
               <button
                 type="button"
+                onClick={() => {
+                  setShowInstallHintModal(false);
+                  setShowLabAppDownloadModal(true);
+                }}
+                className="w-full p-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-300 dark:border-indigo-500/40 flex items-center gap-3 text-right cursor-pointer transition-colors"
+              >
+                <Download className="w-5 h-5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                <div>
+                  <div className="font-black text-indigo-950 dark:text-indigo-200">
+                    تنزيل تطبيق الويندوز الرسمي (نجاح لاب .exe)
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    تنزيل مباشر لأحدث إصدار من GitHub Releases مع التحقق التلقائي SHA-256
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleDownloadLabStudentBat}
                 className="w-full p-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
               >
@@ -936,6 +997,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   } | null>(null);
   const [liveScreenFrame, setLiveScreenFrame] = useState<string>('');
   const [liveScreenLaser, setLiveScreenLaser] = useState<{ x: number; y: number } | null>(null);
+  const [studentShareTool, setStudentShareTool] = useState<'none' | 'pen' | 'laser'>('none');
+  const [localStudentLaser, setLocalStudentLaser] = useState<{ x: number; y: number } | null>(null);
+  const studentAnnoCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const studentAnnoDrawingRef = useRef<boolean>(false);
 
   const [pushedFile, setPushedFile] = useState<PushedFileItem | null>(null);
   const [sharedFilesHistory, setSharedFilesHistory] = useState<PushedFileItem[]>([]);
@@ -1026,6 +1091,35 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       clearKioskStudentStorage();
     }
   }, [currentTrainee, clearKioskStudentStorage]);
+
+  // Sync student avatar/name/code to Windows Lab Agent floating radial orb
+  useEffect(() => {
+    try {
+      if (!currentTrainee) {
+        window.parent?.postMessage({ source: 'nagah-kiosk', action: 'student_profile', studentCode: null, studentName: null, studentPhoto: null }, '*');
+        return;
+      }
+      const code = String(currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '').trim();
+      const name = String(currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
+      const photo = getResolvedTraineePhoto(currentTrainee) || null;
+      window.parent?.postMessage({ source: 'nagah-kiosk', action: 'student_profile', studentCode: code, studentName: name, studentPhoto: photo }, '*');
+    } catch {}
+  }, [currentTrainee?.id, currentTrainee?.code, currentTrainee?.studentCode, currentTrainee?.name, currentTrainee?.fullName, currentTrainee?.photo, currentTrainee?.photoUrl, currentTrainee?.avatar]);
+
+  // Listen to radial floating bubble laser toggle from Windows Lab Agent
+  useEffect(() => {
+    const onMsg = (event: MessageEvent) => {
+      const msg = event?.data;
+      if (!msg || typeof msg !== 'object' || msg.source !== 'nagah-desktop-bubble') return;
+      if (msg.action === 'laser_toggle') {
+        const nextActive = Boolean(msg.active);
+        setStudentShareTool(nextActive ? 'laser' : 'none');
+        if (!nextActive) setLocalStudentLaser(null);
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   activeTraineeIdRef.current = String(currentTrainee?.id || '');
   activeLabExamIdRef.current = activeLabExamId;
@@ -2136,6 +2230,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
     if (!code || isLoggingIn) return;
+    if (tempPromptMeta && (!visitorNameInput.trim() || !visitorPhoneInput.trim())) {
+      setLoginError('يرجى كتابة الاسم ورقم الهاتف لإتمام تسجيل الحضور');
+      return;
+    }
     setIsLoggingIn(true);
     setLoginError('');
 
@@ -2155,12 +2253,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         body: JSON.stringify({
           codeOrPhone: code,
           deviceId: devId,
-          deviceName: devId
+          deviceName: devId,
+          visitorName: visitorNameInput.trim() || undefined,
+          visitorPhone: visitorPhoneInput.trim() || undefined
         })
       });
       clearTimeout(timeoutId);
 
       const data = await res.json();
+      if (data.requiresVisitorInfo) {
+        setTempPromptMeta({
+          code: data.tempCode || code,
+          groupName: data.groupName,
+          branchName: data.branchName,
+          message: data.message
+        });
+        setShowTempVisitorFields(true);
+        setLoginError('');
+        return;
+      }
       if (!res.ok || !data.success) {
         setLoginError(data.error || 'كود الطالب غير صحيح. يرجى التأكد من الكود المكتوب في الكارنيه.');
         return;
@@ -2175,6 +2286,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       ackedHootRoomIdRef.current = '';
       setKioskConnectionStatus('online');
       setStudentCodeInput('');
+      setTempPromptMeta(null);
+      setShowTempVisitorFields(false);
       setCurrentTrainee(data.trainee);
       // NEVER persist student credentials into localStorage on shared lab PCs — sessionStorage only while logged in
       try {
@@ -2318,6 +2431,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   const handleLogout = () => {
     const devId = localStorage.getItem('nagah_lab_device_id');
+    const isTemp = Boolean(currentTrainee?.isTemporaryAccess || /^TMP|^TEST-/i.test(String(activeStudentCode || '')));
     fetch('/api/agent/leave', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2327,6 +2441,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         traineeId: currentTrainee?.id || undefined
       })
     }).catch(() => {});
+    if (isTemp && activeStudentCode) {
+      fetch('/api/temp-access/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: activeStudentCode,
+          deviceId: devId || undefined
+        })
+      }).catch(() => {});
+    }
     loginGenerationRef.current += 1;
     clientLoggedInAtRef.current = 0;
     lastHandledActivityKeyRef.current = '';
@@ -2342,6 +2466,18 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     setLectureWindow(null);
     setSessionNotice(null);
     setIsShareFullscreen(false);
+    setVisitorNameInput('');
+    setVisitorPhoneInput('');
+    setTempPromptMeta(null);
+    setShowTempVisitorFields(false);
+    setStudentShareTool('none');
+    setLocalStudentLaser(null);
+    try {
+      window.parent?.postMessage({ source: 'nagah-kiosk', action: 'logout' }, '*');
+    } catch {}
+    try {
+      (window as any).nagahLabAgent?.logoutAndLock?.();
+    } catch {}
   };
 
   useEffect(() => {
@@ -2357,6 +2493,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         if (navigator.sendBeacon) {
           const blob = new Blob([payload], { type: 'application/json' });
           navigator.sendBeacon('/api/agent/leave', blob);
+          if (currentTrainee?.isTemporaryAccess || /^(?:[A-Z]{4}|[A-Z])\d{3}$|^TMP|^TEST-/i.test(String(activeStudentCode || ''))) {
+            const checkoutBlob = new Blob([JSON.stringify({ code: activeStudentCode, deviceId: devId || undefined })], {
+              type: 'application/json'
+            });
+            navigator.sendBeacon('/api/temp-access/checkout', checkoutBlob);
+          }
         }
       } catch {}
     };
@@ -2366,7 +2508,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       window.removeEventListener('pagehide', notifyLeave);
       window.removeEventListener('beforeunload', notifyLeave);
     };
-  }, [activeStudentCode, currentTrainee?.id]);
+  }, [activeStudentCode, currentTrainee?.id, currentTrainee?.isTemporaryAccess]);
 
   const openFileItem = (file: PushedFileItem) => {
     if (isPowerPointFile(file)) {
@@ -2386,27 +2528,70 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     setViewerFile(file);
   };
 
-  // Locked Lab Screen
+  // Focus Lock Overlay (Non-destructive: preserves all open desktop/web apps while focusing attention on Trainer)
   if (isLabLocked) {
+    const lockedStudentName = currentTrainee?.fullName || currentTrainee?.name || '';
+    const lockedStudentCode = currentTrainee?.code || currentTrainee?.studentCode || '';
+    const lockedStudentPhoto = currentTrainee ? getResolvedTraineePhoto(currentTrainee) : '';
+    const lockedPoints = Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0);
+    const lockedStars = Math.max(0, Math.floor(lockedPoints / 50));
+    const lockedElapsed = clientLoggedInAtRef.current > 0 ? Math.max(0, Math.floor((nowTickMs - clientLoggedInAtRef.current) / 1000)) : 0;
+
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-center items-center p-6 text-center select-none font-sans" dir="rtl">
-        <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm space-y-6">
-          <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
-            <Lock className="w-8 h-8" />
+      <div className="min-h-screen bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-950 text-white flex flex-col justify-center items-center p-6 text-center select-none font-sans relative overflow-hidden" dir="rtl">
+        <div className="max-w-lg w-full bg-slate-900/90 backdrop-blur-xl border border-amber-400/40 rounded-3xl p-8 shadow-2xl space-y-6 relative z-10">
+          <div className="flex flex-col items-center gap-3">
+            <LogoUpdateProgressRing size={86} strokeWidth={4} showTopBanner={true}>
+              <img
+                src="/icon-192.png?v=3"
+                alt="النجاح للتدريب والاستشارات"
+                className="w-16 h-16 rounded-full object-cover shadow-lg ring-2 ring-amber-400/70"
+                draggable={false}
+              />
+            </LogoUpdateProgressRing>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-black">
+              <Lock className="w-3.5 h-3.5" />
+              <span>وضع التركيز والشرح المباشر</span>
+            </div>
           </div>
+
           <div className="space-y-2">
-            <p className="text-xs font-bold text-rose-600 dark:text-rose-400">المعمل مغلق حالياً</p>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              تم إغلاق الشاشات مؤقتاً بواسطة المدرب
+            <h2 className="text-2xl sm:text-3xl font-black text-white">
+              انتظر وتابع الشرح
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-              سيفتح الجهاز تلقائياً فور بدء الجلسة أو فتح المعمل من جهاز المدرب بالقاعة.
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              تستمر تطبيقاتك ومشاريعك المفتوحة في العمل بالخلفية بأمان ولن يُغلق أي ملف — ركّز الآن مع شرح المدرب على الشاشة الرئيسية.
             </p>
           </div>
+
+          {currentTrainee && (
+            <div className="p-3.5 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-3 text-right">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-slate-700 overflow-hidden flex items-center justify-center shrink-0 ring-2 ring-emerald-400/60">
+                  {lockedStudentPhoto ? (
+                    <img src={lockedStudentPhoto} alt={lockedStudentName} onError={handleTraineePhotoError} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="font-black text-amber-300">{String(lockedStudentName || 'ط')[0]}</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white truncate">{lockedStudentName}</div>
+                  <div className="text-[11px] font-mono text-slate-400">{lockedStudentCode}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-black shrink-0">
+                <span className="px-2 py-1 rounded-xl bg-amber-500/20 text-amber-300">⭐ {lockedStars}</span>
+                {studentRank && (
+                  <span className="px-2 py-1 rounded-xl bg-indigo-500/20 text-indigo-200">#{studentRank.rank}/{studentRank.totalPeers}</span>
+                )}
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => fetchKioskPulse()}
-            className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            className="w-full py-2.5 px-4 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors border border-white/15"
           >
             <RefreshCw className="w-4 h-4" />
             <span>تحديث حالة المعمل</span>
@@ -2415,14 +2600,129 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             <button
               type="button"
               onClick={onBack}
-              className="w-full py-2.5 px-4 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full py-2.5 px-4 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <ArrowRight className="w-4 h-4" />
               <span>الرجوع للصفحة الرئيسية</span>
             </button>
           )}
         </div>
+
+        {currentTrainee && (
+          <StudentFloatingButton
+            student={{
+              ...currentTrainee,
+              stats: {
+                stars: lockedStars,
+                rank: studentRank?.rank || 1,
+                totalPeers: studentRank?.totalPeers || 1
+              }
+            }}
+            centerLockedCentered={true}
+            handRaised={handRaised}
+            sessionSecondsElapsed={lockedElapsed}
+            unreadNotificationsCount={labHelpMessages.filter((m) => m.fromRole === 'trainer').length}
+            onToggleRaiseHand={() => {
+              const next = !handRaised;
+              setHandRaised(next);
+              wsConnRef.current?.send('student:raise_hand', {
+                studentCode: lockedStudentCode,
+                studentName: lockedStudentName,
+                raised: next
+              });
+            }}
+            onOpenPortfolio={() => setIsPortfolioOpen(true)}
+            onToast={(m) => {
+              setTrainerReplyToast(m);
+              window.setTimeout(() => setTrainerReplyToast(''), 4000);
+            }}
+          />
+        )}
+        <StudentPortfolioModal
+          isOpen={isPortfolioOpen}
+          onClose={() => setIsPortfolioOpen(false)}
+          student={currentTrainee}
+        />
       </div>
+    );
+  }
+
+  const handleOpenTrainerPortalLogin = async () => {
+    setShowTrainerPortalLogin(true);
+    setTrainerPortalError('');
+    setTrainerPortalPassword('');
+    setTrainerPortalLoading(true);
+    try {
+      const res = await fetch('/api/lab/trainer-preview-accounts');
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.accounts)) {
+        setTrainerPreviewAccounts(json.accounts);
+        if (json.accounts.length > 0 && !selectedTrainerId) {
+          setSelectedTrainerId(json.accounts[0].id);
+        }
+      } else {
+        setTrainerPortalError(json?.error || 'تعذر تحميل حسابات المدربين أو أن الميزة غير مفعلة');
+      }
+    } catch {
+      setTrainerPortalError('تعذر الاتصال بالخادم لتحميل حسابات المدربين');
+    } finally {
+      setTrainerPortalLoading(false);
+    }
+  };
+
+  const handleTrainerPortalLoginSubmit = async () => {
+    const chosen = trainerPreviewAccounts.find((a) => a.id === selectedTrainerId) || trainerPreviewAccounts[0];
+    if (!chosen) {
+      setTrainerPortalError('يرجى اختيار حساب المدرب أولاً');
+      return;
+    }
+    if (!trainerPortalPassword.trim()) {
+      setTrainerPortalError('يرجى إدخال كلمة المرور');
+      return;
+    }
+    setTrainerPortalLoading(true);
+    setTrainerPortalError('');
+    try {
+      const res = await fetch('/api/lab/trainer-student-portal-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trainerId: chosen.id,
+          trainerCode: chosen.code,
+          password: trainerPortalPassword.trim()
+        })
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.initialPayload && json.previewToken) {
+        setTrainerStudentPreview({
+          trainer: json.trainer,
+          initialPayload: json.initialPayload,
+          previewToken: json.previewToken,
+          previewStudents: json.previewStudents || []
+        });
+        setShowTrainerPortalLogin(false);
+        setTrainerPortalPassword('');
+      } else {
+        setTrainerPortalError(json?.error || 'كلمة المرور غير صحيحة أو تعذر الفتح');
+      }
+    } catch {
+      setTrainerPortalError('تعذر التحقق من كلمة مرور المدرب');
+    } finally {
+      setTrainerPortalLoading(false);
+    }
+  };
+
+  if (trainerStudentPreview) {
+    return (
+      <PublicStudentPortalView
+        labTrainerPreview={trainerStudentPreview}
+        onReturnToLab={() => {
+          setTrainerStudentPreview(null);
+          setShowTrainerPortalLogin(false);
+          setTrainerPortalPassword('');
+          setTrainerPortalError('');
+        }}
+      />
     );
   }
 
@@ -2433,13 +2733,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
           <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
             <div className="flex items-center gap-3 min-w-0">
-              <img
-                src="/icon-192.png?v=3"
-                alt="النجاح للتدريب والاستشارات"
-                onClick={handleLabTopLogoHomeTap}
-                className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none cursor-pointer"
-                draggable={false}
-              />
+              <LogoUpdateProgressRing size={40} strokeWidth={2.5} showTopBanner={true}>
+                <img
+                  src="/icon-192.png?v=3"
+                  alt="النجاح للتدريب والاستشارات"
+                  onClick={handleLabTopLogoHomeTap}
+                  className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none cursor-pointer"
+                  draggable={false}
+                />
+              </LogoUpdateProgressRing>
               <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
                 معمل النجاح — النجاح للتدريب والاستشارات
               </span>
@@ -2456,19 +2758,26 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         <main className="flex-1 flex items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-slate-50 to-sky-50/40 dark:from-slate-950 dark:to-slate-950">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 text-center">
             <div className="space-y-2">
-              <img
-                src="/icon-192.png?v=3"
-                alt="النجاح للتدريب والاستشارات"
-                onClick={handleLabLogoSecretTap}
-                className="w-16 h-16 mx-auto rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none cursor-pointer"
-                draggable={false}
-              />
+              <div className="flex justify-center">
+                <LogoUpdateProgressRing size={76} strokeWidth={3}>
+                  <img
+                    src="/icon-192.png?v=3"
+                    alt="النجاح للتدريب والاستشارات"
+                    onClick={handleLabLogoSecretTap}
+                    className="w-16 h-16 rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none cursor-pointer"
+                    draggable={false}
+                  />
+                </LogoUpdateProgressRing>
+              </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
                 تسجيل حضور المعمل
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                أدخل كودك الشخصي أو رقم الهاتف
+                أدخل الكود أو رقم الهاتف
               </p>
+              <div className="mt-2 px-3 py-2 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/50 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 transition-all">
+                {MOTIVATIONAL_PHRASES[motivationIndex]}
+              </div>
             </div>
 
             <div role="presentation" className="space-y-4">
@@ -2485,9 +2794,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 data-bwignore="true"
                 data-form-type="other"
                 autoFocus
-                placeholder="مثال: C055"
+                placeholder="مثال: C055 أو رقم الهاتف"
                 value={studentCodeInput}
-                onChange={(e) => setStudentCodeInput(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setStudentCodeInput(val);
+                  if (tempPromptMeta && val.trim().toUpperCase() !== tempPromptMeta.code.toUpperCase()) {
+                    setTempPromptMeta(null);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -2496,6 +2811,71 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 }}
                 className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 text-slate-900 dark:text-white rounded-2xl px-4 py-3.5 text-center font-black text-xl tracking-wider tabular-nums placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none transition-colors"
               />
+
+              {tempPromptMeta ? (
+                <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 text-right space-y-2.5">
+                  <div className="text-xs font-black text-sky-900 dark:text-sky-200">
+                    {tempPromptMeta.groupName
+                      ? `المجموعة: ${tempPromptMeta.groupName}`
+                      : 'دخول مؤقت — اكتب اسمك ورقم الهاتف'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="الاسم بالكامل"
+                      value={visitorNameInput}
+                      onChange={(e) => setVisitorNameInput(e.target.value)}
+                      className="w-full bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-700 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                    />
+                    <input
+                      type="tel"
+                      dir="ltr"
+                      placeholder="رقم الهاتف"
+                      value={visitorPhoneInput}
+                      onChange={(e) => setVisitorPhoneInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleLogin();
+                        }
+                      }}
+                      className="w-full bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-700 rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => setShowTempVisitorFields((v) => !v)}
+                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                    >
+                      {showTempVisitorFields ? 'إخفاء بيانات الزائر' : 'دخول مؤقت لأول مرة؟ إضافة الاسم والهاتف'}
+                    </button>
+                  </div>
+                  {showTempVisitorFields && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-right">
+                      <input
+                        type="text"
+                        placeholder="الاسم"
+                        value={visitorNameInput}
+                        onChange={(e) => setVisitorNameInput(e.target.value)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                      />
+                      <input
+                        type="tel"
+                        dir="ltr"
+                        placeholder="رقم الهاتف"
+                        value={visitorPhoneInput}
+                        onChange={(e) => setVisitorPhoneInput(e.target.value)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
 
               {loginError && (
                 <div className="p-3 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-bold">
@@ -2506,16 +2886,118 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               <button
                 type="button"
                 onClick={() => handleLogin()}
-                disabled={isLoggingIn || !studentCodeInput.trim()}
+                disabled={
+                  isLoggingIn ||
+                  !studentCodeInput.trim() ||
+                  (Boolean(tempPromptMeta) && (!visitorNameInput.trim() || !visitorPhoneInput.trim()))
+                }
                 className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3.5 px-6 rounded-2xl transition-colors disabled:opacity-50 text-sm sm:text-base cursor-pointer shadow-xs"
               >
-                {isLoggingIn ? 'جاري التحقق...' : 'دخول المعمل'}
+                {isLoggingIn
+                  ? 'جاري التحقق...'
+                  : tempPromptMeta
+                  ? 'تأكيد تسجيل الحضور'
+                  : 'دخول المعمل'}
               </button>
+
+              {allowTrainerStudentPortalInLab && (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3 text-right">
+                  {!showTrainerPortalLogin ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenTrainerPortalLogin}
+                      className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>🎓 دخول المدرب لبوابة المتدرب</span>
+                    </button>
+                  ) : (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-emerald-900 dark:text-emerald-200">
+                          🎓 دخول المدرب لبوابة المتدرب
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowTrainerPortalLogin(false);
+                            setTrainerPortalError('');
+                            setTrainerPortalPassword('');
+                          }}
+                          className="text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                      {trainerPreviewAccounts.length > 0 && (
+                        <>
+                          <select
+                            value={selectedTrainerId}
+                            onChange={(e) => setSelectedTrainerId(e.target.value)}
+                            className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+                          >
+                            {trainerPreviewAccounts.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.name}
+                              </option>
+                            ))}
+                          </select>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                              كود المدرب (تلقائي)
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              value={
+                                (trainerPreviewAccounts.find((a) => a.id === selectedTrainerId) || trainerPreviewAccounts[0])?.code || ''
+                              }
+                              className="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-700 dark:text-slate-200 text-center"
+                            />
+                          </div>
+                        </>
+                      )}
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        placeholder="أدخل كلمة مرور المدرب..."
+                        value={trainerPortalPassword}
+                        onChange={(e) => setTrainerPortalPassword(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleTrainerPortalLoginSubmit();
+                          }
+                        }}
+                        className="w-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                      />
+                      {trainerPortalError && (
+                        <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-bold">
+                          {trainerPortalError}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={trainerPortalLoading || trainerPreviewAccounts.length === 0 || !trainerPortalPassword.trim()}
+                        onClick={handleTrainerPortalLoginSubmit}
+                        className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs disabled:opacity-50 cursor-pointer"
+                      >
+                        {trainerPortalLoading ? 'جاري التحقق...' : 'فتح بوابة المتدرب'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </main>
 
         {renderLabSetupModal()}
+
+        <AppDownloadPopupModal
+          isOpen={showLabAppDownloadModal}
+          onClose={() => setShowLabAppDownloadModal(false)}
+          appKey="nagah_lab"
+        />
 
         <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>النجاح للتدريب والاستشارات</span>
@@ -2827,7 +3309,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               ? 'overflow-auto flex items-start justify-center p-1 sm:p-2'
               : 'overflow-hidden flex items-center justify-center p-0.5'
           } ${isShareFullscreen ? 'cursor-default' : 'cursor-zoom-in'}`}
-          onDoubleClick={toggleShareFullscreen}
+          onDoubleClick={() => {
+            if (studentShareTool === 'none') toggleShareFullscreen();
+          }}
           onWheel={(e) => {
             if (e.ctrlKey || e.metaKey) {
               e.preventDefault();
@@ -2859,12 +3343,122 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   : 'max-w-full max-h-full w-auto h-auto block select-none'
               }
             />
+            {/* Interactive Student Annotation Canvas (Pen / Laser) over Trainer Shared Screen */}
+            <canvas
+              ref={studentAnnoCanvasRef}
+              className={`absolute inset-0 w-full h-full z-10 ${
+                studentShareTool === 'pen'
+                  ? 'pointer-events-auto cursor-crosshair touch-none'
+                  : studentShareTool === 'laser'
+                  ? 'pointer-events-auto cursor-none touch-none'
+                  : 'pointer-events-none'
+              }`}
+              onPointerDown={(e) => {
+                if (studentShareTool !== 'pen') return;
+                const canvas = studentAnnoCanvasRef.current;
+                if (!canvas) return;
+                const rect = canvas.getBoundingClientRect();
+                if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
+                  const snapshot = canvas.toDataURL();
+                  canvas.width = Math.max(1, Math.round(rect.width));
+                  canvas.height = Math.max(1, Math.round(rect.height));
+                  const img = new Image();
+                  img.onload = () => canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+                  img.src = snapshot;
+                }
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+                studentAnnoDrawingRef.current = true;
+                ctx.beginPath();
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 3.5;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+                (e.currentTarget as HTMLCanvasElement).setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const canvas = studentAnnoCanvasRef.current;
+                if (!canvas) return;
+                const rect = canvas.getBoundingClientRect();
+                if (studentShareTool === 'laser') {
+                  setLocalStudentLaser({
+                    x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)),
+                    y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100))
+                  });
+                  return;
+                }
+                if (studentShareTool !== 'pen' || !studentAnnoDrawingRef.current) return;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+                ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+                ctx.stroke();
+              }}
+              onPointerUp={() => {
+                studentAnnoDrawingRef.current = false;
+              }}
+              onPointerLeave={() => {
+                studentAnnoDrawingRef.current = false;
+                if (studentShareTool === 'laser') setLocalStudentLaser(null);
+              }}
+            />
             {liveScreenLaser && (
               <div
                 className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-500 ring-2 ring-white shadow-[0_0_20px_7px_rgba(244,63,94,0.95)] transition-all duration-75"
                 style={{ left: `${liveScreenLaser.x}%`, top: `${liveScreenLaser.y}%` }}
               />
             )}
+            {studentShareTool === 'laser' && localStudentLaser && (
+              <div
+                className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-amber-400 ring-2 ring-rose-500 shadow-[0_0_18px_6px_rgba(251,191,36,0.95)]"
+                style={{ left: `${localStudentLaser.x}%`, top: `${localStudentLaser.y}%` }}
+              />
+            )}
+          </div>
+
+          {/* Lightweight Student Annotation Toolbar (Pen / Laser / Clear) */}
+          <div className="fixed bottom-16 left-1/2 -translate-x-1/2 sm:bottom-3 sm:left-4 sm:translate-x-0 z-[225] flex items-center gap-1 bg-slate-950/85 hover:bg-slate-950/95 backdrop-blur-md border border-white/20 rounded-full px-2 py-1 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                setStudentShareTool((t) => (t === 'pen' ? 'none' : 'pen'));
+                setLocalStudentLaser(null);
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                studentShareTool === 'pen' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 hover:bg-white/20 text-white'
+              }`}
+              title="قلم للرسم والتوضيح على البث"
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span>قلم</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStudentShareTool((t) => (t === 'laser' ? 'none' : 'laser'));
+                setLocalStudentLaser(null);
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                studentShareTool === 'laser' ? 'bg-rose-500 text-white' : 'bg-white/10 hover:bg-white/20 text-white'
+              }`}
+              title="ليزر للإشارة على الشاشة"
+            >
+              <CircleDot className="w-3.5 h-3.5" />
+              <span>ليزر</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const canvas = studentAnnoCanvasRef.current;
+                if (canvas) {
+                  canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+                }
+              }}
+              className="px-2 py-1 rounded-full bg-white/10 hover:bg-rose-500/40 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+              title="مسح الرسم"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
@@ -3005,7 +3599,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">{studentName}</div>
+              <div className="flex items-center gap-1.5">
+                <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">{studentName}</div>
+                {currentTrainee?.isSandboxTest && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-[9px] font-black shrink-0">
+                    Test Sandbox
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="tabular-nums font-bold">{studentCode}</span>
                 {checkInTime && (
@@ -4247,6 +4848,101 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       />
 
       {renderLabSetupModal()}
+
+      {/* Student Floating Companion Button + Portfolio Modal */}
+      <StudentFloatingButton
+        student={{
+          ...currentTrainee,
+          fullName: studentName,
+          code: studentCode,
+          photoUrl: studentPhoto,
+          stats: {
+            stars: Math.max(0, Math.floor(currentPoints / 50)),
+            rank: studentRank?.rank || 1,
+            totalPeers: studentRank?.totalPeers || 1
+          }
+        }}
+        handRaised={handRaised}
+        unreadNotificationsCount={labHelpMessages.filter((m) => m.fromRole === 'trainer').length}
+        sessionSecondsElapsed={
+          clientLoggedInAtRef.current > 0
+            ? Math.max(0, Math.floor((nowTickMs - clientLoggedInAtRef.current) / 1000))
+            : 0
+        }
+        sharedFiles={sharedFilesHistory.map((f) => ({
+          id: f.id,
+          title: f.fileName,
+          name: f.fileName,
+          url: f.fileUrl || f.fileBase64
+        }))}
+        onToggleRaiseHand={() => {
+          const next = !handRaised;
+          setHandRaised(next);
+          const sent = wsConnRef.current?.send('student:raise_hand', {
+            studentCode: String(studentCode),
+            studentName,
+            raised: next
+          });
+          if (!sent) {
+            fetch('/api/lab/raise-hand', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ studentCode: String(studentCode), studentName, raised: next })
+            }).catch(() => {});
+          }
+        }}
+        onHelpRequest={() => {
+          setHandRaised(true);
+          wsConnRef.current?.send('student:help_message', {
+            studentCode: String(studentCode),
+            studentName,
+            text: 'أحتاج مساعدة فنية من المدرب على جهازي'
+          });
+          setWallToast('تم إرسال طلب المساعدة للمدرب بنجاح');
+          window.setTimeout(() => setWallToast(''), 3500);
+        }}
+        onOpenMessageTrainer={() => {
+          const el = document.querySelector('header button[aria-label*="مراسلة"], header button[title*="مساعدة"]') as HTMLButtonElement | null;
+          el?.click();
+        }}
+        onOpenNotifications={() => {
+          setWallToast(
+            labHelpMessages.length > 0
+              ? `آخر رسالة من المدرب: ${labHelpMessages[labHelpMessages.length - 1]?.text}`
+              : 'لا توجد إشعارات جديدة حالياً'
+          );
+          window.setTimeout(() => setWallToast(''), 4000);
+        }}
+        onOpenFiles={() => {
+          if (sharedFilesHistory[0]) {
+            openFileItem(sharedFilesHistory[0]);
+          } else {
+            setWallToast('لا توجد ملفات مرسلة بعد في هذه الجلسة');
+            window.setTimeout(() => setWallToast(''), 3500);
+          }
+        }}
+        onOpenPortfolio={() => setIsPortfolioOpen(true)}
+        onToast={(msg) => {
+          setWallToast(msg);
+          window.setTimeout(() => setWallToast(''), 4000);
+        }}
+      />
+
+      <StudentPortfolioModal
+        isOpen={isPortfolioOpen}
+        onClose={() => setIsPortfolioOpen(false)}
+        student={{
+          ...currentTrainee,
+          fullName: studentName,
+          code: studentCode,
+          photoUrl: studentPhoto,
+          stats: {
+            stars: Math.max(0, Math.floor(currentPoints / 50)),
+            rank: studentRank?.rank || 1,
+            totalPeers: studentRank?.totalPeers || 1
+          }
+        }}
+      />
 
       <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-2">

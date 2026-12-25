@@ -173,7 +173,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'trainer_portal',
-      title: 'بوابة المدربين والمحصلين (TR / ACC)',
+      title: 'بوابة المدربين والمحاسبين (TR / ACC)',
       subtitle: 'إدارة الجلسات والحضور والتحصيل المالي',
       queryPath: '/?view=trainer_portal',
       icon: UserCheck,

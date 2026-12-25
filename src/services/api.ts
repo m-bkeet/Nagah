@@ -221,6 +221,29 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
       await new Promise((resolve) => setTimeout(resolve, 1000 * (retryCount + 1)));
       return request<T>(endpoint, options, retryCount + 1);
     }
+    const methodUpper = String(options.method || 'GET').toUpperCase();
+    const isNetworkOffline =
+      err?.name === 'TypeError' ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      /failed to fetch|networkerror|load failed/i.test(String(err?.message || ''));
+    const isOutboxEligible =
+      isNetworkOffline &&
+      (methodUpper === 'POST' || methodUpper === 'PUT' || methodUpper === 'PATCH') &&
+      /^\/(payments|expenses|trainees|attendance|grades|points|homeworks)/i.test(endpoint);
+    if (isOutboxEligible) {
+      try {
+        const parsedBody = options.body ? JSON.parse(String(options.body)) : {};
+        const queued = offlineSyncQueue.enqueue(endpoint, methodUpper, parsedBody);
+        console.warn('[API] Offline network detected. Enqueued operation in Outbox:', endpoint, queued.id);
+        return {
+          success: true,
+          queuedOffline: true,
+          outboxId: queued.id,
+          idempotencyKey: queued.idempotencyKey,
+          message: 'تم الحفظ محلياً في قائمة المزامنة الآمنة (Outbox) وسيُرفع تلقائياً عند عودة الاتصال.'
+        } as any;
+      } catch {}
+    }
     throw err;
   }
 }

@@ -101,6 +101,9 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
             resolve(response);
           }
         },
+        error_callback: (errObj: any) => {
+          reject(new Error(errObj?.type === 'popup_closed' ? 'تم إغلاق نافذة تسجيل الدخول' : String(errObj?.type || 'oauth_error')));
+        }
       });
       client.requestAccessToken({ prompt: 'consent' });
     });

@@ -159,6 +159,392 @@ export const SEC2_LESSONS_META: Sec2LessonMeta[] = [
   }
 ];
 
+export interface Sec2BilingualLine {
+  en: string;
+  ar: string;
+}
+
+export interface Sec2BilingualLessonSummary {
+  lessonId: string;
+  unitNumber: number;
+  code: string;
+  titleEn: string;
+  titleAr: string;
+  pages: string;
+  lines: Sec2BilingualLine[];
+  keyTerms: Array<{ term: string; meaningAr: string }>;
+}
+
+export const SEC2_BILINGUAL_LESSON_SUMMARIES: Sec2BilingualLessonSummary[] = [
+  {
+    lessonId: 's2_t1_u1_l1',
+    unitNumber: 1,
+    code: '1-1',
+    titleEn: 'Lesson 1-1: Development of IT and Social Transformation',
+    titleAr: 'الدرس 1-1: تطور تكنولوجيا المعلومات والتحول الاجتماعي',
+    pages: 'pp. 4–11',
+    lines: [
+      {
+        en: "Moore's Law states that transistors on an integrated circuit approximately double every 2 years.",
+        ar: 'ينص قانون مور على أن عدد الترانزستورات داخل الدائرة المتكاملة يتضاعف تقريباً كل سنتين.'
+      },
+      {
+        en: 'Edge Computing processes data close to IoT devices to reduce latency, while Cloud Computing centralizes scalable resources.',
+        ar: 'الحوسبة الطرفية تعالج البيانات قرب أجهزة إنترنت الأشياء لتقليل التأخير، بينما تركز الحوسبة السحابية الموارد القابلة للتوسع.'
+      },
+      {
+        en: 'Quantum computers use qubits (superposition of 0 and 1) to solve complex optimization and cryptography problems.',
+        ar: 'تستخدم الحواسيب الكمومية الكيوبت (حالة تراكب 0 و1) لحل مسائل التحسين والتشفير المعقدة.'
+      }
+    ],
+    keyTerms: [
+      { term: "Moore's Law", meaningAr: 'قانون مور لتضاعف الترانزستورات' },
+      { term: 'Edge Computing', meaningAr: 'الحوسبة الطرفية لتقليل زمن الاستجابة' },
+      { term: 'Qubit', meaningAr: 'الوحدة الكمومية للمعلومات' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u1_l2',
+    unitNumber: 1,
+    code: '1-2',
+    titleEn: 'Lesson 1-2: How AI Works',
+    titleAr: 'الدرس 1-2: كيف يعمل الذكاء الاصطناعي',
+    pages: 'pp. 12–18',
+    lines: [
+      {
+        en: 'AI encompasses Machine Learning (ML), which encompasses Deep Learning (DL) built on multi-layer neural networks.',
+        ar: 'يشمل الذكاء الاصطناعي تعلم الآلة، الذي يشمل بدوره التعلم العميق المبني على الشبكات العصبية متعددة الطبقات.'
+      },
+      {
+        en: 'Supervised learning trains on labeled datasets, unsupervised learning discovers hidden clusters, and reinforcement learning learns via rewards.',
+        ar: 'التعلم الخاضع للإشراف يتدرب على بيانات مصنفة، وغير الخاضع يكتشف الأنماط الخفية، والتعلم بالتعزيز يتعلم عبر المكافآت.'
+      },
+      {
+        en: 'Overfitting occurs when a model memorizes training data and performs poorly on new unseen test data.',
+        ar: 'يحدث فرط التخصيص عندما يحفظ النموذج بيانات التدريب فيفشل في التعميم على بيانات الاختبار الجديدة.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Supervised Learning', meaningAr: 'التعلم الخاضع للإشراف (بيانات مصنفة)' },
+      { term: 'Neural Network', meaningAr: 'شبكة عصبية اصطناعية' },
+      { term: 'Overfitting', meaningAr: 'فرط التخصيص وضعف التعميم' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u1_l3',
+    unitNumber: 1,
+    code: '1-3',
+    titleEn: 'Lesson 1-3: AI in Daily Life and Industry',
+    titleAr: 'الدرس 1-3: الذكاء الاصطناعي في الحياة اليومية والصناعة',
+    pages: 'pp. 19–25',
+    lines: [
+      {
+        en: 'Computer Vision enables medical imaging analysis, autonomous vehicle perception, and automated factory quality inspection.',
+        ar: 'تتيح الرؤية الحاسوبية تحليل الأشعة الطبية وإدراك السيارات ذاتية القيادة وفحص الجودة الآلي في المصانع.'
+      },
+      {
+        en: 'Natural Language Processing (NLP) powers translation, voice assistants, sentiment analysis, and conversational agents.',
+        ar: 'تشغّل معالجة اللغات الطبيعية الترجمة الآلية والمساعدات الصوتية وتحليل المشاعر وأنظمة المحادثة.'
+      },
+      {
+        en: 'Recommendation engines personalize e-commerce and learning content by analyzing user behavior patterns.',
+        ar: 'تخصص محركات التوصية محتوى التجارة الإلكترونية والتعلم عبر تحليل أنماط سلوك المستخدمين.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Computer Vision', meaningAr: 'الرؤية الحاسوبية لتحليل الصور والفيديو' },
+      { term: 'NLP', meaningAr: 'معالجة اللغات الطبيعية' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u1_l4',
+    unitNumber: 1,
+    code: '1-4',
+    titleEn: 'Lesson 1-4: Ethical Issues with AI',
+    titleAr: 'الدرس 1-4: القضايا الأخلاقية للذكاء الاصطناعي',
+    pages: 'pp. 26–32',
+    lines: [
+      {
+        en: 'Algorithmic bias happens when training datasets underrepresent groups or reflect historical prejudices.',
+        ar: 'يحدث التحيز الخوارزمي عندما تكون بيانات التدريب غير متوازنة أو تعكس تحيزات تاريخية سابقة.'
+      },
+      {
+        en: 'Explainable AI (XAI) and transparency ensure humans can understand and audit high-stakes automated decisions.',
+        ar: 'يضمن الذكاء الاصطناعي القابل للتفسير والشفافية قدرة البشر على فهم ومراجعة القرارات الآلية الحساسة.'
+      },
+      {
+        en: 'Privacy protection, copyright respect, and human accountability remain mandatory in every AI deployment.',
+        ar: 'تظل حماية الخصوصية واحترام حقوق الملكية والمساءلة البشرية التزامات أساسية عند تطبيق الذكاء الاصطناعي.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Algorithmic Bias', meaningAr: 'التحيز الخوارزمي في النتائج' },
+      { term: 'Explainable AI (XAI)', meaningAr: 'الذكاء الاصطناعي القابل للتفسير' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u2_l1',
+    unitNumber: 2,
+    code: '2-1',
+    titleEn: 'Lesson 2-1: Cryptographic Technologies and Authentication',
+    titleAr: 'الدرس 2-1: تقنيات التشفير والمصادقة',
+    pages: 'pp. 33–40',
+    lines: [
+      {
+        en: 'Symmetric encryption (e.g., AES) uses one shared secret key for both encryption and decryption, making it very fast.',
+        ar: 'التشفير المتماثل (مثل AES) يستخدم مفتاحاً سرياً مشتركاً واحداً للتشفير وفك التشفير مما يجعله سريعاً جداً.'
+      },
+      {
+        en: 'Asymmetric encryption (e.g., RSA) uses a public key to encrypt and a private key to decrypt, enabling digital signatures.',
+        ar: 'التشفير غير المتماثل (مثل RSA) يستخدم مفتاحاً عاماً للتشفير ومفتاحاً خاصاً لفك التشفير ويتيح التوقيع الرقمي.'
+      },
+      {
+        en: 'Cryptographic hash functions (e.g., SHA-256) are one-way digests used to verify data integrity and store salted passwords.',
+        ar: 'دوال التجزئة التشفيرية (مثل SHA-256) أحادية الاتجاه وتُستخدم للتحقق من سلامة البيانات وحفظ كلمات المرور بأمان.'
+      }
+    ],
+    keyTerms: [
+      { term: 'AES / Symmetric', meaningAr: 'تشفير متماثل بمفتاح واحد مشترك' },
+      { term: 'RSA / Asymmetric', meaningAr: 'تشفير غير متماثل بمفتاح عام وخاص' },
+      { term: 'SHA-256 Hash', meaningAr: 'تجزئة أحادية الاتجاه للتحقق من السلامة' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u2_l2',
+    unitNumber: 2,
+    code: '2-2',
+    titleEn: 'Lesson 2-2: Network Security Design',
+    titleAr: 'الدرس 2-2: تصميم أمان الشبكات',
+    pages: 'pp. 41–47',
+    lines: [
+      {
+        en: 'Firewalls filter incoming and outgoing traffic based on security rules, while IDS/IPS detect and block intrusions.',
+        ar: 'تقوم الجدران النارية بتصفية حركة المرور وفق قواعد أمنية، بينما تكتشف أنظمة IDS/IPS الاختراقات وتمنعها.'
+      },
+      {
+        en: 'Zero Trust architecture follows "never trust, always verify" by authenticating every user, device, and request.',
+        ar: 'تعتمد معمارية الثقة الصفرية مبدأ "لا تثق أبداً وتحقق دائماً" لكل مستخدم وجهاز وطلب داخل الشبكة.'
+      },
+      {
+        en: 'Network segmentation (VLANs & DMZ) isolates public servers from internal databases to contain lateral attacks.',
+        ar: 'يعزل تقسيم الشبكة (VLAN وDMZ) الخوادم العامة عن قواعد البيانات الداخلية لمنع انتشار الهجمات.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Zero Trust', meaningAr: 'معمارية الثقة الصفرية' },
+      { term: 'DMZ', meaningAr: 'المنطقة منزوعة السلاح لعزل الخوادم العامة' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u2_l3',
+    unitNumber: 2,
+    code: '2-3',
+    titleEn: 'Lesson 2-3: Incident Response and Risk Management',
+    titleAr: 'الدرس 2-3: الاستجابة للحوادث وإدارة المخاطر',
+    pages: 'pp. 48–54',
+    lines: [
+      {
+        en: 'The Incident Response lifecycle comprises Preparation, Detection & Analysis, Containment, Eradication, Recovery, and Lessons Learned.',
+        ar: 'تشمل دورة الاستجابة للحوادث: الاستعداد، الاكتشاف والتحليل، الاحتواء، الاستئصال، التعافي، والدروس المستفادة.'
+      },
+      {
+        en: 'Risk management evaluates Asset Value, Threat likelihood, and Vulnerability impact to prioritize security controls.',
+        ar: 'تقيم إدارة المخاطر قيمة الأصول واحتمالية التهديد وأثر الثغرات لترتيب أولويات الضوابط الأمنية.'
+      },
+      {
+        en: 'Verified 3-2-1 backups and Business Continuity Plans ensure rapid recovery from ransomware or hardware failures.',
+        ar: 'تضمن النسخ الاحتياطية المختبرة وخطط استمرارية الأعمال استعادة سريعة بعد هجمات الفدية أو أعطال الأجهزة.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Incident Response', meaningAr: 'خطة الاستجابة للحوادث السيبرانية' },
+      { term: 'Containment', meaningAr: 'عزل واحتواء الاختراق لمنع انتشاره' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u3_l1',
+    unitNumber: 3,
+    code: '3-1',
+    titleEn: 'Lesson 3-1: The Overall Structure of Web Applications',
+    titleAr: 'الدرس 3-1: البنية العامة لتطبيقات الويب',
+    pages: 'pp. 55–61',
+    lines: [
+      {
+        en: 'Modern web apps follow a 3-tier architecture: Presentation (Browser/Frontend), Application Logic (Server), and Data Layer (Database).',
+        ar: 'تعتمد تطبيقات الويب الحديثة على البنية ثلاثية الطبقات: واجهة العرض، خادم منطق التطبيق، وطبقة قاعدة البيانات.'
+      },
+      {
+        en: 'The Client sends requests and renders UI, while the Server validates permissions, executes business rules, and persists records.',
+        ar: 'يرسل العميل الطلبات ويعرض الواجهة، بينما يتحقق الخادم من الصلاحيات وينفذ القواعد ويحفظ السجلات.'
+      },
+      {
+        en: 'Separating concerns improves maintainability, scalability, and security across web applications.',
+        ar: 'فصل المسؤوليات بين الطبقات يرفع قابلية الصيانة والتوسع ومستوى الأمان في تطبيقات الويب.'
+      }
+    ],
+    keyTerms: [
+      { term: '3-Tier Architecture', meaningAr: 'البنية ثلاثية الطبقات (واجهة/منطق/بيانات)' },
+      { term: 'Client-Server', meaningAr: 'نموذج العميل والخادم' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u3_l2',
+    unitNumber: 3,
+    code: '3-2',
+    titleEn: 'Lesson 3-2: Web Application Communication Methods',
+    titleAr: 'الدرس 3-2: طرق اتصال تطبيقات الويب',
+    pages: 'pp. 62–67',
+    lines: [
+      {
+        en: 'HTTP/HTTPS is a stateless request-response protocol using methods like GET (read), POST (create), PUT (update), and DELETE.',
+        ar: 'بروتوكول HTTP/HTTPS عديم الحالة يعتمد على الطلب والاستجابة باستخدام أوامر GET وPOST وPUT وDELETE.'
+      },
+      {
+        en: 'REST APIs exchange structured JSON data and return standard status codes (200 OK, 201 Created, 401 Unauthorized, 404 Not Found, 500 Error).',
+        ar: 'تتبادل واجهات REST بيانات JSON المنظمة وتُرجع رموز حالة قياسية مثل 200 للنجاح و401 لعدم التصريح و404 لعدم الوجود.'
+      },
+      {
+        en: 'WebSockets provide full-duplex persistent connections ideal for real-time classrooms, live quizzes, and chat.',
+        ar: 'توفر تقنية WebSockets اتصالاً ثنائي الاتجاه مستمراً ومثالياً للفصول الحية والمسابقات الفورية والمحادثات.'
+      }
+    ],
+    keyTerms: [
+      { term: 'REST API & JSON', meaningAr: 'واجهات برمجية لتبادل بيانات JSON' },
+      { term: 'WebSocket', meaningAr: 'اتصال فوري ثنائي الاتجاه ومستمر' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u3_l3',
+    unitNumber: 3,
+    code: '3-3',
+    titleEn: 'Lesson 3-3: Fundamentals of Frontend Technology',
+    titleAr: 'الدرس 3-3: أساسيات تقنيات الواجهة الأمامية',
+    pages: 'pp. 68–74',
+    lines: [
+      {
+        en: 'HTML defines semantic document structure, CSS controls visual layout and responsive design, and JavaScript adds interactivity.',
+        ar: 'تحدد لغة HTML البنية الدلالية للصفحة، وتتحكم CSS في التنسيق والتصميم المتجاوب، وتضيف JavaScript التفاعل الديناميكي.'
+      },
+      {
+        en: 'The DOM (Document Object Model) represents the web page as a tree of nodes that JavaScript can read and update dynamically.',
+        ar: 'يمثل نموذج كائن المستند (DOM) صفحة الويب كشجرة عناصر يمكن لـ JavaScript قراءتها وتحديثها فورياً.'
+      },
+      {
+        en: 'Responsive design uses Flexbox, CSS Grid, and media queries so layouts adapt smoothly from mobile to desktop screens.',
+        ar: 'يعتمد التصميم المتجاوب على Flexbox وCSS Grid واستعلامات الوسائط لتتكيف الواجهة بسلاسة بين الهاتف والشاشة الكبيرة.'
+      }
+    ],
+    keyTerms: [
+      { term: 'DOM', meaningAr: 'نموذج كائن المستند الشجري للصفحة' },
+      { term: 'Responsive Design', meaningAr: 'التصميم المتجاوب لمختلف الشاشات' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u4_l1',
+    unitNumber: 4,
+    code: '4-1',
+    titleEn: 'Lesson 4-1: Types and Characteristics of Media',
+    titleAr: 'الدرس 4-1: أنواع الوسائط وخصائصها',
+    pages: 'pp. 75–80',
+    lines: [
+      {
+        en: 'Raster images (PNG, JPEG, WebP) are pixel-based, whereas Vector graphics (SVG) use mathematical paths that scale infinitely without blur.',
+        ar: 'الصور النقطية (PNG/JPEG/WebP) تعتمد على البكسلات، بينما الرسوم المتجهة (SVG) تعتمد على معادلات رياضية تقبل التكبير بلا تشويش.'
+      },
+      {
+        en: 'Lossless compression preserves every bit of original quality, while Lossy compression shrinks file size by discarding imperceptible detail.',
+        ar: 'يحافظ الضغط غير الفاقد على كامل الجودة الأصلية، بينما يقلل الضغط الفاقد الحجم بحذف تفاصيل غير ملحوظة للعين أو الأذن.'
+      },
+      {
+        en: 'Choosing proper media formats and compression balances visual clarity against fast web page loading times.',
+        ar: 'اختيار صيغة الوسائط والضغط المناسب يحقق التوازن بين جودة العرض وسرعة تحميل صفحات الويب.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Raster vs Vector (SVG)', meaningAr: 'الصور النقطية مقابل الرسوم المتجهة' },
+      { term: 'Lossy vs Lossless', meaningAr: 'الضغط الفاقد مقابل غير الفاقد' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u4_l2',
+    unitNumber: 4,
+    code: '4-2',
+    titleEn: 'Lesson 4-2: Information Design and User Experience for Websites',
+    titleAr: 'الدرس 4-2: تصميم المعلومات وتجربة المستخدم للمواقع',
+    pages: 'pp. 81–87',
+    lines: [
+      {
+        en: 'Information Architecture (IA) organizes navigation, sitemaps, and content hierarchy so users find answers effortlessly.',
+        ar: 'تنظّم هندسة المعلومات القوائم وخريطة الموقع وتدرج المحتوى ليصل المستخدم لهدفه بأقل مجهود.'
+      },
+      {
+        en: 'UX (User Experience) focuses on usability, flow, and satisfaction, while UI (User Interface) focuses on visual styling and typography.',
+        ar: 'تركز تجربة المستخدم (UX) على سهولة الاستخدام وتدفق المهام، بينما تركز الواجهة (UI) على الألوان والخطوط والتنسيق.'
+      },
+      {
+        en: 'Web Accessibility (WCAG) ensures high contrast, alt text for images, keyboard navigation, and readable font sizes for all users.',
+        ar: 'تضمن إتاحة الويب (WCAG) تبايناً واضحاً ونصاً بديلاً للصور والتنقل بلوحة المفاتيح وخطوطاً واضحة لجميع المستخدمين.'
+      }
+    ],
+    keyTerms: [
+      { term: 'UX vs UI', meaningAr: 'تجربة المستخدم مقابل واجهة المستخدم' },
+      { term: 'WCAG Accessibility', meaningAr: 'معايير إتاحة الويب للجميع' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u4_l3',
+    unitNumber: 4,
+    code: '4-3',
+    titleEn: 'Lesson 4-3: Methods for Evaluating Websites',
+    titleAr: 'الدرس 4-3: طرق تقييم المواقع الإلكترونية',
+    pages: 'pp. 88–94',
+    lines: [
+      {
+        en: 'Usability testing observes real users completing tasks to uncover navigation friction and confusing labels.',
+        ar: 'يرصد اختبار قابلية الاستخدام مستخدمين حقيقيين أثناء تنفيذ المهام لاكتشاف العقبات والعناوين غير الواضحة.'
+      },
+      {
+        en: 'Heuristic evaluation inspects an interface against established usability principles, while A/B testing compares two live variants.',
+        ar: 'يفحص التقييم الاستدلالي الواجهة وفق مبادئ الاستخدام القياسية، بينما يقارن اختبار A/B بين نسختين فعليتين بالبيانات.'
+      },
+      {
+        en: 'Performance metrics (load speed, bounce rate, task completion rate) provide quantitative evidence of website quality.',
+        ar: 'توفر مؤشرات الأداء (سرعة التحميل ومعدل الارتداد وإتمام المهام) دليلاً رقمياً على جودة الموقع.'
+      }
+    ],
+    keyTerms: [
+      { term: 'Usability Testing', meaningAr: 'اختبار قابلية الاستخدام مع مستخدمين حقيقيين' },
+      { term: 'A/B Testing', meaningAr: 'اختبار المقارنة بين تصميمين' }
+    ]
+  },
+  {
+    lessonId: 's2_t1_u4_l4',
+    unitNumber: 4,
+    code: '4-4',
+    titleEn: 'Lesson 4-4: The Iterative Improvement Process for Websites',
+    titleAr: 'الدرس 4-4: عملية التحسين التكراري للمواقع',
+    pages: 'pp. 95–101',
+    lines: [
+      {
+        en: 'The PDCA cycle (Plan → Do → Check → Act) drives continuous, evidence-based website improvement.',
+        ar: 'تقود دورة PDCA (خطط ← نفذ ← تحقق ← حسّن) عملية التطوير المستمر للمواقع استناداً إلى القياس الفعلي.'
+      },
+      {
+        en: 'Prototyping and wireframing validate layout changes early before spending engineering time on full builds.',
+        ar: 'تساعد النماذج الأولية والمخططات السلكية على اختبار التعديلات مبكراً قبل استهلاك وقت التطوير الكامل.'
+      },
+      {
+        en: 'Collecting ongoing user feedback and analytics turns every release into a measurable quality upgrade.',
+        ar: 'يحوّل جمع ملاحظات المستخدمين وتحليلات الاستخدام كل إصدار جديد إلى نقلة نوعية قابلة للقياس.'
+      }
+    ],
+    keyTerms: [
+      { term: 'PDCA Cycle', meaningAr: 'دورة التحسين المستمر (خطط-نفذ-تحقق-حسّن)' },
+      { term: 'Wireframe / Prototype', meaningAr: 'المخطط السلكي والنموذج الأولي' }
+    ]
+  }
+];
+
 export const SEC2_BACCALAUREATE_BANK: Sec2BankQuestion[] = [
   // =========================================================================
   // UNIT 1 — LESSON 1-1: Development of IT and Social Transformation (pp. 4-11)

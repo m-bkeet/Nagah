@@ -1,23 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
-import { GoogleDriveService } from '../services/googleDrive';
+import { offlineSyncQueue, OutboxSummary } from '../services/offlineSyncQueue';
 import { PwaInstallPrompt } from './PwaInstallPrompt';
 import { InstallPwaButton } from './InstallPwaButton';
-import { AiAssistantsModal } from './AiAssistantsModal';
-import { PortalsQuickMenu } from './PortalsQuickMenu';
 import { ThemeQuickSwitcher } from './ThemeQuickSwitcher';
-import { CloudQuotaMonitorModal } from './CloudQuotaMonitorModal';
-import { PlatformGuideModal } from './PlatformGuideModal';
-import { PortalControlModal } from './PortalControlModal';
+
+const AiAssistantsModal = lazy(() => import('./AiAssistantsModal').then((m) => ({ default: m.AiAssistantsModal })));
+const PortalsQuickMenu = lazy(() => import('./PortalsQuickMenu').then((m) => ({ default: m.PortalsQuickMenu })));
+const CloudQuotaMonitorModal = lazy(() => import('./CloudQuotaMonitorModal').then((m) => ({ default: m.CloudQuotaMonitorModal })));
+const PlatformGuideModal = lazy(() => import('./PlatformGuideModal').then((m) => ({ default: m.PlatformGuideModal })));
+const PortalControlModal = lazy(() => import('./PortalControlModal').then((m) => ({ default: m.PortalControlModal })));
 import {
   usePortalControl,
   getClosedSummary,
   notifyPortalControlUpdated
 } from '../hooks/usePortalControl';
 import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
+import { LogoUpdateProgressRing } from './LogoUpdateProgressRing';
 import {
   Search,
   Bell,
@@ -86,6 +88,32 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   });
   const [calendarDayAttendance, setCalendarDayAttendance] = useState<any[]>([]);
   const [isLoadingCalendarDay, setIsLoadingCalendarDay] = useState(false);
+  const [outboxSummary, setOutboxSummary] = useState<OutboxSummary>(() => offlineSyncQueue.getSummary());
+  const [isFlushingOutbox, setIsFlushingOutbox] = useState(false);
+
+  useEffect(() => {
+    const unsub = offlineSyncQueue.subscribe((summary) => setOutboxSummary(summary));
+    return unsub;
+  }, []);
+
+  const handleManualOutboxSync = async () => {
+    if (isFlushingOutbox) return;
+    setIsFlushingOutbox(true);
+    try {
+      const res = await offlineSyncQueue.flushOutbox(true);
+      if (res.synced > 0) {
+        showToast(`تمت مزامنة ${res.synced} عملية معلّقة مع الخادم بنجاح`, 'success');
+      } else if (res.failed > 0) {
+        showToast(`تعذرت مزامنة ${res.failed} عملية — تحقق من الاتصال وأعد المحاولة`, 'error');
+      } else {
+        showToast('لا توجد عمليات معلّقة حالياً', 'info');
+      }
+    } catch {
+      showToast('تعذرت مزامنة العمليات المعلّقة حالياً', 'error');
+    } finally {
+      setIsFlushingOutbox(false);
+    }
+  };
 
   useEffect(() => {
     if (!showBranchMenu) return;
@@ -350,6 +378,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
       let driveUploaded = false;
       try {
         const backupData = await api.getBackupData();
+        const { GoogleDriveService } = await import('../services/googleDrive');
         if (GoogleDriveService.getStoredToken()) {
           await GoogleDriveService.uploadBackup(backupData);
           driveUploaded = true;
@@ -549,9 +578,9 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
 
   return (
     <div className="shrink-0 w-full sticky top-0 z-50 no-print">
-    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 px-2 sm:px-3 min-h-[48px] py-1 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center gap-1.5 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top">
+    <header className="shrink-0 w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 px-1.5 sm:px-3 min-h-[48px] py-1 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center gap-1 sm:gap-1.5 text-slate-800 dark:text-slate-100 transition-colors shadow-xs dark:shadow-md select-none safe-top overflow-x-clip">
       {/* RIGHT ZONE (RTL Start): Sidebar Menu + Center Brand + Compact Lab Control Button */}
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 lg:justify-self-start">
+      <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1 lg:flex-none lg:shrink-0 lg:justify-self-start">
         <button
           onClick={toggleSidebar}
           className="w-8 h-8 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 transition-all flex items-center justify-center cursor-pointer shrink-0 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 hover:bg-amber-50/80 dark:bg-slate-800/70 dark:hover:bg-slate-800"
@@ -561,35 +590,39 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <Menu className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-1.5 cursor-pointer min-w-0" onClick={() => onNavigate?.('dashboard')}>
-          <div className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
-            {!headerLogoFailed ? (
-              <img
-                src={headerLogoSrc}
-                alt={String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
-                referrerPolicy="no-referrer"
-                className="w-full h-full rounded-full object-cover"
-                onError={handleHeaderLogoError}
-              />
-            ) : (
-              <span className="text-xs font-black text-amber-600 dark:text-amber-400">ن</span>
-            )}
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-extrabold text-[11.5px] sm:text-xs xl:text-[13px] text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight max-w-[110px] sm:max-w-[140px] xl:max-w-[185px]">
-              {String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
-            </h1>
-            <p className="text-[9px] text-amber-600 dark:text-amber-400 font-bold leading-none mt-0.5 hidden sm:block truncate max-w-[130px]" dir="ltr">
-              {settings?.licenseNumber
-                ? `ترخيص: ${settings.licenseNumber}`
-                : (settings?.taxNumber
-                    ? `ترخيص: ${settings.taxNumber}`
-                    : (() => {
-                        const raw = String(settings?.centerSubtitle || '').trim();
-                        if (!raw || /nagah\s*m[\s-]*s/i.test(raw)) return 'Nagah T-C';
-                        return raw;
-                      })())}
-            </p>
+        <div className="flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 flex-1 lg:flex-none" onClick={() => onNavigate?.('dashboard')}>
+          <LogoUpdateProgressRing size={36} strokeWidth={2.5} showTopBanner={true}>
+            <div className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
+              {!headerLogoFailed ? (
+                <img
+                  src={headerLogoSrc}
+                  alt={String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full rounded-full object-cover"
+                  onError={handleHeaderLogoError}
+                />
+              ) : (
+                <span className="text-xs font-black text-amber-600 dark:text-amber-400">ن</span>
+              )}
+            </div>
+          </LogoUpdateProgressRing>
+          <div className="min-w-0 flex-1 lg:flex-none flex flex-col justify-center leading-none">
+            {(() => {
+              const rawName = String(settings?.centerName || 'النجاح للتدريب والاستشارات').replace(/^مركز\s+/, '').trim() || 'النجاح للتدريب والاستشارات';
+              const parts = rawName.split(/\s+/);
+              const primaryLine = parts.length > 1 ? parts[0] : rawName;
+              const secondaryLine = parts.length > 1 ? parts.slice(1).join(' ') : 'للتدريب والاستشارات';
+              return (
+                <>
+                  <h1 className="font-black text-[clamp(12px,3.1vw,15px)] text-slate-900 dark:text-slate-100 tracking-tight leading-[1.08] whitespace-nowrap">
+                    {primaryLine}
+                  </h1>
+                  <p className="font-bold text-[clamp(8px,2vw,10.5px)] text-amber-600 dark:text-amber-400 leading-[1.15] mt-0.5 truncate max-w-full">
+                    {secondaryLine}
+                  </p>
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -720,10 +753,14 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             <Layers className="w-3.5 h-3.5" />
           </button>
 
-          <PortalsQuickMenu
-            isOpen={showPortalsMenu}
-            onClose={() => setShowPortalsMenu(false)}
-          />
+          {showPortalsMenu && (
+            <Suspense fallback={null}>
+              <PortalsQuickMenu
+                isOpen={showPortalsMenu}
+                onClose={() => setShowPortalsMenu(false)}
+              />
+            </Suspense>
+          )}
         </div>
 
         {/* 4. Quick Search */}
@@ -809,10 +846,29 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         >
           <Cloud className="w-3.5 h-3.5" />
         </button>
+
+        {/* Outbox Pending/Failed Manual Sync Badge (shown only when offline items are queued) */}
+        {outboxSummary.totalActive > 0 && (
+          <button
+            type="button"
+            onClick={handleManualOutboxSync}
+            disabled={isFlushingOutbox}
+            className={`h-8 px-2 rounded-lg border text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+              outboxSummary.failed > 0
+                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-700'
+                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-700'
+            }`}
+            title={`عمليات غير متزامنة: ${outboxSummary.pending} قيد الانتظار، ${outboxSummary.failed} فشلت — اضغط للمزامنة الآن`}
+          >
+            <RefreshCw className={`w-3 h-3 ${isFlushingOutbox ? 'animate-spin' : ''}`} />
+            <span>{outboxSummary.totalActive}</span>
+            <span className="hidden xl:inline">مزامنة الآن</span>
+          </button>
+        )}
       </div>
 
       {/* LEFT ZONE (RTL End): PWA Install + Compact Notifications Bell + User Account Menu */}
-      <div className="flex items-center gap-1.5 shrink-0 lg:justify-self-end">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 lg:justify-self-end">
         <div className="hidden 2xl:flex shrink-0">
           <PwaInstallPrompt />
         </div>
@@ -868,7 +924,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           {showNotifMenu && typeof document !== 'undefined' && ReactDOM.createPortal(
             <>
               <div
-                className="fixed inset-0 z-[998] bg-slate-950/20 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                className="fixed inset-0 z-[998] bg-transparent"
                 onClick={() => { setShowNotifMenu(false); setConfirmClearNotifs(false); }}
               />
               <div
@@ -1310,83 +1366,95 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
       </div>
 
       {/* AI & Bot Hub Modal */}
-      <AiAssistantsModal
-        isOpen={isAiModalOpen}
-        onClose={() => setIsAiModalOpen(false)}
-        initialTab={aiModalTab}
-      />
+      {isAiModalOpen && (
+        <Suspense fallback={null}>
+          <AiAssistantsModal
+            isOpen={isAiModalOpen}
+            onClose={() => setIsAiModalOpen(false)}
+            initialTab={aiModalTab}
+          />
+        </Suspense>
+      )}
 
       {/* Cloud & Quota Monitor Modal */}
       {isQuotaModalOpen && typeof document !== 'undefined' && ReactDOM.createPortal(
-        <CloudQuotaMonitorModal
-          isOpen={isQuotaModalOpen}
-          onClose={() => setIsQuotaModalOpen(false)}
-          showToast={showToast}
-        />,
+        <Suspense fallback={null}>
+          <CloudQuotaMonitorModal
+            isOpen={isQuotaModalOpen}
+            onClose={() => setIsQuotaModalOpen(false)}
+            showToast={showToast}
+          />
+        </Suspense>,
         document.body
       )}
 
       {/* Platform Guide & Auto-Updating PDF Catalog Modal */}
-      <PlatformGuideModal
-        isOpen={isGuideModalOpen}
-        onClose={() => setIsGuideModalOpen(false)}
-        initialRole={
-          user?.role === 'trainer'
-            ? 'trainer'
-            : user?.role === 'trainee_device'
-            ? 'student'
-            : 'catalog'
-        }
-        allowedRoles={
-          user?.role === 'trainer'
-            ? ['trainer', 'student', 'parent', 'collector']
-            : user?.role === 'trainee_device'
-            ? ['student', 'parent']
-            : ['catalog', 'trainer', 'collector', 'parent', 'student']
-        }
-        canEditAdminGuide={user?.role === 'super_admin' || user?.role === 'admin'}
-        onSavedSettings={() => {
-          refreshAll().catch(() => {});
-          showToast('تم حفظ تحديثات الدليل والأكواد السرية بنجاح ✅', 'success');
-        }}
-        liveSnapshot={{
-          centerName: settings?.centerName,
-          centerSubtitle: settings?.centerSubtitle,
-          phone: settings?.phone,
-          vodafoneCash: settings?.vodafoneCash,
-          instapay: settings?.instapay,
-          logoUrl: settings?.logoUrl,
-          branchesCount: branches?.length || 0,
-          coursesCount: courses?.length || 0,
-          programsCount: courses?.length || 0,
-          trainersCount: (trainers || []).filter(
-            (t) => t.portalRole !== 'collector' && !String(t.code || '').toUpperCase().startsWith('ACC')
-          ).length,
-          collectorsCount: (trainers || []).filter(
-            (t) => t.portalRole === 'collector' || String(t.code || '').toUpperCase().startsWith('ACC')
-          ).length,
-          traineesCount: trainees?.length || 0,
-          adminPasscode: settings?.adminPasscode,
-          trainerPasscode: settings?.trainerPasscode,
-          labPasscode: settings?.labPasscode,
-          labSetupTapCount: settings?.labSetupTapCount,
-          homeSecretTapCount: settings?.homeSecretTapCount,
-          customGuideTitle: settings?.customGuideTitle,
-          customGuideNotes: settings?.customGuideNotes,
-          customGuideItems: settings?.customGuideItems,
-          includeAdminSecrets: user?.role === 'super_admin' || user?.role === 'admin'
-        }}
-      />
+      {isGuideModalOpen && (
+        <Suspense fallback={null}>
+          <PlatformGuideModal
+            isOpen={isGuideModalOpen}
+            onClose={() => setIsGuideModalOpen(false)}
+            initialRole={
+              user?.role === 'trainer'
+                ? 'trainer'
+                : user?.role === 'trainee_device'
+                ? 'student'
+                : 'catalog'
+            }
+            allowedRoles={
+              user?.role === 'trainer'
+                ? ['trainer', 'student', 'parent', 'collector']
+                : user?.role === 'trainee_device'
+                ? ['student', 'parent']
+                : ['catalog', 'trainer', 'collector', 'parent', 'student']
+            }
+            canEditAdminGuide={user?.role === 'super_admin' || user?.role === 'admin'}
+            onSavedSettings={() => {
+              refreshAll().catch(() => {});
+              showToast('تم حفظ تحديثات الدليل والأكواد السرية بنجاح ✅', 'success');
+            }}
+            liveSnapshot={{
+              centerName: settings?.centerName,
+              centerSubtitle: settings?.centerSubtitle,
+              phone: settings?.phone,
+              vodafoneCash: settings?.vodafoneCash,
+              instapay: settings?.instapay,
+              logoUrl: settings?.logoUrl,
+              branchesCount: branches?.length || 0,
+              coursesCount: courses?.length || 0,
+              programsCount: courses?.length || 0,
+              trainersCount: (trainers || []).filter(
+                (t) => t.portalRole !== 'collector' && !String(t.code || '').toUpperCase().startsWith('ACC')
+              ).length,
+              collectorsCount: (trainers || []).filter(
+                (t) => t.portalRole === 'collector' || String(t.code || '').toUpperCase().startsWith('ACC')
+              ).length,
+              traineesCount: trainees?.length || 0,
+              adminPasscode: settings?.adminPasscode,
+              trainerPasscode: settings?.trainerPasscode,
+              labPasscode: settings?.labPasscode,
+              labSetupTapCount: settings?.labSetupTapCount,
+              homeSecretTapCount: settings?.homeSecretTapCount,
+              customGuideTitle: settings?.customGuideTitle,
+              customGuideNotes: settings?.customGuideNotes,
+              customGuideItems: settings?.customGuideItems,
+              includeAdminSecrets: user?.role === 'super_admin' || user?.role === 'admin'
+            }}
+          />
+        </Suspense>
+      )}
         {/* Portal & Permissions Control Modal */}
         {isPortalControlOpen && typeof document !== 'undefined' && ReactDOM.createPortal(
-          <PortalControlModal
-            isOpen={isPortalControlOpen}
-            onClose={() => setIsPortalControlOpen(false)}
-            onLabSynced={(openState) => {
-              toggleTrainerLabSession(activeBranchId, user?.name || 'الإدارة', openState);
-            }}
-            showToast={showToast}
-          />,
+          <Suspense fallback={null}>
+            <PortalControlModal
+              isOpen={isPortalControlOpen}
+              onClose={() => setIsPortalControlOpen(false)}
+              onLabSynced={(openState) => {
+                toggleTrainerLabSession(activeBranchId, user?.name || 'الإدارة', openState);
+              }}
+              showToast={showToast}
+            />
+          </Suspense>,
           document.body
         )}
 
@@ -1394,7 +1462,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         {showCalendarModal && typeof document !== 'undefined' && ReactDOM.createPortal(
           <div
             dir="rtl"
-            className="fixed inset-0 z-[1000] bg-slate-950/45 backdrop-blur-xs flex items-start justify-center pt-14 px-3 pb-4 overflow-y-auto"
+            className="fixed inset-0 z-[1000] bg-transparent flex items-start justify-center pt-14 px-3 pb-4 overflow-y-auto"
             onClick={() => setShowCalendarModal(false)}
           >
             <div

@@ -82,6 +82,7 @@ import { EditStudentExamResultModal } from '../components/EditStudentExamResultM
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import {
   getCurriculumExamQuestions,
+  ICT_CURRICULUM_DATA,
   SEC2_LESSONS_META,
   buildSec2QuickReviewQuiz,
   getSec2LessonQuestions
@@ -89,6 +90,12 @@ import {
 import { getSec2QuestionBankItems } from '../data/sec2BaccalaureateQuestionBank';
 import { getGrade4QuestionBankItems } from '../data/grade4IctTerm1';
 import { getPrep1QuestionBankItems } from '../data/prep1IctTerm1';
+import {
+  GRADE5_ICT_BANK,
+  GRADE6_ICT_BANK,
+  PREP3_ICT_2027_BANK,
+  toQuestionBankItems
+} from '../data/grades56Prep3IctBank';
 import { evaluateAnswerByKeywords } from '../utils/examAnswerEvaluator';
 import { buildExamCertificateText, assignTraineeExamRanks } from '../utils/certificateHelpers';
 import { getResolvedTraineePhoto, getEffectiveCenterLogo } from '../utils/centerLogo';
@@ -165,6 +172,9 @@ export const ExamsView: React.FC = () => {
   const [unitFilter, setUnitFilter] = useState<string>('all');
   const [lessonFilter, setLessonFilter] = useState<string>('all');
   const [questionTypeFilter, setQuestionTypeFilter] = useState<string>('all');
+  const [bankGradeFilter, setBankGradeFilter] = useState<string>('all');
+  const [editingBankQuestionId, setEditingBankQuestionId] = useState<string | null>(null);
+  const [editingBankDraft, setEditingBankDraft] = useState<Partial<QuestionBankItem>>({});
 
   // Quick 10-Minute Review / Interactive Homework Builder Modal
   const [isQuickQuizModalOpen, setIsQuickQuizModalOpen] = useState(false);
@@ -278,26 +288,112 @@ export const ExamsView: React.FC = () => {
     ]
   });
 
-  // Unified Question Bank (server DB + 2nd Sec Baccalaureate + Grade 4 ICT + Prep 1 ICT)
-  const mergedQuestionBank = React.useMemo(() => {
-    const builtInDefaults = [
-      ...getSec2QuestionBankItems(),
-      ...getGrade4QuestionBankItems(),
-      ...getPrep1QuestionBankItems()
+  type TaggedQuestionBankItem = QuestionBankItem & { bankGradeKey: string; bankGradeLabelAr: string };
+
+  const BANK_GRADE_CATEGORIES = React.useMemo(() => [
+    { key: 'all', label: 'الكل' },
+    { key: 'grade4', label: 'الصف الرابع' },
+    { key: 'grade5', label: 'الصف الخامس' },
+    { key: 'grade6', label: 'الصف السادس' },
+    { key: 'prep1', label: 'أولى إعدادي' },
+    { key: 'prep3', label: 'تالتة إعدادي' },
+    { key: 'sec2', label: 'تانية ثانوي بكالوريا' },
+    { key: 'custom', label: 'مخصصة / أخرى' }
+  ], []);
+
+  const inferBankGrade = (q: QuestionBankItem): { key: string; label: string } => {
+    const id = String(q.id || '').toLowerCase();
+    const hint = `${id} ${q.topic || ''} ${q.courseName || ''} ${q.lessonTitle || ''}`.toLowerCase();
+    if (id.startsWith('g4-') || id.startsWith('g4_') || /grade\s*4|prim\s*4|ict-?4|الرابع|رابعة|رابع/.test(hint)) {
+      return { key: 'grade4', label: 'الصف الرابع الابتدائي' };
+    }
+    if (id.startsWith('g5-') || id.startsWith('g5_') || /grade\s*5|prim\s*5|ict-?5|الخامس|خامسة|خامس/.test(hint)) {
+      return { key: 'grade5', label: 'الصف الخامس الابتدائي' };
+    }
+    if (id.startsWith('g6-') || id.startsWith('g6_') || id.startsWith('p6-') || /grade\s*6|prim\s*6|ict-?6|السادس|سادسة|سادس/.test(hint)) {
+      return { key: 'grade6', label: 'الصف السادس الابتدائي' };
+    }
+    if (id.startsWith('p1-') || id.startsWith('p1_') || /prep\s*1|ict-?p1|اولي\s*اعدادي|أولى\s*إعدادي|الأول\s*الإعدادي/.test(hint)) {
+      return { key: 'prep1', label: 'الصف الأول الإعدادي' };
+    }
+    if (id.startsWith('p3-') || id.startsWith('p3_') || /prep\s*3|ict-?p3|تالتة\s*إعدادي|ثالثة\s*إعدادي|الثالث\s*الإعدادي/.test(hint)) {
+      return { key: 'prep3', label: 'الصف الثالث الإعدادي' };
+    }
+    if (id.startsWith('s2_') || /sec\s*2|ict-?s2|baccalaureate|بكالوريا|ثانية\s*ثانوي|تانية\s*ثانوي|2nd\s*sec/.test(hint)) {
+      return { key: 'sec2', label: 'تانية ثانوي بكالوريا' };
+    }
+    return { key: 'custom', label: q.courseName || 'أسئلة مخصصة' };
+  };
+
+  // Unified Question Bank across ALL grades & courses (G4, G5, G6, Prep 1, Prep 3, Sec 2, Arabic + custom DB)
+  const mergedQuestionBank = React.useMemo<TaggedQuestionBankItem[]>(() => {
+    const tagList = (items: QuestionBankItem[], key: string, label: string): TaggedQuestionBankItem[] =>
+      items.map((item) => ({
+        ...item,
+        courseName: item.courseName || label,
+        bankGradeKey: key,
+        bankGradeLabelAr: label
+      }));
+
+    const arPackageItems = (pkgId: string, prefix: string, key: string, label: string): TaggedQuestionBankItem[] => {
+      const pkg = ICT_CURRICULUM_DATA.find((p) => p.id === pkgId);
+      if (!pkg || !Array.isArray(pkg.questions)) return [];
+      return pkg.questions.map((q) => ({
+        id: `${prefix}-${q.id}`,
+        courseName: label,
+        topic: pkg.grade,
+        questionType: q.questionType || 'mcq',
+        questionText: q.questionText,
+        options: Array.isArray(q.options) ? [...q.options] : [],
+        correctAnswer: String(q.correctAnswer ?? ''),
+        difficulty: q.difficulty || 'medium',
+        marks: q.marks || 1,
+        explanation: q.explanation,
+        lessonTitle: q.topic || pkg.grade,
+        bankGradeKey: key,
+        bankGradeLabelAr: label
+      }));
+    };
+
+    const builtInDefaults: TaggedQuestionBankItem[] = [
+      ...tagList(getGrade4QuestionBankItems(), 'grade4', 'الصف الرابع الابتدائي'),
+      ...tagList(toQuestionBankItems(GRADE5_ICT_BANK, 'g5'), 'grade5', 'الصف الخامس الابتدائي'),
+      ...tagList(toQuestionBankItems(GRADE6_ICT_BANK, 'g6'), 'grade6', 'الصف السادس الابتدائي'),
+      ...arPackageItems('ict-primary-6-ar', 'g6ar', 'grade6', 'الصف السادس الابتدائي (عربي)'),
+      ...arPackageItems('ict-primary-4-5-ar', 'g45ar', 'grade4', 'الصف الرابع والخامس (عربي)'),
+      ...tagList(getPrep1QuestionBankItems(), 'prep1', 'الصف الأول الإعدادي'),
+      ...arPackageItems('ict-prep-ar', 'prepar', 'prep1', 'المرحلة الإعدادية (عربي)'),
+      ...tagList(toQuestionBankItems(PREP3_ICT_2027_BANK, 'p3'), 'prep3', 'الصف الثالث الإعدادي'),
+      ...tagList(getSec2QuestionBankItems(), 'sec2', 'تانية ثانوي بكالوريا')
     ];
-    const byId = new Map<string, QuestionBankItem>();
+
+    const byId = new Map<string, TaggedQuestionBankItem>();
     for (const item of builtInDefaults) {
       byId.set(item.id, item);
     }
     for (const item of questionBank) {
       const existing = byId.get(item.id);
-      byId.set(item.id, existing ? { ...existing, ...item } : item);
+      if (existing) {
+        byId.set(item.id, { ...existing, ...item, bankGradeKey: existing.bankGradeKey, bankGradeLabelAr: existing.bankGradeLabelAr });
+      } else {
+        const inferred = inferBankGrade(item);
+        byId.set(item.id, { ...item, bankGradeKey: inferred.key, bankGradeLabelAr: inferred.label });
+      }
     }
     return Array.from(byId.values());
   }, [questionBank]);
 
+  const bankGradeCounts = React.useMemo(() => {
+    const counts: Record<string, number> = { all: mergedQuestionBank.length };
+    for (const q of mergedQuestionBank) {
+      counts[q.bankGradeKey] = (counts[q.bankGradeKey] || 0) + 1;
+    }
+    return counts;
+  }, [mergedQuestionBank]);
+
   const filteredQuestionBank = React.useMemo(() => {
     return mergedQuestionBank
+      .filter(q => (bankGradeFilter === 'all' ? true : q.bankGradeKey === bankGradeFilter))
       .filter(q => (difficultyFilter === 'all' ? true : q.difficulty === difficultyFilter))
       .filter(q => (questionTypeFilter === 'all' ? true : q.questionType === questionTypeFilter))
       .filter(q => (unitFilter === 'all' ? true : String(q.unitNumber || '') === unitFilter))
@@ -309,11 +405,39 @@ export const ExamsView: React.FC = () => {
           (q.questionText || '').toLowerCase().includes(s) ||
           (q.lessonTitle || '').toLowerCase().includes(s) ||
           (q.topic || '').toLowerCase().includes(s) ||
+          (q.bankGradeLabelAr || '').toLowerCase().includes(s) ||
           (q.correctAnswer || '').toLowerCase().includes(s) ||
           (Array.isArray(q.keywords) && q.keywords.some(k => k.toLowerCase().includes(s)))
         );
       });
-  }, [mergedQuestionBank, difficultyFilter, questionTypeFilter, unitFilter, lessonFilter, searchQuery]);
+  }, [mergedQuestionBank, bankGradeFilter, difficultyFilter, questionTypeFilter, unitFilter, lessonFilter, searchQuery]);
+
+  const handleSaveInlineBankEdit = (orig: TaggedQuestionBankItem) => {
+    const updated: QuestionBankItem = {
+      id: orig.id,
+      courseId: orig.courseId,
+      courseName: orig.courseName,
+      topic: orig.topic,
+      difficulty: (editingBankDraft.difficulty as any) || orig.difficulty,
+      questionType: orig.questionType,
+      questionText: String(editingBankDraft.questionText ?? orig.questionText).trim(),
+      options: editingBankDraft.options ?? orig.options,
+      correctAnswer: String(editingBankDraft.correctAnswer ?? orig.correctAnswer).trim(),
+      keywords: orig.keywords,
+      lessonId: orig.lessonId,
+      lessonTitle: orig.lessonTitle,
+      unitNumber: orig.unitNumber,
+      explanation: String(editingBankDraft.explanation ?? orig.explanation ?? '').trim(),
+      marks: Number(editingBankDraft.marks ?? orig.marks) || 1
+    };
+    setQuestionBank(prev => {
+      const exists = prev.some(item => item.id === updated.id);
+      return exists ? prev.map(item => (item.id === updated.id ? { ...item, ...updated } : item)) : [updated, ...prev];
+    });
+    setEditingBankQuestionId(null);
+    setEditingBankDraft({});
+    showToast('تم حفظ تعديل السؤال في بنك الأسئلة بنجاح ✓', 'success');
+  };
 
   const quickQuizPreviewQuestions = React.useMemo(() => {
     if (quickQuizLessonId && quickQuizLessonId !== 'all') {
@@ -1002,78 +1126,73 @@ export const ExamsView: React.FC = () => {
 
   return (
     <div className="p-2.5 sm:p-4 md:p-6 space-y-4 sm:space-y-5 bg-slate-50 dark:bg-slate-900 min-h-screen text-slate-800 dark:text-slate-100 dir-rtl">
-      {/* Top Header & Quick Actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 bg-white dark:bg-slate-800 p-3.5 sm:p-5 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-700">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <div className="p-2 sm:p-2.5 bg-indigo-600 rounded-xl text-white shadow-xs shrink-0">
-            <FileCheck2 className="w-5 h-5 sm:w-6 sm:h-6" />
+      {/* Compact Single-Row Top Header & Quick Actions */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 bg-white dark:bg-slate-800 px-3 py-2.5 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-700 border-b-[3px] border-b-slate-300/70 dark:border-b-slate-600/70">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <div className="w-8 h-8 bg-indigo-600 rounded-xl text-white shadow-xs flex items-center justify-center shrink-0">
+            <FileCheck2 className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white truncate">
-              إدارة الاختبارات والتقييمات
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
-              اختبارات تفاعلية ومحمية، تصحيح ذكي، ورصد مباشر للدرجات
-            </p>
-          </div>
+          <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate">
+            إدارة الاختبارات والتقييمات
+          </h1>
         </div>
 
-        {/* Quick Action Controls (Compact 2-col grid on mobile, clean wrap on desktop) */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
+        {/* Strict Single-Row Compact 3D Action Controls */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar py-0.5 min-w-0">
           <button
             onClick={() => openQuickQuizModal()}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-black shadow-xs transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-600 border-b-2 rounded-lg text-[10.5px] font-black transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Zap className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">اختبار سريع</span>
+            <Zap className="w-3 h-3 shrink-0" />
+            <span>اختبار سريع</span>
           </button>
 
           <button
             onClick={() => setIsAiExamUploadOpen(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="truncate">تحويل ملف لاختبار</span>
+            <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+            <span>تحويل ملف</span>
           </button>
 
           <button
             onClick={() => setIsGroupManualGradeOpen(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-700 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Award className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-            <span className="truncate">رصد درجات يدوي</span>
+            <Award className="w-3 h-3 text-amber-200 shrink-0" />
+            <span>رصد يدوي</span>
           </button>
 
           <button
             onClick={() => setIsAddExamModalOpen(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-900 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">اختبار محمي</span>
+            <Plus className="w-3 h-3 shrink-0" />
+            <span>اختبار محمي</span>
           </button>
 
           <button
             onClick={() => setIsAiGeneratorModalOpen(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-            <span className="truncate">توليد أسئلة</span>
+            <Sparkles className="w-3 h-3 text-purple-600 dark:text-purple-400 shrink-0" />
+            <span>توليد أسئلة</span>
           </button>
 
           <button
             onClick={() => setIsAiScannerModalOpen(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <ScanLine className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="truncate">ماسح الورق</span>
+            <ScanLine className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>ماسح الورق</span>
           </button>
 
           <button
             onClick={() => setIsBookletStudioOpen(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">مذكرات المراجعة</span>
+            <BookOpen className="w-3 h-3 shrink-0" />
+            <span>مذكرات</span>
           </button>
 
           <button
@@ -1089,10 +1208,10 @@ export const ExamsView: React.FC = () => {
               setPaperModalSubmitted(false);
               setPaperModalOpen(true);
             }}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
+            className="h-8 flex items-center justify-center gap-1 px-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 border-b-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Printer className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">ورقة امتحان 15 درجة</span>
+            <Printer className="w-3 h-3 shrink-0" />
+            <span>ورقة 15 درجة</span>
           </button>
         </div>
       </div>
@@ -1579,88 +1698,120 @@ export const ExamsView: React.FC = () => {
       {/* TAB 2: SMART QUESTION BANK & AI GENERATOR */}
       {/* ---------------------------------------------------- */}
       {activeTab === 'bank' && (
-        <div className="space-y-6">
-          {/* Curriculum Banner for 2nd Sec Baccalaureate Languages */}
-          <div className="bg-gradient-to-l from-indigo-600 via-blue-700 to-slate-900 text-white p-5 rounded-2xl shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-0.5 text-[11px] font-black bg-amber-400 text-slate-950 rounded-full">
-                  منهج ٢ ثانوي بكالوريا لغات 2026/2027
-                </span>
-                <span className="text-xs text-blue-100 font-bold">
-                  14 درساً • 112 سؤالاً تغطي الأنماط الأربعة (Choose • True/False • Complete • Answer)
-                </span>
+        <div className="space-y-4">
+          {/* Grade / Course Classification Tabs Strip */}
+          <div className="bg-white dark:bg-slate-800 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <Brain className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    بنك الأسئلة المصنّف حسب الصف والدورة ({mergedQuestionBank.length} سؤالاً)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    اختر الصف لعرض جميع أسئلته ومراجعتها وتعديلها أو إنشاء اختبار سريع منها فوراً
+                  </p>
+                </div>
               </div>
-              <h3 className="text-base sm:text-lg font-black">
-                بنك أسئلة Programming &amp; Artificial Intelligence — Part One (إنجليزي بالكامل)
-              </h3>
-              <p className="text-xs text-blue-100/90">
-                الأسئلة المقالية والإكمال تعتمد على الكلمات المفتاحية (Answer Keys) ولا تخصم درجات بسبب صياغة الجملة أو القواعد اللغوية.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 onClick={() => openQuickQuizModal(lessonFilter !== 'all' ? lessonFilter : undefined)}
-                className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow flex items-center gap-2 transition-all cursor-pointer"
+                className="px-3 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl border border-amber-500 border-b-2 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
               >
-                <Zap className="w-4 h-4" />
-                <span>إنشاء مراجعة/واجب سريع (≤ 10 دقائق)</span>
+                <Zap className="w-3.5 h-3.5" />
+                <span>إنشاء اختبار سريع</span>
               </button>
+            </div>
+
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {BANK_GRADE_CATEGORIES.map((cat) => {
+                const count = bankGradeCounts[cat.key] || 0;
+                const active = bankGradeFilter === cat.key;
+                if (cat.key === 'custom' && count === 0) return null;
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => {
+                      setBankGradeFilter(cat.key);
+                      setUnitFilter('all');
+                      setLessonFilter('all');
+                    }}
+                    className={`h-8 px-2.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 border border-b-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-700 border-b-indigo-900 shadow-xs'
+                        : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>{cat.label}</span>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Filters & Control Bar */}
-          <div className="flex flex-col gap-3 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <div className="flex flex-wrap items-center gap-3 w-full">
+          <div className="flex flex-col gap-3 bg-white dark:bg-slate-800 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <div className="flex flex-wrap items-center gap-2 w-full">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="بحث بنص السؤال أو الـ Answer Keys..."
+                  placeholder="بحث بنص السؤال أو الدرس أو الإجابة..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  className="pr-9 pl-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full"
+                  className="pr-9 pl-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 w-full"
                 />
               </div>
 
-              <select
-                value={unitFilter}
-                onChange={e => {
-                  setUnitFilter(e.target.value);
-                  setLessonFilter('all');
-                }}
-                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none"
-              >
-                <option value="all">كافة الوحدات (Units 1–4)</option>
-                <option value="1">Unit 1: IT &amp; AI Ethics</option>
-                <option value="2">Unit 2: Cybersecurity</option>
-                <option value="3">Unit 3: Web Architecture &amp; APIs</option>
-                <option value="4">Unit 4: Media, UX &amp; PDCA</option>
-              </select>
+              {bankGradeFilter === 'sec2' && (
+                <>
+                  <select
+                    value={unitFilter}
+                    onChange={e => {
+                      setUnitFilter(e.target.value);
+                      setLessonFilter('all');
+                    }}
+                    className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none"
+                  >
+                    <option value="all">كافة الوحدات (Units 1–4)</option>
+                    <option value="1">Unit 1: IT &amp; AI Ethics</option>
+                    <option value="2">Unit 2: Cybersecurity</option>
+                    <option value="3">Unit 3: Web Architecture &amp; APIs</option>
+                    <option value="4">Unit 4: Media, UX &amp; PDCA</option>
+                  </select>
 
-              <select
-                value={lessonFilter}
-                onChange={e => setLessonFilter(e.target.value)}
-                className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none max-w-xs"
-              >
-                <option value="all">كافة الدروس (14 درساً)</option>
-                {SEC2_LESSONS_META.filter(l => unitFilter === 'all' || String(l.unitNumber) === unitFilter).map(lesson => (
-                  <option key={lesson.lessonId} value={lesson.lessonId}>
-                    {lesson.code}: {lesson.titleEn.replace(/^Lesson \d+-\d+:\s*/, '')} ({lesson.pages})
-                  </option>
-                ))}
-              </select>
+                  <select
+                    value={lessonFilter}
+                    onChange={e => setLessonFilter(e.target.value)}
+                    className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none max-w-xs"
+                  >
+                    <option value="all">كافة الدروس (14 درساً)</option>
+                    {SEC2_LESSONS_META.filter(l => unitFilter === 'all' || String(l.unitNumber) === unitFilter).map(lesson => (
+                      <option key={lesson.lessonId} value={lesson.lessonId}>
+                        {lesson.code}: {lesson.titleEn.replace(/^Lesson \d+-\d+:\s*/, '')} ({lesson.pages})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
 
               <select
                 value={questionTypeFilter}
                 onChange={e => setQuestionTypeFilter(e.target.value)}
                 className="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none"
               >
-                <option value="all">كافة الأنماط (4 أنواع + كود)</option>
+                <option value="all">كافة الأنماط</option>
                 <option value="mcq">🔘 Choose (اختيار من متعدد)</option>
                 <option value="true_false">⚖️ True &amp; False (صح وخطأ)</option>
                 <option value="fill_blanks">✍️ Complete (أكمل العبارة)</option>
-                <option value="short_answer">📝 Answer / Essay (مقالي بالكلمات المفتاحية)</option>
+                <option value="short_answer">📝 Answer / Essay (مقالي)</option>
                 <option value="coding">💻 Coding Challenge</option>
               </select>
 
@@ -1678,22 +1829,22 @@ export const ExamsView: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-700/70">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                النتائج المعروضة: <strong className="text-blue-600 dark:text-blue-400">{filteredQuestionBank.length}</strong> سؤالاً
+                الأسئلة المعروضة: <strong className="text-indigo-600 dark:text-indigo-400">{filteredQuestionBank.length}</strong> سؤالاً
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => setIsAddQuestionModalOpen(true)}
-                  className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-3.5 h-3.5" />
                   <span>إضافة سؤال يدوياً</span>
                 </button>
 
                 <button
                   onClick={() => setIsAiGeneratorModalOpen(true)}
-                  className="flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-3.5 h-3.5" />
                   <span>توليد بالذكاء الاصطناعي</span>
                 </button>
               </div>
@@ -1701,16 +1852,26 @@ export const ExamsView: React.FC = () => {
           </div>
 
           {/* Question Cards List */}
-          <div className="grid grid-cols-1 gap-4">
-            {filteredQuestionBank.map(q => (
+          <div className="grid grid-cols-1 gap-3">
+            {filteredQuestionBank.length === 0 ? (
+              <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-sm font-bold text-slate-500">
+                لا توجد أسئلة مطابقة للتصفية الحالية.
+              </div>
+            ) : filteredQuestionBank.map(q => {
+              const isEditingThis = editingBankQuestionId === q.id;
+              return (
               <div
                 key={q.id}
-                className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3"
+                className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 text-[11px] font-black rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200">
+                      {q.bankGradeLabelAr}
+                    </span>
+
                     <span
-                      className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${
+                      className={`px-2 py-0.5 text-[11px] font-bold rounded-full ${
                         q.questionType === 'coding'
                           ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300'
                           : q.questionType === 'mcq'
@@ -1734,36 +1895,125 @@ export const ExamsView: React.FC = () => {
                     </span>
 
                     {q.lessonTitle && (
-                      <span className="px-2 py-0.5 text-xs bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 rounded-md font-semibold dir-ltr">
+                      <span className="px-2 py-0.5 text-[11px] bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md font-semibold" dir="auto">
                         {q.lessonTitle}
                       </span>
                     )}
 
-                    <span className="px-2 py-0.5 text-xs bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-md font-medium">
-                      {q.courseName || 'عام'}
-                    </span>
-
-                    <span className="px-2 py-0.5 text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-md font-bold">
+                    <span className="px-2 py-0.5 text-[11px] bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 rounded-md font-bold">
                       {q.marks} درجات
                     </span>
                   </div>
 
-                  {!q.id.startsWith('s2_u') && (
-                    <button
-                      onClick={() => {
-                        setQuestionBank(prev => prev.filter(item => item.id !== q.id));
-                        showToast('تم حذف السؤال من البنك', 'info');
-                      }}
-                      className="text-slate-400 hover:text-red-500 transition-colors p-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1">
+                    {!isEditingThis ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBankQuestionId(q.id);
+                          setEditingBankDraft({
+                            questionText: q.questionText,
+                            correctAnswer: q.correctAnswer,
+                            options: q.options ? [...q.options] : [],
+                            explanation: q.explanation || '',
+                            marks: q.marks,
+                            difficulty: q.difficulty
+                          });
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        title="مراجعة وتعديل السؤال"
+                      >
+                        <Edit className="w-3 h-3" />
+                        <span>تعديل</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveInlineBankEdit(q)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          حفظ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBankQuestionId(null);
+                            setEditingBankDraft({});
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </>
+                    )}
+                    {!q.id.startsWith('s2_u') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuestionBank(prev => prev.filter(item => item.id !== q.id));
+                          showToast('تم حذف السؤال من البنك', 'info');
+                        }}
+                        className="text-slate-400 hover:text-red-500 transition-colors p-1 cursor-pointer"
+                        title="حذف السؤال"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <p className="text-base font-semibold text-slate-900 dark:text-white leading-relaxed" dir="auto">
-                  {q.questionText}
-                </p>
+                {isEditingThis ? (
+                  <div className="space-y-2.5 pt-1 bg-slate-50 dark:bg-slate-900/70 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800/60">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">نص السؤال:</label>
+                      <textarea
+                        rows={2}
+                        value={String(editingBankDraft.questionText ?? '')}
+                        onChange={(e) => setEditingBankDraft(prev => ({ ...prev, questionText: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold text-slate-900 dark:text-white"
+                        dir="auto"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">الإجابة الصحيحة:</label>
+                        <input
+                          type="text"
+                          value={String(editingBankDraft.correctAnswer ?? '')}
+                          onChange={(e) => setEditingBankDraft(prev => ({ ...prev, correctAnswer: e.target.value }))}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+                          dir="auto"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">الدرجات:</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={Number(editingBankDraft.marks ?? 1)}
+                          onChange={(e) => setEditingBankDraft(prev => ({ ...prev, marks: Number(e.target.value) || 1 }))}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">التفسير (اختياري):</label>
+                      <input
+                        type="text"
+                        value={String(editingBankDraft.explanation ?? '')}
+                        onChange={(e) => setEditingBankDraft(prev => ({ ...prev, explanation: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                        dir="auto"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white leading-relaxed" dir="auto">
+                    {q.questionText}
+                  </p>
+                )}
 
                 {/* MCQ or True/False Options Display */}
                 {(q.questionType === 'mcq' || q.questionType === 'true_false') && q.options && q.options.length > 0 && (
@@ -1834,7 +2084,8 @@ export const ExamsView: React.FC = () => {
                   </div>
                 )}
               </div>
-            ))}
+            );
+            })}
           </div>
         </div>
       )}

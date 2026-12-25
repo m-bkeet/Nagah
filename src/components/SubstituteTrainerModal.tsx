@@ -105,7 +105,6 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Form fields
   const [substituteTrainerId, setSubstituteTrainerId] = useState('');
   const [scope, setScope] = useState<'single_session' | 'full_day' | 'date_range'>('single_session');
   const [startDate, setStartDate] = useState(todayStr);
@@ -165,11 +164,11 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
     if (!dayLabel) return;
     const matched = groups.filter((g) => groupMatchesDay(g, dayLabel)).map((g) => g.id);
     if (matched.length === 0) {
-      notify(`لا توجد مجموعات مجدولة ليوم ${dayLabel} — اختر المجموعات يدوياً`, 'info');
+      notify(`لا توجد مجموعات ليوم ${dayLabel}`, 'info');
       return;
     }
     setSelectedGroupIds(matched);
-    notify(`تم تحديد ${matched.length} مجموعة ليوم ${dayLabel}`, 'success');
+    notify(`تم تحديد ${matched.length} مجموعة (${dayLabel})`, 'success');
   };
 
   const toggleGroup = (gid: string) => {
@@ -207,10 +206,10 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
       });
       const json = await resp.json().catch(() => null);
       if (!resp.ok || !json?.success) {
-        notify(json?.error || 'تعذر حفظ التكليف الاحتياطي', 'error');
+        notify(json?.error || 'تعذر حفظ التكليف', 'error');
         return;
       }
-      notify('تم تكليف المدرب الاحتياطي بنجاح! سيظهر الجروب على بوابته فوراً بكل الصلاحيات.', 'success');
+      notify('تم تكليف المدرب الاحتياطي بنجاح ✓', 'success');
       setSessionTitle('');
       setNotes('');
       setSelectedGroupIds([]);
@@ -218,7 +217,7 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
       await fetchAssignments();
       onChanged?.();
     } catch {
-      notify('تعذر الاتصال بالسيرفر', 'error');
+      notify('تعذر الاتصال بالخادم', 'error');
     } finally {
       setSaving(false);
     }
@@ -251,7 +250,7 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
         headers: authHeaders()
       });
       if (resp.ok) {
-        notify('تم حذف التكليف الاحتياطي', 'info');
+        notify('تم حذف التكليف', 'info');
         await fetchAssignments();
         onChanged?.();
       }
@@ -267,51 +266,51 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[260] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-[260] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-hidden"
       dir="rtl"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]"
+        className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80dvh] sm:max-h-[86dvh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-l from-indigo-50 via-white to-amber-50/70 dark:from-indigo-950/40 dark:via-slate-900 dark:to-amber-950/20 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-              <UserPlus className="w-5 h-5" />
+        {/* Fixed Compact Header */}
+        <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-l from-indigo-50 via-white to-sky-50 dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm border-b-2 border-indigo-800">
+              <UserPlus className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                تكليف مدرب احتياطي (بديل)
+              <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                مدرب احتياطي
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {mode === 'trainer' && actingTrainerName
-                  ? `تحويل مؤقت لمجموعات (${actingTrainerName}) مع كامل الصلاحيات الأكاديمية`
-                  : 'إسناد محاضرة أو يوم كامل أو عدة مجموعات لمدرب آخر بكامل الصلاحيات ورصد الدرجات'}
-              </p>
+              {mode === 'trainer' && actingTrainerName && (
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                  {actingTrainerName}
+                </p>
+              )}
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+            aria-label="إغلاق"
+            className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 border-b-2 border-b-rose-300 active:translate-y-px flex items-center justify-center cursor-pointer shrink-0 transition-all"
           >
             <X className="w-4 h-4" />
-            <span>إغلاق</span>
           </button>
         </div>
 
-        {/* Sub-Tabs */}
-        <div className="px-4 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 shrink-0">
+        {/* Fixed Compact Sub-Tabs */}
+        <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setTab('new')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all border-b-2 active:translate-y-px ${
               tab === 'new'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                ? 'bg-indigo-600 text-white border-indigo-800 shadow-xs'
+                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
@@ -323,32 +322,32 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
               setTab('list');
               fetchAssignments();
             }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all border-b-2 active:translate-y-px ${
               tab === 'list'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                ? 'bg-indigo-600 text-white border-indigo-800 shadow-xs'
+                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            <span>التكليفات ({activeCount} نشط)</span>
+            <span>التكليفات ({activeCount})</span>
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 space-y-4">
+        {/* Scrollable Body */}
+        <div className="p-3.5 sm:p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3">
           {tab === 'new' ? (
-            <form onSubmit={handleCreate} className="space-y-4">
+            <form id="substitute-trainer-form" onSubmit={handleCreate} className="space-y-3">
               {/* Substitute Trainer Picker */}
               <div>
-                <label className="block text-xs font-black text-slate-700 dark:text-slate-200 mb-1.5">
-                  1) اختر المدرب الاحتياطي (من المسجلين على المنصة):
+                <label className="block text-[11.5px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                  المدرب البديل
                 </label>
                 <select
                   value={substituteTrainerId}
                   onChange={(e) => setSubstituteTrainerId(e.target.value)}
-                  className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                 >
-                  <option value="">— اختر المدرب البديل —</option>
+                  <option value="">— اختر المدرب —</option>
                   {availableSubstituteTrainers.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name || t.fullName}
@@ -360,14 +359,14 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
 
               {/* Scope Picker */}
               <div>
-                <label className="block text-xs font-black text-slate-700 dark:text-slate-200 mb-1.5">
-                  2) نطاق التكليف:
+                <label className="block text-[11.5px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                  النطاق
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: 'single_session' as const, label: 'محاضرة محددة' },
+                    { id: 'single_session' as const, label: 'محاضرة' },
                     { id: 'full_day' as const, label: 'يوم كامل' },
-                    { id: 'date_range' as const, label: 'فترة / عدة أيام' }
+                    { id: 'date_range' as const, label: 'عدة أيام' }
                   ].map((s) => (
                     <button
                       key={s.id}
@@ -376,10 +375,10 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                         setScope(s.id);
                         if (s.id === 'full_day') handleSelectDayGroups();
                       }}
-                      className={`py-2 px-2 rounded-xl text-xs font-black border cursor-pointer transition-colors ${
+                      className={`py-1.5 px-2 rounded-xl text-xs font-black border border-b-2 active:translate-y-px cursor-pointer transition-all ${
                         scope === s.id
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                          ? 'bg-indigo-600 text-white border-indigo-600 border-b-indigo-800 shadow-xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                       }`}
                     >
                       {s.label}
@@ -389,11 +388,11 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
               </div>
 
               {/* Dates */}
-              <div className={`grid gap-3 ${scope === 'date_range' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <div className={`grid gap-2 ${scope === 'date_range' ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                    <Calendar className="w-3.5 h-3.5 inline ml-1" />
-                    {scope === 'date_range' ? 'من تاريخ:' : 'تاريخ اليوم / المحاضرة:'}
+                    <Calendar className="w-3 h-3 inline ml-1" />
+                    {scope === 'date_range' ? 'من' : 'التاريخ'}
                     {startDate && <span className="text-indigo-600 dark:text-indigo-400 mr-1">({getArabicWeekdayFromDate(startDate)})</span>}
                   </label>
                   <input
@@ -403,20 +402,20 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                       setStartDate(e.target.value);
                       if (scope !== 'date_range' || endDate < e.target.value) setEndDate(e.target.value);
                     }}
-                    className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                    className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
                   />
                 </div>
                 {scope === 'date_range' && (
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                      إلى تاريخ:
+                      إلى
                     </label>
                     <input
                       type="date"
                       value={endDate}
                       min={startDate}
                       onChange={(e) => setEndDate(e.target.value)}
-                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
                     />
                   </div>
                 )}
@@ -424,23 +423,23 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
 
               {/* Groups Multi-select */}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
-                  <label className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-1.5 mb-1 flex-wrap">
+                  <label className="text-[11.5px] font-black text-slate-700 dark:text-slate-200 flex items-center gap-1">
                     <Users className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>3) المجموعات ({selectedGroupIds.length} محدد):</span>
+                    <span>المجموعات ({selectedGroupIds.length})</span>
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={handleSelectDayGroups}
-                      className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10.5px] font-black cursor-pointer"
+                      className="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 border-b-2 text-[10.5px] font-black cursor-pointer"
                     >
-                      تحديد مجموعات {getArabicWeekdayFromDate(startDate)}
+                      يوم {getArabicWeekdayFromDate(startDate)}
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedGroupIds(groups.map((g) => g.id))}
-                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px] font-bold cursor-pointer"
+                      className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 border-b-2 text-[10.5px] font-bold cursor-pointer"
                     >
                       الكل
                     </button>
@@ -448,16 +447,16 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedGroupIds([])}
-                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10.5px] font-bold cursor-pointer"
+                        className="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 border-b-2 text-[10.5px] font-bold cursor-pointer"
                       >
                         مسح
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto p-2 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto overscroll-contain p-1.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                   {groups.length === 0 ? (
-                    <div className="col-span-full text-center text-xs text-slate-500 py-4">لا توجد مجموعات متاحة</div>
+                    <div className="col-span-full text-center text-xs text-slate-500 py-3">لا توجد مجموعات</div>
                   ) : (
                     groups.map((g) => {
                       const checked = selectedGroupIds.includes(g.id);
@@ -466,7 +465,7 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                           key={g.id}
                           type="button"
                           onClick={() => toggleGroup(g.id)}
-                          className={`p-2 rounded-xl border text-right flex items-center gap-2 cursor-pointer transition-colors ${
+                          className={`px-2.5 py-1.5 rounded-xl border text-right flex items-center gap-2 cursor-pointer transition-colors ${
                             checked
                               ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-400 text-indigo-900 dark:text-indigo-200'
                               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300'
@@ -488,62 +487,48 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                 </div>
               </div>
 
-              {/* Optional Session Title + Notes */}
-              <div className="grid grid-cols-1 gap-3">
+              {/* Optional Fields (Compact) */}
+              <div className="grid grid-cols-1 gap-2">
                 <input
                   type="text"
                   value={sessionTitle}
                   onChange={(e) => setSessionTitle(e.target.value)}
-                  placeholder="عنوان المحاضرة أو السبب (اختياري، مثال: محاضرة 5 — المراجعة العملية)"
+                  placeholder="السبب / عنوان المحاضرة (اختياري)"
                   className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white"
                 />
-                <textarea
-                  rows={2}
+                <input
+                  type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="ملاحظات أو تعليمات للمدرب البديل (تظهر له على بوابته فوق الجروب مباشرة)..."
+                  placeholder="ملاحظة سريعة للمدرب البديل (اختياري)"
                   className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white"
                 />
               </div>
 
-              {/* Follow-up Grading Toggle */}
-              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 cursor-pointer">
+              {/* Compact Follow-up Grading Toggle */}
+              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={allowReopenLater}
                   onChange={(e) => setAllowReopenLater(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-emerald-600"
+                  className="w-4 h-4 accent-emerald-600 shrink-0"
                 />
-                <div className="text-xs">
-                  <div className="font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                    <span>إبقاء الجروب مفتوحاً بعد الحصة لرصد الدرجات ومراجعة الواجبات</span>
-                  </div>
-                  <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
-                    يحصل المدرب البديل على كامل صلاحيات الجروب (حضور، نقاط، درجات، واجبات، معمل، ملفات) ويمكنك إنهاء التكليف في أي وقت بنقرة واحدة.
-                  </div>
-                </div>
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="text-[11.5px] font-black text-emerald-900 dark:text-emerald-200">
+                  فتح الجروب لرصد الدرجات بعد الحصة
+                </span>
               </label>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-black text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                <span>تأكيد تكليف المدرب الاحتياطي</span>
-              </button>
             </form>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {loading ? (
-                <div className="text-center py-8 text-xs text-slate-500 flex items-center justify-center gap-2">
+                <div className="text-center py-6 text-xs text-slate-500 flex items-center justify-center gap-2">
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>جاري تحميل التكليفات...</span>
+                  <span>جاري التحميل...</span>
                 </div>
               ) : assignments.length === 0 ? (
-                <div className="text-center py-10 text-xs text-slate-500 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
-                  لا توجد تكليفات احتياطية مسجلة حالياً
+                <div className="text-center py-8 text-xs text-slate-500 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
+                  لا توجد تكليفات حالياً
                 </div>
               ) : (
                 assignments.map((a) => {
@@ -552,15 +537,15 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                   return (
                     <div
                       key={a.id}
-                      className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                      className={`p-3 rounded-2xl border space-y-2 ${
                         isActive
-                          ? 'bg-white dark:bg-slate-950 border-indigo-200 dark:border-indigo-800/60'
+                          ? 'bg-white dark:bg-slate-950 border-indigo-200 dark:border-indigo-800/60 shadow-xs'
                           : 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 opacity-75'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2 flex-wrap">
                         <div>
-                          <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                          <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                             <span>{a.substituteTrainerName || 'مدرب بديل'}</span>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
@@ -596,21 +581,21 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                       </div>
 
                       {a.notes && (
-                        <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40 rounded-xl px-2.5 py-1.5">
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40 rounded-xl px-2.5 py-1">
                           {a.notes}
                         </div>
                       )}
 
                       {!isIncoming && (
-                        <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-slate-100 dark:border-slate-800">
                           {isActive && (
                             <>
                               <button
                                 type="button"
-                                onClick={() => handlePatch(a.id, { endDate: addDays(a.endDate || todayStr, 1) }, 'تم تمديد التكليف يوماً إضافياً ✓')}
-                                className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[10.5px] font-bold cursor-pointer"
+                                onClick={() => handlePatch(a.id, { endDate: addDays(a.endDate || todayStr, 1) }, 'تم التمديد يوماً ✓')}
+                                className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 border-b-2 text-[10.5px] font-bold cursor-pointer"
                               >
-                                تمديد +1 يوم
+                                +1 يوم
                               </button>
                               <button
                                 type="button"
@@ -618,38 +603,38 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                                   handlePatch(
                                     a.id,
                                     { allowReopenLater: a.allowReopenLater === false },
-                                    a.allowReopenLater === false ? 'تم فتح المتابعة لرصد الدرجات ✓' : 'تم إغلاق المتابعة بعد تاريخ الحصة'
+                                    a.allowReopenLater === false ? 'تم فتح الدرجات ✓' : 'تم إغلاق المتابعة'
                                   )
                                 }
-                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 border-b-2 text-[10.5px] font-bold cursor-pointer"
                               >
-                                {a.allowReopenLater !== false ? 'الدرجات مفتوحة ✓' : 'فتح للدرجات'}
+                                {a.allowReopenLater !== false ? 'الدرجات مفتوحة ✓' : 'فتح الدرجات'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handlePatch(a.id, { status: 'revoked' }, 'تم إنهاء التكليف وإزالة الصلاحية فوراً')}
-                                className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                onClick={() => handlePatch(a.id, { status: 'revoked' }, 'تم إنهاء التكليف')}
+                                className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 border-b-2 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
                               >
                                 <Ban className="w-3 h-3" />
-                                <span>إنهاء التكليف</span>
+                                <span>إنهاء</span>
                               </button>
                             </>
                           )}
                           {!isActive && (
                             <button
                               type="button"
-                              onClick={() => handlePatch(a.id, { status: 'active', allowReopenLater: true }, 'تمت إعادة تفعيل التكليف ✓')}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                              onClick={() => handlePatch(a.id, { status: 'active', allowReopenLater: true }, 'تمت إعادة التفعيل ✓')}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 border-b-2 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
                             >
                               <RotateCcw className="w-3 h-3" />
-                              <span>إعادة فتح للدرجات</span>
+                              <span>إعادة فتح</span>
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => handleDelete(a.id)}
                             className="mr-auto p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="حذف السجل"
+                            title="حذف"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -660,6 +645,38 @@ export const SubstituteTrainerModal: React.FC<SubstituteTrainerModalProps> = ({
                 })
               )}
             </div>
+          )}
+        </div>
+
+        {/* Sticky Always-Visible Footer on Mobile */}
+        <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+          {tab === 'new' ? (
+            <>
+              <button
+                type="submit"
+                form="substitute-trainer-form"
+                disabled={saving}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-l from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 disabled:opacity-50 text-white font-black text-xs sm:text-sm border-b-4 border-indigo-800 active:border-b-0 active:translate-y-0.5 shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              >
+                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>تأكيد التكليف</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 font-bold text-xs cursor-pointer transition-all"
+              >
+                إغلاق
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 font-black text-xs cursor-pointer transition-all"
+            >
+              إغلاق
+            </button>
           )}
         </div>
       </div>

@@ -1,0 +1,248 @@
+name: Build & Release Nagah 3 Official Windows Apps
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktop/**'
+      - 'windows-lab-agent/**'
+      - 'src/**'
+      - 'server/**'
+      - 'public/**'
+      - 'package.json'
+      - '.github/workflows/build-windows-apps.yml'
+    tags:
+      - 'nagah-apps-v*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release Channel (stable or testing)'
+        required: true
+        default: 'stable'
+        type: choice
+        options:
+          - stable
+          - testing
+      target_app:
+        description: 'Target App (all = 3 official apps: نجاح, نجاح لاب, نجاح TR)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - nagah
+          - lab
+          - tr
+      publish_release:
+        description: 'Publish 3 Official Installers, Manifest & SHA-256 Sums to GitHub Releases?'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  verify-platform-gate:
+    name: Platform Checks, Lint, Build & Dry-Run Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root dependencies
+        run: npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Lint & Typecheck
+        run: npm run lint
+
+      - name: Production Web & Server Build
+        run: npm run build
+
+      - name: Verify 3-App Packaging Matrix (Dry Run)
+        run: |
+          node -e "const d=require('./desktop/package.json'); console.log('[dry-run] App=nagah Product='+d.build.productName+' Version='+d.version);"
+          node windows-lab-agent/scripts/build-role-apps.mjs --role=all --dry-run
+
+  build-windows-installers:
+    name: Build 3 Official Windows Apps (نجاح · نجاح لاب · نجاح TR)
+    needs: verify-platform-gate
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root dependencies (Windows-native)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build web frontend & Express server bundle
+        shell: pwsh
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          $ErrorActionPreference = "Stop"
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Admin Desktop App («نجاح») from /desktop
+        if: ${{ github.event.inputs.target_app == '' || github.event.inputs.target_app == 'all' || github.event.inputs.target_app == 'nagah' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:CSC_LINK) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
+          node desktop/prepare-runtime.cjs
+          Push-Location desktop/server-runtime
+          npm install --omit=dev --no-audit --no-fund
+          Pop-Location
+          Push-Location desktop
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $pkg.version = "${{ github.ref_name }}".TrimStart('v')
+          }
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content "package.json" -Encoding UTF8
+          npx electron-builder --win nsis --x64 --publish never
+          Pop-Location
+
+      - name: Build Companion Apps («نجاح لاب» & «نجاح TR») from /windows-lab-agent
+        if: ${{ github.event.inputs.target_app == '' || github.event.inputs.target_app == 'all' || github.event.inputs.target_app == 'lab' || github.event.inputs.target_app == 'tr' }}
+        working-directory: windows-lab-agent
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:CSC_LINK) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+          if ("${{ github.ref }}" -like "refs/tags/nagah-apps-v*") {
+            $ver = "${{ github.ref_name }}".Replace("nagah-apps-v", "")
+          }
+          $targetInput = "${{ github.event.inputs.target_app }}"
+          $roleArg = if ($targetInput -eq "lab" -or $targetInput -eq "tr") { $targetInput } else { "all" }
+          node scripts/build-role-apps.mjs --role=$roleArg --version=$ver
+
+      - name: Collect Release Assets, Independent Versions & Real SHA-256 Checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
+
+          $rootPkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $desktopPkg = Get-Content "desktop/package.json" -Raw | ConvertFrom-Json
+          $agentPkg = Get-Content "windows-lab-agent/package.json" -Raw | ConvertFrom-Json
+
+          $channel = if ("${{ github.event.inputs.channel }}" -eq "testing") { "testing" } else { "stable" }
+          $tag = if ("${{ github.ref }}" -like "refs/tags/*") {
+            "${{ github.ref_name }}"
+          } else {
+            "nagah-suite-r$($env:GITHUB_RUN_NUMBER)"
+          }
+          $hasCert = [bool]$env:WINDOWS_CSC_LINK
+          $sigStatus = if ($hasCert) { "authenticode-signed-and-sha256" } else { "unsigned-sha256-smartscreen-unverified" }
+
+          Get-ChildItem -Path "desktop/release" -Filter "Nagah-Setup-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "desktop/release" -Filter "latest*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "windows-lab-agent/release" -Filter "Nagah-Lab-Setup-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "windows-lab-agent/release" -Filter "Nagah-TR-Setup-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+
+          $apps = [ordered]@{}
+          $shaLines = @()
+
+          $appDefs = @(
+            @{ key = "nagah"; prefix = "Nagah-Setup"; product = "Nagah"; productAr = "نجاح"; version = $desktopPkg.version },
+            @{ key = "nagah_lab"; prefix = "Nagah-Lab-Setup"; product = "Nagah Lab"; productAr = "نجاح لاب"; version = $agentPkg.version },
+            @{ key = "nagah_tr"; prefix = "Nagah-TR-Setup"; product = "Nagah TR"; productAr = "نجاح TR"; version = $agentPkg.version }
+          )
+
+          foreach ($d in $appDefs) {
+            $exe = Get-ChildItem -Path "release-out" -Filter "$($d.prefix)-*.exe" | Select-Object -First 1
+            if ($exe) {
+              $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLower()
+              $shaLines += "$hash  $($exe.Name)"
+              $apps[$d.key] = [ordered]@{
+                canonicalApp = $d.key
+                appRole = $d.key
+                product = $d.product
+                productAr = $d.productAr
+                channel = $channel
+                version = $d.version
+                minCompatibleVersion = "1.0.0"
+                packageType = "nsis-exe"
+                fileName = $exe.Name
+                downloadUrl = "https://github.com/m-bkeet/Nagah/releases/download/$tag/$($exe.Name)"
+                releasePageUrl = "https://github.com/m-bkeet/Nagah/releases/tag/$tag"
+                sha256 = $hash
+                sizeBytes = $exe.Length
+                signatureAlgorithm = "SHA-256"
+                signatureStatus = $sigStatus
+                hasPublishedAsset = $true
+                releasedAt = (Get-Date).ToUniversalTime().ToString("o")
+              }
+            }
+          }
+
+          $shaLines | Set-Content "release-out/SHA256SUMS.txt" -Encoding UTF8
+          $bundle = [ordered]@{
+            platformVersion = $rootPkg.version
+            tag = $tag
+            channel = $channel
+            releasedAt = (Get-Date).ToUniversalTime().ToString("o")
+            signatureStatus = $sigStatus
+            versions = [ordered]@{
+              nagah = $desktopPkg.version
+              nagah_lab = $agentPkg.version
+              nagah_tr = $agentPkg.version
+            }
+            apps = $apps
+          }
+          $bundle | ConvertTo-Json -Depth 10 | Set-Content "release-out/nagah-apps-manifest.json" -Encoding UTF8
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Publish Coordinated GitHub Release
+        if: ${{ github.event.inputs.publish_release != 'false' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Nagah Desktop Suite (${{ env.RELEASE_TAG }})
+          prerelease: ${{ github.event.inputs.channel == 'testing' }}
+          files: |
+            release-out/*.exe
+            release-out/latest*.yml
+            release-out/nagah-apps-manifest.json
+            release-out/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nagah-Official-Windows-Apps
+          path: release-out/*
+          retention-days: 30

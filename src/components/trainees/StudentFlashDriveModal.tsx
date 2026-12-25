@@ -1,7 +1,29 @@
-import React, { useState } from 'react';
-import JSZip from 'jszip';
-import { HardDrive, FolderOutput, Lock, X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  HardDrive,
+  FolderOutput,
+  Download,
+  Lock,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  RefreshCw,
+  FileText,
+  Usb
+} from 'lucide-react';
 import { Trainee } from '../../types';
+import {
+  DetectedUsbDrive,
+  clearRememberedUsbHandle,
+  detectConnectedUsbDrives,
+  downloadWindowsUsbBridgeLauncher,
+  formatBytesCompact,
+  saveRememberedUsbHandle,
+  writeBundleToDetectedDrive,
+  writeBundleToDirectoryHandle
+} from '../../utils/usbDriveHelper';
 
 interface StudentFlashDriveModalProps {
   isOpen: boolean;
@@ -45,10 +67,6 @@ function normalizeUnlockCode(raw: string): string {
     .toUpperCase();
 }
 
-/**
- * Encrypts the confidential care vault HTML using PBKDF2 + AES-GCM (256-bit)
- * keyed by the student's code (uppercase trimmed). Admin vault stays separate.
- */
 async function buildEncryptedVaultHtml(title: string, secretBodyHtml: string, studentCode: string): Promise<string> {
   const normalizedPwd = normalizeUnlockCode(studentCode);
   const enc = new TextEncoder();
@@ -174,7 +192,7 @@ async function buildStudentBundle(
   careNotesProp: any[],
   courseName: string,
   groupName: string
-): Promise<{ rootFolder: string; files: Array<{ folder: string; name: string; content: string }> }> {
+): Promise<{ rootFolder: string; files: Array<{ folder: string; name: string; content: string }>; singleOpenHtml: string }> {
   const safeName = sanitizePathSegment(trainee.fullName || 'طالب');
   const safeCode = sanitizePathSegment(trainee.code || trainee.id || '000');
   const rootFolder = `${safeName}_${safeCode}`;
@@ -204,7 +222,6 @@ async function buildStudentBundle(
   const paidAmount = Number(trainee.paidAmount || 0);
   const remaining = Math.max(0, feeAmount - discountAmount - paidAmount);
 
-  // 1. Grades & Evaluations
   const evalRows = evaluations.length
     ? evaluations
         .map(
@@ -212,19 +229,15 @@ async function buildStudentBundle(
         )
         .join('')
     : '<tr><td colspan="4">لا توجد تقييمات مسجلة بعد.</td></tr>';
-  const gradesHtml = wrapPage(
-    `التقييم والدرجات — ${trainee.fullName}`,
-    subtitle,
-    `<div class="card grid">
+  const gradesBody = `<div class="card grid">
       <div class="stat"><span>إجمالي النقاط</span><b>${totalPts}</b></div>
       <div class="stat"><span>أيام الحضور</span><b>${presentCount} / ${attendance.length}</b></div>
       <div class="stat"><span>الاختبارات</span><b>${examResults.length}</b></div>
       <div class="stat"><span>الشهادات والأوسمة</span><b>${certificates.length + badges.length}</b></div>
     </div>
-    <div class="card"><h3>سجل التقييمات</h3><table><tr><th>التاريخ</th><th>البند</th><th>الدرجة</th><th>ملاحظات</th></tr>${evalRows}</table></div>`
-  );
+    <div class="card"><h3>سجل التقييمات</h3><table><tr><th>التاريخ</th><th>البند</th><th>الدرجة</th><th>ملاحظات</th></tr>${evalRows}</table></div>`;
+  const gradesHtml = wrapPage(`التقييم والدرجات — ${trainee.fullName}`, subtitle, gradesBody);
 
-  // 2. Attendance & Points
   const attRows = attendance.length
     ? attendance
         .map(
@@ -239,14 +252,10 @@ async function buildStudentBundle(
         )
         .join('')
     : '<tr><td colspan="3">لا توجد حركات نقاط مسجلة.</td></tr>';
-  const attHtml = wrapPage(
-    `الحضور والنقاط — ${trainee.fullName}`,
-    subtitle,
-    `<div class="card"><h3>سجل الحضور والغياب</h3><table><tr><th>التاريخ</th><th>الحالة</th><th>ملاحظات</th></tr>${attRows}</table></div>
-    <div class="card"><h3>سجل النقاط (${totalPts})</h3><table><tr><th>التاريخ</th><th>السبب</th><th>النقاط</th></tr>${ptsRows}</table></div>`
-  );
+  const attBody = `<div class="card"><h3>سجل الحضور والغياب</h3><table><tr><th>التاريخ</th><th>الحالة</th><th>ملاحظات</th></tr>${attRows}</table></div>
+    <div class="card"><h3>سجل النقاط (${totalPts})</h3><table><tr><th>التاريخ</th><th>السبب</th><th>النقاط</th></tr>${ptsRows}</table></div>`;
+  const attHtml = wrapPage(`الحضور والنقاط — ${trainee.fullName}`, subtitle, attBody);
 
-  // 3. Exams
   const examRows = examResults.length
     ? examResults
         .map(
@@ -254,13 +263,9 @@ async function buildStudentBundle(
         )
         .join('')
     : '<tr><td colspan="3">لا توجد نتائج اختبارات مسجلة.</td></tr>';
-  const examsHtml = wrapPage(
-    `الاختبارات — ${trainee.fullName}`,
-    subtitle,
-    `<div class="card"><h3>نتائج الاختبارات</h3><table><tr><th>الاختبار</th><th>الدرجة</th><th>التاريخ</th></tr>${examRows}</table></div>`
-  );
+  const examsBody = `<div class="card"><h3>نتائج الاختبارات</h3><table><tr><th>الاختبار</th><th>الدرجة</th><th>التاريخ</th></tr>${examRows}</table></div>`;
+  const examsHtml = wrapPage(`الاختبارات — ${trainee.fullName}`, subtitle, examsBody);
 
-  // 4. Certificates & Badges
   const certRows = certificates.length
     ? certificates
         .map(
@@ -275,14 +280,10 @@ async function buildStudentBundle(
         )
         .join('')
     : '<tr><td colspan="2">لا توجد أوسمة مسجلة بعد.</td></tr>';
-  const certsHtml = wrapPage(
-    `الشهادات والأوسمة — ${trainee.fullName}`,
-    subtitle,
-    `<div class="card"><h3>الشهادات</h3><table><tr><th>العنوان</th><th>الرقم</th><th>التاريخ</th></tr>${certRows}</table></div>
-    <div class="card"><h3>الأوسمة</h3><table><tr><th>الوسام</th><th>الوصف</th></tr>${badgeRows}</table></div>`
-  );
+  const certsBody = `<div class="card"><h3>الشهادات</h3><table><tr><th>العنوان</th><th>الرقم</th><th>التاريخ</th></tr>${certRows}</table></div>
+    <div class="card"><h3>الأوسمة</h3><table><tr><th>الوسام</th><th>الوصف</th></tr>${badgeRows}</table></div>`;
+  const certsHtml = wrapPage(`الشهادات والأوسمة — ${trainee.fullName}`, subtitle, certsBody);
 
-  // 5. Confidential Care Vault (Encrypted automatically with student's code)
   const careNotesHtml = careNotes.length
     ? careNotes
         .map(
@@ -329,7 +330,6 @@ async function buildStudentBundle(
   const unlockKey = String(trainee.code || trainee.id || '').trim();
   const vaultHtml = await buildEncryptedVaultHtml(`الخزنة السرية — ${trainee.fullName}`, secretInner, unlockKey);
 
-  // Offline Index
   const indexHtml = wrapPage(
     `ملف الطالب — ${trainee.fullName}`,
     subtitle,
@@ -342,8 +342,20 @@ async function buildStudentBundle(
     </div>`
   );
 
+  // Full standalone UNZIPPED HTML dossier (opens instantly without extracting anything!)
+  const singleOpenHtml = wrapPage(
+    `ملف المتدرب الكامل — ${trainee.fullName}`,
+    subtitle,
+    `${gradesBody}${attBody}${examsBody}${certsBody}
+    <div class="card"><h3>البيانات الأساسية والرسوم</h3>
+      <p>الهاتف: <b>${escapeHtml(trainee.phone || '-')}</b> | ولي الأمر: <b>${escapeHtml(trainee.parentPhone || '-')}</b></p>
+      <p>الرسوم: <b>${feeAmount} ج.م</b> | الخصم: <b>${discountAmount} ج.م</b> | المدفوع: <b>${paidAmount} ج.م</b> | المتبقي: <b>${remaining} ج.م</b></p>
+    </div>`
+  );
+
   return {
     rootFolder,
+    singleOpenHtml,
     files: [
       { folder: '', name: 'اقرأني.html', content: indexHtml },
       { folder: '01_التقييم_والدرجات', name: 'الدرجات_والتقييم.html', content: gradesHtml },
@@ -365,77 +377,154 @@ export const StudentFlashDriveModal: React.FC<StudentFlashDriveModalProps> = ({
   groupName = '',
   onShowToast
 }) => {
+  const [isScanning, setIsScanning] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [drives, setDrives] = useState<DetectedUsbDrive[]>([]);
+  const [selectedDriveId, setSelectedDriveId] = useState<string>('');
+  const [rememberedHandle, setRememberedHandle] = useState<any | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+
+  const supportsDirectoryPicker =
+    typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker === 'function';
+
+  const scanUsbDrives = async () => {
+    setIsScanning(true);
+    setStatusMsg(null);
+    try {
+      const result = await detectConnectedUsbDrives();
+      setDrives(result.drives);
+      setRememberedHandle(result.rememberedHandle);
+      if (result.drives.length > 0) {
+        setSelectedDriveId((prev) =>
+          result.drives.some((d) => d.id === prev) ? prev : result.drives[0].id
+        );
+      } else {
+        setSelectedDriveId('');
+      }
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    scanUsbDrives();
+  }, [isOpen]);
 
   if (!isOpen || !trainee) return null;
 
-  const supportsFolderPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
   const studentCodeDisplay = String(trainee.code || trainee.id || '').trim();
+  const activeDrive = drives.find((d) => d.id === selectedDriveId) || drives[0] || null;
 
-  const handleExportToFlashDrive = async () => {
+  const handleSaveDirectToDetectedDrive = async () => {
+    if (!activeDrive) return;
     setStatusMsg(null);
     setIsExporting(true);
     try {
       const bundle = await buildStudentBundle(trainee, profileData, careNotes, courseName, groupName);
-
-      if (supportsFolderPicker) {
-        const rootHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
-        const studentDir = await rootHandle.getDirectoryHandle(bundle.rootFolder, { create: true });
-
-        for (const f of bundle.files) {
-          const targetDir = f.folder ? await studentDir.getDirectoryHandle(f.folder, { create: true }) : studentDir;
-          const fileHandle = await targetDir.getFileHandle(f.name, { create: true });
-          const writable = await fileHandle.createWritable();
-          await writable.write(f.content);
-          await writable.close();
-        }
-
-        const msg = `تم حفظ المجلد مفتوحاً: ${bundle.rootFolder}`;
-        setStatusMsg({ type: 'success', text: msg });
-        onShowToast?.(msg, 'success');
-      } else {
-        // Fallback only for browsers without direct folder API (e.g. mobile Safari)
-        const zip = new JSZip();
-        const root = zip.folder(bundle.rootFolder)!;
-        for (const f of bundle.files) {
-          const target = f.folder ? root.folder(f.folder)! : root;
-          target.file(f.name, f.content);
-        }
-        const blob = await zip.generateAsync({ type: 'blob' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${bundle.rootFolder}.zip`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-        const msg = `تم تنزيل ${bundle.rootFolder}.zip`;
-        setStatusMsg({ type: 'success', text: msg });
-        onShowToast?.(msg, 'success');
+      const res = await writeBundleToDetectedDrive(activeDrive, bundle.rootFolder, bundle.files);
+      if (!res.success) {
+        setStatusMsg({ type: 'error', text: res.error || 'تعذر الحفظ على الفلاشة.' });
+        return;
       }
-    } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        setStatusMsg({ type: 'error', text: 'تعذر الحفظ على المجلد المختار.' });
-      }
+      const msg = `تم حفظ مجلد الطالب مفتوحاً مباشرة على ${res.driveLabel}: ${bundle.rootFolder}`;
+      setStatusMsg({ type: 'success', text: msg });
+      onShowToast?.(msg, 'success');
+    } catch {
+      setStatusMsg({ type: 'error', text: 'حدث خطأ أثناء الحفظ على الفلاشة.' });
     } finally {
       setIsExporting(false);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" dir="rtl">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4">
+  const handleSaveToRememberedFolder = async () => {
+    if (!rememberedHandle) return;
+    setStatusMsg(null);
+    setIsExporting(true);
+    try {
+      const bundle = await buildStudentBundle(trainee, profileData, careNotes, courseName, groupName);
+      const savedPath = await writeBundleToDirectoryHandle(rememberedHandle, bundle.rootFolder, bundle.files);
+      const msg = `تم حفظ المجلد مفكوكاً مباشرة داخل: ${savedPath}`;
+      setStatusMsg({ type: 'success', text: msg });
+      onShowToast?.(msg, 'success');
+    } catch (err: any) {
+      await clearRememberedUsbHandle();
+      setRememberedHandle(null);
+      setStatusMsg({ type: 'error', text: err?.message || 'أعد ربط مجلد الفلاشة مرة واحدة.' });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleLinkFolderOnceAndSave = async () => {
+    if (!supportsDirectoryPicker) {
+      setStatusMsg({ type: 'info', text: 'افتح أداة الكشف التلقائي للفلاشة (ويندوز) أدناه أو نزّل ملف الطالب المفتوح.' });
+      return;
+    }
+    setStatusMsg(null);
+    setIsExporting(true);
+    try {
+      const handle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
+      await saveRememberedUsbHandle(handle);
+      setRememberedHandle(handle);
+      const bundle = await buildStudentBundle(trainee, profileData, careNotes, courseName, groupName);
+      const savedPath = await writeBundleToDirectoryHandle(handle, bundle.rootFolder, bundle.files);
+      const msg = `تم ربط (${handle.name}) وحفظ المجلد مفكوكاً داخله: ${savedPath}`;
+      setStatusMsg({ type: 'success', text: msg });
+      onShowToast?.(msg, 'success');
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      setStatusMsg({
+        type: 'info',
+        text: 'المتصفح الحالي داخل إطار محمي يمنع فتح نافذة الفلاشة — استخدم أداة الكشف التلقائي لويندوز أدناه للحفظ المباشر بدون نوافذ.'
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadOpenHtml = async () => {
+    setStatusMsg(null);
+    setIsExporting(true);
+    try {
+      const bundle = await buildStudentBundle(trainee, profileData, careNotes, courseName, groupName);
+      const blob = new Blob([bundle.singleOpenHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${bundle.rootFolder}.html`;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      const msg = `تم تنزيل ملف الطالب المفتوح (${bundle.rootFolder}.html) غير مضغوط وجاهز للفتح مباشرة.`;
+      setStatusMsg({ type: 'success', text: msg });
+      onShowToast?.(msg, 'success');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[100050] bg-slate-950/60 flex items-center justify-center p-4"
+      dir="rtl"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md shadow-2xl p-5 space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">فلاشة الطالب</h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[210px]">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">حفظ ملفات المتدرب على الفلاشة (مجلد مفكوك)</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[240px]">
                 {trainee.fullName}
               </p>
             </div>
@@ -449,11 +538,88 @@ export const StudentFlashDriveModal: React.FC<StudentFlashDriveModalProps> = ({
           </button>
         </div>
 
-        <div className="text-xs text-slate-700 dark:text-slate-300 space-y-2">
-          <p className="text-[12px] leading-relaxed">
-            سيتم حفظ مجلد مفتوح باسم الطالب يحتوي على الدرجات، الحضور، الاختبارات، الشهادات، والخزنة السرية.
-          </p>
-          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px]">
+        {/* Auto-Detected USB Status Box */}
+        <div className="rounded-xl border p-3 space-y-2 bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-700">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <Usb className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>الفلاشات المتصلة بالجهاز:</span>
+            </span>
+            <button
+              type="button"
+              onClick={scanUsbDrives}
+              disabled={isScanning}
+              className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${isScanning ? 'animate-spin' : ''}`} />
+              <span>{isScanning ? 'فحص...' : 'إعادة فحص'}</span>
+            </button>
+          </div>
+
+          {activeDrive ? (
+            <div className="space-y-1.5">
+              {drives.map((d) => {
+                const freeStr = formatBytesCompact(d.freeBytes);
+                const selected = d.id === activeDrive.id;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setSelectedDriveId(d.id)}
+                    className={`w-full text-right px-3 py-2 rounded-xl border text-xs font-black flex items-center justify-between cursor-pointer transition-all ${
+                      selected
+                        ? 'bg-emerald-50 dark:bg-emerald-950/45 border-emerald-400 dark:border-emerald-600 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${selected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                      <span className="truncate">{d.label}</span>
+                    </span>
+                    {freeStr && <span className="text-[10.5px] font-mono opacity-80 shrink-0">متاح {freeStr}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ) : rememberedHandle ? (
+            <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-xs font-black text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 truncate">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="truncate">مرتبط: {rememberedHandle.name}</span>
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearRememberedUsbHandle();
+                  setRememberedHandle(null);
+                }}
+                className="text-[10px] underline text-slate-500 hover:text-rose-600 cursor-pointer shrink-0"
+              >
+                تغيير
+              </button>
+            </div>
+          ) : (
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-relaxed">
+              {isScanning
+                ? 'جاري فحص منافذ USB...'
+                : 'لم يتم اكتشاف فلاشة تلقائياً بعد. شغّل أداة الكشف التلقائي لويندوز (مرة واحدة) ليظهر اسم الفلاشة فوراً ويُحفظ المجلد مفكوكاً بضغطة واحدة.'}
+            </p>
+          )}
+        </div>
+
+        {/* Folder Contents Preview */}
+        <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5">
+          <div className="flex flex-wrap gap-1">
+            {['01_التقييم_والدرجات', '02_الحضور_والنقاط', '03_الاختبارات', '04_الشهادات', '05_الخزنة_السرية'].map((f) => (
+              <span
+                key={f}
+                className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold"
+              >
+                📁 {f}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
             <span className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
               <Lock className="w-3.5 h-3.5" />
               <span>مفتاح الخزنة السرية</span>
@@ -464,31 +630,99 @@ export const StudentFlashDriveModal: React.FC<StudentFlashDriveModalProps> = ({
 
         {statusMsg && (
           <div
-            className={`p-2.5 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+            className={`p-2.5 rounded-xl text-xs font-bold flex items-start gap-2 border ${
               statusMsg.type === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                : statusMsg.type === 'info'
+                ? 'bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-700 text-sky-800 dark:text-sky-300'
                 : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-700 text-rose-800 dark:text-rose-300'
             }`}
           >
             {statusMsg.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             )}
             <span>{statusMsg.text}</span>
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={isExporting}
-          onClick={handleExportToFlashDrive}
-          className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
-        >
-          {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderOutput className="w-4 h-4" />}
-          <span>{supportsFolderPicker ? 'حفظ بالفلاشة' : 'تنزيل الملف'}</span>
-        </button>
+        {/* Primary Action Buttons */}
+        <div className="space-y-2">
+          {activeDrive ? (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleSaveDirectToDetectedDrive}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            >
+              {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderOutput className="w-4 h-4" />}
+              <span>حفظ مجلد الطالب مفكوكاً على ({activeDrive.label})</span>
+            </button>
+          ) : rememberedHandle ? (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleSaveToRememberedFolder}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            >
+              {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderOutput className="w-4 h-4" />}
+              <span>حفظ مجلد الطالب مفكوكاً داخل ({rememberedHandle.name})</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleLinkFolderOnceAndSave}
+                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderOutput className="w-4 h-4" />}
+                <span>اختيار الفلاشة وحفظ المجلد مفكوكاً</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  downloadWindowsUsbBridgeLauncher();
+                  setStatusMsg({
+                    type: 'info',
+                    text: 'تم تنزيل أداة Nagah_USB_AutoLink.bat — افتحها على ويندوز ثم اضغط «إعادة فحص» ليظهر اسم الفلاشة تلقائياً ويُحفظ بضغطة واحدة.'
+                  });
+                }}
+                className="w-full py-2 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700/70 font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Usb className="w-4 h-4" />
+                <span>تحميل أداة الكشف التلقائي للفلاشة (ويندوز)</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handleDownloadOpenHtml}
+            className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <FileText className="w-4 h-4" />
+            <span>تنزيل ملف المتدرب المفتوح (HTML غير مضغوط)</span>
+          </button>
+
+          {activeDrive && (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleLinkFolderOnceAndSave}
+              className="w-full py-1.5 px-3 rounded-lg text-[11px] font-bold text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-300 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>أو اختيار مجلد آخر يدوياً</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

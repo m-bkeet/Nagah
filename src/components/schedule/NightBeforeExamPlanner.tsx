@@ -26,13 +26,14 @@ interface NightBeforeExamPlannerProps {
 }
 
 const GRADE_PRESETS = [
-  { key: 'grade4', label: 'الصف الرابع الابتدائي', regex: /4|رابع|grade\s*4|ict\s*4/i },
-  { key: 'grade5', label: 'الصف الخامس الابتدائي', regex: /5|خامس|grade\s*5|ict\s*5/i },
-  { key: 'grade6', label: 'الصف السادس الابتدائي', regex: /6|سادس|grade\s*6|ict\s*6/i },
-  { key: 'prep1', label: 'الصف الأول الإعدادي', regex: /أولى إعدادي|اولى اعدادى|اول إعدادي|prep\s*1/i },
-  { key: 'prep2', label: 'الصف الثاني الإعدادي', regex: /ثانية إعدادي|تانية اعدادى|ثاني إعدادي|prep\s*2/i },
-  { key: 'sec1', label: 'الصف الأول الثانوي', regex: /أول ثانوي|اولى ثانوي|sec\s*1/i },
-  { key: 'sec2', label: 'الصف الثاني الثانوي (بكالوريا)', regex: /ثاني ثانوي|تانية ثانوي|بكالوريا|sec\s*2/i }
+  { key: 'grade4', label: 'الصف الرابع الابتدائي', regex: /4|رابع|الرابع|grade\s*4|ict\s*4/i },
+  { key: 'grade5', label: 'الصف الخامس الابتدائي', regex: /5|خامس|الخامس|grade\s*5|ict\s*5/i },
+  { key: 'grade6', label: 'الصف السادس الابتدائي', regex: /6|سادس|السادس|grade\s*6|ict\s*6/i },
+  { key: 'prep1', label: 'الصف الأول الإعدادي', regex: /أول[ىي]?\s*[إا]عدادي|الاول\s*ال[إا]عدادي|الأول\s*ال[إا]عدادي|prep\s*1|\bp1\b/i },
+  { key: 'prep2', label: 'الصف الثاني الإعدادي', regex: /ثاني[ةه]?\s*[إا]عدادي|تاني[ةه]?\s*[إا]عدادي|الثاني\s*ال[إا]عدادي|prep\s*2|\bp2\b/i },
+  { key: 'prep3', label: 'الصف الثالث الإعدادي', regex: /ثالث[ةه]?\s*[إا]عدادي|تالت[ةه]?\s*[إا]عدادي|الثالث\s*ال[إا]عدادي|prep\s*3|\bp3\b/i },
+  { key: 'sec1', label: 'الصف الأول الثانوي', regex: /أول[ىي]?\s*ثانوي|الأول\s*الثانوي|الاول\s*الثانوي|sec\s*1|\bs1\b/i },
+  { key: 'sec2', label: 'الصف الثاني الثانوي (بكالوريا)', regex: /ثاني[ةه]?\s*ثانوي|تاني[ةه]?\s*ثانوي|الثاني\s*الثانوي|بكالوريا|sec\s*2|\bs2\b/i }
 ];
 
 const ARABIC_DAYS_BY_JS_DAY = [
@@ -120,7 +121,7 @@ export function computeNightBeforePlan(
       groupName: g.name,
       branchId: g.branchId || 'branch-1',
       courseName: c?.name || c?.title || examEntry.subject,
-      trainerName: g.trainerName || 'د. محمد رمضان',
+      trainerName: g.trainerName || 'د. محمد رمضان بخيت',
       roomName: g.roomName || g.hallName || 'معمل النجاح',
       startTime,
       endTime,

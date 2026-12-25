@@ -212,3 +212,106 @@ export function computePaymentTrainerAllocation(
     ]
   };
 }
+
+export type SubstitutePayoutMode = 'hourly_scaled' | 'full_primary_share' | 'custom_rate';
+
+export interface SubstituteLecturePayoutInput {
+  assignmentId: string;
+  lectureDate: string; // YYYY-MM-DD
+  groupId: string;
+  primaryTrainerId: string;
+  substituteTrainerId: string;
+  mode: SubstitutePayoutMode;
+  actualHours: number; // actual delivered hours (basis of calculation)
+  paidStudentsCount: number; // number of paying students for this lecture
+  fullGroupStudentsCount?: number; // default 10 per owner policy
+  availablePrimaryTrainerShare: number; // primary trainer's available share for this lecture (never alter center share)
+  minHourlyRate?: number; // default 50 EGP
+  maxHourlyRate?: number; // default 75 EGP (admin may raise to 100 / 125)
+  customHourlyRate?: number; // used when mode === 'custom_rate' and customPerLectureAmount is omitted
+  customPerLectureAmount?: number; // optional fixed lecture override for mode === 'custom_rate'
+  collectedAmount?: number; // actual amount collected so far (separated from dueAmount)
+}
+
+export interface SubstituteLecturePayoutResult {
+  idempotencyKey: string;
+  mode: SubstitutePayoutMode;
+  actualHours: number;
+  paidStudentsCount: number;
+  effectiveHourlyRate: number;
+  computedRawAmount: number;
+  substituteDueAmount: number;
+  primaryRemainingDueAmount: number;
+  substituteCollectedAmount: number;
+  substituteOutstandingAmount: number;
+  cappedByPrimaryShare: boolean;
+  centerShareAltered: false;
+}
+
+/**
+ * Computes substitute vs primary trainer lecture payout according to Nagah Center Policy:
+ * - Center share and original subscription distribution formulas are NEVER altered.
+ * - Substitute is paid strictly out of the primary trainer's available share for that lecture.
+ * - Default hourly scaled formula: maxRate * (paidStudents / fullCount) clamped to [minRate (50), maxRate (75)],
+ *   where admin may raise maxRate (e.g. 100 or 125).
+ * - Mode 1 ('hourly_scaled'): scaled hourly rate * actualHours (capped at availablePrimaryTrainerShare).
+ * - Mode 2 ('full_primary_share'): substitute receives 100% of availablePrimaryTrainerShare; primary gets 0.
+ * - Mode 3 ('custom_rate'): custom hourly rate * actualHours or fixed lecture amount (capped at availablePrimaryTrainerShare).
+ */
+export function computeSubstituteLecturePayout(
+  input: SubstituteLecturePayoutInput
+): SubstituteLecturePayoutResult {
+  const actualHours = Math.max(0, Number(input.actualHours) || 0);
+  const paidStudents = Math.max(0, Number(input.paidStudentsCount) || 0);
+  const fullBasis = Math.max(1, Number(input.fullGroupStudentsCount) || 10);
+  const availablePrimaryShare = Math.max(0, Number(input.availablePrimaryTrainerShare) || 0);
+  const minRate = Math.max(0, input.minHourlyRate !== undefined ? Number(input.minHourlyRate) : 50);
+  const maxRate = Math.max(minRate, input.maxHourlyRate !== undefined ? Number(input.maxHourlyRate) : 75);
+
+  const idempotencyKey = `sub_payout:${input.assignmentId}:${input.groupId}:${input.lectureDate}:${input.substituteTrainerId}`;
+
+  let effectiveHourlyRate = 0;
+  let computedRawAmount = 0;
+
+  if (input.mode === 'full_primary_share') {
+    computedRawAmount = availablePrimaryShare;
+    effectiveHourlyRate = actualHours > 0 ? Number((availablePrimaryShare / actualHours).toFixed(2)) : availablePrimaryShare;
+  } else if (input.mode === 'custom_rate') {
+    if (input.customPerLectureAmount !== undefined && Number(input.customPerLectureAmount) >= 0) {
+      computedRawAmount = Number(input.customPerLectureAmount);
+      effectiveHourlyRate = actualHours > 0 ? Number((computedRawAmount / actualHours).toFixed(2)) : computedRawAmount;
+    } else {
+      const rate = Math.max(0, Number(input.customHourlyRate) || minRate);
+      effectiveHourlyRate = Number(rate.toFixed(2));
+      computedRawAmount = Number((effectiveHourlyRate * actualHours).toFixed(2));
+    }
+  } else {
+    // Default 'hourly_scaled': maxRate * (paidStudents / fullBasis), clamped to [minRate, maxRate]
+    const rawScaledHourly = maxRate * (paidStudents / fullBasis);
+    const clampedHourly = Math.min(maxRate, Math.max(minRate, rawScaledHourly));
+    effectiveHourlyRate = Number(clampedHourly.toFixed(2));
+    computedRawAmount = Number((effectiveHourlyRate * actualHours).toFixed(2));
+  }
+
+  const cappedByPrimaryShare = computedRawAmount > availablePrimaryShare;
+  const substituteDueAmount = Number(Math.min(availablePrimaryShare, Math.max(0, computedRawAmount)).toFixed(2));
+  const primaryRemainingDueAmount = Number(Math.max(0, availablePrimaryShare - substituteDueAmount).toFixed(2));
+  const collected = Math.min(substituteDueAmount, Math.max(0, Number(input.collectedAmount) || 0));
+  const outstanding = Number(Math.max(0, substituteDueAmount - collected).toFixed(2));
+
+  return {
+    idempotencyKey,
+    mode: input.mode,
+    actualHours,
+    paidStudentsCount: paidStudents,
+    effectiveHourlyRate,
+    computedRawAmount: Number(computedRawAmount.toFixed(2)),
+    substituteDueAmount,
+    primaryRemainingDueAmount,
+    substituteCollectedAmount: Number(collected.toFixed(2)),
+    substituteOutstandingAmount: outstanding,
+    cappedByPrimaryShare,
+    centerShareAltered: false
+  };
+}
+

@@ -22,6 +22,23 @@ import {
   runDataIntegrityAudit,
   AuthenticatedRequest
 } from './securityMiddleware';
+import { createIdempotencyGuard } from './idempotencyStore';
+import { mountPlatformExtensionRoutes } from './platformExtensionsRoutes';
+import { recordStudentQuotaUsage } from './quotaBudgetEngine';
+import {
+  verifyTestAccessCode,
+  verifyTemporaryAccessCode,
+  isTemporaryCodePattern,
+  getTempAccessAccountByCode,
+  findActiveTempAccessByPhone,
+  recordSandboxActivity
+} from './branchGatewayAndTestStore';
+const aiExplainRateLimiter = createRateLimiter(25, 5 * 60 * 1000);
+const traineeWriteIdempotency = createIdempotencyGuard({ scope: 'trainees_write' });
+const attendanceWriteIdempotency = createIdempotencyGuard({ scope: 'attendance_write' });
+const expenseWriteIdempotency = createIdempotencyGuard({ scope: 'expenses_write' });
+const pointsWriteIdempotency = createIdempotencyGuard({ scope: 'points_write', enableShortPayloadDedup: true, dedupWindowMs: 5000 });
+const gradesWriteIdempotency = createIdempotencyGuard({ scope: 'grades_write' });
 import {
   broadcastLabEvent,
   broadcastLabQuestion,
@@ -127,7 +144,8 @@ import {
   recordEntityQuotaWrite,
   recordRoleQuotaWrite,
   loadLabCloudState,
-  patchLabCloudState
+  patchLabCloudState,
+  saveCollectionToFirestore
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -1247,6 +1265,7 @@ apiRouter.get('/settings', (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
       delete rawSettings.driveMasterOwnerEmail;
     }
+    rawSettings.allowTrainerStudentPortalInLab = rawSettings.allowTrainerStudentPortalInLab === true;
     res.json(rawSettings);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1273,6 +1292,7 @@ apiRouter.post('/settings', requireRole(['super_admin', 'admin', 'branch_manager
       }
     }
     await db.saveLocalOnly();
+    saveCollectionToFirestore('settings', data.settings, true, true).catch(() => {});
     res.json({ success: true, settings: data.settings });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1315,6 +1335,7 @@ apiRouter.put('/settings', requireRole(['super_admin', 'admin', 'branch_manager'
       }
     }
     await db.saveLocalOnly();
+    saveCollectionToFirestore('settings', data.settings, true, true).catch(() => {});
     res.json({ success: true, settings: data.settings });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -2074,7 +2095,10 @@ const handleLoginRequest = (req: Request, res: Response) => {
       storedHash = db.getPasswordHash(user.id);
     } catch {}
 
-    const expectedDefault = defaultPasswords[user.username.toLowerCase()];
+    const allowInsecureDefaults =
+      process.env.ALLOW_DEFAULT_PASSWORDS === 'true' ||
+      (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
+    const expectedDefault = allowInsecureDefaults ? defaultPasswords[user.username.toLowerCase()] : undefined;
     const isValid = storedHash
       ? constantTimeEqual(storedHash, hashedInput)
       : (Boolean(expectedDefault) && constantTimeEqual(expectedDefault, String(password)));
@@ -2325,15 +2349,27 @@ apiRouter.get('/branches', async (req: Request, res: Response) => {
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
+const sanitizeBranchImageUrl = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 350_000) return '';
+  if (trimmed.startsWith('data:image/') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return '';
+};
+
 apiRouter.post('/branches', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
-    const { name, code, address, phone, managerName, mapUrl } = req.body;
+    const { name, code, address, phone, managerName, mapUrl, imageUrl } = req.body;
     if (!name || !code) return res.status(400).json({ success: false, error: 'اسم الفرع والكود مطلوبان' });
     const id = 'branch-' + Date.now();
     const newBranch = {
       name: name.trim(), code: code.trim().toUpperCase(),
       address: address || '', phone: phone || '', managerName: managerName || '',
       mapUrl: typeof mapUrl === 'string' ? mapUrl.trim() : '',
+      imageUrl: sanitizeBranchImageUrl(imageUrl),
       status: 'active' as const, createdAt: new Date().toISOString()
     };
     const created = await BranchRepo.create(id, newBranch);
@@ -2344,7 +2380,7 @@ apiRouter.post('/branches', requireRole(STAFF_ROLES), async (req: Request, res: 
 apiRouter.put('/branches/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, code, address, phone, managerName, mapUrl, status } = req.body;
+    const { name, code, address, phone, managerName, mapUrl, imageUrl, status } = req.body;
     const update: any = {};
     if (name) update.name = name;
     if (code) update.code = code;
@@ -2352,6 +2388,7 @@ apiRouter.put('/branches/:id', requireRole(STAFF_ROLES), async (req: Request, re
     if (phone !== undefined) update.phone = phone;
     if (managerName !== undefined) update.managerName = managerName;
     if (mapUrl !== undefined) update.mapUrl = typeof mapUrl === 'string' ? mapUrl.trim() : '';
+    if (imageUrl !== undefined) update.imageUrl = sanitizeBranchImageUrl(imageUrl);
     if (status) update.status = status;
     const updated = await BranchRepo.update(id, update);
     res.json({ success: true, branch: updated });
@@ -2381,6 +2418,7 @@ apiRouter.post('/branches/:id/duplicate', requireRole(STAFF_ROLES), async (req: 
       phone: branch.phone,
       managerName: branch.managerName,
       mapUrl: branch.mapUrl || '',
+      imageUrl: branch.imageUrl || '',
       status: 'active' as const,
       createdAt: new Date().toISOString()
     };
@@ -2680,7 +2718,7 @@ apiRouter.get('/trainees/:id', requireAuth, async (req: AuthenticatedRequest, re
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/trainees', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/trainees', requireRole(STAFF_ROLES), traineeWriteIdempotency, async (req: Request, res: Response) => {
   try {
     const data = req.body;
     if (!data.fullName || !data.branchId) return res.status(400).json({ success: false, error: 'الاسم والفرع مطلوبان' });
@@ -2859,13 +2897,26 @@ apiRouter.post('/trainees', requireRole(STAFF_ROLES), async (req: Request, res: 
       }
     }
 
+    const afterCount = (db.getData().trainees || []).length;
+    const prevCount = Math.max(0, afterCount - 1);
     db.logAudit({
       userId: (req as any).user?.id || data.createdByUserId || 'user-admin',
-      userName: (req as any).user?.fullName || data.createdByUserName || 'مدير عام النظام',
+      userName: (req as any).user?.fullName || (req as any).user?.name || data.createdByUserName || 'مدير عام النظام',
       action: 'إضافة متدرب جديد',
       entity: 'المتدربون',
-      details: `تم تسجيل المتدرب (${created.fullName}) بكود [${created.code}] بنجاح${paidAmount > 0 ? ` مع تسجيل سند تحصيل دفعة مقدمة بمبلغ ${paidAmount} ج.م` : ''}.`
-    });
+      entityId: created.id,
+      branchId: created.branchId,
+      details: `تم تسجيل المتدرب (${created.fullName}) بكود [${created.code}] بنجاح${paidAmount > 0 ? ` مع تسجيل سند تحصيل دفعة مقدمة بمبلغ ${paidAmount} ج.م` : ''} — العدد: ${prevCount} ← ${afterCount}`,
+      metadata: {
+        previousCount: prevCount,
+        newCount: afterCount,
+        groupId: created.groupId,
+        courseId: created.courseId,
+        branchId: created.branchId,
+        traineeCode: created.code,
+        source: 'api:POST/trainees'
+      }
+    } as any);
     await db.saveLocalOnly();
     res.json({ success: true, trainee: sanitizeTraineeDTO(created, 'admin'), cloudSynced: true });
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
@@ -3173,7 +3224,10 @@ apiRouter.post(['/student/update-photo', '/trainees/update-photo'], requirePorta
  * for a deleted trainee and records their code into freedTraineeCodes so that a newly added trainee
  * in the same group/class can take their exact code and place with a completely clean slate.
  */
-export async function purgeCompleteTraineeData(traineeId: string): Promise<{
+export async function purgeCompleteTraineeData(
+  traineeId: string,
+  actor?: { id?: string; fullName?: string; name?: string; role?: string }
+): Promise<{
   success: boolean;
   trainee?: any;
   recycledCode?: string;
@@ -3181,6 +3235,7 @@ export async function purgeCompleteTraineeData(traineeId: string): Promise<{
 }> {
   try {
     const memData = db.getData();
+    const previousCount = (memData.trainees || []).length;
     const trainee = (await TraineeRepo.getById(traineeId)) || (memData.trainees || []).find((t: any) => t && t.id === traineeId);
     if (!trainee) return { success: false, error: 'المتدرب غير موجود' };
 
@@ -3354,14 +3409,27 @@ export async function purgeCompleteTraineeData(traineeId: string): Promise<{
       ]).catch(() => {});
     } catch {}
 
+    const newCount = (memData.trainees || []).length;
     db.logAudit({
-      userId: 'admin',
-      userName: 'مدير النظام',
+      userId: actor?.id || 'admin',
+      userName: actor?.fullName || actor?.name || 'مدير النظام',
       action: 'حذف وتصفية متدرب بالكامل وتدوير الكود',
       entity: 'المتدربين',
       entityId: traineeId,
-      details: `تم حذف المتدرب ${traineeName} (${traineeId}) وكافة سجلاته وتفريغ الكود (${traineeCode}) للفصل/المجموعة بنجاح`
-    });
+      branchId: branchId || undefined,
+      details: `تم حذف المتدرب ${traineeName} (${traineeId}) وكافة سجلاته وتفريغ الكود (${traineeCode}) للفصل/المجموعة بنجاح — العدد: ${previousCount} ← ${newCount}`,
+      metadata: {
+        previousCount,
+        newCount,
+        groupId,
+        courseId,
+        branchId,
+        traineeCode,
+        traineeName,
+        actorRole: actor?.role || 'staff',
+        source: 'purgeCompleteTraineeData'
+      }
+    } as any);
 
     return { success: true, trainee, recycledCode: traineeCode };
   } catch (err: any) {
@@ -3373,7 +3441,7 @@ export async function purgeCompleteTraineeData(traineeId: string): Promise<{
 apiRouter.delete('/trainees/:id', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const result = await purgeCompleteTraineeData(id);
+    const result = await purgeCompleteTraineeData(id, (req as any).user);
     if (!result.success) {
       return res.status(404).json({ success: false, error: result.error || 'المتدرب غير موجود' });
     }
@@ -3426,23 +3494,27 @@ apiRouter.post('/trainees/bulk-delete', requireRole(STAFF_ROLES), async (req, re
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: 'المعرفات غير صالحة' });
     
+    const previousCount = (db.getData().trainees || []).length;
+    const actor = (req as any).user;
     let count = 0;
     const recycledCodes: string[] = [];
     for (const id of ids) {
-      const purgeRes = await purgeCompleteTraineeData(id);
+      const purgeRes = await purgeCompleteTraineeData(id, actor);
       if (purgeRes.success) {
         count++;
         if (purgeRes.recycledCode) recycledCodes.push(purgeRes.recycledCode);
       }
     }
+    const newCount = (db.getData().trainees || []).length;
 
     db.logAudit({
-      userId: 'admin',
-      userName: 'مدير النظام',
+      userId: actor?.id || 'admin',
+      userName: actor?.fullName || actor?.name || 'مدير النظام',
       action: 'حذف متدربين بالجملة وتدوير الأكواد',
       entity: 'المتدربين',
-      details: `تم مسح وتصفية ${count} متدرب وسجلاتهم وإتاحة ${recycledCodes.length} كود للفصول المقابلة بنجاح`
-    });
+      details: `تم مسح وتصفية ${count} متدرب وسجلاتهم وإتاحة ${recycledCodes.length} كود للفصول المقابلة بنجاح — العدد: ${previousCount} ← ${newCount}`,
+      metadata: { previousCount, newCount, deletedCount: count, recycledCodes, source: 'api:POST/trainees/bulk-delete' }
+    } as any);
 
     res.json({ success: true, count, recycledCodes });
   } catch(e: any) { res.status(500).json({ error: e.message }); }
@@ -5825,7 +5897,7 @@ apiRouter.get('/attendance', async (req: AuthenticatedRequest, res: Response) =>
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/attendance', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/attendance', requireRole(LAB_OPERATIONAL_ROLES), attendanceWriteIdempotency, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { traineeId, date, status, notes, groupId, branchId, courseId, trainerId } = req.body;
     if (!traineeId) return res.status(400).json({ success: false, error: 'معرف المتدرب مطلوب' });
@@ -6135,6 +6207,21 @@ apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: 
       return res.status(400).json({ error: 'المتدرب والمبلغ مطلوبان' });
     }
 
+    // Server-side idempotency guard: prevents duplicate receipts when offline Outbox replays a payment
+    const idempotencyKey = String(
+      req.headers['x-idempotency-key'] || req.body?.idempotencyKey || ''
+    ).trim();
+    if (idempotencyKey) {
+      const existingPayments = await PaymentRepo.getByTraineeId(traineeId).catch(() => []);
+      const duplicate = existingPayments.find(
+        (p: any) => p && String(p.idempotencyKey || '') === idempotencyKey
+      );
+      if (duplicate) {
+        const curTrainee = await TraineeRepo.getById(traineeId).catch(() => null);
+        return res.json({ success: true, deduplicated: true, payment: duplicate, trainee: curTrainee });
+      }
+    }
+
     const trainee = await TraineeRepo.getById(traineeId);
     if (!trainee) return res.status(404).json({ error: 'المتدرب غير موجود' });
 
@@ -6242,6 +6329,7 @@ apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: 
       ...(cleanRemainderAction ? { remainderAction: cleanRemainderAction } : {}),
       ...(cleanWaivedAmount > 0 ? { waivedAmount: cleanWaivedAmount } : {}),
       notes: notes || '',
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       createdAt: now.toISOString(),
       status: 'approved',
       gdriveSyncStatus: 'synced'
@@ -6997,7 +7085,7 @@ apiRouter.get('/finance/expenses', requireRole(FINANCE_OPS_ROLES), async (req: R
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-apiRouter.post('/finance/expenses', requireRole(FINANCE_OPS_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/finance/expenses', requireRole(FINANCE_OPS_ROLES), expenseWriteIdempotency, async (req: Request, res: Response) => {
   try {
     const { category, amount, beneficiary, description, branchId, notes, documentNumber, date, title, paymentMethod, paidByUserId, paidByUserName } = req.body;
     if (!category || !amount || Number(amount) <= 0 || !branchId) {
@@ -8040,7 +8128,7 @@ apiRouter.post('/finance/secret-archives', requireRole(ADMIN_FINANCE_ROLES), pas
       process.env.SECRET_TREASURY_PASSCODE ||
       process.env.ADMIN_PASSCODE ||
       db.getData().settings?.adminPasscode ||
-      '2026'
+      ''
     ));
     const isAdminUser = req.user?.role === 'super_admin' || req.user?.role === 'admin';
     let isMasterPin = false;
@@ -8382,7 +8470,7 @@ export async function awardTraineePoints(
   return { student, newTotal, pt };
 }
 
-apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIdempotency, async (req: AuthenticatedRequest, res: Response) => {
   try {
     let { traineeIds, traineeId, points, reason, ruleId, branchId, addedByUserId, addedByUserName } = req.body;
     if (!Array.isArray(traineeIds)) {
@@ -15001,11 +15089,45 @@ apiRouter.post('/agent/leave', async (req: Request, res: Response) => {
 
 apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const requestedBranchId = typeof req.body?.branchId === 'string' ? req.body.branchId.trim() : '';
+  const keepGroupId = typeof req.body?.keepGroupId === 'string' ? req.body.keepGroupId.trim() : '';
+  const previousGroupId = typeof req.body?.previousGroupId === 'string' ? req.body.previousGroupId.trim() : '';
   const resetTs = Date.now();
-  labCloudLastResetAt = resetTs;
+
+  // When switching groups (keepGroupId provided), build the set of trainee codes/IDs belonging to the NEW group
+  // so we only clear stale students from previous groups and NEVER disconnect active students in the new group.
+  const keepCodes = new Set<string>();
+  const keepIds = new Set<string>();
+  if (keepGroupId) {
+    const traineesList = db.getData().trainees || [];
+    traineesList.forEach((t: any) => {
+      if (String(t.groupId || '') === keepGroupId) {
+        if (t.code) keepCodes.add(String(t.code).trim().toUpperCase());
+        if (t.id) keepIds.add(String(t.id));
+      }
+    });
+  }
+
+  const shouldKeepDevice = (d: any): boolean => {
+    if (!keepGroupId) return false;
+    const dCode = String(d.currentTraineeCode || '').trim().toUpperCase();
+    const dId = String(d.currentTraineeId || '');
+    return Boolean((dCode && keepCodes.has(dCode)) || (dId && keepIds.has(dId)));
+  };
+
+  if (!keepGroupId) {
+    labCloudLastResetAt = resetTs;
+  }
+
   const devices = db.getData().devices || [];
+  let clearedCount = 0;
+  let preservedCount = 0;
   devices.forEach(d => {
     if (requestedBranchId && requestedBranchId !== 'all' && d.branchId && d.branchId !== requestedBranchId) return;
+    if (shouldKeepDevice(d)) {
+      preservedCount++;
+      return;
+    }
+    if (d.currentTraineeId || d.currentTraineeCode || d.status === 'active') clearedCount++;
     clearLabDeviceAssignment(d);
     d.status = 'idle';
     d.connectionStatus = 'offline';
@@ -15014,15 +15136,28 @@ apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), async (
     d.ackedActivityVersion = undefined;
     d.lastHeartbeat = new Date(0).toISOString();
   });
-  recentPulseStudents.clear();
-  labRecentLoginAtCache.clear();
-  clearLabConnectedStudents(requestedBranchId || undefined);
+
+  if (keepGroupId) {
+    for (const [k, v] of Array.from(recentPulseStudents.entries())) {
+      const codeUp = String((v as any)?.studentCode || k || '').trim().toUpperCase();
+      if (!keepCodes.has(codeUp)) {
+        recentPulseStudents.delete(k);
+        labRecentLoginAtCache.delete(codeUp);
+      }
+    }
+  } else {
+    recentPulseStudents.clear();
+    labRecentLoginAtCache.clear();
+    clearLabConnectedStudents(requestedBranchId || undefined);
+  }
+
   db.saveLocalOnly().catch(() => {});
   if (shouldSyncLabToCloud()) {
     await patchLabCloudState((state) => {
-      state.lastResetAt = resetTs;
+      if (!keepGroupId) state.lastResetAt = resetTs;
       state.devices = (state.devices || []).map((d: any) => {
         if (requestedBranchId && requestedBranchId !== 'all' && d.branchId && d.branchId !== requestedBranchId) return d;
+        if (shouldKeepDevice(d)) return d;
         return {
           ...d,
           isOnline: false,
@@ -15037,19 +15172,37 @@ apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), async (
           lastHeartbeat: new Date(0).toISOString()
         };
       });
-      state.recentPulseStudents = [];
+      state.recentPulseStudents = keepGroupId
+        ? (state.recentPulseStudents || []).filter((s: any) => keepCodes.has(String(s?.studentCode || '').trim().toUpperCase()))
+        : [];
     }, { forceWrite: true }).catch(() => {});
   }
-  broadcastLabEvent('lab:hourly_reset', { manualReset: true, ts: resetTs });
-  broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || undefined) });
-  db.logAudit({
-    userId: 'admin',
-    userName: 'مشرف المعامل',
-    action: 'إعادة تعيين المعمل وتفريغ جميع الأجهزة',
-    entity: 'الأجهزة',
-    details: 'تم تفريغ جميع أجهزة المعمل وإزالة أسماء الطلاب القدامى استعداداً للجروب الجديد'
+  broadcastLabEvent('lab:hourly_reset', {
+    manualReset: !keepGroupId,
+    groupSwitch: Boolean(keepGroupId),
+    keepGroupId: keepGroupId || undefined,
+    previousGroupId: previousGroupId || undefined,
+    ts: resetTs
   });
-  res.json({ success: true, message: 'تم تفريغ جميع أجهزة المعمل وإزالة ارتباطات الطلاب القدامى بنجاح' });
+  broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || undefined) });
+  const actorUser = (req as any).authUser;
+  db.logAudit({
+    userId: actorUser?.id || 'admin',
+    userName: actorUser?.fullName || actorUser?.name || 'مشرف المعامل',
+    action: keepGroupId ? 'تبديل جروب المعمل وتنظيف الطلاب القدامى' : 'إعادة تعيين المعمل وتفريغ جميع الأجهزة',
+    entity: 'الأجهزة',
+    details: keepGroupId
+      ? `تم تنظيف ${clearedCount} جهازاً من الجروب السابق مع الإبقاء على ${preservedCount} طالباً متصلين من الجروب الجديد`
+      : 'تم تفريغ جميع أجهزة المعمل وإزالة أسماء الطلاب القدامى استعداداً للجروب الجديد'
+  });
+  res.json({
+    success: true,
+    clearedCount,
+    preservedCount,
+    message: keepGroupId
+      ? 'تم تنظيف الأجهزة السابقة وتجهيز المعمل للجروب الجديد دون قطع اتصال طلابه'
+      : 'تم تفريغ جميع أجهزة المعمل وإزالة ارتباطات الطلاب القدامى بنجاح'
+  });
 });
 
 apiRouter.post('/devices', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
@@ -16180,6 +16333,79 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
     return res.status(400).json({ error: 'يرجى إدخال كود الطالب أو رقم الهاتف في الخانة الأولى.' });
   }
 
+  // Admin-issued temporary student / one-lecture pass (TMPST-* / LECT-* / TEST-*)
+  if (isTemporaryCodePattern(rawIdentifier)) {
+    const check = verifyTemporaryAccessCode(rawIdentifier, {
+      expectedRole: rawIdentifier.toUpperCase().startsWith('TEST-') ? undefined : 'student',
+      expectedBranchId: req.body?.branchId ? String(req.body.branchId) : undefined,
+      deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
+      deviceName: req.body?.deviceName ? String(req.body.deviceName) : undefined,
+      visitorName: req.body?.visitorName ? String(req.body.visitorName) : undefined,
+      visitorPhone: req.body?.visitorPhone ? String(req.body.visitorPhone) : undefined
+    });
+    if (!check.valid || !check.account) {
+      return res.status(403).json({ success: false, error: check.reason || 'كود الدخول المؤقت غير صالح.' });
+    }
+    const acc = check.account;
+    recordSandboxActivity(
+      acc.code,
+      acc.branchId,
+      acc.passMode === 'one_lecture' ? 'one_lecture_student_portal_login' : 'student_portal_temp_login',
+      { passMode: acc.passMode, lectureTitle: acc.lectureTitle, visitorName: acc.visitorName || '' },
+      { roleType: acc.roleType, passMode: acc.passMode }
+    );
+    const token = signSessionToken({
+      id: acc.id,
+      username: acc.code,
+      role: 'student',
+      branchId: acc.branchId,
+      traineeId: acc.id,
+      allowedTraineeIds: [acc.id],
+      fullName: acc.visitorName ? `${acc.visitorName} (دخول مؤقت)` : `${acc.label} [مؤقت]`
+    });
+    return res.json({
+      success: true,
+      isSandboxTest: true,
+      sandboxExpiresAt: acc.expiresAt,
+      token,
+      mustChangePassword: false,
+      tempAccessMeta: {
+        roleType: acc.roleType,
+        passMode: acc.passMode,
+        lectureTitle: acc.lectureTitle,
+        branchId: acc.branchId,
+        groupId: acc.groupId,
+        expiresAt: acc.expiresAt,
+        isSandbox: acc.isSandbox
+      },
+      trainee: {
+        id: acc.id,
+        code: acc.code,
+        fullName: acc.visitorName || acc.label,
+        courseName: acc.lectureTitle || 'دورة تجريبية مؤقتة — منصة النجاح',
+        groupName: acc.groupName || acc.labName || 'TEMP-ACCESS',
+        branchId: acc.branchId,
+        points: 0,
+        totalPoints: 0,
+        remainingAmount: 0,
+        paidAmount: 0,
+        feeAmount: 0,
+        isSandboxTest: true
+      },
+      group: acc.groupId ? { id: acc.groupId, name: acc.groupName || acc.labName } : null,
+      course: null,
+      attendance: [],
+      payments: [],
+      exams: [],
+      examResults: [],
+      homeworks: [],
+      portalMessages: [],
+      certificates: [],
+      announcements: [],
+      notifications: []
+    });
+  }
+
   const data = db.getData();
   const trainees = (data.trainees && data.trainees.length > 0) ? data.trainees : await TraineeRepo.getAll();
   const trainee = findTraineeMatch(trainees, rawIdentifier);
@@ -16333,6 +16559,9 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
 apiRouter.get('/student/session-refresh', requirePortalOrStaff('student'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
+    if (user.scope === 'lab_student_portal_preview' && db.getData().settings?.allowTrainerStudentPortalInLab !== true) {
+      return res.status(403).json({ success: false, error: 'تم تعطيل معاينة بوابة المتدرب من المعمل عبر إعدادات الإدارة' });
+    }
     const trainees = (db.getData().trainees && db.getData().trainees.length > 0) ? db.getData().trainees : await TraineeRepo.getAll();
     const targetId = user.traineeId || user.id;
     const trainee = trainees.find((t: any) =>
@@ -16347,9 +16576,190 @@ apiRouter.get('/student/session-refresh', requirePortalOrStaff('student'), async
       (trainee.portalPassword && String(trainee.portalPassword).trim())
     );
     const payload = await buildStudentPortalPayload(trainee, !hasConfiguredPassword, trainee.code);
+    if (user.scope === 'lab_student_portal_preview') {
+      (payload as any).token = undefined;
+    }
     res.json(payload);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Trainer-in-Lab Student Portal Access (Strictly opt-in, password-verified, isolated from Admin)
+apiRouter.get('/lab/trainer-preview-accounts', async (_req: Request, res: Response) => {
+  try {
+    const enabled = db.getData().settings?.allowTrainerStudentPortalInLab === true;
+    if (!enabled) {
+      return res.status(403).json({
+        success: false,
+        enabled: false,
+        error: 'دخول المدرب لبوابة المتدرب من المعمل غير مفعّل من إعدادات الإدارة'
+      });
+    }
+    const trainers = await TrainerRepo.getAll();
+    const safeAccounts = trainers
+      .filter((tr: any) => tr && tr.name)
+      .map((tr: any) => ({
+        id: String(tr.id),
+        code: String(tr.code || tr.id).toUpperCase(),
+        name: String(tr.name),
+        branchId: tr.branchId ? String(tr.branchId) : 'branch-1'
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    return res.json({ success: true, enabled: true, accounts: safeAccounts });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/lab/trainer-student-portal-login', portalAuthRateLimiter, async (req: Request, res: Response) => {
+  try {
+    if (db.getData().settings?.allowTrainerStudentPortalInLab !== true) {
+      return res.status(403).json({
+        success: false,
+        error: 'دخول المدرب لبوابة المتدرب من المعمل مغلق حالياً من إعدادات الإدارة'
+      });
+    }
+    const { trainerId, trainerCode, password } = req.body || {};
+    const targetId = String(trainerId || '').trim();
+    const targetCode = String(trainerCode || '').trim().toLowerCase();
+    const pwdInput = String(password || '').trim();
+
+    if (!targetId && !targetCode) {
+      return res.status(400).json({ success: false, error: 'يرجى اختيار حساب المدرب أولاً' });
+    }
+    if (!pwdInput) {
+      return res.status(401).json({ success: false, error: 'يرجى إدخال كلمة المرور الخاصة بالمدرب' });
+    }
+
+    const trainers = await TrainerRepo.getAll();
+    const trainer = trainers.find((tr: any) =>
+      (targetId && String(tr.id) === targetId) ||
+      (targetCode && String(tr.code || tr.id).trim().toLowerCase() === targetCode)
+    );
+    if (!trainer) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على حساب المدرب المطلوب' });
+    }
+
+    const storedHash = (trainer as any).portalPasswordHash ? String((trainer as any).portalPasswordHash).trim() : '';
+    const legacyPlain = trainer.portalPassword ? String(trainer.portalPassword).trim() : '';
+    const hasConfiguredPassword = Boolean(storedHash || legacyPlain);
+
+    if (hasConfiguredPassword) {
+      const matchesHash = storedHash ? constantTimeEqual(storedHash, hashPassword(pwdInput)) : false;
+      const matchesLegacy = legacyPlain ? constantTimeEqual(legacyPlain, pwdInput) : false;
+      if (!matchesHash && !matchesLegacy) {
+        return res.status(401).json({ success: false, error: 'كلمة مرور المدرب غير صحيحة' });
+      }
+    } else {
+      const trainerPhoneDigits = cleanPortalPhoneDigits(trainer.phone || '');
+      const pwdDigits = cleanPortalPhoneDigits(pwdInput);
+      if (!trainerPhoneDigits || pwdDigits !== trainerPhoneDigits) {
+        return res.status(401).json({ success: false, error: 'كلمة المرور غير صحيحة (أو أدخل رقم الهاتف المسجل للمدرب إذا لم تُعيّن كلمة سر بعد)' });
+      }
+    }
+
+    const allGroups = await GroupRepo.getAll();
+    const allTrainees = await TraineeRepo.getAll();
+    const ownedTrainees = allTrainees.filter((t: any) => isTraineeOwnedByTrainer(trainer.id, t, allGroups));
+    const trainerGroups = allGroups.filter(
+      (g: any) => g.trainerId === trainer.id || (Array.isArray(g.trainerIds) && g.trainerIds.includes(trainer.id))
+    );
+    const defaultGroup = trainerGroups[0] || allGroups[0] || null;
+
+    const selectedTrainee = ownedTrainees[0] || {
+      id: `__lab_preview_${trainer.id}`,
+      code: String(trainer.code || trainer.id).toUpperCase(),
+      fullName: `معاينة المتدرب — ${trainer.name}`,
+      phone: '',
+      photoUrl: '',
+      points: 0,
+      totalPoints: 0,
+      courseId: defaultGroup?.courseId || '',
+      groupId: defaultGroup?.id || '',
+      branchId: (trainer as any).branchId || defaultGroup?.branchId || 'branch-1',
+      portalPasswordHash: 'preview_locked',
+      trainerId: trainer.id
+    };
+
+    const rawPayload = await buildStudentPortalPayload(selectedTrainee, false, selectedTrainee.code);
+    const allowedIds = ownedTrainees.map((t: any) => String(t.id));
+    if (!allowedIds.includes(String(selectedTrainee.id))) {
+      allowedIds.push(String(selectedTrainee.id));
+    }
+
+    const previewToken = signSessionToken({
+      id: String(selectedTrainee.id),
+      username: String(selectedTrainee.code || trainer.code || trainer.id),
+      role: 'student',
+      scope: 'lab_student_portal_preview',
+      branchId: (trainer as any).branchId || selectedTrainee.branchId || 'branch-1',
+      trainerId: String(trainer.id),
+      traineeId: String(selectedTrainee.id),
+      allowedTraineeIds: allowedIds,
+      fullName: `معاينة (${trainer.name})`
+    });
+
+    (rawPayload as any).token = previewToken;
+    if ((rawPayload as any).student) {
+      (rawPayload as any).student.mustChangePassword = false;
+      (rawPayload as any).student.hasPassword = true;
+    }
+
+    const previewStudents = ownedTrainees.slice(0, 60).map((t: any) => {
+      const grp = allGroups.find((g: any) => g.id === t.groupId);
+      return {
+        id: String(t.id),
+        code: String(t.code || t.id),
+        fullName: String(t.fullName || 'متدرب'),
+        groupName: grp?.name || ''
+      };
+    });
+
+    return res.json({
+      success: true,
+      previewToken,
+      trainer: {
+        id: String(trainer.id),
+        code: String(trainer.code || trainer.id).toUpperCase(),
+        name: String(trainer.name),
+        branchId: (trainer as any).branchId || 'branch-1'
+      },
+      previewStudents,
+      initialPayload: rawPayload
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/lab/trainer-student-portal-switch', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user;
+    if (!user || user.scope !== 'lab_student_portal_preview') {
+      return res.status(403).json({ success: false, error: '403 Forbidden: مخصص لجلسة معاينة المدرب داخل المعمل فقط' });
+    }
+    if (db.getData().settings?.allowTrainerStudentPortalInLab !== true) {
+      return res.status(403).json({ success: false, error: 'تم إغلاق هذا الخيار من إعدادات الإدارة' });
+    }
+    const targetId = String(req.body?.traineeId || '').trim();
+    if (!targetId || !Array.isArray(user.allowedTraineeIds) || !user.allowedTraineeIds.includes(targetId)) {
+      return res.status(403).json({ success: false, error: '403 Forbidden: الطالب المختار خارج صلاحية مجموعات المدرب' });
+    }
+    const allTrainees = await TraineeRepo.getAll();
+    const trainee = allTrainees.find((t: any) => String(t.id) === targetId);
+    if (!trainee) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على سجل الطالب' });
+    }
+    const nextPayload = await buildStudentPortalPayload(trainee, false, trainee.code);
+    (nextPayload as any).token = undefined;
+    if ((nextPayload as any).student) {
+      (nextPayload as any).student.mustChangePassword = false;
+      (nextPayload as any).student.hasPassword = true;
+    }
+    return res.json({ success: true, payload: nextPayload });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -16754,11 +17164,190 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'يرجى إدخال كود المتدرب أو رقم هاتفه' });
     }
 
+    // Helper to execute temp-access login after code or phone lookup
+    const handleTempStudentEntry = (tempLookupCode: string) => {
+      const preview = getTempAccessAccountByCode(tempLookupCode);
+      if (preview && (preview.status === 'promoted' || preview.linkedStudentId)) {
+        // Already promoted to permanent student -> fall through seamlessly to permanent student login
+        return { promotedStudentId: preview.linkedStudentId };
+      }
+
+      const visitorName = (req.body as any)?.visitorName ? String((req.body as any).visitorName).trim() : undefined;
+      const visitorPhone = (req.body as any)?.visitorPhone ? String((req.body as any).visitorPhone).trim() : undefined;
+
+      // Visit #1: if guest hasn't registered their name/phone yet, prompt them cleanly on their screen BEFORE consuming usage
+      if (preview && !preview.visitorName && !visitorName && (preview.roleType === 'student' || preview.roleType === 'temp_lab_user')) {
+        return {
+          earlyResponse: {
+            status: 200,
+            body: {
+              success: false,
+              requiresVisitorInfo: true,
+              tempCode: preview.code,
+              groupName: preview.groupName || '',
+              branchName: preview.branchName || '',
+              lectureTitle: preview.lectureTitle || '',
+              message: preview.groupName
+                ? `مرحباً بك في ${preview.groupName}! أدخل اسمك ورقم هاتفك لتسجيل الحضور`
+                : 'مرحباً! أدخل اسمك ورقم هاتفك لتسجيل الحضور'
+            }
+          }
+        };
+      }
+
+      const requestedBranch = String((req.body as any)?.branchId || '').trim() || undefined;
+      const requestedGroup = String((req.body as any)?.groupId || '').trim() || undefined;
+      const requestedLecture = String((req.body as any)?.lectureId || '').trim() || undefined;
+      const sessionId = (req.body as any)?.sessionId ? String((req.body as any).sessionId).trim() : undefined;
+
+      const testCheck = verifyTemporaryAccessCode(tempLookupCode, {
+        expectedRole: tempLookupCode.toUpperCase().startsWith('TEST-') ? undefined : 'student',
+        expectedBranchId: requestedBranch,
+        expectedGroupId: requestedGroup,
+        expectedLectureId: requestedLecture,
+        deviceId: deviceId ? String(deviceId) : undefined,
+        deviceName: deviceName ? String(deviceName) : undefined,
+        ipAddress: ipAddress ? String(ipAddress) : undefined,
+        sessionId,
+        visitorName,
+        visitorPhone
+      });
+      if (!testCheck.valid || !testCheck.account) {
+        return {
+          earlyResponse: {
+            status: 403,
+            body: {
+              success: false,
+              error: testCheck.reason || 'كود الدخول المؤقت غير صالح أو منتهي الصلاحية.'
+            }
+          }
+        };
+      }
+      const acc = testCheck.account;
+      const isOneLecture = acc.passMode === 'one_lecture';
+      const isTempPc = acc.roleType === 'temp_lab_user' || acc.passMode === 'temp_pc';
+      recordSandboxActivity(
+        acc.code,
+        acc.branchId,
+        isOneLecture ? 'one_lecture_lab_checkin' : isTempPc ? 'temp_lab_user_checkin' : 'student_kiosk_login',
+        {
+          deviceId: deviceId || 'SANDBOX-PC',
+          deviceName: deviceName || 'Sandbox Device',
+          visitorName: acc.visitorName || '',
+          visitorPhone: acc.visitorPhone || '',
+          lectureTitle: acc.lectureTitle || '',
+          groupId: acc.groupId || ''
+        },
+        { roleType: acc.roleType, passMode: acc.passMode }
+      );
+      const sandboxToken = signSessionToken({
+        id: acc.id,
+        username: acc.code,
+        role: 'student',
+        branchId: acc.branchId,
+        traineeId: acc.id,
+        allowedTraineeIds: [acc.id],
+        fullName: acc.visitorName ? `${acc.visitorName} (دخول مؤقت)` : `${acc.label}`
+      });
+      const visitNum = acc.usageCount || 1;
+      return {
+        earlyResponse: {
+          status: 200,
+          body: {
+            success: true,
+            isSandboxTest: true,
+            isOneLecturePass: isOneLecture,
+            isTempLabUser: isTempPc,
+            sandboxExpiresAt: acc.expiresAt,
+            tempAccessMeta: {
+              code: acc.code,
+              roleType: acc.roleType,
+              passMode: acc.passMode,
+              branchId: acc.branchId,
+              groupId: acc.groupId,
+              groupName: acc.groupName,
+              lectureId: acc.lectureId,
+              lectureTitle: acc.lectureTitle,
+              allowedApps: acc.allowedApps,
+              allowedFeatures: acc.allowedFeatures,
+              expiresAt: acc.expiresAt,
+              checkInAt: acc.checkInAt,
+              usageCount: acc.usageCount
+            },
+            token: sandboxToken,
+            serverLoggedInAt: Date.now(),
+            message: acc.groupName
+              ? `أهلاً بك يا ${acc.visitorName || 'زائرنا'} — تم تسجيل حضورك (#${visitNum}) تلقائياً في «${acc.groupName}».`
+              : `تم تسجيل حضورك بنجاح (#${visitNum}) — ينتهي التصريح في ${new Date(acc.expiresAt).toLocaleTimeString('ar-EG')}.`,
+            attendanceResult: {
+              status: 'present',
+              alreadyRecorded: false,
+              pointsAwarded: 0,
+              message: acc.groupName
+                ? `تم تسجيل حضور الحصة #${visitNum} في ${acc.groupName} بنجاح.`
+                : `تم تسجيل الحضور المؤقت (#${visitNum}) بنجاح.`
+            },
+            trainee: {
+              id: acc.id,
+              code: acc.code,
+              studentCode: acc.code,
+              traineeCode: acc.code,
+              fullName: acc.visitorName || `${acc.label}`,
+              phone: acc.visitorPhone || '',
+              photoUrl: '',
+              points: 0,
+              totalPoints: 0,
+              courseName: acc.lectureTitle || 'حصة تجريبية / دخول مؤقت',
+              groupName: acc.groupName || acc.labName || 'دخول مؤقت',
+              groupId: acc.groupId || 'sandbox-group',
+              branchId: acc.branchId,
+              remainingAmount: 0,
+              isSandboxTest: true,
+              isTemporaryAccess: true,
+              stats: { rank: 1, totalPeers: 1, stars: 0 }
+            },
+            device: {
+              id: String(deviceId || `SANDBOX-${acc.code}`),
+              deviceId: String(deviceId || `SANDBOX-${acc.code}`),
+              name: String(deviceName || 'جهاز معمل (دخول مؤقت)')
+            }
+          }
+        }
+      };
+    };
+
+    let promotedStudentIdOverride: string | undefined;
+
+    // 1. Check Admin-issued expiring Temporary Access (4-char codes & legacy prefixes)
+    if (isTemporaryCodePattern(codeOrPhone)) {
+      const tempOutcome = handleTempStudentEntry(codeOrPhone);
+      if (tempOutcome.earlyResponse) {
+        return res.status(tempOutcome.earlyResponse.status).json(tempOutcome.earlyResponse.body);
+      }
+      promotedStudentIdOverride = tempOutcome.promotedStudentId;
+    }
+
     const trainees = await TraineeRepo.getAll();
-    const trainee = findTraineeMatch(trainees, codeOrPhone);
+    let trainee = promotedStudentIdOverride
+      ? trainees.find((t: any) => t.id === promotedStudentIdOverride)
+      : findTraineeMatch(trainees, codeOrPhone);
+
+    // 2. Phone re-entry: if no permanent trainee matches, check active temp access by visitorPhone
+    if (!trainee) {
+      const activeByPhone = findActiveTempAccessByPhone(codeOrPhone);
+      if (activeByPhone) {
+        const tempOutcome = handleTempStudentEntry(activeByPhone.code);
+        if (tempOutcome.earlyResponse) {
+          return res.status(tempOutcome.earlyResponse.status).json(tempOutcome.earlyResponse.body);
+        }
+        if (tempOutcome.promotedStudentId) {
+          trainee = trainees.find((t: any) => t.id === tempOutcome.promotedStudentId);
+        }
+      }
+    }
 
     if (!trainee) {
-      return res.status(404).json({ error: 'لم يتم العثور على متدرب مسجل بهذا الكود أو الهاتف' });
+      return res.status(404).json({ error: 'لم يتم العثور على متدرب أو تصريح مؤقت نشط بهذا الكود أو الهاتف' });
     }
 
     // Ensure lab status for branch is open if no explicit lock, or allow login smoothly
@@ -16809,7 +17398,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
           date: today,
           time: currentTime,
           branchId: trainee.branchId || 'branch-1',
-          groupId: trainee.groupId || 'grp-1',
+          groupId: trainee.groupId || '',
           courseId: trainee.courseId || '',
           traineeId: trainee.id,
           status: 'lab_practice',
@@ -16832,7 +17421,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
           date: today,
           time: currentTime,
           branchId: trainee.branchId || 'branch-1',
-          groupId: trainee.groupId || 'grp-1',
+          groupId: trainee.groupId || '',
           courseId: trainee.courseId || '',
           traineeId: trainee.id,
           status: 'present',
@@ -19624,8 +20213,12 @@ apiRouter.post('/devices/bulk-command', requireRole(LAB_OPERATIONAL_ROLES), (req
 // Device Enrollment Protocol (requires Staff Auth OR valid configured enrollmentKey)
 apiRouter.post('/devices/enroll', (req: AuthenticatedRequest, res: Response) => {
   const { enrollmentKey, pcName, branchId, labName, macAddress, os, agentVersion } = req.body || {};
-  const configuredEnrollKey = (process.env.DEVICE_ENROLLMENT_KEY || 'NAGAH-CERT-2026').trim();
-  const hasValidEnrollKey = Boolean(enrollmentKey && constantTimeEqual(String(enrollmentKey).trim(), configuredEnrollKey));
+  const configuredEnrollKey = String(
+    process.env.DEVICE_ENROLLMENT_KEY || (db.getData().settings as any)?.deviceEnrollmentKey || ''
+  ).trim();
+  const hasValidEnrollKey = Boolean(
+    configuredEnrollKey && enrollmentKey && constantTimeEqual(String(enrollmentKey).trim(), configuredEnrollKey)
+  );
   if (!isStaffUser(req) && !hasValidEnrollKey) {
     return res.status(401).json({ error: '401 Unauthorized: مفتاح ربط جهاز المعمل غير صحيح أو غير مصرح' });
   }
@@ -21549,7 +22142,20 @@ apiRouter.post(['/lecture-recaps/ai-structure-voice', '/lecture-recaps/ai-struct
 });
 
 // Dedicated Real-Time Voice Summary Evaluator Endpoint (For Live Voice Check & Practice)
-apiRouter.post(['/student/evaluate-voice-summary', '/student/evaluate-voice-summary/'], async (req: Request, res: Response) => {
+apiRouter.post(['/student/evaluate-voice-summary', '/student/evaluate-voice-summary/'], requireAuth, aiExplainRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const quotaCheck = recordStudentQuotaUsage({
+    studentId: req.body?.traineeId || req.user?.traineeId,
+    studentCode: req.user?.username,
+    branchId: req.user?.branchId,
+    source: req.body?.source === 'lab' ? 'lab' : 'home',
+    operation: 'ai',
+    units: 1,
+    critical: false,
+    endpoint: '/api/student/evaluate-voice-summary'
+  });
+  if (!quotaCheck.allowed) {
+    return res.status(429).json({ success: false, deferred: true, error: quotaCheck.reasonAr });
+  }
   try {
     const {
       traineeId,
@@ -22048,9 +22654,11 @@ apiRouter.post('/lab/nagahhoot/answer', async (req: Request, res: Response) => {
       textAnswer: typeof body.textAnswer === 'string' ? body.textAnswer : undefined,
       pairs: body.pairs && typeof body.pairs === 'object' ? body.pairs : undefined,
       order: Array.isArray(body.order) ? body.order.map(String) : undefined,
+      wordBank: Array.isArray(body.wordBank) ? body.wordBank.map(String) : undefined,
       questionIndex: body.questionIndex !== undefined ? Number(body.questionIndex) : undefined,
       questionId: typeof body.questionId === 'string' ? body.questionId : undefined,
       questionEpoch: body.questionEpoch !== undefined ? Number(body.questionEpoch) : undefined,
+      roundId: typeof body.roundId === 'string' ? body.roundId : undefined,
       traineeCode: typeof body.traineeCode === 'string' ? body.traineeCode : undefined,
       traineeId: typeof body.traineeId === 'string' ? body.traineeId : undefined,
       nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
@@ -22334,6 +22942,55 @@ apiRouter.post('/parent/login', portalAuthRateLimiter, async (req: Request, res:
     const providedPwd = String(password || '').trim();
     if (!inputVal) {
       return res.status(400).json({ success: false, error: 'يرجى إدخال كود الطالب أو رقم هاتف ولي الأمر' });
+    }
+
+    // Check Admin-issued temporary parent code (TMPPR-* / TEST-*)
+    if (isTemporaryCodePattern(inputVal)) {
+      const check = verifyTemporaryAccessCode(inputVal, {
+        expectedRole: inputVal.toUpperCase().startsWith('TEST-') ? undefined : 'parent',
+        expectedBranchId: req.body?.branchId ? String(req.body.branchId) : undefined
+      });
+      if (!check.valid || !check.account) {
+        return res.status(403).json({ success: false, error: check.reason || 'كود ولي الأمر المؤقت غير صالح.' });
+      }
+      const acc = check.account;
+      recordSandboxActivity(acc.code, acc.branchId, 'parent_temp_login', { label: acc.label }, { roleType: acc.roleType, passMode: acc.passMode });
+      const token = signSessionToken({
+        id: acc.id,
+        username: acc.code,
+        role: 'parent',
+        branchId: acc.branchId,
+        traineeId: acc.id,
+        allowedTraineeIds: [acc.id],
+        fullName: acc.visitorName || `${acc.label} [ولي أمر مؤقت]`
+      });
+      const sampleChild = {
+        id: acc.id,
+        code: acc.code,
+        fullName: acc.visitorName || acc.label,
+        courseName: acc.lectureTitle || 'معاينة ولي أمر مؤقتة',
+        groupName: acc.groupName || acc.labName || 'SANDBOX',
+        branchId: acc.branchId,
+        points: 0,
+        remainingAmount: 0,
+        attendance: [],
+        payments: [],
+        examResults: []
+      };
+      return res.json({
+        success: true,
+        isSandboxTest: true,
+        sandboxExpiresAt: acc.expiresAt,
+        token,
+        parent: {
+          name: acc.visitorName || `${acc.label} (حساب مؤقت)`,
+          phone: acc.visitorPhone || '',
+          studentCount: 1,
+          mustChangePassword: false
+        },
+        children: [sampleChild],
+        students: [sampleChild]
+      });
     }
 
     const cleanInputDigits = cleanPortalPhoneDigits(inputVal);
@@ -23619,7 +24276,7 @@ apiRouter.get('/sessions/grades', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/sessions/grades/batch', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/sessions/grades/batch', requireRole(LAB_OPERATIONAL_ROLES), gradesWriteIdempotency, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { groupId, date, maxScore = 10, records, updatedBy, conductedByTrainerId, conductedByTrainerName } = req.body || {};
     if (!groupId || !Array.isArray(records)) {
@@ -23706,7 +24363,20 @@ apiRouter.post('/system/flush-pending-sync', requireRole(STAFF_ROLES), async (_r
 // ==============================================================================
 const questionExplainCache = new Map<string, { translationAr: string; explanationAr: string; keywords: string[]; cachedAt: number }>();
 
-apiRouter.post('/exams/explain-question', async (req: Request, res: Response) => {
+apiRouter.post('/exams/explain-question', requireAuth, aiExplainRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const quotaCheck = recordStudentQuotaUsage({
+    studentId: req.user?.traineeId,
+    studentCode: req.user?.username,
+    branchId: req.user?.branchId,
+    source: req.body?.source === 'lab' ? 'lab' : 'home',
+    operation: 'ai',
+    units: 1,
+    critical: false,
+    endpoint: '/api/exams/explain-question'
+  });
+  if (!quotaCheck.allowed) {
+    return res.status(429).json({ success: false, deferred: true, error: quotaCheck.reasonAr });
+  }
   try {
     const questionText = String(req.body?.questionText || '').trim().slice(0, 1200);
     const options = Array.isArray(req.body?.options)
@@ -24140,6 +24810,10 @@ apiRouter.post('/sync/session-outbox', async (req: AuthenticatedRequest, res: Re
     return res.status(500).json({ success: false, error: err?.message || 'فشل معالجة المزامنة المحلية' });
   }
 });
+
+// Mount modular platform extensions (NagahHoot Persistent Quizzes, Windows Lab Agent Hub, Unified Quota Engine, Practice Sync)
+mountPlatformExtensionRoutes(apiRouter);
+
 
 
 

@@ -227,7 +227,7 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
       (displayNextDueDate ? `🟢 *${formatNextDueString(displayNextDueDate)}* (${displayNextDueDate})\n` : '') +
       (displayPreviousDebt && displayPreviousDebt > 0 ? `⚠️ *المديونية المتبقية:* ${displayPreviousDebt} ج.م\n` : `✅ *حالة المديونية:* لا توجد مديونية سابقة\n`) +
         `💳 *طريقة السداد:* ${getMethodLabel(payment.paymentMethod)}\n` +
-        (payment.receivedByUserName ? `✍️ *المحصل / المستلم:* ${payment.receivedByUserName}\n` : '') +
+        (payment.receivedByUserName ? `✍️ *المحاسب / المستلم:* ${payment.receivedByUserName}\n` : '') +
         `📆 *تاريخ ووقت التحصيل:* ${payment.date} - ${displayTime}\n` +
         `🛡️ *حالة السند:* معتمد وموثق بالسحابة والخزينة المركزية\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +

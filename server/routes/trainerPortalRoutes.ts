@@ -21,6 +21,7 @@ import { extractBase64ToMediaDetailed } from '../mediaStorage';
 import { broadcastLabEvent } from '../labWs';
 import {
   signSessionToken,
+  constantTimeEqual,
   isTraineeOwnedByTrainer,
   isGroupOwnedByTrainer,
   registerSubstituteLookup,
@@ -30,6 +31,13 @@ import {
   sanitizeTraineeDTO,
   AuthenticatedRequest
 } from '../securityMiddleware';
+import {
+  isTemporaryCodePattern,
+  getTempAccessAccountByCode,
+  verifyTemporaryAccessCode,
+  listTestAccessAccounts,
+  recordSandboxActivity
+} from '../branchGatewayAndTestStore.ts';
 import {
   resolvePaymentNextDueDate,
   getActiveBillingMonthKey,
@@ -139,15 +147,85 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     syncCourseToGroups
   } = deps;
 
-  // Trainer Portal Login Endpoint (Rate-limited + First-Login Phone Auth + Hashed Password)
+  // Trainer & Accountant Unified Portal Login Endpoint (نجاح TR: Trainer + Collector/Accountant + Dual + Temp Codes)
   router.post('/trainer-portal/login', portalAuthRateLimiter, async (req: Request, res: Response) => {
     try {
-      const { identifier, phoneOrCode, password } = req.body;
+      const { identifier, phoneOrCode, password, requestedMode } = req.body;
       const rawInput = (identifier || phoneOrCode || '').trim();
       const input = rawInput.toLowerCase();
       const normalizedInputDigits = normalizeTrainerDigits(rawInput);
       if (!input) {
-        return res.status(400).json({ success: false, error: 'يرجى إدخال رقم الهاتف أو الكود أو البريد الإلكتروني للمدرب' });
+        return res.status(400).json({ success: false, error: 'يرجى إدخال رقم الهاتف أو الكود أو اسم المستخدم' });
+      }
+
+      // 0. Check Admin-issued Expiring Temporary Code (1L+3D e.g. T123 / M456 + legacy TMPTR-* / TMPAC-* / NTRN / NMHS)
+      if (isTemporaryCodePattern(rawInput)) {
+        const upperCode = rawInput.toUpperCase();
+        const existingTemp = getTempAccessAccountByCode(rawInput);
+        const expectedRole =
+          existingTemp?.roleType === 'accountant' || upperCode.startsWith('NMHS') || upperCode.startsWith('TMPAC-')
+            ? 'accountant'
+            : existingTemp?.roleType === 'trainer' || upperCode.startsWith('NTRN') || upperCode.startsWith('TMPTR-')
+            ? 'trainer'
+            : undefined;
+        const check = verifyTemporaryAccessCode(rawInput, {
+          expectedRole,
+          expectedBranchId: req.body?.branchId ? String(req.body.branchId) : undefined,
+          deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
+          deviceName: req.body?.deviceName ? String(req.body.deviceName) : undefined
+        });
+        if (!check.valid || !check.account) {
+          return res.status(403).json({
+            success: false,
+            error: check.reason || 'كود الدخول المؤقت غير صالح أو منتهي الصلاحية.'
+          });
+        }
+        const acc = check.account;
+        if (!['trainer', 'accountant'].includes(acc.roleType)) {
+          return res.status(403).json({
+            success: false,
+            error: `هذا الكود مخصص لدور (${acc.roleType}) ولا يُسمح بدخوله من بوابة نجاح TR.`
+          });
+        }
+        const tempPortalRole: 'trainer' | 'collector' = acc.roleType === 'accountant' ? 'collector' : 'trainer';
+        const allowedModes: Array<'trainer' | 'accountant'> =
+          tempPortalRole === 'collector' ? ['accountant'] : ['trainer'];
+        recordSandboxActivity(
+          acc.code,
+          acc.branchId,
+          'trainer_portal_temp_login',
+          { roleType: acc.roleType, branchId: acc.branchId },
+          { roleType: acc.roleType, passMode: acc.passMode }
+        );
+        const tempToken = signSessionToken({
+          id: acc.id,
+          username: acc.code,
+          role: acc.roleType === 'accountant' ? 'accountant' : 'trainer',
+          portalRole: tempPortalRole,
+          branchId: acc.branchId,
+          trainerId: acc.id,
+          fullName: `${acc.label} (دخول مؤقت)`
+        });
+        return res.json({
+          success: true,
+          token: tempToken,
+          isSandboxTest: true,
+          sandboxExpiresAt: acc.expiresAt,
+          mustChangePassword: false,
+          trainer: {
+            id: acc.id,
+            code: acc.code,
+            name: `${acc.label} [دخول مؤقت]`,
+            title: tempPortalRole === 'collector' ? 'محاسب (تصريح مؤقت)' : 'مدرب (تصريح مؤقت)',
+            branchId: acc.branchId,
+            portalRole: tempPortalRole,
+            allowedModes,
+            isSandboxTest: true,
+            sandboxExpiresAt: acc.expiresAt,
+            mustChangePassword: false,
+            hasPassword: true
+          }
+        });
       }
 
       const trainers = await TrainerRepo.getAll();
@@ -160,8 +238,95 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         return p === input || (normalizedInputDigits && pNorm === normalizedInputDigits) || e === input || c === input || tc === input;
       });
 
+      // Fallback: allow staff Accountants / Admins / Managers / Trainers in `users` collection to sign into نجاح TR
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'بيانات الدخول غير صحيحة أو المدرب غير مسجل بالنظام' });
+        const staffUsers = (db.getData()?.users || []) as any[];
+        const staffUser = staffUsers.find(
+          (u) =>
+            u &&
+            u.status === 'active' &&
+            ['super_admin', 'admin', 'branch_manager', 'accountant', 'trainer'].includes(u.role) &&
+            u.username &&
+            u.username.toLowerCase() === input
+        );
+
+        if (staffUser) {
+          const pwdInput = String(password || '').trim();
+          const storedStaffHash = db.getPasswordHash(staffUser.id);
+          const allowInsecureDefaults =
+            process.env.ALLOW_DEFAULT_PASSWORDS === 'true' ||
+            (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
+          const isValidStaff = storedStaffHash
+            ? constantTimeEqual(storedStaffHash, hashPassword(pwdInput))
+            : allowInsecureDefaults && pwdInput === '1234';
+          if (!isValidStaff) {
+            return res.status(401).json({
+              success: false,
+              requiresPassword: true,
+              error: 'كلمة المرور غير صحيحة لحساب الموظف/المحاسب.'
+            });
+          }
+          const isTopAdmin = ['super_admin', 'admin', 'branch_manager'].includes(staffUser.role);
+          const resolvedPortalRole: 'trainer' | 'collector' | 'dual' = isTopAdmin
+            ? 'dual'
+            : staffUser.role === 'accountant'
+            ? 'collector'
+            : 'trainer';
+          const allowedModes: Array<'trainer' | 'accountant'> =
+            resolvedPortalRole === 'dual'
+              ? ['trainer', 'accountant']
+              : resolvedPortalRole === 'collector'
+              ? ['accountant']
+              : ['trainer'];
+
+          if (requestedMode === 'trainer' && !allowedModes.includes('trainer')) {
+            return res.status(403).json({
+              success: false,
+              error: '403 Forbidden: حسابك مخصص لدور المحاسب فقط ولا يملك صلاحية وضع المدرب.'
+            });
+          }
+          if (requestedMode === 'accountant' && !allowedModes.includes('accountant')) {
+            return res.status(403).json({
+              success: false,
+              error: '403 Forbidden: حسابك مخصص لدور المدرب فقط ولا يملك صلاحية المحاسب العام.'
+            });
+          }
+
+          const token = signSessionToken({
+            id: staffUser.id,
+            username: staffUser.username,
+            role: staffUser.role,
+            portalRole: resolvedPortalRole,
+            branchId: staffUser.branchId || 'all',
+            trainerId: staffUser.id,
+            fullName: staffUser.fullName || staffUser.username
+          });
+
+          return res.json({
+            success: true,
+            token,
+            mustChangePassword: false,
+            trainer: {
+              id: staffUser.id,
+              code: staffUser.username.toUpperCase(),
+              name: staffUser.fullName || staffUser.username,
+              title:
+                resolvedPortalRole === 'dual'
+                  ? 'صلاحية مزدوجة (مدرب + محاسب)'
+                  : resolvedPortalRole === 'collector'
+                  ? 'محاسب مالي'
+                  : 'مدرب معتمد',
+              branchId: staffUser.branchId || 'all',
+              portalRole: resolvedPortalRole,
+              allowedModes,
+              staffRole: staffUser.role,
+              mustChangePassword: false,
+              hasPassword: true
+            }
+          });
+        }
+
+        return res.status(404).json({ success: false, error: 'بيانات الدخول غير صحيحة أو الحساب غير مسجل بالنظام' });
       }
 
       const storedHash = (trainer as any).portalPasswordHash ? String((trainer as any).portalPasswordHash).trim() : '';
@@ -210,11 +375,29 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         mustChangePassword = true;
       }
 
+      const rawPortalRole = (trainer as any).portalRole;
+      const isDual =
+        rawPortalRole === 'dual' ||
+        (Array.isArray((trainer as any).allowedPortalRoles) &&
+          (trainer as any).allowedPortalRoles.includes('trainer') &&
+          (trainer as any).allowedPortalRoles.includes('collector'));
+      const resolvedPortalRole: 'trainer' | 'collector' | 'dual' = isDual
+        ? 'dual'
+        : rawPortalRole === 'collector'
+        ? 'collector'
+        : 'trainer';
+      const allowedModes: Array<'trainer' | 'accountant'> =
+        resolvedPortalRole === 'dual'
+          ? ['trainer', 'accountant']
+          : resolvedPortalRole === 'collector'
+          ? ['accountant']
+          : ['trainer'];
+
       const trainerToken = signSessionToken({
         id: trainer.id,
         username: trainer.code || trainer.phone || trainer.id,
-        role: 'trainer',
-        portalRole: (trainer as any).portalRole === 'collector' ? 'collector' : 'trainer',
+        role: resolvedPortalRole === 'collector' ? 'accountant' : 'trainer',
+        portalRole: resolvedPortalRole,
         branchId: (trainer as any).branchId || 'all',
         trainerId: trainer.id,
         fullName: trainer.name || 'مدرب معتمد'
@@ -227,7 +410,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           actorId: trainer.id,
           actorName: trainer.name || 'مدرب',
           actorCode: trainer.code,
-          detail: `دخول بوابة المدرب (${trainer.code || ''})`,
+          detail: `دخول بوابة نجاح TR (${trainer.code || ''}) [${resolvedPortalRole}]`,
           linkView: 'messages'
         });
       } catch {}
@@ -236,7 +419,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         success: true,
         token: trainerToken,
         mustChangePassword,
-        trainer: { ...stripTrainerSecrets(trainer), mustChangePassword }
+        trainer: {
+          ...stripTrainerSecrets(trainer),
+          portalRole: resolvedPortalRole,
+          allowedModes,
+          mustChangePassword
+        }
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -301,19 +489,91 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     }
   });
 
-  // Trainer Portal Data Fetch Endpoint (IDOR + Strict Per-Trainer Isolation)
+  // Trainer & Accountant Portal Data Fetch Endpoint (IDOR + Strict Per-Trainer / Collector / Dual Isolation + Temp Sandbox)
   router.get('/trainer-portal/data/:trainerId', requirePortalOrStaff('trainer', req => req.params.trainerId), async (req: Request, res: Response) => {
     try {
       const { trainerId } = req.params;
+
+      // Isolated Temporary Sandbox Account for Trainer/Accountant evaluation (zero production DB leaks)
+      if (trainerId.startsWith('tst-')) {
+        const tempList = listTestAccessAccounts();
+        const tempAcc = tempList.accounts.find((a) => a.id === trainerId);
+        if (!tempAcc || !['trainer', 'accountant'].includes(tempAcc.roleType)) {
+          return res.status(404).json({ success: false, error: 'التصريح المؤقت غير موجود أو غير مخصص لهذه البوابة.' });
+        }
+        const safeSettings: any = { ...(db.getData().settings || {}) };
+        delete safeSettings.adminPasscode;
+        delete safeSettings.trainerPasscode;
+        delete safeSettings.labPasscode;
+        delete safeSettings.vercelApiToken;
+        delete safeSettings.serviceAccountJson;
+        const allBranches = await BranchRepo.getAll().catch(() => db.getData().branches || []);
+        const isTempAcc = tempAcc.roleType === 'accountant';
+        return res.json({
+          success: true,
+          isSandbox: true,
+          trainer: {
+            id: tempAcc.id,
+            code: tempAcc.code,
+            name: `${tempAcc.label} [بيئة تجربة مؤقتة]`,
+            title: isTempAcc ? 'محاسب (مؤقت معزول)' : 'مدرب (مؤقت معزول)',
+            branchId: tempAcc.branchId,
+            portalRole: isTempAcc ? 'collector' : 'trainer',
+            allowedModes: isTempAcc ? ['accountant'] : ['trainer'],
+            isSandboxTest: true,
+            sandboxExpiresAt: tempAcc.expiresAt,
+            mustChangePassword: false,
+            hasPassword: true
+          },
+          groups: [],
+          courses: [],
+          trainees: [],
+          trainers: [],
+          branches: allBranches,
+          attendance: [],
+          homeworkSubmissions: [],
+          exams: [],
+          examResults: [],
+          portalMessages: [],
+          collectedPayments: [],
+          allBranchPayments: [],
+          settlements: [],
+          settings: safeSettings,
+          allCoursesCatalog: [],
+          allPrograms: []
+        });
+      }
+
       const trainers = await TrainerRepo.getAll();
-      const trainer = trainers.find(t =>
+      let trainer: any = trainers.find(t =>
         t.id === trainerId ||
         (t.phone && t.phone.trim() === trainerId.trim()) ||
         (t.email && t.email.trim().toLowerCase() === trainerId.trim().toLowerCase())
       );
 
+      // Fallback to Staff Users (Accountant / Admin) using نجاح TR
+      let isStaffBackedDual = false;
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'المدرب غير موجود بالنظام' });
+        const staffUsers = (db.getData()?.users || []) as any[];
+        const staff = staffUsers.find((u) => u && (u.id === trainerId || u.username === trainerId));
+        if (staff && ['super_admin', 'admin', 'branch_manager', 'accountant', 'trainer'].includes(staff.role)) {
+          const isTop = ['super_admin', 'admin', 'branch_manager'].includes(staff.role);
+          isStaffBackedDual = isTop;
+          trainer = {
+            id: staff.id,
+            code: String(staff.username || staff.id).toUpperCase(),
+            name: staff.fullName || staff.username,
+            title: isTop ? 'إدارة (صلاحية مزدوجة)' : staff.role === 'accountant' ? 'محاسب مالي' : 'مدرب',
+            branchId: staff.branchId || 'all',
+            portalRole: isTop ? 'dual' : staff.role === 'accountant' ? 'collector' : 'trainer',
+            allowedPortalRoles: isTop ? ['trainer', 'collector'] : undefined,
+            hasPassword: true
+          };
+        }
+      }
+
+      if (!trainer) {
+        return res.status(404).json({ success: false, error: 'الحساب غير موجود بالنظام' });
       }
 
       const [allGroups, allCourses, allPrograms, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches] = await Promise.all([
@@ -339,7 +599,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         track: c.track || (/-A$/i.test(String(c.name || '')) || /-A$/i.test(String(c.code || '')) ? 'arabic' : 'languages')
       }));
 
-      const isCollector = (trainer as any).portalRole === 'collector';
+      const rawPortalRole = (trainer as any).portalRole;
+      const isDual =
+        isStaffBackedDual ||
+        rawPortalRole === 'dual' ||
+        (Array.isArray((trainer as any).allowedPortalRoles) &&
+          (trainer as any).allowedPortalRoles.includes('trainer') &&
+          (trainer as any).allowedPortalRoles.includes('collector'));
+      const isCollector = !isDual && rawPortalRole === 'collector';
       const branchScope = trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : 'all';
 
       // Group valid payments by trainee for dynamic ledger computation
@@ -356,6 +623,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       const safeSettings: any = { ...(settingsObj || {}) };
       delete safeSettings.adminPasscode;
       delete safeSettings.trainerPasscode;
+      delete safeSettings.labPasscode;
       delete safeSettings.vercelApiToken;
       delete safeSettings.serviceAccountJson;
 
@@ -410,7 +678,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
 
         return res.json({
           success: true,
-          trainer: { ...safeTrainer, portalRole: 'collector', mustChangePassword: !safeTrainer.hasPassword },
+          trainer: {
+            ...safeTrainer,
+            portalRole: 'collector',
+            allowedModes: ['accountant'],
+            mustChangePassword: !safeTrainer.hasPassword
+          },
           groups: scopedGroups,
           courses: scopedCourses,
           trainees: scopedTrainees.map(t => ({
@@ -515,15 +788,36 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         phone: t.phone || ''
       }));
 
+      // When user holds Dual permission (trainer + accountant / staff admin), also include branch-wide finance view cleanly
+      const dualBranchTrainees = isDual
+        ? (branchScope === 'all' ? allTrainees : allTrainees.filter((t) => t.branchId === branchScope))
+        : [];
+      const dualBranchTraineeIds = new Set(dualBranchTrainees.map((t) => t.id));
+      const dualBranchPayments = isDual
+        ? validPayments
+            .filter((p: any) => branchScope === 'all' || p.branchId === branchScope || dualBranchTraineeIds.has(p.traineeId))
+            .sort((a: any, b: any) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')))
+        : trainerGroupPayments;
+      const dualEffectiveGroups = isDual ? (branchScope === 'all' ? allGroups : allGroups.filter((g) => g.branchId === branchScope)) : trainerGroups;
+      const dualEffectiveTrainees = isDual ? dualBranchTrainees : trainerTrainees;
+
       res.json({
         success: true,
-        trainer: { ...safeTrainer, portalRole: 'trainer', mustChangePassword: !safeTrainer.hasPassword },
-        groups: trainerGroups,
-        courses: trainerCourses,
-        trainees: trainerTrainees.map(t => ({
-          ...sanitizeTraineeDTO(t, 'trainer'),
+        trainer: {
+          ...safeTrainer,
+          portalRole: isDual ? 'dual' : 'trainer',
+          allowedModes: isDual ? ['trainer', 'accountant'] : ['trainer'],
+          mustChangePassword: !safeTrainer.hasPassword
+        },
+        groups: isDual ? dualEffectiveGroups : trainerGroups,
+        courses: isDual ? allCourses : trainerCourses,
+        trainees: dualEffectiveTrainees.map(t => ({
+          ...sanitizeTraineeDTO(t, isDual ? 'collector' : 'trainer'),
           ...buildTrainerFeeSnapshot(t, allCourses, allGroups, paymentsByTrainee.get(t.id) || [])
         })),
+        trainers: isDual
+          ? trainers.filter((t: any) => t.portalRole !== 'collector').map((t: any) => stripTrainerSecrets(t))
+          : undefined,
         branches: allBranches,
         attendance: trainerAttendance,
         homeworkSubmissions: trainerHomeworks,
@@ -531,8 +825,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         examResults: trainerExamResults,
         portalMessages: trainerMessages,
         collectedPayments: trainerCollectedPayments,
-        allBranchPayments: trainerGroupPayments,
-        settlements: trainerSettlements,
+        allBranchPayments: dualBranchPayments,
+        settlements: isDual ? allSettlements.filter((s: any) => branchScope === 'all' || s.branchId === branchScope) : trainerSettlements,
         settings: safeSettings,
         allCoursesCatalog,
         allPrograms,
@@ -1251,7 +1545,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const data = db.getData();
         const trainer = await TrainerRepo.getById(trainerId);
         if (!trainer) {
-          return res.status(404).json({ success: false, error: 'بيانات المدرب أو المحصل غير موجودة' });
+          return res.status(404).json({ success: false, error: 'بيانات المدرب أو المحاسب غير موجودة' });
         }
 
         const isCollector = (trainer as any).portalRole === 'collector';
@@ -1269,7 +1563,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           if (branchScope !== 'all' && trainee.branchId && trainee.branchId !== branchScope) {
             return res.status(403).json({
               success: false,
-              error: 'غير مصرح للمحصل بتحصيل اشتراك طالب من فرع خارج نطاق صلاحيته'
+              error: 'غير مصرح للمحاسب بتحصيل اشتراك طالب من فرع خارج نطاق صلاحيته'
             });
           }
         } else if (!isTraineeOwnedByTrainer(trainer.id, trainee, allGroups)) {
@@ -1389,7 +1683,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           ...(cleanWaivedAmount > 0 ? { waivedAmount: cleanWaivedAmount } : {}),
           notes: notes
             ? String(notes).trim()
-            : `تحصيل اشتراك ${currentTargetMonth} عبر ${isCollector ? 'بوابة المحصل المالي' : 'بوابة المدرب'}`,
+            : `تحصيل اشتراك ${currentTargetMonth} عبر ${isCollector ? 'بوابة المحاسب المالي' : 'بوابة المدرب'}`,
           createdAt: now.toISOString(),
           status: 'approved',
           gdriveSyncStatus: 'synced'
@@ -1439,7 +1733,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           id: 'notif-tr-pay-' + Date.now(),
           type: 'system',
           title: `💰 ${isCollector ? 'تحصيل مالي جديد' : 'تحصيل اشتراك عبر بوابة المدرب'} (${trainer.name})`,
-          message: `قام ${isCollector ? 'المحصل' : 'المدرب'} ${trainer.name} بتحصيل مبلغ ${payAmount} ج.م من الطالب "${trainee.fullName}" (${trainee.code || '-'}) عن ${currentTargetMonth} - إيصال رقم (${receiptNumber}).`,
+          message: `قام ${isCollector ? 'المحاسب' : 'المدرب'} ${trainer.name} بتحصيل مبلغ ${payAmount} ج.م من الطالب "${trainee.fullName}" (${trainee.code || '-'}) عن ${currentTargetMonth} - إيصال رقم (${receiptNumber}).`,
           linkView: 'finance',
           branchId: payment.branchId,
           createdAt: now.toISOString(),
@@ -1491,16 +1785,42 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       try {
         const { trainerId } = req.params;
         const trainers = await TrainerRepo.getAll();
-        const trainer = trainers.find(
+        let trainer: any = trainers.find(
           (t: any) => t.id === trainerId || (t.code && t.code.toLowerCase() === trainerId.toLowerCase())
         );
+        if (!trainer) {
+          const staffUsers = (db.getData()?.users || []) as any[];
+          const staff = staffUsers.find((u) => u && (u.id === trainerId || u.username === trainerId));
+          if (staff) {
+            const isTop = ['super_admin', 'admin', 'branch_manager'].includes(staff.role);
+            trainer = {
+              id: staff.id,
+              name: staff.fullName || staff.username,
+              branchId: staff.branchId || 'all',
+              portalRole: isTop ? 'dual' : staff.role === 'accountant' ? 'collector' : 'trainer'
+            };
+          }
+        }
         if (!trainer) {
           return res.status(404).json({ success: false, error: 'الحساب غير موجود' });
         }
 
-        const isCollector = (trainer as any).portalRole === 'collector';
+        const authUser = (req as AuthenticatedRequest).user;
+        const isDual =
+          (trainer as any).portalRole === 'dual' ||
+          authUser?.portalRole === 'dual' ||
+          ['super_admin', 'admin'].includes(authUser?.role || '');
+        const isCollector = isDual || (trainer as any).portalRole === 'collector' || authUser?.portalRole === 'collector';
         const branchScope = trainer.branchId && trainer.branchId !== 'all' ? trainer.branchId : 'all';
-        const scopeMode = String(req.query.scope || (isCollector ? 'all' : 'mine'));
+        // Enforce RBAC: regular trainer-only user CANNOT request 'all' branch financial reports
+        const requestedScope = String(req.query.scope || (isCollector ? 'all' : 'mine'));
+        if (requestedScope === 'all' && !isCollector) {
+          return res.status(403).json({
+            success: false,
+            error: '403 Forbidden: عرض التحصيل العام للفرع مقتصر على المحاسب أو الإدارة فقط.'
+          });
+        }
+        const scopeMode = isCollector ? requestedScope : 'mine';
 
         const period = String(req.query.period || 'today');
         const groupId = String(req.query.groupId || 'all');

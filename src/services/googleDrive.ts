@@ -1,14 +1,69 @@
 // Google Drive Cloud Storage & File Service for Nagah Platform
 import { GoogleDriveBackupFile } from '../types';
 import { getGoogleDriveThumbnailUrl } from '../utils/googleDriveHelper';
-import { auth } from '../lib/firebase';
-import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 declare global {
   interface Window {
     google?: any;
     gapi?: any;
   }
+}
+
+const DEFAULT_OAUTH_CLIENT_ID =
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_GOOGLE_OAUTH_CLIENT_ID) ||
+  (firebaseConfig as any)?.oAuthClientId ||
+  '303545128372-rca45auh51sii7416n6e44ckdj5hme2o.apps.googleusercontent.com';
+
+function loadGsiScript(timeoutMs = 12000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined') {
+      return reject(new Error('خدمة Google Drive متاحة داخل المتصفح فقط'));
+    }
+    if (window.google?.accounts?.oauth2) {
+      return resolve();
+    }
+
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const timer = setTimeout(() => {
+      finish(new Error('انتهى وقت تحميل خدمة Google Identity Services. تأكد من الاتصال بالإنترنت وعدم حجب accounts.google.com.'));
+    }, timeoutMs);
+
+    const existing = document.getElementById('google-gsi-client') as HTMLScriptElement | null;
+    if (existing) {
+      const checkReady = () => {
+        if (window.google?.accounts?.oauth2) finish();
+      };
+      existing.addEventListener('load', checkReady, { once: true });
+      existing.addEventListener('error', () => finish(new Error('تعذر تحميل مكتبة Google Identity Services')), { once: true });
+      // In case script already loaded before listener attached
+      setTimeout(checkReady, 250);
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.id = 'google-gsi-client';
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.google?.accounts?.oauth2) finish();
+      else setTimeout(() => {
+        if (window.google?.accounts?.oauth2) finish();
+        else finish(new Error('تم تحميل السكربت لكن واجهة Google OAuth غير جاهزة'));
+      }, 200);
+    };
+    script.onerror = () => finish(new Error('تعذر تحميل مكتبة Google Identity Services (تأكد من الاتصال بالإنترنت)'));
+    document.head.appendChild(script);
+  });
 }
 
 const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
@@ -83,18 +138,28 @@ export class GoogleDriveService {
   private static cachedUser: { email?: string; name?: string; picture?: string } | null = null;
   private static studentPhotosFolderId: string | null = null;
   private static curriculumFolderId: string | null = null;
+  private static nagahRootFolderId: string | null = null;
+  private static nagahSubfoldersCache: Record<string, string> = {};
   private static lifecycleAttached = false;
+
+  static readonly STANDARD_NAGAH_SUBFOLDERS = [
+    'Students',
+    'Student Photos',
+    'Certificates',
+    'Exams',
+    'Assignments',
+    'Submissions',
+    'Study Materials',
+    'Booklets',
+    'Reports',
+    'Backups',
+    'Lab',
+    'Exports'
+  ] as const;
 
   private static attachLifecycleCleanup() {
     if (this.lifecycleAttached || typeof window === 'undefined') return;
     this.lifecycleAttached = true;
-    // Purge any legacy browser-stored OAuth tokens
-    try {
-      sessionStorage.removeItem(LEGACY_TOKEN_KEY);
-      sessionStorage.removeItem(LEGACY_USER_KEY);
-      localStorage.removeItem(LEGACY_TOKEN_KEY);
-      localStorage.removeItem(LEGACY_USER_KEY);
-    } catch {}
     const clearTokens = () => this.disconnect();
     window.addEventListener('nagah-before-logout', clearTokens);
     window.addEventListener('nagah_auth_expired', clearTokens);
@@ -108,21 +173,48 @@ export class GoogleDriveService {
     return Boolean(this.getStoredToken());
   }
 
-  // Strictly in-memory OAuth access token (never persisted to localStorage/sessionStorage)
+  // Short-lived OAuth access token survives same-tab reloads via sessionStorage until expiry or logout
   static getStoredToken(): string | null {
     this.attachLifecycleCleanup();
     if (this.cachedAccessToken && (this.tokenExpiresAt === 0 || Date.now() < this.tokenExpiresAt)) {
       return this.cachedAccessToken;
     }
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = sessionStorage.getItem(LEGACY_TOKEN_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.token && (!parsed.expiresAt || Date.now() < Number(parsed.expiresAt))) {
+            this.cachedAccessToken = String(parsed.token);
+            this.tokenExpiresAt = Number(parsed.expiresAt) || 0;
+            return this.cachedAccessToken;
+          }
+          sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+        }
+      } catch {}
+    }
     if (this.cachedAccessToken && this.tokenExpiresAt > 0 && Date.now() >= this.tokenExpiresAt) {
-      this.disconnect();
+      this.cachedAccessToken = null;
+      this.tokenExpiresAt = 0;
     }
     return null;
   }
 
   static getConnectedUser(): { email?: string; name?: string; picture?: string } | null {
-    if (!this.getStoredToken()) return null;
-    return this.cachedUser;
+    if (this.cachedUser) return this.cachedUser;
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(LEGACY_USER_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.email || parsed.name)) {
+            this.cachedUser = parsed;
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    return null;
   }
 
   static saveToken(token: string, expiresInSeconds: number = 3600) {
@@ -130,10 +222,24 @@ export class GoogleDriveService {
     const expiresAt = Date.now() + Math.max(60, expiresInSeconds - 60) * 1000;
     this.cachedAccessToken = token;
     this.tokenExpiresAt = expiresAt;
+    if (typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem(LEGACY_TOKEN_KEY, JSON.stringify({ token, expiresAt }));
+      } catch {}
+    }
   }
 
   static setConnectedUser(user: { email?: string; name?: string; picture?: string } | null) {
     this.cachedUser = user;
+    if (typeof window !== 'undefined') {
+      try {
+        if (user) {
+          localStorage.setItem(LEGACY_USER_KEY, JSON.stringify(user));
+        } else {
+          localStorage.removeItem(LEGACY_USER_KEY);
+        }
+      } catch {}
+    }
   }
 
   static disconnect() {
@@ -142,6 +248,8 @@ export class GoogleDriveService {
     this.cachedUser = null;
     this.studentPhotosFolderId = null;
     this.curriculumFolderId = null;
+    this.nagahRootFolderId = null;
+    this.nagahSubfoldersCache = {};
     try {
       sessionStorage.removeItem(LEGACY_TOKEN_KEY);
       sessionStorage.removeItem(LEGACY_USER_KEY);
@@ -150,9 +258,106 @@ export class GoogleDriveService {
     } catch {}
   }
 
-  // Request OAuth access token using Google Identity Services (GIS) or Firebase Auth Provider
+  private static assertOwnerOrAdminDriveAccess() {
+    if (typeof window === 'undefined') return;
+    try {
+      const rawUser = sessionStorage.getItem('success_v7_user') || localStorage.getItem('success_v7_user');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        const role = String(parsed?.role || '').toLowerCase();
+        if (role && !['super_admin', 'admin', 'branch_manager'].includes(role)) {
+          throw new Error('ربط Google Drive مخصص لحساب المالك والإدارة العليا فقط.');
+        }
+      } else {
+        const path = String(window.location?.pathname || '').toLowerCase();
+        const hash = String(window.location?.hash || '').toLowerCase();
+        if (/student|parent|lab-student|register/.test(`${path} ${hash}`)) {
+          throw new Error('لا يُسمح لبوابات الطلاب أو أولياء الأمور بربط حساب Google Drive الخاص بالمركز.');
+        }
+      }
+    } catch (err: any) {
+      if (err?.message && err.message.includes('Google Drive')) throw err;
+    }
+  }
+
+  private static async findOrCreateFolder(
+    folderName: string,
+    token: string,
+    parentId?: string,
+    description?: string
+  ): Promise<string> {
+    const safeName = folderName.replace(/'/g, "\\'");
+    const parentClause = parentId ? ` and '${parentId}' in parents` : '';
+    const query = `name = '${safeName}' and mimeType = 'application/vnd.google-apps.folder'${parentClause} and trashed = false`;
+    const searchUrl = `${DRIVE_FILES_URL}?q=${encodeURIComponent(query)}&fields=files(id,name)&pageSize=5`;
+
+    const searchRes = await fetch(searchUrl, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (searchRes.ok) {
+      const searchData = await searchRes.json();
+      if (Array.isArray(searchData.files) && searchData.files.length > 0) {
+        return searchData.files[0].id;
+      }
+    }
+
+    const body: any = {
+      name: folderName,
+      mimeType: 'application/vnd.google-apps.folder',
+      description: description || `مجلد ${folderName} — منصة النجاح للتدريب والاستشارات`
+    };
+    if (parentId) body.parents = [parentId];
+
+    const createRes = await fetch(DRIVE_FILES_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+    if (!createRes.ok) return '';
+    const created = await createRes.json();
+    return created?.id || '';
+  }
+
+  // Idempotently ensure the standardized Nagah folder hierarchy without duplicating existing folders
+  static async ensureNagahFolderTree(
+    tokenOverride?: string
+  ): Promise<{ rootId: string; folders: Record<string, string> }> {
+    const token = tokenOverride || this.getStoredToken() || (await this.requestAccessToken(false));
+    if (!token) throw new Error('يرجى ربط حساب Google Drive أولاً');
+
+    if (!this.nagahRootFolderId) {
+      this.nagahRootFolderId = await this.findOrCreateFolder(
+        'Nagah',
+        token,
+        undefined,
+        'المجلد الرئيسي الموحد لمركز النجاح للتدريب والاستشارات'
+      );
+    }
+
+    const rootId = this.nagahRootFolderId || '';
+    if (!rootId) return { rootId: '', folders: {} };
+
+    for (const subName of this.STANDARD_NAGAH_SUBFOLDERS) {
+      if (!this.nagahSubfoldersCache[subName]) {
+        const id = await this.findOrCreateFolder(subName, token, rootId);
+        if (id) this.nagahSubfoldersCache[subName] = id;
+      }
+    }
+
+    return {
+      rootId,
+      folders: { ...this.nagahSubfoldersCache }
+    };
+  }
+
+  // Request OAuth access token using Google Identity Services (GIS) directly (client-side OAuth)
+  // Avoids Firebase /__/auth/handler popup which triggers "The requested action is invalid" across origins/Electron.
   static async requestAccessToken(forceInteractive = false): Promise<string> {
     this.attachLifecycleCleanup();
+    this.assertOwnerOrAdminDriveAccess();
     const existingToken = !forceInteractive ? this.getStoredToken() : null;
     if (existingToken) {
       return existingToken;
@@ -165,75 +370,97 @@ export class GoogleDriveService {
       'https://www.googleapis.com/auth/userinfo.profile'
     ];
 
-    // 1. Try Firebase Auth Google Provider first if available
-    try {
-      if (auth) {
-        const provider = new GoogleAuthProvider();
-        requiredScopes.forEach(s => provider.addScope(s));
-        provider.setCustomParameters({ prompt: forceInteractive ? 'consent' : 'select_account' });
+    await loadGsiScript();
 
-        const result = await signInWithPopup(auth, provider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        const token = credential?.accessToken;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const clientId = DEFAULT_OAUTH_CLIENT_ID;
 
-        if (token) {
-          this.saveToken(token, 3600);
-          if (result.user) {
-            this.setConnectedUser({
-              email: result.user.email || '',
-              name: result.user.displayName || 'مدير النظام',
-              picture: result.user.photoURL || ''
-            });
-          }
-          return token;
-        }
-      }
-    } catch (firebaseAuthErr) {
-      console.warn('[GoogleDriveService] Firebase Auth popup notice:', firebaseAuthErr);
-    }
-
-    // 2. Fallback to Google Identity Services (GIS)
     return new Promise((resolve, reject) => {
-      if (typeof window !== 'undefined' && window.google?.accounts?.oauth2) {
-        try {
-          const client = window.google.accounts.oauth2.initTokenClient({
-            client_id: '303545128372-rca45auh51sii7416n6e44ckdj5hme2o.apps.googleusercontent.com',
-            scope: requiredScopes.join(' '),
-            callback: async (tokenResponse: any) => {
-              if (tokenResponse.error) {
-                reject(new Error(`فشل الاتصال بـ Google Drive: ${tokenResponse.error}`));
-                return;
-              }
-              if (tokenResponse.access_token) {
-                this.saveToken(tokenResponse.access_token, Number(tokenResponse.expires_in) || 3600);
-                try {
-                  const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-                    headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
-                  });
-                  if (uRes.ok) {
-                    const uData = await uRes.json();
-                    this.setConnectedUser({
-                      email: uData.email,
-                      name: uData.name,
-                      picture: uData.picture
-                    });
-                  }
-                } catch (e) {
-                  console.warn('Could not fetch user profile:', e);
-                }
-                resolve(tokenResponse.access_token);
-              } else {
-                reject(new Error('لم يتم استلام رمز المصادقة من Google'));
-              }
-            }
-          });
+      if (typeof window === 'undefined' || !window.google?.accounts?.oauth2) {
+        reject(new Error('خدمة Google Identity Services غير محملة في المتصفح.'));
+        return;
+      }
 
-          client.requestAccessToken({ prompt: forceInteractive ? 'consent' : '' });
-        } catch (err: any) {
-          reject(new Error(`تعذر بدء جلسة Google Drive: ${err?.message || err}`));
-        }
-      } else {
-        reject(new Error('خدمة Google Identity Services غير محملة في المتصفح'));
+      let settled = false;
+      const done = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(popupTimeout);
+        fn();
+      };
+
+      const popupTimeout = setTimeout(() => {
+        done(() =>
+          reject(
+            new Error(
+              'انتهت مهلة نافذة تسجيل الدخول بـ Google Drive. يرجى المحاولة مرة أخرى والسماح بالنوافذ المنبثقة (Popups).'
+            )
+          )
+        );
+      }, 120000);
+
+      try {
+        const client = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: requiredScopes.join(' '),
+          callback: async (tokenResponse: any) => {
+            if (tokenResponse?.error) {
+              const rawErr = `${tokenResponse.error} ${tokenResponse.error_description || ''}`.trim();
+              const isOriginIssue = /origin|redirect_uri|invalid_request|action is invalid|unauthorized/i.test(rawErr);
+              done(() =>
+                reject(
+                  new Error(
+                    isOriginIssue
+                      ? `فشل ربط Google Drive بسبب عدم اعتماد النطاق (${origin}) في إعدادات OAuth Authorized JavaScript Origins داخل Google Cloud Console.`
+                      : `فشل الاتصال بـ Google Drive: ${rawErr}`
+                  )
+                )
+              );
+              return;
+            }
+            if (tokenResponse?.access_token) {
+              this.saveToken(tokenResponse.access_token, Number(tokenResponse.expires_in) || 3600);
+              try {
+                const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+                  headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
+                });
+                if (uRes.ok) {
+                  const uData = await uRes.json();
+                  this.setConnectedUser({
+                    email: uData.email,
+                    name: uData.name,
+                    picture: uData.picture
+                  });
+                }
+              } catch (e) {
+                console.warn('Could not fetch user profile:', e);
+              }
+              done(() => resolve(tokenResponse.access_token));
+            } else {
+              done(() => reject(new Error('لم يتم استلام رمز المصادقة من Google')));
+            }
+          },
+          error_callback: (errObj: any) => {
+            const errType = String(errObj?.type || errObj?.message || 'unknown');
+            if (errType === 'popup_closed') {
+              done(() => reject(new Error('تم إغلاق نافذة تسجيل الدخول بـ Google قبل إتمام الربط.')));
+            } else if (errType === 'popup_failed_to_open') {
+              done(() => reject(new Error('المتصفح حجب نافذة تسجيل الدخول المنبثقة (Popup). يرجى السماح بالنوافذ المنبثقة لهذا الموقع ثم إعادة المحاولة.')));
+            } else {
+              done(() =>
+                reject(
+                  new Error(
+                    `تعذر إتمام مصادقة Google Drive (${errType}). تأكد من اعتماد النطاق (${origin}) في Google Cloud Console OAuth Client.`
+                  )
+                )
+              );
+            }
+          }
+        });
+
+        client.requestAccessToken({ prompt: forceInteractive ? 'select_account consent' : '' });
+      } catch (err: any) {
+        done(() => reject(new Error(`تعذر بدء جلسة Google Drive: ${err?.message || err}`)));
       }
     });
   }
@@ -496,23 +723,8 @@ export class GoogleDriveService {
     const uploadData = await uploadRes.json();
     const fileId = uploadData.id;
 
-    // Make photo accessible via link for display in cards and badges
-    try {
-      await fetch(`${DRIVE_FILES_URL}/${fileId}/permissions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          role: 'reader',
-          type: 'anyone'
-        })
-      });
-    } catch (permErr) {
-      console.warn('[GoogleDriveService] Permission grant notice:', permErr);
-    }
-
+    // Privacy by default: do NOT automatically grant public anyone-with-link permissions
+    // on student photos. Files stay private inside the owner's Drive folder.
     const photoUrl = getGoogleDriveThumbnailUrl(fileId, 400);
 
     return {
@@ -651,21 +863,13 @@ export class GoogleDriveService {
             const data = JSON.parse(xhr.responseText);
             const fileId = data.id;
 
-            // Grant read permission
-            fetch(`${DRIVE_FILES_URL}/${fileId}/permissions`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({ role: 'reader', type: 'anyone' })
-            }).catch(() => {});
-
+            // Privacy by default: keep uploaded files private in the owner's Nagah folder
+            // instead of automatically creating public "anyone" links.
             if (onProgress) onProgress(100, file.size, file.size);
             resolve({
               success: true,
               fileId,
-              webViewLink: `https://drive.google.com/file/d/${fileId}/view?usp=sharing`,
+              webViewLink: `https://drive.google.com/file/d/${fileId}/view`,
               webContentLink: `https://drive.google.com/uc?export=download&id=${fileId}`
             });
           } catch (parseErr) {
@@ -687,8 +891,36 @@ export class GoogleDriveService {
     });
   }
 
-  // Upload backup snapshot to Google Drive
-  static async uploadBackup(backupData: any, tokenOverride?: string): Promise<{ success: boolean; fileId: string; fileName: string }> {
+  // Verify an uploaded backup file exists and has non-zero size before considering backup complete
+  static async verifyBackupFile(fileId: string, tokenOverride?: string): Promise<{ verified: boolean; sizeBytes: number }> {
+    const token = tokenOverride || this.getStoredToken();
+    if (!token || !fileId) return { verified: false, sizeBytes: 0 };
+    try {
+      const res = await fetch(`${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?fields=id,name,size,trashed`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) return { verified: false, sizeBytes: 0 };
+      const meta = await res.json();
+      const sizeBytes = Number(meta?.size || 0);
+      return { verified: Boolean(meta?.id && !meta?.trashed && sizeBytes > 0), sizeBytes };
+    } catch {
+      return { verified: false, sizeBytes: 0 };
+    }
+  }
+
+  // Upload backup snapshot to Google Drive (non-destructive: creates new timestamped snapshot & verifies integrity)
+  static async uploadBackup(
+    backupData: any,
+    tokenOverride?: string
+  ): Promise<{ success: boolean; fileId: string; fileName: string; verified?: boolean; sizeBytes?: number }> {
+    if (!backupData || typeof backupData !== 'object') {
+      throw new Error('بيانات النسخة الاحتياطية غير صالحة أو فارغة — تم إيقاف الرفع لحماية النسخ السابقة.');
+    }
+    const fileContent = JSON.stringify(backupData, null, 2);
+    if (!fileContent || fileContent.length < 20) {
+      throw new Error('حجم ملف النسخة الاحتياطية غير مكتمل — تم إلغاء الرفع لحماية النسخ السابقة.');
+    }
+
     let token = tokenOverride || this.getStoredToken();
     if (!token) {
       token = await this.requestAccessToken();
@@ -696,13 +928,21 @@ export class GoogleDriveService {
 
     const dateStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const fileName = `Nagah_MS_Backup_${dateStr}.json`;
-    const fileContent = JSON.stringify(backupData, null, 2);
 
-    const metadata = {
+    let backupsFolderId = '';
+    try {
+      const tree = await this.ensureNagahFolderTree(token);
+      backupsFolderId = tree.folders['Backups'] || tree.rootId || '';
+    } catch {}
+
+    const metadata: any = {
       name: fileName,
       mimeType: 'application/json',
       description: 'نسخة احتياطية سحابية كاملة من نظام إدارة مركز النجاح للتدريب والاستشارات'
     };
+    if (backupsFolderId) {
+      metadata.parents = [backupsFolderId];
+    }
 
     const boundary = '-------314159265358979323846';
     const delimiter = `\r\n--${boundary}\r\n`;
@@ -736,10 +976,16 @@ export class GoogleDriveService {
     }
 
     const data = await response.json();
+    const check = await this.verifyBackupFile(data.id, token);
+    if (!check.verified) {
+      throw new Error('تم رفع الملف لكن تعذر التحقق من سلامته على Google Drive — لم يتم حذف أي نسخ سابقة.');
+    }
     return {
       success: true,
       fileId: data.id,
-      fileName
+      fileName,
+      verified: check.verified,
+      sizeBytes: check.sizeBytes
     };
   }
 

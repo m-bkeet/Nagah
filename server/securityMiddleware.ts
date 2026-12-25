@@ -9,12 +9,13 @@ export interface AuthenticatedUser {
   id: string;
   username: string;
   role: 'super_admin' | 'admin' | 'branch_manager' | 'admin_staff' | 'accountant' | 'receptionist' | 'trainer' | 'student' | 'parent' | 'general_manager';
-  portalRole?: 'trainer' | 'collector';
+  portalRole?: 'trainer' | 'collector' | 'dual';
   branchId?: string;
   trainerId?: string;
   traineeId?: string;
   allowedTraineeIds?: string[];
   fullName?: string;
+  scope?: 'lab_student_portal_preview';
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -145,24 +146,29 @@ export function signSessionToken(user: {
   id: string;
   username?: string;
   role: string;
-  portalRole?: 'trainer' | 'collector';
+  portalRole?: 'trainer' | 'collector' | 'dual';
   branchId?: string;
   trainerId?: string;
   traineeId?: string;
   allowedTraineeIds?: string[];
   fullName?: string;
+  scope?: 'lab_student_portal_preview';
 }): string {
   const now = Date.now();
   const payload = {
     id: String(user.id || ''),
     username: String(user.username || user.id || ''),
     role: normalizeRole(user.role),
-    portalRole: user.portalRole === 'collector' ? 'collector' : (user.portalRole === 'trainer' ? 'trainer' : undefined),
+    portalRole:
+      user.portalRole === 'collector' || user.portalRole === 'trainer' || user.portalRole === 'dual'
+        ? user.portalRole
+        : undefined,
     branchId: user.branchId || 'all',
     trainerId: user.trainerId || undefined,
     traineeId: user.traineeId || undefined,
     allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : undefined,
     fullName: user.fullName || 'مستخدم النظام',
+    scope: user.scope === 'lab_student_portal_preview' ? 'lab_student_portal_preview' : undefined,
     iat: now,
     exp: now + TOKEN_TTL_MS
   };
@@ -200,12 +206,16 @@ export function verifySessionToken(token: string | undefined | null): Authentica
       id: String(parsed.id || ''),
       username: String(parsed.username || parsed.id || ''),
       role: normalizeRole(parsed.role),
-      portalRole: parsed.portalRole === 'collector' ? 'collector' : (parsed.portalRole === 'trainer' ? 'trainer' : undefined),
+      portalRole:
+        parsed.portalRole === 'collector' || parsed.portalRole === 'trainer' || parsed.portalRole === 'dual'
+          ? parsed.portalRole
+          : undefined,
       branchId: parsed.branchId || 'all',
       trainerId: parsed.trainerId,
       traineeId: parsed.traineeId,
       allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : undefined,
-      fullName: parsed.fullName || 'مستخدم النظام'
+      fullName: parsed.fullName || 'مستخدم النظام',
+      scope: parsed.scope === 'lab_student_portal_preview' ? 'lab_student_portal_preview' : undefined
     };
   } catch {
     return null;
@@ -246,6 +256,12 @@ export function requireRole(allowedRoles: string[]) {
       return res.status(401).json({
         success: false,
         error: '401 Unauthorized: يرجى تسجيل الدخول أولاً'
+      });
+    }
+    if (req.user.scope === 'lab_student_portal_preview') {
+      return res.status(403).json({
+        success: false,
+        error: '403 Forbidden: جلسة معاينة بوابة الطالب داخل المعمل معزولة ولا يمكنها الوصول لإدارة النظام'
       });
     }
     const normalizedAllowed = allowedRoles.map(r => r.toLowerCase());
@@ -375,6 +391,16 @@ export function requirePortalOrStaff(
         success: false,
         error: '401 Unauthorized: انتهت جلسة البوابة، يرجى تسجيل الدخول مجدداً'
       });
+    }
+
+    // Hard isolation: lab student-portal preview tokens are strictly scoped to read-only student preview inside /lab
+    if (user.scope === 'lab_student_portal_preview') {
+      if (expectedRole !== 'student' || (req.method !== 'GET' && !req.path.includes('trainer-student-portal-switch'))) {
+        return res.status(403).json({
+          success: false,
+          error: '403 Forbidden: هذه الجلسة للمعاينة داخل المعمل فقط ولا يُسمح بالتعديل أو الانتقال لبوابات أخرى'
+        });
+      }
     }
 
     // Admin/staff members have authorized access

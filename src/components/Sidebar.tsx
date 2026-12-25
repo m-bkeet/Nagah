@@ -220,20 +220,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {/* Top Section: Toggle button and Navigation List */}
         <div className="flex-1 py-2.5 px-1.5 overflow-y-auto custom-scrollbar space-y-1.5">
-          <div className="flex items-center justify-between px-2 mb-1">
-            {!isCollapsed && (
+          {!isCollapsed && (
+            <div className="flex items-center px-2 mb-1">
               <span className="text-[10px] font-bold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
                 القائمة الرئيسية
               </span>
-            )}
-            <button
-              onClick={handleToggle}
-              className="p-1.5 rounded-xl bg-gradient-to-l from-slate-100 to-indigo-50/70 dark:from-slate-800 dark:to-indigo-950/60 text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-white border border-slate-200/80 dark:border-slate-700/70 transition-all duration-150 mr-auto cursor-pointer"
-              title={isCollapsed ? 'توسيع القائمة' : 'تصغير القائمة'}
-            >
-              {isCollapsed ? <Menu className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-            </button>
-          </div>
+            </div>
+          )}
 
           <nav className="space-y-1.5">
             {visibleItems.map((item) => {

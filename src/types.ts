@@ -70,6 +70,7 @@ export interface Branch {
   phone: string;
   managerName: string;
   mapUrl?: string;
+  imageUrl?: string;
   status?: 'active' | 'inactive';
   createdAt?: string;
 }
@@ -245,7 +246,7 @@ export interface Trainer {
   code?: string;
   title?: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC' | string;
   prefix?: 'DR' | 'ENG' | 'MR' | 'TR' | 'ACC';
-  portalRole?: 'trainer' | 'collector';
+  portalRole?: 'trainer' | 'collector' | 'dual';
   name: string;
   photoUrl?: string;
   phone: string;
@@ -1028,6 +1029,7 @@ export interface CenterSettings {
   labPasscode?: string;
   labSetupTapCount?: number;
   homeSecretTapCount?: number;
+  desktopDownloadTapCount?: number;
   customGuideTitle?: string;
   customGuideNotes?: string;
   customGuideItems?: Array<{ id: string; title: string; code?: string; detail: string }>;
@@ -1038,6 +1040,7 @@ export interface CenterSettings {
   driveMasterOwnerName?: string;
   driveMasterLinkedAt?: string;
   driveMasterFolderId?: string;
+  allowTrainerStudentPortalInLab?: boolean;
 }
 
 export interface PromotionRuleMapping {

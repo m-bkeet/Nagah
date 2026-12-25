@@ -41,6 +41,7 @@ const FIRESTORE_DATABASE_ID =
 
 let firestoreInstance: Firestore | null = null;
 function getDb(): Firestore | null {
+  if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return null;
   if (firestoreInstance) return firestoreInstance;
   if (!firebaseConfig) return null;
   try {
@@ -668,6 +669,7 @@ function checkDateRollover() {
 }
 
 export function isFirestoreReadBlocked(): boolean {
+  if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return true;
   checkDateRollover();
   const now = Date.now();
   if (isReadQuotaExceeded) {
@@ -685,6 +687,7 @@ export function isFirestoreReadBlocked(): boolean {
 }
 
 export function isFirestoreWriteBlocked(): boolean {
+  if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return true;
   checkDateRollover();
   const now = Date.now();
   if (isWriteQuotaExceeded) {
@@ -859,6 +862,7 @@ const TRANSIENT_COLLECTIONS = new Set([
 
 // Core user-approved priority collections for lightweight auto-sync (Students, Finances JSON, Points)
 const AUTO_CLOUD_SYNC_COLLECTIONS = new Set([
+  'settings',
   'trainees',
   'certificates',
   'payments',
@@ -2377,10 +2381,16 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
     };
   }
 
+  const purgedTraineeDeltaIds = new Set(['st-1', 'tr-perm-1', 'trainee-1787347401956-karm']);
+  const filteredTr = Array.isArray(tr)
+    ? tr.filter((t: any) => t && !purgedTraineeDeltaIds.has(String(t.id || '').trim()))
+    : null;
+  if (filteredTr) cachedTraineesDelta = filteredTr;
+
   return {
     traineePointsOverrides: mergedTp,
     ptDelta: Array.isArray(mergedPt) ? mergedPt : null,
-    traineesDelta: Array.isArray(tr) ? tr : null,
+    traineesDelta: filteredTr,
     paymentsDelta: shouldLoad(DELTA_DOC_PAYMENTS) ? cachedPaymentsDelta : null,
     homeworkStatusDelta: shouldLoad(DELTA_DOC_HOMEWORK_STATUS) ? cachedHomeworkStatusDelta : null,
     attendanceDelta: shouldLoad(DELTA_DOC_ATTENDANCE) ? cachedAttendanceDelta : null,
@@ -2409,6 +2419,28 @@ function hashPayload(data: any): string {
 
 const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 
+const PURGED_DEMO_TRAINER_IDS = new Set(['tr-1']);
+const PURGED_DEMO_GROUP_IDS = new Set(['grp-1']);
+const PURGED_DEMO_COURSE_IDS = new Set(['crs-1']);
+const PURGED_DEMO_TRAINEE_IDS = new Set(['st-1', 'tr-perm-1', 'trainee-1787347401956-karm']);
+
+function stripPurgedCollectionItems(collectionName: string, items: any): any {
+  if (!Array.isArray(items)) return items;
+  if (collectionName === 'trainers') {
+    return items.filter((t: any) => t && !PURGED_DEMO_TRAINER_IDS.has(String(t.id || '').trim()));
+  }
+  if (collectionName === 'courses') {
+    return items.filter((c: any) => c && !PURGED_DEMO_COURSE_IDS.has(String(c.id || '').trim()) && !/^python basics$/i.test(String(c.name || '').trim()));
+  }
+  if (collectionName === 'groups') {
+    return items.filter((g: any) => g && !PURGED_DEMO_GROUP_IDS.has(String(g.id || '').trim()) && !PURGED_DEMO_COURSE_IDS.has(String(g.courseId || '').trim()));
+  }
+  if (collectionName === 'trainees') {
+    return items.filter((t: any) => t && !PURGED_DEMO_TRAINEE_IDS.has(String(t.id || '').trim()));
+  }
+  return items;
+}
+
 function sanitizeForFirestore(collectionName: string, items: any): any {
   if (!items) return items;
 
@@ -2422,6 +2454,8 @@ function sanitizeForFirestore(collectionName: string, items: any): any {
     }
     return items;
   }
+
+  items = stripPurgedCollectionItems(collectionName, items);
 
   if (collectionName === 'trainees') {
     return items.map((t: any) => {
@@ -2695,7 +2729,7 @@ export async function loadCollectionFromFirestore(collectionName: string, forceF
         Array.from({ length: totalParts }, (_, i) => restReadDoc(`${collectionName}_p${i + 1}`, 7000))
       );
       const fullStr = partResults.map(pr => (pr.status === 'ok' ? (pr.fields?.payload?.stringValue || '') : '')).join('');
-      const parsed = decodePayload(fullStr);
+      const parsed = stripPurgedCollectionItems(collectionName, decodePayload(fullStr));
       if (parsed !== null) {
         collectionHashes.set(collectionName, hashPayload(parsed));
         collectionReadCache.set(collectionName, { data: parsed, ts: now });
@@ -2705,7 +2739,7 @@ export async function loadCollectionFromFirestore(collectionName: string, forceF
 
     const rawPayload = f?.payload?.stringValue;
     if (rawPayload) {
-      const parsed = decodePayload(rawPayload);
+      const parsed = stripPurgedCollectionItems(collectionName, decodePayload(rawPayload));
       if (parsed !== null) {
         collectionHashes.set(collectionName, hashPayload(parsed));
         collectionReadCache.set(collectionName, { data: parsed, ts: now });

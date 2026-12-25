@@ -14,9 +14,42 @@ import {
   ExternalLink,
   Share2,
   Navigation,
-  UserCheck
+  UserCheck,
+  ImagePlus
 } from 'lucide-react';
 import { Branch } from '../types';
+import { BranchLabManagementPanel } from '../components/branches/BranchLabManagementPanel';
+
+const compressBranchPhoto = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('صيغة الصورة غير مدعومة'));
+      img.onload = () => {
+        const maxDim = 720;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('تعذر معالجة الصورة'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
 
 const DEFAULT_NAGAH_MAP_URL =
   'https://www.google.com/maps/search/?api=1&query=%D9%85%D8%B1%D9%83%D8%B2+%D8%A7%D9%84%D9%86%D8%AC%D8%A7%D8%AD+%D9%84%D9%84%D8%AA%D8%AF%D8%B1%D9%8A%D8%A8+%D9%88%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D8%B4%D8%A7%D8%B1%D8%A7%D8%AA+%D9%82%D8%B1%D9%8A%D8%A9+%D8%A7%D9%84%D9%86%D8%AC%D8%A7%D8%AD+%D9%85%D8%B1%D9%83%D8%B2+%D8%A8%D8%AF%D8%B1+%D8%A7%D9%84%D8%A8%D8%AD%D9%8A%D8%B1%D8%A9';
@@ -59,7 +92,8 @@ export const BranchesView: React.FC = () => {
     address: '',
     phone: '',
     managerName: '',
-    mapUrl: ''
+    mapUrl: '',
+    imageUrl: ''
   });
 
   const defaultBranchNames = ['فرع النجاح الرئيسي', 'فرع بدر', 'الفرع الرئيسي'];
@@ -94,9 +128,28 @@ export const BranchesView: React.FC = () => {
       address: '',
       phone: '',
       managerName: '',
-      mapUrl: ''
+      mapUrl: '',
+      imageUrl: ''
     });
     setIsAddModalOpen(true);
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('يرجى اختيار ملف صورة صالح فقط', 'warning');
+      return;
+    }
+    try {
+      const compressed = await compressBranchPhoto(file);
+      setFormData((prev) => ({ ...prev, imageUrl: compressed }));
+      showToast('تم تجهيز صورة الفرع بنجاح', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'فشل تجهيز الصورة', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleSaveBranch = async (e: React.FormEvent) => {
@@ -130,7 +183,8 @@ export const BranchesView: React.FC = () => {
       address: b.address || '',
       phone: b.phone || '',
       managerName: b.managerName || '',
-      mapUrl: b.mapUrl || ''
+      mapUrl: b.mapUrl || '',
+      imageUrl: b.imageUrl || ''
     });
     setIsEditModalOpen(true);
   };
@@ -248,6 +302,18 @@ export const BranchesView: React.FC = () => {
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-amber-400/70 dark:hover:border-amber-500/40 transition-all flex flex-col justify-between"
               >
                 <div>
+                  {/* Optional Manual Branch Photo Banner */}
+                  {b.imageUrl && (
+                    <div className="h-36 w-full overflow-hidden border-b border-slate-100 dark:border-slate-800 bg-slate-100 dark:bg-slate-800">
+                      <img
+                        src={b.imageUrl}
+                        alt={b.name}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  )}
+
                   {/* Executive Location Header Banner */}
                   <div className="px-4 sm:px-5 pt-4 pb-3 bg-gradient-to-l from-amber-50/80 via-white to-slate-50 dark:from-amber-500/10 dark:via-slate-900 dark:to-slate-900 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -436,6 +502,33 @@ export const BranchesView: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">صورة الفرع (رفع يدوي اختياري)</label>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold cursor-pointer">
+                    <ImagePlus className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span>{formData.imageUrl ? 'تغيير الصورة' : 'رفع صورة من الجهاز'}</span>
+                    <input type="file" accept="image/*" onChange={handlePhotoFileChange} className="hidden" />
+                  </label>
+                  {formData.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, imageUrl: '' })}
+                      className="px-2.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold cursor-pointer"
+                    >
+                      إزالة
+                    </button>
+                  )}
+                </div>
+                {formData.imageUrl && (
+                  <img
+                    src={formData.imageUrl}
+                    alt="معاينة صورة الفرع"
+                    className="mt-2 h-24 w-full object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+                  />
+                )}
+              </div>
+
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
                 <button
                   type="button"
@@ -538,6 +631,33 @@ export const BranchesView: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">صورة الفرع (رفع يدوي اختياري)</label>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold cursor-pointer">
+                    <ImagePlus className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <span>{formData.imageUrl ? 'تغيير الصورة' : 'رفع صورة من الجهاز'}</span>
+                    <input type="file" accept="image/*" onChange={handlePhotoFileChange} className="hidden" />
+                  </label>
+                  {formData.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, imageUrl: '' })}
+                      className="px-2.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold cursor-pointer"
+                    >
+                      إزالة
+                    </button>
+                  )}
+                </div>
+                {formData.imageUrl && (
+                  <img
+                    src={formData.imageUrl}
+                    alt="معاينة صورة الفرع"
+                    className="mt-2 h-24 w-full object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+                  />
+                )}
+              </div>
+
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <button
                   type="button"
@@ -569,6 +689,9 @@ export const BranchesView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Branch Labs, Windows Lab Agents, Local/Cloud/Dual Policy & Unified Quota Management */}
+      <BranchLabManagementPanel branches={branchList} onToast={showToast} />
 
       {/* Delete Confirmation Modal */}
       {branchToDelete && (

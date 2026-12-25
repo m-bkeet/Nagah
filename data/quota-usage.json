@@ -1,0 +1,87 @@
+{
+  "policy": {
+    "studentDailyBudget": {
+      "read": 450,
+      "write": 120,
+      "upload": 15,
+      "download": 40,
+      "ai": 12
+    },
+    "studentMonthlyBudget": {
+      "read": 9000,
+      "write": 2500,
+      "upload": 250,
+      "download": 750,
+      "ai": 180
+    },
+    "groupDailyBudget": {
+      "read": 6000,
+      "write": 1800,
+      "upload": 180,
+      "download": 500,
+      "ai": 120
+    },
+    "branchDailyBudget": {
+      "read": 18000,
+      "write": 5000,
+      "upload": 400,
+      "download": 1200,
+      "ai": 350
+    },
+    "projectDailyBudget": {
+      "read": 40000,
+      "write": 30000,
+      "upload": 1000,
+      "download": 3000,
+      "ai": 800
+    },
+    "warningThresholdPct": 80,
+    "deferNonCriticalAtPct": 100,
+    "essentialOperationsProtected": true,
+    "updatedAt": "2026-12-25T13:24:24.625Z"
+  },
+  "dailyStudent": {
+    "2026-12-25": {
+      "AUDIT": {
+        "read": 4,
+        "write": 0,
+        "upload": 0,
+        "download": 0,
+        "ai": 0
+      }
+    }
+  },
+  "monthlyStudent": {
+    "2026-12": {
+      "AUDIT": {
+        "read": 4,
+        "write": 0,
+        "upload": 0,
+        "download": 0,
+        "ai": 0
+      }
+    }
+  },
+  "dailyGroup": {},
+  "dailyBranch": {
+    "2026-12-25": {
+      "all": {
+        "read": 4,
+        "write": 0,
+        "upload": 0,
+        "download": 0,
+        "ai": 0
+      }
+    }
+  },
+  "dailyProject": {
+    "2026-12-25": {
+      "read": 4,
+      "write": 0,
+      "upload": 0,
+      "download": 0,
+      "ai": 0
+    }
+  },
+  "recentEvents": []
+}

@@ -118,15 +118,26 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [savedData, setSavedData] = useState<any>(null);
 
-  // Auto-fill course/trainee if passed
+  // Auto-fill course/trainee immediately when modal opens from a student row (and reset stale selection when opened without a target student)
   useEffect(() => {
-    if (defaultCourseId) setSelectedCourseId(defaultCourseId);
-    if (defaultTraineeId && traineesList.length > 0) {
+    if (!isOpen) return;
+    if (defaultTraineeId) {
       setSelectedTraineeId(defaultTraineeId);
       const tr = traineesList.find(t => t.id === defaultTraineeId);
-      if (tr) setMatchedTrainee(tr);
+      if (tr) {
+        setMatchedTrainee(tr);
+        if (!defaultCourseId && tr.courseId) {
+          setSelectedCourseId(tr.courseId);
+        }
+      }
+    } else {
+      setSelectedTraineeId('');
+      setMatchedTrainee(null);
     }
-  }, [defaultCourseId, defaultTraineeId, traineesList]);
+    if (defaultCourseId) {
+      setSelectedCourseId(defaultCourseId);
+    }
+  }, [isOpen, defaultCourseId, defaultTraineeId, traineesList]);
 
   // Start / Stop Camera with resilient fallback
   const startCamera = async () => {

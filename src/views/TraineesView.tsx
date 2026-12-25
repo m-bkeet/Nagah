@@ -117,6 +117,11 @@ import { GoogleDriveService } from '../services/googleDrive';
 import { resolveTraineePhotoUrl } from '../utils/googleDriveHelper';
 import { collectBrowserCachedTraineePhotos } from '../utils/centerLogo';
 import { BarcodeAttendanceScannerModal } from '../components/BarcodeAttendanceScannerModal';
+import {
+  buildSingleStudentExportPayload,
+  encryptStudentUsbBundle,
+  saveEncryptedStudentUsbFile
+} from '../utils/studentUsbExport';
 
 const getTraineePhoto = (t: any): string => {
   if (!t) return '';
@@ -348,10 +353,20 @@ export const TraineesView: React.FC = () => {
         case 'debt_asc':
           return (Number(a.remainingAmount) || 0) - (Number(b.remainingAmount) || 0);
         case 'created_asc':
-          return new Date(a.createdAt || a.registrationDate || 0).getTime() - new Date(b.createdAt || b.registrationDate || 0).getTime();
         case 'created_desc':
-        default:
-          return new Date(b.createdAt || b.registrationDate || 0).getTime() - new Date(a.createdAt || a.registrationDate || 0).getTime();
+        default: {
+          const getAddedTs = (tr: any) => {
+            const c = tr?.createdAt ? new Date(tr.createdAt).getTime() : 0;
+            if (c && !Number.isNaN(c)) return c;
+            const idMatch = String(tr?.id || '').match(/\d{13}/);
+            if (idMatch) return Number(idMatch[0]);
+            const r = tr?.registrationDate ? new Date(tr.registrationDate).getTime() : 0;
+            return r && !Number.isNaN(r) ? r : 0;
+          };
+          return sortBy === 'created_asc'
+            ? getAddedTs(a) - getAddedTs(b)
+            : getAddedTs(b) - getAddedTs(a);
+        }
       }
     });
 
@@ -398,6 +413,9 @@ export const TraineesView: React.FC = () => {
   const [codeRegenNotice, setCodeRegenNotice] = useState<string | null>(null);
   const [isGeneratingPortalOtp, setIsGeneratingPortalOtp] = useState<'student' | 'parent' | null>(null);
   const [portalOtpResult, setPortalOtpResult] = useState<{ otp: string; expiresInMinutes: number; portalType: 'student' | 'parent'; whatsappUrl: string } | null>(null);
+  const [usbExportOpen, setUsbExportOpen] = useState(false);
+  const [usbExportPassword, setUsbExportPassword] = useState('');
+  const [usbExportLoading, setUsbExportLoading] = useState(false);
 
 
 
@@ -1175,6 +1193,18 @@ export const TraineesView: React.FC = () => {
       setIsProfileModalOpen(true);
     } catch (err: any) {
       showToast(err.message || 'تعذر جلب ملف المتدرب', 'error');
+    }
+  };
+
+  const handleOpenFlashDrive = async (t: Trainee) => {
+    setActiveTrainee(t);
+    setTraineeProfileData(null);
+    setIsFlashDriveModalOpen(true);
+    try {
+      const details = await api.getTraineeDetails(t.id);
+      setTraineeProfileData(details);
+    } catch {
+      // Modal still works with core trainee data if full profile fetch fails
     }
   };
 
@@ -2566,8 +2596,8 @@ export const TraineesView: React.FC = () => {
               return (
                 <div
                   key={t.id}
-                  className={`bg-gradient-to-br from-white via-slate-50/95 to-amber-50/40 dark:from-slate-900/90 dark:via-slate-900/95 dark:to-slate-850 border rounded-2xl shadow-[0_20px_50px_rgba(15,23,42,0.14),0_4px_16px_rgba(217,119,6,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] hover:-translate-y-2 hover:shadow-[0_30px_70px_rgba(217,119,6,0.22),0_10px_25px_rgba(15,23,42,0.18)] overflow-hidden backdrop-blur-md transition-all duration-300 flex flex-col justify-between relative group ${
-                    isSelected ? 'border-amber-500 ring-2 ring-amber-500/50 shadow-[0_25px_60px_rgba(217,119,6,0.25)]' : 'border-amber-300/80 dark:border-slate-700/85 ring-1 ring-slate-900/5 dark:ring-white/5 hover:border-amber-400'
+                  className={`bg-gradient-to-br from-white via-slate-50/95 to-amber-50/40 dark:from-slate-900/90 dark:via-slate-900/95 dark:to-slate-850 border rounded-2xl shadow-[0_20px_50px_rgba(15,23,42,0.14),0_4px_16px_rgba(217,119,6,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] hover:-translate-y-2 hover:from-amber-50/95 hover:via-amber-50/80 hover:to-amber-100/70 dark:hover:from-slate-800 dark:hover:via-slate-800 dark:hover:to-amber-950/35 hover:shadow-[0_30px_70px_rgba(217,119,6,0.28),0_10px_25px_rgba(15,23,42,0.2)] overflow-hidden backdrop-blur-md transition-all duration-200 flex flex-col justify-between relative group ${
+                    isSelected ? 'border-amber-500 ring-2 ring-amber-500/50 shadow-[0_25px_60px_rgba(217,119,6,0.25)]' : 'border-amber-300/80 dark:border-slate-700/85 ring-1 ring-slate-900/5 dark:ring-white/5 hover:border-amber-500 hover:ring-2 hover:ring-amber-400/50'
                   }`}
                 >
                   {/* Card Header with 3D Light Gradient */}
@@ -2745,17 +2775,6 @@ export const TraineesView: React.FC = () => {
                         <CreditCard className="w-4 h-4" />
                       </button>
 
-                      {/* Print Badge */}
-                      <button
-                        onClick={() => handlePrintBadge(t)}
-                        className="p-2 rounded-xl transition-all cursor-pointer active:scale-95 border
-                          bg-white/80 hover:bg-sky-50 text-sky-700 border-sky-300/80 shadow-[0_4px_12px_rgba(14,165,233,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] backdrop-blur-md
-                          dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:hover:text-sky-400 dark:border-slate-700 dark:shadow-none"
-                        title="طباعة بطاقة المتدرب الورقية"
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
-
                       {/* Digital ID Card */}
                       <button
                         onClick={() => setSelectedDigitalCardTrainee(t)}
@@ -2801,6 +2820,17 @@ export const TraineesView: React.FC = () => {
                       >
                         <Edit className="w-4 h-4" />
                       </button>
+
+                      {/* USB Flash Drive Export (8th button) */}
+                      <button
+                        onClick={() => handleOpenFlashDrive(t)}
+                        className="p-2 rounded-xl transition-all cursor-pointer active:scale-95 border
+                          bg-white/80 hover:bg-indigo-50 text-indigo-700 border-indigo-300/80 shadow-[0_4px_12px_rgba(99,102,241,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] backdrop-blur-md
+                          dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-indigo-300 dark:hover:text-indigo-200 dark:border-indigo-500/40 dark:shadow-none"
+                        title="حفظ بيانات الطالب مباشرة على الفلاشة (USB)"
+                      >
+                        <HardDrive className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -2811,11 +2841,11 @@ export const TraineesView: React.FC = () => {
       ) : (
         /* ------------------ TABLE VIEW ------------------ */
         <div className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl overflow-hidden backdrop-blur-md">
-          <div className="overflow-x-auto custom-scrollbar relative">
-            <table className="w-full text-right text-xs">
+          <div className="overflow-x-auto lg:overflow-x-visible custom-scrollbar relative">
+            <table className="w-full text-right text-xs table-auto">
               <thead className="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700 select-none">
                 <tr>
-                  <th className="p-3 w-8">
+                  <th className="px-2 py-2.5 w-7 text-center">
                     <button
                       onClick={() => {
                         if (selectedTraineeIds.length === filteredTrainees.length) {
@@ -2833,30 +2863,26 @@ export const TraineesView: React.FC = () => {
                       )}
                     </button>
                   </th>
-                  <th className="p-3">الكود</th>
-                  <th className="p-3">اسم المتدرب</th>
-                  <th className="p-3">الفرع</th>
-                  <th className="p-3">الدورة / المجموعة</th>
-                  <th className="p-3">الهاتف</th>
-                  <th className="p-3">الرسوم</th>
-                  <th className="p-3">المدفوع</th>
-                  <th className="p-3">المتبقي</th>
-                  <th className="p-3 text-center">النقاط</th>
-                  <th className="p-3 text-center">الحالة</th>
-                  <th className="p-3 text-center sticky left-0 bg-slate-100 dark:bg-slate-900 z-20 shadow-[-4px_0_12px_rgba(0,0,0,0.08)] dark:shadow-[-4px_0_12px_rgba(0,0,0,0.5)] border-l border-slate-200 dark:border-slate-700 min-w-[170px]">الإجراءات</th>
+                  <th className="px-2 py-2.5">المتدرب / الكود</th>
+                  <th className="px-2 py-2.5">الدورة / المجموعة</th>
+                  <th className="px-2 py-2.5">الهاتف</th>
+                  <th className="px-2 py-2.5">المالية</th>
+                  <th className="px-1.5 py-2.5 text-center whitespace-nowrap">النقاط</th>
+                  <th className="px-1.5 py-2.5 text-center whitespace-nowrap">الحالة</th>
+                  <th className="px-2 py-2.5 text-center w-[132px] border-r border-slate-200/80 dark:border-slate-700/70">الإجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60 text-slate-800 dark:text-slate-200">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={12} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                    <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
                       <div className="inline-block w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin ml-2" />
                       <span className="font-bold text-xs text-slate-700 dark:text-slate-300">جاري تحميل سجلات المتدربين...</span>
                     </td>
                   </tr>
                 ) : filteredTrainees.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                    <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
                       <div className="flex flex-col items-center justify-center gap-2.5">
                         <Users className="w-8 h-8 text-slate-400 dark:text-slate-500 stroke-[1.5]" />
                         <p className="text-slate-800 dark:text-slate-200 font-black text-sm">لا توجد سجلات متدربين مطابقة للبحث أو الفلتر المحدد.</p>
@@ -2891,12 +2917,12 @@ export const TraineesView: React.FC = () => {
                     return (
                       <tr
                         key={t.id}
-                        className={`hover:bg-amber-50/50 dark:hover:bg-slate-850/60 transition-colors ${
-                          isSelected ? 'bg-amber-50/80 dark:bg-amber-500/10' : ''
+                        className={`group/row hover:bg-amber-100/95 dark:hover:bg-amber-500/20 hover:shadow-[inset_-4px_0_0_#f59e0b] transition-all duration-150 ${
+                          isSelected ? 'bg-amber-100/85 dark:bg-amber-500/15 shadow-[inset_-4px_0_0_#f59e0b]' : ''
                         }`}
                       >
                         {/* Select checkbox */}
-                        <td className="p-3.5 text-center">
+                        <td className="px-2 py-2.5 text-center align-middle">
                           <button
                             onClick={() => {
                               setSelectedTraineeIds(prev =>
@@ -2909,120 +2935,114 @@ export const TraineesView: React.FC = () => {
                           </button>
                         </td>
 
-                        {/* Code */}
-                        <td className="p-3.5 font-mono font-bold text-amber-600 dark:text-amber-400">
-                          <span className="bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300 px-2 py-0.5 rounded-lg border border-amber-300/80 dark:border-amber-500/30 shadow-2xs font-mono">
-                            {t.code}
-                          </span>
-                        </td>
-
-                        {/* Name with Photo Avatar */}
-                        <td className="p-3.5 min-w-[200px]">
-                          <div className="flex items-center gap-3 bg-slate-50/80 dark:bg-slate-900/60 p-2 rounded-2xl border border-slate-200/90 dark:border-slate-800/80 hover:border-amber-400 dark:hover:border-amber-500/50 hover:bg-amber-50/40 dark:hover:bg-slate-850 transition-all duration-300 shadow-2xs relative group">
+                        {/* Name + Code + Branch + Photo Avatar */}
+                        <td className="px-2 py-2 align-middle">
+                          <div className="flex items-center gap-2 min-w-0">
                             <div className="relative shrink-0">
                               {getTraineePhoto(t) ? (
                                 <img
                                   src={getTraineePhoto(t)}
                                   alt={t.fullName}
-                                  className="w-10 h-10 rounded-xl object-cover shadow-2xs border-2 border-slate-200 dark:border-slate-700/50 group-hover:border-amber-400 dark:group-hover:border-amber-500/50 transition-colors"
+                                  className="w-9 h-9 rounded-xl object-cover shadow-2xs border border-slate-200 dark:border-slate-700/50"
                                 />
                               ) : (
-                                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500/15 via-amber-400/25 to-amber-500/35 dark:from-slate-800 dark:to-slate-700 flex items-center justify-center font-black text-sm text-amber-700 dark:text-amber-400 shadow-2xs border border-amber-300/60 dark:border-slate-600/50 group-hover:border-amber-400 transition-colors">
+                                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500/15 via-amber-400/25 to-amber-500/35 dark:from-slate-800 dark:to-slate-700 flex items-center justify-center font-black text-xs text-amber-700 dark:text-amber-400 shadow-2xs border border-amber-300/60 dark:border-slate-600/50">
                                   {t.fullName?.charAt(0) || '?'}
                                 </div>
                               )}
                               {t.status === 'active' && (
-                                <div className="absolute -bottom-1 -left-1 w-3.5 h-3.5 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full shadow-xs"></div>
+                                <div className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full"></div>
                               )}
                             </div>
-                            <div className="min-w-0 flex-1 relative z-10">
+                            <div className="min-w-0 flex-1">
                               <div
-                                className="cursor-pointer font-black text-[13px] text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors leading-snug break-words block"
+                                className="cursor-pointer font-black text-xs text-slate-900 dark:text-slate-100 group-hover/row:text-amber-800 dark:group-hover/row:text-amber-300 transition-colors leading-snug break-words"
                                 onClick={() => handleOpenProfile(t)}
                                 title={t.fullName}
                               >
                                 {t.fullName}
                               </div>
-                              {t.parentName ? (
-                                <div className="text-[10px] text-slate-600 dark:text-slate-400 font-normal truncate mt-0.5" title={`ولي الأمر: ${t.parentName}`}>
-                                  ولي الأمر: <span className="text-slate-800 dark:text-slate-300 font-medium">{t.parentName}</span>
+                              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                <span className="bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300 px-1.5 py-0.2 rounded border border-amber-300/70 dark:border-amber-500/30 font-mono font-bold text-[10px]">
+                                  {t.code}
+                                </span>
+                                <span className="text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.2 rounded border border-slate-200 dark:border-slate-700 truncate max-w-[110px]">
+                                  {branch?.name || 'الفرع الرئيسي'}
+                                </span>
+                              </div>
+                              {t.parentName && (
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5" title={`ولي الأمر: ${t.parentName}`}>
+                                  ولي الأمر: <span className="text-slate-700 dark:text-slate-300 font-medium">{t.parentName}</span>
                                 </div>
-                              ) : (
-                                <div className="text-[10px] text-slate-500 font-mono mt-0.5">{t.code}</div>
                               )}
                             </div>
                           </div>
                         </td>
 
-                        {/* Branch */}
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300">
-                          <span className="text-[11px] font-semibold bg-slate-100 dark:bg-slate-850 text-slate-800 dark:text-slate-200 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700/80 shadow-2xs inline-block">
-                            {branch?.name || 'الفرع الرئيسي'}
-                          </span>
-                        </td>
-
                         {/* Course / Group */}
-                        <td className="p-3.5">
-                          <div className="font-bold text-slate-900 dark:text-slate-100">{course?.name || 'دورة عامة'}</div>
+                        <td className="px-2 py-2 align-middle">
+                          <div className="font-bold text-slate-900 dark:text-slate-100 text-[11px] leading-snug">{course?.name || 'دورة عامة'}</div>
                           <div className="text-[10px] text-slate-600 dark:text-slate-400 font-medium mt-0.5">{group?.name || 'مجموعة 1'}</div>
                           <div className="text-[9px] text-indigo-700 dark:text-indigo-400 font-bold mt-0.5 flex items-center gap-1">
-                            <Calendar className="w-2.5 h-2.5" />
-                            <span>بدء: {t.startBillingMonth || (t.subscriptionStartDate ? formatYearMonthName(parseYearMonthKey(t.subscriptionStartDate)) : 'سبتمبر 2026')}</span>
+                            <Calendar className="w-2.5 h-2.5 shrink-0" />
+                            <span>{t.startBillingMonth || (t.subscriptionStartDate ? formatYearMonthName(parseYearMonthKey(t.subscriptionStartDate)) : 'سبتمبر 2026')}</span>
                           </div>
                         </td>
 
                         {/* Phone */}
-                        <td className="p-3.5 font-mono text-slate-800 dark:text-slate-300">
+                        <td className="px-2 py-2 font-mono text-[11px] text-slate-800 dark:text-slate-300 align-middle whitespace-nowrap">
                           <div className="font-semibold">{t.phone}</div>
                           {t.parentPhone && (
-                            <div className="text-[10px] text-slate-600 dark:text-slate-400 font-medium">ولي الأمر: {t.parentPhone}</div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{t.parentPhone}</div>
                           )}
                         </td>
 
-                        {/* Fee */}
-                        <td className="p-3.5 font-mono font-semibold text-slate-800 dark:text-slate-200">{t.netAmount}</td>
-
-                        {/* Paid */}
-                        <td className="p-3.5 font-mono font-bold text-emerald-600 dark:text-emerald-400">{t.paidAmount}</td>
-
-                        {/* Remaining & Subscription Status */}
-                        <td className="p-3.5 font-mono font-bold">
-                          <div className="flex flex-col gap-1 items-start">
+                        {/* Combined Financials: Fee / Paid / Remaining */}
+                        <td className="px-2 py-2 font-mono align-middle">
+                          <div className="flex flex-col gap-0.5 items-start text-[10px]">
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="text-slate-500 dark:text-slate-400 font-sans">رسوم:</span>
+                              <span className="font-bold text-slate-800 dark:text-slate-200">{t.netAmount}</span>
+                              <span className="text-slate-300 dark:text-slate-600">|</span>
+                              <span className="font-bold text-emerald-600 dark:text-emerald-400">{t.paidAmount} ✓</span>
+                            </div>
                             {t.status === 'suspended' ? (
-                              <span className="text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-xs">
+                              <span className="text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
                                 0 ج.م (متوقف)
                               </span>
                             ) : t.status === 'dropped' ? (
-                              <span className="text-stone-600 bg-stone-100 dark:bg-stone-800 dark:text-stone-300 px-2 py-0.5 rounded border border-stone-200 dark:border-stone-700 text-xs">
+                              <span className="text-stone-600 bg-stone-100 dark:bg-stone-800 dark:text-stone-300 px-1.5 py-0.5 rounded border border-stone-200 dark:border-stone-700 text-[10px] font-bold">
                                 0 ج.م (منسحب)
                               </span>
                             ) : !t.groupId || t.groupId === 'unassigned' ? (
-                              <span className="text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-700 text-xs">
-                                0 ج.م (غير مسكن)
+                              <span className="text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-700 text-[10px] font-bold">
+                                غير مسكن
                               </span>
                             ) : t.remainingAmount > 0 ? (
-                              <span className="text-rose-700 bg-rose-50 dark:bg-rose-950/40 dark:text-rose-400 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-800/50">
-                                {t.remainingAmount} ج.م
+                              <span className="text-rose-700 bg-rose-50 dark:bg-rose-950/40 dark:text-rose-400 px-1.5 py-0.5 rounded border border-rose-200 dark:border-rose-800/50 text-[10px] font-bold whitespace-nowrap">
+                                متبقي: {t.remainingAmount} ج.م
                               </span>
                             ) : (
-                              <span className="text-emerald-700 dark:text-emerald-400 font-bold text-[11px]">مسدد بالكامل ✓</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 font-bold text-[10px]">مسدد بالكامل ✓</span>
                             )}
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded border ${payInfo.statusBadgeClass}`}>
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded border whitespace-nowrap ${payInfo.statusBadgeClass}`}>
                               {payInfo.shortLabel}
                             </span>
                           </div>
                         </td>
 
                         {/* Points & Stars (Interactive) */}
-                        <td className="p-3.5 text-center">
-                          <div className="inline-flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-600/40 px-2.5 py-1 rounded-full group/star shadow-2xs">
-                            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                            <span className="font-mono font-black text-amber-900 dark:text-amber-300 text-xs">
-                              {t.totalPoints || t.points || 0}
-                            </span>
+                        <td className="px-1.5 py-2 text-center align-middle whitespace-nowrap">
+                          <div className="inline-flex flex-col items-center gap-0.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-600/40 px-2 py-1 rounded-xl shadow-2xs">
+                            <div className="flex items-center gap-0.5">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                              <span className="font-mono font-black text-amber-900 dark:text-amber-300 text-[11px]">
+                                {t.totalPoints || t.points || 0}
+                              </span>
+                            </div>
                             <button
                               onClick={() => handleQuickAward(t, 1, 'مشاركة وتفاعل إيجابي ⭐')}
-                              className="ml-1 px-1.5 py-0.2 bg-amber-100 hover:bg-amber-500 text-amber-900 hover:text-slate-950 dark:bg-amber-500/20 dark:text-amber-300 rounded text-[10px] font-bold transition-all shadow-xs"
+                              className="px-1.5 py-0 bg-amber-100 hover:bg-amber-500 text-amber-900 hover:text-slate-950 dark:bg-amber-500/20 dark:text-amber-300 rounded text-[9px] font-bold transition-all cursor-pointer"
                               title="إضافة 1 نجمة سريعة (+10)"
                             >
                               +⭐
@@ -3030,10 +3050,10 @@ export const TraineesView: React.FC = () => {
                           </div>
                         </td>
 
-                        {/* Status */}
-                        <td className="p-3.5 text-center">
+                        {/* Status — Always Visible */}
+                        <td className="px-1.5 py-2 text-center align-middle whitespace-nowrap">
                           <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shadow-2xs ${
+                            className={`text-[10px] font-black px-2 py-1 rounded-full border shadow-2xs inline-block ${
                               t.status === 'active'
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
                                 : t.status === 'completed'
@@ -3045,9 +3065,9 @@ export const TraineesView: React.FC = () => {
                           </span>
                         </td>
 
-                        {/* Actions */}
-                        <td className="p-2.5 text-center sticky left-0 bg-white dark:bg-slate-900 z-10 shadow-[-4px_0_12px_rgba(0,0,0,0.08)] dark:shadow-[-4px_0_12px_rgba(0,0,0,0.5)] border-l border-slate-200 dark:border-slate-700/60 min-w-[170px]">
-                          <div className="grid grid-cols-4 gap-1.5">
+                        {/* Actions — Compact 4×2 Grid */}
+                        <td className="px-2 py-2 text-center align-middle border-r border-slate-200/80 dark:border-slate-700/60 w-[132px]">
+                          <div className="grid grid-cols-4 gap-1">
                             {/* AI Homework Scanner Button */}
                             <button
                               onClick={() => {
@@ -3082,17 +3102,6 @@ export const TraineesView: React.FC = () => {
                               title="تسجيل دفعة وسند قبض"
                             >
                               <CreditCard className="w-3.5 h-3.5" />
-                            </button>
-
-                            {/* Print Badge */}
-                            <button
-                              onClick={() => handlePrintBadge(t)}
-                              className="p-1.5 rounded-lg transition-all flex items-center justify-center cursor-pointer active:scale-95 border
-                                bg-white/80 hover:bg-sky-50 text-sky-700 border-sky-300/80 shadow-[0_2px_8px_rgba(14,165,233,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] backdrop-blur-md
-                                dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:hover:text-sky-400 dark:border-slate-700 dark:shadow-none"
-                              title="طباعة بطاقة المتدرب الورقية"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
                             </button>
 
                             {/* Digital ID Card */}
@@ -3137,6 +3146,17 @@ export const TraineesView: React.FC = () => {
                               title="تعديل"
                             >
                               <Edit className="w-3.5 h-3.5" />
+                            </button>
+
+                            {/* USB Flash Drive Export (8th button) */}
+                            <button
+                              onClick={() => handleOpenFlashDrive(t)}
+                              className="p-1.5 rounded-lg transition-all flex items-center justify-center cursor-pointer active:scale-95 border
+                                bg-white/80 hover:bg-indigo-50 text-indigo-700 border-indigo-300/80 shadow-[0_2px_8px_rgba(99,102,241,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] backdrop-blur-md
+                                dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-indigo-300 dark:hover:text-indigo-200 dark:border-indigo-500/40 dark:shadow-none"
+                              title="حفظ بيانات الطالب مباشرة على الفلاشة (USB)"
+                            >
+                              <HardDrive className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -4723,14 +4743,97 @@ export const TraineesView: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => setIsProfileModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-xl hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                title="إغلاق"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsbExportOpen((prev) => !prev);
+                    setUsbExportPassword('');
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 dark:text-indigo-200 dark:border-indigo-800 transition-colors cursor-pointer flex items-center gap-1.5"
+                  title="تصدير ملف هذا المتدرب فقط بشكل مشفّر (AES-256) ومحمي بكلمة مرور إلى فلاشة USB"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>تصدير مشفّر لـ USB</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setUsbExportOpen(false);
+                    setIsProfileModalOpen(false);
+                  }}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-xl hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="إغلاق"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
+
+            {usbExportOpen && activeTrainee && (
+              <div className="shrink-0 px-5 py-3 bg-indigo-50/90 dark:bg-indigo-950/40 border-b border-indigo-200 dark:border-indigo-800/70 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-indigo-950 dark:text-indigo-100">
+                  <p className="font-bold">تصدير ملف الطالب ({activeTrainee.fullName}) فقط — مشفّر AES-256</p>
+                  <p className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                    لا يحتوي الملف على أي بيانات لطلاب آخرين. أدخل كلمة مرور (6 أحرف فأكثر) لحمايته على الفلاشة:
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    value={usbExportPassword}
+                    onChange={(e) => setUsbExportPassword(e.target.value)}
+                    placeholder="كلمة مرور الحماية (6+ أحرف)"
+                    className="px-3 py-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white w-48"
+                  />
+                  <button
+                    type="button"
+                    disabled={usbExportLoading || usbExportPassword.trim().length < 6}
+                    onClick={async () => {
+                      try {
+                        setUsbExportLoading(true);
+                        const payload = buildSingleStudentExportPayload(activeTrainee, {
+                          courseName: courses.find(c => c.id === activeTrainee.courseId)?.name,
+                          groupName: groups.find(g => g.id === activeTrainee.groupId)?.name,
+                          branchName: branches.find(b => b.id === activeTrainee.branchId)?.name,
+                          payments: Array.isArray(traineeProfileData?.payments) ? traineeProfileData.payments : [],
+                          attendance: Array.isArray(traineeProfileData?.attendance) ? traineeProfileData.attendance : [],
+                          points: Array.isArray(traineeProfileData?.points) ? traineeProfileData.points : [],
+                          certificates: Array.isArray(traineeProfileData?.certificates) ? traineeProfileData.certificates : [],
+                          grades: Array.isArray(traineeProfileData?.grades) ? traineeProfileData.grades : [],
+                          examResults: Array.isArray(traineeProfileData?.examResults) ? traineeProfileData.examResults : [],
+                          homeworkSubmissions: Array.isArray(traineeProfileData?.homeworkSubmissions)
+                            ? traineeProfileData.homeworkSubmissions
+                            : Array.isArray(traineeProfileData?.homeworks)
+                              ? traineeProfileData.homeworks
+                              : []
+                        });
+                        const encrypted = await encryptStudentUsbBundle(payload, usbExportPassword);
+                        const saved = await saveEncryptedStudentUsbFile(
+                          encrypted,
+                          activeTrainee.code || activeTrainee.id,
+                          activeTrainee.fullName
+                        );
+                        showToast(
+                          saved.savedViaPicker
+                            ? `تم حفظ ملف الطالب المشفّر (${saved.fileName}) مباشرة على الفلاشة/المجلد المختار 🔐`
+                            : `تم تنزيل ملف الطالب المشفّر (${saved.fileName}) — انقله إلى فلاشة USB بأمان 🔐`,
+                          'success'
+                        );
+                        setUsbExportPassword('');
+                        setUsbExportOpen(false);
+                      } catch (err: any) {
+                        showToast(err?.message || 'تعذر تصدير ملف الطالب المشفّر', 'error');
+                      } finally {
+                        setUsbExportLoading(false);
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {usbExportLoading ? 'جارٍ التشفير...' : 'حفظ الملف المشفّر'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Modal Body */}
             <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-4 text-xs">
@@ -6467,6 +6570,9 @@ export const TraineesView: React.FC = () => {
             setScannerTraineeId(undefined);
           }}
           defaultTraineeId={scannerTraineeId}
+          defaultCourseId={trainees.find(t => t.id === scannerTraineeId)?.courseId}
+          trainees={trainees}
+          courses={courses}
           onGradeSaved={() => {
             loadData();
           }}
@@ -6519,6 +6625,7 @@ export const TraineesView: React.FC = () => {
           groups={groups}
           branches={branches}
           initialSelectedTrainee={broadcastTargetTrainee}
+          singleTraineeMode={Boolean(broadcastTargetTrainee)}
           initialGroupId={selectedGroup !== 'all' ? selectedGroup : undefined}
           initialCourseId={selectedCourse !== 'all' ? selectedCourse : undefined}
           initialBranchId={selectedBranch !== 'all' ? selectedBranch : undefined}

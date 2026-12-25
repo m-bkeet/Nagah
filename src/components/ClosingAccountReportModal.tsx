@@ -479,7 +479,7 @@ export const ClosingAccountReportModal: React.FC<ClosingAccountReportModalProps>
           {/* Section 5: Official Signatures & Stamps */}
           <div className="pt-6 border-t-2 border-slate-200 grid grid-cols-3 gap-4 text-center mt-6">
             <div className="space-y-8">
-              <span className="text-xs font-bold text-slate-700 block">أمين الخزينة / المحصل</span>
+              <span className="text-xs font-bold text-slate-700 block">أمين الخزينة / المحاسب</span>
               <span className="text-xs text-slate-400 block">..................................</span>
             </div>
 

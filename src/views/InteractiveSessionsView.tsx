@@ -7,6 +7,7 @@ import {
   flushSessionOutbox,
   syncGroupBundleFromServer
 } from '../services/localCourseVaultService';
+import { ArabicDatePickerPopover } from '../components/session/ArabicDatePickerPopover';
 import {
   Sparkles,
   CheckCircle2,
@@ -3459,82 +3460,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   return (
     <div className="space-y-4 animate-fadeIn pb-16 font-sans dir-rtl text-right w-full max-w-full overflow-x-hidden" dir="rtl">
       
-      {/* ADAPTIVE 3-PROFILE HEADER: Soft 3D Elevated Bar & Tactile Dual-Theme Tabs */}
-      <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950/90 border border-slate-200/90 dark:border-slate-700/80 border-b-[4px] border-b-indigo-200/90 dark:border-b-indigo-900/80 px-2.5 lg:px-3.5 py-2.5 rounded-2xl shadow-[0_6px_18px_-6px_rgba(79,70,229,0.16)] dark:shadow-[0_8px_22px_-6px_rgba(0,0,0,0.5)] flex flex-col md:flex-row md:items-center justify-between gap-2 relative z-30">
-        {/* Desktop & 14" Laptop Primary 3D Tabs */}
-        <div className="hidden md:flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('roster')}
-            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
-              activeTab === 'roster'
-                ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-600 border-b-indigo-800 shadow-[0_4px_12px_rgba(99,102,241,0.38)]'
-                : 'bg-gradient-to-b from-indigo-50 to-indigo-100/90 dark:from-indigo-950/65 dark:to-indigo-900/50 text-indigo-900 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300 dark:border-b-indigo-600/80 hover:from-indigo-100 hover:to-indigo-200/80 dark:hover:from-indigo-900/75 dark:hover:to-indigo-900/70'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>الحضور ({presentCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('studio')}
-            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
-              activeTab === 'studio'
-                ? 'bg-gradient-to-b from-orange-500 to-orange-600 text-white border-orange-600 border-b-orange-800 shadow-[0_4px_12px_rgba(249,115,22,0.38)]'
-                : 'bg-gradient-to-b from-orange-50 to-orange-100/90 dark:from-orange-950/65 dark:to-orange-900/50 text-orange-900 dark:text-orange-200 border-orange-200 dark:border-orange-700/60 border-b-orange-300 dark:border-b-orange-600/80 hover:from-orange-100 hover:to-orange-200/80 dark:hover:from-orange-900/75 dark:hover:to-orange-900/70'
-            }`}
-          >
-            <MonitorUp className="w-3.5 h-3.5" />
-            <span>البث</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('activities')}
-            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
-              activeTab === 'activities'
-                ? 'bg-gradient-to-b from-sky-500 to-sky-600 text-white border-sky-600 border-b-sky-800 shadow-[0_4px_12px_rgba(14,165,233,0.38)]'
-                : 'bg-gradient-to-b from-sky-50 to-sky-100/90 dark:from-sky-950/65 dark:to-sky-900/50 text-sky-900 dark:text-sky-200 border-sky-200 dark:border-sky-700/60 border-b-sky-300 dark:border-b-sky-600/80 hover:from-sky-100 hover:to-sky-200/80 dark:hover:from-sky-900/75 dark:hover:to-sky-900/70'
-            }`}
-          >
-            <Tv className="w-3.5 h-3.5" />
-            <span>الأنشطة</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('recap')}
-            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
-              activeTab === 'recap'
-                ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-[0_4px_12px_rgba(245,158,11,0.38)]'
-                : 'bg-gradient-to-b from-amber-50 to-amber-100/90 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80 hover:from-amber-100 hover:to-amber-200/80 dark:hover:from-amber-900/75 dark:hover:to-amber-900/70'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>الملخصات</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('exams')}
-            className={`px-3 xl:px-3.5 py-1.5 rounded-xl font-black text-xs flex items-center gap-1.5 border border-b-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0 hover:-translate-y-[1px] active:translate-y-[1px] ${
-              activeTab === 'exams'
-                ? 'bg-gradient-to-b from-rose-500 to-rose-600 text-white border-rose-600 border-b-rose-800 shadow-[0_4px_12px_rgba(244,63,94,0.38)]'
-                : 'bg-gradient-to-b from-rose-50 to-rose-100/90 dark:from-rose-950/65 dark:to-rose-900/50 text-rose-900 dark:text-rose-200 border-rose-200 dark:border-rose-700/60 border-b-rose-300 dark:border-b-rose-600/80 hover:from-rose-100 hover:to-rose-200/80 dark:hover:from-rose-900/75 dark:hover:to-rose-900/70'
-            }`}
-          >
-            <FileCheck2 className="w-3.5 h-3.5" />
-            <span>الاختبارات</span>
-          </button>
-        </div>
-
-        {/* Group Selector + Auto-Sync Time Indicator + Direct Tool Icons */}
-        <div className="flex items-center gap-1.5 justify-between md:justify-end flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 flex-1 md:flex-initial min-w-0">
+      {/* FLUID RESPONSIVE 4 | CENTER | 4 HEADER (Zero horizontal scroll on laptop/desktop) */}
+      <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950/90 border border-slate-200/90 dark:border-slate-700/80 border-b-[3px] border-b-indigo-200/90 dark:border-b-indigo-900/80 px-2 py-1.5 rounded-2xl shadow-[0_4px_14px_-6px_rgba(79,70,229,0.16)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.45)] flex flex-col gap-1.5 relative z-30 w-full min-w-0">
+        {/* Desktop & Laptop Fluid Single-Row Layout */}
+        <div className="hidden md:flex flex-wrap lg:flex-nowrap items-center justify-between gap-1 xl:gap-1.5 w-full min-w-0 py-0.5">
+          {/* RIGHT WING: تلقائي | الحضور | البث | الأنشطة */}
+          <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink">
             <select
               value={selectedGroupId}
               onChange={(e) => {
+                const prev = selectedGroupId;
                 const next = e.target.value;
                 setSelectedGroupId(next);
                 try {
@@ -3544,11 +3479,31 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     localStorage.setItem('nagah_active_group_override_day_v1', new Date().toISOString().slice(0, 10));
                   }
                 } catch {}
+
+                const resolvedKeepGroupId =
+                  next === 'auto'
+                    ? (scheduleMatch.group?.id || '')
+                    : next === 'all_branch'
+                    ? ''
+                    : next;
+                if (prev !== next && resolvedKeepGroupId) {
+                  fetch('/api/devices/reset-lab', {
+                    method: 'POST',
+                    headers: getStaffAuthHeaders(true),
+                    body: JSON.stringify({
+                      branchId: activeBranchId !== 'all' ? activeBranchId : undefined,
+                      previousGroupId: prev !== 'auto' && prev !== 'all_branch' ? prev : undefined,
+                      keepGroupId: resolvedKeepGroupId
+                    })
+                  })
+                    .then(() => loadDevices())
+                    .catch(() => {});
+                }
               }}
-              className="bg-slate-50 dark:bg-slate-950 border border-indigo-200/80 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-0 flex-1 md:flex-initial max-w-[190px] xl:max-w-[235px] truncate"
+              className="w-[136px] lg:w-[150px] xl:w-[168px] 2xl:w-[186px] h-8 bg-white dark:bg-slate-950 border border-indigo-200/90 dark:border-slate-700 border-b-2 border-b-indigo-300/80 dark:border-b-slate-600 text-slate-900 dark:text-white text-[10.5px] xl:text-[11px] font-black rounded-xl px-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 truncate cursor-pointer min-w-0 shrink-0"
               title={
-                scheduleMatch.matchedTimeRange
-                  ? `الموعد الحالي: ${scheduleMatch.matchedTimeRange}`
+                scheduleMatch.group
+                  ? `المجموعة النشطة: ${scheduleMatch.group.name}${scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}`
                   : 'اختر المجموعة النشطة'
               }
             >
@@ -3572,43 +3527,63 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               })}
             </select>
 
-            {selectedGroupId === 'auto' && scheduleMatch.group ? (
-              <span
-                title={
-                  scheduleMatch.matchedTimeRange
-                    ? `تم التحديد تلقائياً حسب موعد الحصة (${scheduleMatch.matchedTimeRange})`
-                    : 'مضبوط تلقائياً على الصف النشط'
-                }
-                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black border whitespace-nowrap shrink-0 ${
-                  scheduleMatch.reason === 'live_now'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700/60'
-                    : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700/60'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${scheduleMatch.reason === 'live_now' ? 'bg-emerald-500 animate-pulse' : 'bg-sky-500'}`} />
-                <span>{scheduleMatch.reason === 'live_now' ? 'تلقائي الآن' : 'تلقائي'}</span>
-              </span>
-            ) : selectedGroupId !== 'auto' && scheduleMatch.group ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedGroupId('auto');
-                  try {
-                    localStorage.removeItem('nagah_active_group_override_day_v1');
-                  } catch {}
-                }}
-                title={`الرجوع تلقائياً إلى: ${scheduleMatch.group.name}${scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}`}
-                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black border bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 dark:text-indigo-300 dark:border-indigo-700/60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              >
-                <Clock className="w-3 h-3" />
-                <span>تلقائي</span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => setActiveTab('roster')}
+              title={`الحضور (${presentCount})`}
+              className={`w-[96px] lg:w-[108px] xl:w-[122px] 2xl:w-[132px] h-8 justify-center px-1.5 xl:px-2.5 rounded-xl font-black text-[10.5px] xl:text-[11px] flex items-center gap-1 border border-b-2 transition-all cursor-pointer whitespace-nowrap min-w-0 shrink-0 active:translate-y-[1px] ${
+                activeTab === 'roster'
+                  ? 'bg-gradient-to-b from-indigo-100 to-indigo-200/95 dark:from-indigo-900/90 dark:to-indigo-800/80 text-indigo-950 dark:text-white border-indigo-400 dark:border-indigo-500 border-b-indigo-500 ring-1 ring-indigo-300/80 dark:ring-indigo-500/60 shadow-xs'
+                  : 'bg-gradient-to-b from-indigo-50/90 to-indigo-100/70 dark:from-indigo-950/55 dark:to-indigo-900/40 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-800/60 border-b-indigo-300/80 hover:from-indigo-100 hover:to-indigo-100'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
+              <span className="hidden lg:inline">الحضور</span>
+              <span className="text-[10px] font-mono tabular-nums px-1.5 rounded-md bg-indigo-200/80 dark:bg-indigo-800/75 text-indigo-950 dark:text-indigo-100">{presentCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('studio')}
+              title="البث والشاشة"
+              className={`w-[74px] lg:w-[88px] xl:w-[100px] 2xl:w-[110px] h-8 justify-center px-1.5 xl:px-2.5 rounded-xl font-black text-[10.5px] xl:text-[11px] flex items-center gap-1 border border-b-2 transition-all cursor-pointer whitespace-nowrap min-w-0 shrink-0 active:translate-y-[1px] ${
+                activeTab === 'studio'
+                  ? 'bg-gradient-to-b from-orange-100 to-orange-200/95 dark:from-orange-900/90 dark:to-orange-800/80 text-orange-950 dark:text-white border-orange-400 dark:border-orange-500 border-b-orange-500 ring-1 ring-orange-300/80 dark:ring-orange-500/60 shadow-xs'
+                  : 'bg-gradient-to-b from-orange-50/90 to-orange-100/70 dark:from-orange-950/55 dark:to-orange-900/40 text-orange-800 dark:text-orange-200 border-orange-200/90 dark:border-orange-800/60 border-b-orange-300/80 hover:from-orange-100 hover:to-orange-100'
+              }`}
+            >
+              <MonitorUp className="w-3.5 h-3.5 shrink-0 text-orange-600 dark:text-orange-300" />
+              <span className="hidden lg:inline">البث</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('activities')}
+              title="الأنشطة والتطبيقات"
+              className={`w-[78px] lg:w-[92px] xl:w-[104px] 2xl:w-[114px] h-8 justify-center px-1.5 xl:px-2.5 rounded-xl font-black text-[10.5px] xl:text-[11px] flex items-center gap-1 border border-b-2 transition-all cursor-pointer whitespace-nowrap min-w-0 shrink-0 active:translate-y-[1px] ${
+                activeTab === 'activities'
+                  ? 'bg-gradient-to-b from-sky-100 to-sky-200/95 dark:from-sky-900/90 dark:to-sky-800/80 text-sky-950 dark:text-white border-sky-400 dark:border-sky-500 border-b-sky-500 ring-1 ring-sky-300/80 dark:ring-sky-500/60 shadow-xs'
+                  : 'bg-gradient-to-b from-sky-50/90 to-sky-100/70 dark:from-sky-950/55 dark:to-sky-900/40 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-800/60 border-b-sky-300/80 hover:from-sky-100 hover:to-sky-100'
+              }`}
+            >
+              <Tv className="w-3.5 h-3.5 shrink-0 text-sky-600 dark:text-sky-300" />
+              <span className="hidden lg:inline">الأنشطة</span>
+            </button>
           </div>
 
-          {/* Direct Color-Coded 3D Daily Tool Icon Buttons with Tooltips (Single Clean Row) */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Raised Hands / Help Messages / Student Screens LAN Inbox */}
+          {/* CENTER CAPSULE (3 | المعمل مفتوح | 3): [عجلة] [يد] [سبورة]  [● المعمل مفتوح]  [نجوم] [تتويج] [تفريغ] */}
+          <div className="flex flex-nowrap items-center justify-center gap-0.5 xl:gap-1 bg-slate-100/85 dark:bg-slate-800/65 px-1 py-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 shrink-0 mx-auto">
+            {/* RIGHT 1: عجلة الحظ */}
+            <button
+              type="button"
+              onClick={() => setIsFortuneWheelOpen(true)}
+              title="عجلة الحظ"
+              className="w-6.5 h-7 xl:w-7 rounded-lg bg-gradient-to-b from-orange-50 to-orange-100 dark:from-orange-950/65 dark:to-orange-900/50 text-orange-700 dark:text-orange-200 border border-orange-200 dark:border-orange-700/60 border-b-2 border-b-orange-300 dark:border-b-orange-600/80 active:translate-y-[1px] flex items-center justify-center cursor-pointer transition-all shrink-0"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+
+            {/* RIGHT 2: الأيدي المرفوعة */}
             {(() => {
               const studentMsgCount = labStudentMessages.filter((m) => m.fromRole === 'student' && !m.acked).length;
               const totalAlerts = labRaisedHands.length + studentMsgCount + labStudentScreens.length;
@@ -3620,16 +3595,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     setIsLabInboxOpen(true);
                   }}
                   title="الأيدي المرفوعة ورسائل وشاشات الطلاب"
-                  className={`relative p-1.5 xl:px-2.5 xl:py-1.5 rounded-xl font-black text-xs flex items-center gap-1 transition-all cursor-pointer border border-b-[3px] whitespace-nowrap hover:-translate-y-[1px] active:translate-y-[1px] ${
+                  className={`relative min-w-[26px] xl:min-w-[28px] h-7 px-1 rounded-lg font-black text-[10px] flex items-center justify-center gap-0.5 transition-all cursor-pointer border border-b-2 whitespace-nowrap active:translate-y-[1px] shrink-0 ${
                     totalAlerts > 0
-                      ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 border-amber-500 border-b-amber-700 shadow-[0_3px_10px_rgba(245,158,11,0.45)] animate-pulse'
-                      : 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80 shadow-xs'
+                      ? 'bg-gradient-to-b from-amber-300 to-amber-400 text-slate-950 border-amber-500 border-b-amber-600 animate-pulse'
+                      : 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/65 dark:to-amber-900/50 text-amber-700 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 border-b-amber-300 dark:border-b-amber-600/80'
                   }`}
                 >
-                  <Hand className={`w-3.5 h-3.5 ${labRaisedHands.length > 0 ? 'animate-bounce' : ''}`} />
-                  <span className="hidden xl:inline">طلبات الطلاب</span>
+                  <Hand className="w-3.5 h-3.5" />
                   {totalAlerts > 0 && (
-                    <span className="min-w-[18px] h-4 px-1 rounded-full bg-slate-950 text-amber-300 text-[10px] font-black flex items-center justify-center tabular-nums">
+                    <span className="min-w-[14px] h-3.5 px-0.5 rounded-full bg-slate-950 text-amber-300 text-[9px] font-black flex items-center justify-center tabular-nums">
                       {totalAlerts}
                     </span>
                   )}
@@ -3637,114 +3611,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               );
             })()}
 
-            <button
-              type="button"
-              onClick={() => handleOpenNagahHoot(null)}
-              title="فتح نجاح هوت بسرعة (يتغلق تلقائياً عند الخروج)"
-              className="px-2 py-1.5 sm:px-2.5 rounded-xl bg-gradient-to-b from-violet-600 to-indigo-700 hover:from-violet-500 hover:to-indigo-600 text-white border border-violet-500 border-b-[3px] border-b-indigo-900 hover:-translate-y-[1px] active:translate-y-[1px] text-xs font-black flex items-center gap-1 cursor-pointer transition-all shadow-[0_3px_10px_rgba(99,102,241,0.35)] whitespace-nowrap shrink-0"
-            >
-              <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
-              <span className="hidden sm:inline">نجاح هوت</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleMassAwardPresent(5)}
-              title="+5 نجوم لجميع الحاضرين (وحدة كتابة واحدة فقط)"
-              className="p-1.5 xl:px-2 xl:py-1.5 rounded-xl bg-gradient-to-b from-emerald-50 to-emerald-100 dark:from-emerald-950/65 dark:to-emerald-900/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700/60 border-b-[3px] border-b-emerald-300 dark:border-b-emerald-600/80 hover:-translate-y-[1px] active:translate-y-[1px] text-xs font-black flex items-center gap-1 cursor-pointer transition-all shadow-xs"
-            >
-              <Star className="w-3.5 h-3.5 fill-current" />
-              <span className="hidden 2xl:inline">+5 نجوم</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsFortuneWheelOpen(true)}
-              title="عجلة الحظ"
-              className="hidden sm:flex p-1.5 rounded-xl bg-gradient-to-b from-orange-50 to-orange-100 dark:from-orange-950/65 dark:to-orange-900/50 text-orange-800 dark:text-orange-200 border border-orange-200 dark:border-orange-700/60 border-b-[3px] border-b-orange-300 dark:border-b-orange-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-            </button>
-
+            {/* RIGHT 3: السبورة الذكية */}
             <button
               type="button"
               onClick={() => setIsWhiteboardOpen(true)}
               title="السبورة الذكية"
-              className="hidden sm:flex p-1.5 rounded-xl bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/65 dark:to-sky-900/50 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/60 border-b-[3px] border-b-sky-300 dark:border-b-sky-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
+              className="w-6.5 h-7 xl:w-7 rounded-lg bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/65 dark:to-sky-900/50 text-sky-700 dark:text-sky-200 border border-sky-200 dark:border-sky-700/60 border-b-2 border-b-sky-300 dark:border-b-sky-600/80 active:translate-y-[1px] flex items-center justify-center cursor-pointer transition-all shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowRevisionPlanBar((v) => !v)}
-              title={showRevisionPlanBar ? 'إخفاء خطة الحصة' : 'إظهار خطة الحصة'}
-              className={`flex p-1.5 rounded-xl border border-b-[3px] items-center justify-center cursor-pointer transition-all hover:-translate-y-[1px] active:translate-y-[1px] shadow-xs ${
-                showRevisionPlanBar
-                  ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-600 border-b-indigo-800'
-                  : 'bg-gradient-to-b from-indigo-50 to-indigo-100 dark:from-indigo-950/65 dark:to-indigo-900/50 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300 dark:border-b-indigo-600/80'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsQuickRecapOpen((prev) => !prev)}
-              title="إنهاء الحصة وكتابة الملخص"
-              className="hidden lg:flex p-1.5 rounded-xl bg-gradient-to-b from-purple-50 to-purple-100 dark:from-purple-950/65 dark:to-purple-900/50 text-purple-800 dark:text-purple-200 border border-purple-200 dark:border-purple-700/60 border-b-[3px] border-b-purple-300 dark:border-b-purple-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleEndSessionAndCeremony}
-              title="حفل التتويج"
-              className="hidden lg:flex p-1.5 rounded-xl bg-gradient-to-b from-yellow-50 to-yellow-100 dark:from-yellow-950/65 dark:to-yellow-900/50 text-yellow-800 dark:text-yellow-200 border border-yellow-200 dark:border-yellow-700/60 border-b-[3px] border-b-yellow-300 dark:border-b-yellow-600/80 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
-            >
-              <Trophy className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleEndSessionAndCeremony}
-              title="إنهاء الحصة وإرسال السجل المحلي دفعة واحدة"
-              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] border border-emerald-700/40 cursor-pointer transition-colors shadow-xs"
-            >
-              <CheckCheck className="w-3.5 h-3.5" />
-              <span>إنهاء الحصة ومزامنة</span>
-            </button>
-
-            {isTrainerScoped && trainerScope?.onOpenAddStudent && (
-              <button
-                type="button"
-                onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
-                title="إضافة طالب جديد"
-                className="hidden xl:flex p-1.5 rounded-xl bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-[3px] border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] items-center justify-center cursor-pointer transition-all shadow-xs"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsLabMaintenanceOpen(true)}
-              title="الكاش وسرعة الشبكة ومراقبة الكوتا"
-              className="hidden sm:flex p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 items-center justify-center cursor-pointer transition-colors"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleResetLab}
-              title="تفريغ المعمل لجروب جديد"
-              className="hidden lg:flex p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 items-center justify-center cursor-pointer transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-
+            {/* Centered Hero Anchor (Compact): المعمل مفتوح / افتح المعمل */}
             <button
               type="button"
               onClick={() =>
@@ -3754,16 +3631,141 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   !isTrainerLabActive
                 )
               }
-              className={`px-2.5 py-1.5 font-black text-xs rounded-xl flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border whitespace-nowrap ${
+              className={`h-7 justify-center px-2 mx-0.5 font-black text-[10.5px] rounded-xl flex items-center gap-1 transition-all cursor-pointer border border-b-2 active:translate-y-[1px] whitespace-nowrap shrink-0 shadow-2xs ${
                 isTrainerLabActive
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
-                  : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
+                  ? 'bg-gradient-to-b from-emerald-50 to-emerald-100/95 hover:from-emerald-100 hover:to-emerald-200/80 dark:from-emerald-900/80 dark:to-emerald-950/90 text-emerald-900 dark:text-emerald-100 border-emerald-400/90 dark:border-emerald-600 border-b-emerald-500'
+                  : 'bg-gradient-to-b from-rose-50 to-rose-100/95 hover:from-rose-100 hover:to-rose-200/80 dark:from-rose-900/80 dark:to-rose-950/90 text-rose-900 dark:text-rose-100 border-rose-400/90 dark:border-rose-600 border-b-rose-500'
               }`}
               title={isTrainerLabActive ? 'المعمل مفتوح — اضغط للإغلاق' : 'المعمل مغلق — اضغط للفتح'}
             >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isTrainerLabActive ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
               <span>{isTrainerLabActive ? 'المعمل مفتوح' : 'افتح المعمل'}</span>
             </button>
+
+            {/* LEFT 1: +5 نجوم للحاضرين */}
+            <button
+              type="button"
+              onClick={() => handleMassAwardPresent(5)}
+              title="+5 نجوم لجميع الحاضرين"
+              className="w-6.5 h-7 xl:w-7 rounded-lg bg-gradient-to-b from-emerald-50 to-emerald-100 dark:from-emerald-950/65 dark:to-emerald-900/50 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700/60 border-b-2 border-b-emerald-300 dark:border-b-emerald-600/80 active:translate-y-[1px] flex items-center justify-center cursor-pointer transition-all shrink-0"
+            >
+              <Star className="w-3.5 h-3.5 fill-current" />
+            </button>
+
+            {/* LEFT 2: حفل التتويج */}
+            <button
+              type="button"
+              onClick={handleEndSessionAndCeremony}
+              title="حفل التتويج"
+              className="w-6.5 h-7 xl:w-7 rounded-lg bg-gradient-to-b from-yellow-50 to-yellow-100 dark:from-yellow-950/65 dark:to-yellow-900/50 text-yellow-700 dark:text-yellow-200 border border-yellow-200 dark:border-yellow-700/60 border-b-2 border-b-yellow-300 dark:border-b-yellow-600/80 active:translate-y-[1px] flex items-center justify-center cursor-pointer transition-all shrink-0"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+            </button>
+
+            {/* LEFT 3: تفريغ المعمل */}
+            <button
+              type="button"
+              onClick={handleResetLab}
+              title="تفريغ المعمل لجروب جديد"
+              className="w-6.5 h-7 xl:w-7 rounded-lg bg-gradient-to-b from-rose-50 to-rose-100 dark:from-rose-950/65 dark:to-rose-900/50 text-rose-700 dark:text-rose-200 border border-rose-200 dark:border-rose-700/60 border-b-2 border-b-rose-300 dark:border-b-rose-600/80 active:translate-y-[1px] flex items-center justify-center cursor-pointer transition-all shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+
+            {isTrainerScoped && trainerScope?.onOpenAddStudent && (
+              <button
+                type="button"
+                onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
+                title="إضافة طالب جديد"
+                className="w-6.5 h-7 xl:w-7 rounded-lg bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 active:translate-y-[1px] flex items-center justify-center cursor-pointer transition-all shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+
+          {/* LEFT WING (Harmonious Soft Pastels): نجاح هوت | الملخصات | الاختبارات | إنهاء ومزامنة (Matched width to group selector) */}
+          <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink">
+            <button
+              type="button"
+              onClick={() => handleOpenNagahHoot(null)}
+              title="فتح نجاح هوت بسرعة (يتغلق تلقائياً عند الخروج)"
+              className="w-[78px] lg:w-[92px] xl:w-[104px] 2xl:w-[114px] h-8 justify-center px-1.5 xl:px-2.5 rounded-xl bg-gradient-to-b from-violet-50/90 to-violet-100/75 hover:from-violet-100 hover:to-violet-200/75 dark:from-violet-950/60 dark:to-violet-900/45 text-violet-900 dark:text-violet-200 border border-violet-200/90 dark:border-violet-700/60 border-b-2 border-b-violet-300 dark:border-b-violet-600/80 active:translate-y-[1px] text-[10.5px] xl:text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap min-w-0 shrink-0"
+            >
+              <Zap className="w-3.5 h-3.5 text-violet-600 dark:text-violet-300 fill-violet-200 dark:fill-violet-500/40 shrink-0" />
+              <span className="hidden lg:inline">نجاح هوت</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('recap')}
+              title="ملخصات الحصص"
+              className={`w-[74px] lg:w-[88px] xl:w-[100px] 2xl:w-[110px] h-8 justify-center px-1.5 xl:px-2.5 rounded-xl font-black text-[10.5px] xl:text-[11px] flex items-center gap-1 border border-b-2 transition-all cursor-pointer whitespace-nowrap min-w-0 shrink-0 active:translate-y-[1px] ${
+                activeTab === 'recap'
+                  ? 'bg-gradient-to-b from-amber-100 to-amber-200/95 dark:from-amber-900/90 dark:to-amber-800/80 text-amber-950 dark:text-white border-amber-400 dark:border-amber-500 border-b-amber-500 ring-1 ring-amber-300/80 dark:ring-amber-500/60 shadow-xs'
+                  : 'bg-gradient-to-b from-amber-50/90 to-amber-100/70 dark:from-amber-950/55 dark:to-amber-900/40 text-amber-800 dark:text-amber-200 border-amber-200/90 dark:border-amber-800/60 border-b-amber-300/80 hover:from-amber-100 hover:to-amber-100'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
+              <span className="hidden lg:inline">الملخصات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('exams')}
+              title="الاختبارات والتقييمات"
+              className={`w-[96px] lg:w-[108px] xl:w-[122px] 2xl:w-[132px] h-8 justify-center px-1.5 xl:px-2.5 rounded-xl font-black text-[10.5px] xl:text-[11px] flex items-center gap-1 border border-b-2 transition-all cursor-pointer whitespace-nowrap min-w-0 shrink-0 active:translate-y-[1px] ${
+                activeTab === 'exams'
+                  ? 'bg-gradient-to-b from-rose-100 to-rose-200/95 dark:from-rose-900/90 dark:to-rose-800/80 text-rose-950 dark:text-white border-rose-400 dark:border-rose-500 border-b-rose-500 ring-1 ring-rose-300/80 dark:ring-rose-500/60 shadow-xs'
+                  : 'bg-gradient-to-b from-rose-50/90 to-rose-100/70 dark:from-rose-950/55 dark:to-rose-900/40 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-800/60 border-b-rose-300/80 hover:from-rose-100 hover:to-rose-100'
+              }`}
+            >
+              <FileCheck2 className="w-3.5 h-3.5 shrink-0 text-rose-600 dark:text-rose-300" />
+              <span className="hidden lg:inline">الاختبارات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleEndSessionAndCeremony}
+              title="إنهاء الحصة ومزامنة السجل دفعة واحدة"
+              className="w-[136px] lg:w-[150px] xl:w-[168px] 2xl:w-[186px] h-8 justify-center inline-flex items-center gap-1.5 px-2 rounded-xl bg-gradient-to-b from-emerald-50/90 to-emerald-100/75 hover:from-emerald-100 hover:to-emerald-200/75 dark:from-emerald-950/60 dark:to-emerald-900/45 text-emerald-900 dark:text-emerald-200 font-black text-[10.5px] xl:text-[11px] border border-emerald-200/90 dark:border-emerald-700/60 border-b-2 border-b-emerald-300 dark:border-b-emerald-600/80 active:translate-y-[1px] cursor-pointer transition-all whitespace-nowrap min-w-0 shrink-0"
+            >
+              <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300 shrink-0" />
+              <span>إنهاء ومزامنة</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Group Selector + Quick Lab Status Row */}
+        <div className="flex md:hidden items-center gap-1.5 w-full">
+          <select
+            value={selectedGroupId}
+            onChange={(e) => setSelectedGroupId(e.target.value)}
+            className="bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 flex-1 min-w-0 truncate"
+          >
+            <option value="auto">🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}</option>
+            <option value="all_branch">كل الطلاب</option>
+            {branchGroups.map(g => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() =>
+              toggleTrainerLabSession(
+                trainerScope?.trainer.branchId || activeBranchId,
+                trainerScope?.trainer.name || 'المحاضر المشرف',
+                !isTrainerLabActive
+              )
+            }
+            className={`px-2.5 py-1.5 font-black text-xs rounded-xl border border-b-[3px] whitespace-nowrap shrink-0 ${
+              isTrainerLabActive
+                ? 'bg-emerald-600 text-white border-emerald-700'
+                : 'bg-rose-600 text-white border-rose-700'
+            }`}
+          >
+            {isTrainerLabActive ? 'المعمل مفتوح' : 'افتح المعمل'}
+          </button>
         </div>
 
         {/* MOBILE TOP TABS BAR (Cleanly positioned at TOP — zero collision with global app bottom nav) */}
@@ -4525,153 +4527,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {activeTab === 'roster' && (
         <div className="bg-white dark:bg-slate-900 border border-indigo-100/90 dark:border-slate-800 rounded-3xl p-3 sm:p-4 shadow-sm space-y-3.5 animate-fadeIn">
           
-          {/* Unified Single-Box Responsive Header, Sub-Tabs & Session Controls */}
-          <div className="bg-gradient-to-l from-indigo-50/70 via-white to-emerald-50/50 dark:from-slate-950/90 dark:via-slate-950/70 dark:to-indigo-950/30 border border-indigo-100 dark:border-slate-800 rounded-2xl p-2 sm:p-2.5 lg:px-3 lg:py-2.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2 shadow-2xs">
-            {/* Primary Row: Sub-Tabs + Date Picker + Layout Toggle */}
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
-              {/* Compact Icon + Title (Desktop Only) */}
-              <div className="hidden 2xl:flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-700 shrink-0">
-                <div className="p-1.5 bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 rounded-lg border border-indigo-200 dark:border-indigo-500/30">
-                  <Users className="w-3.5 h-3.5" />
-                </div>
-                <h2 className="text-xs font-black text-slate-900 dark:text-white whitespace-nowrap">
-                  كشف الحضور
-                </h2>
-              </div>
-
-              {/* Unified Sub-Tabs Switcher */}
-              <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setRosterSubTab('group_session')}
-                  className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                    rosterSubTab === 'group_session'
-                      ? 'bg-indigo-600 text-white shadow-2xs'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-                  <span>كشف الحضور</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRosterSubTab('student_history')}
-                  className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                    rosterSubTab === 'student_history'
-                      ? 'bg-indigo-600 text-white shadow-2xs'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <History className="w-3.5 h-3.5 shrink-0" />
-                  <span>سجل الطالب</span>
-                </button>
-              </div>
-
-              {/* Date Picker & Layout Toggle (shown when group_session sub-tab is active) */}
-              {rosterSubTab === 'group_session' && (
-                <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto shrink-0">
-                  <label
-                    className="relative flex-1 sm:flex-initial inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 py-1.5 bg-white dark:bg-slate-900 hover:bg-indigo-50/70 dark:hover:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/60 rounded-xl text-[11px] sm:text-xs font-black shadow-2xs cursor-pointer transition-colors"
-                    title="اضغط لتغيير تاريخ الجلسة"
-                  >
-                    <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    <span className="whitespace-nowrap truncate">{formatArabicDate(selectedDate)}</span>
-                    <input
-                      type="date"
-                      value={selectedDate}
-                      onChange={(e) => setSelectedDate(e.target.value)}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                      aria-label="اختيار تاريخ الجلسة"
-                    />
-                  </label>
-
-                  <div className="flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setViewLayout('cards')}
-                      className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                        viewLayout === 'cards'
-                          ? 'bg-indigo-600 text-white shadow-2xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                      title="عرض البطاقات"
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewLayout('table')}
-                      className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                        viewLayout === 'table'
-                          ? 'bg-indigo-600 text-white shadow-2xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                      title="عرض الجدول"
-                    >
-                      <ListFilter className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Action Controls Row (adapts seamlessly: 2-col/wrap on mobile, single compact line on laptop/desktop) */}
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:flex-wrap xl:flex-nowrap xl:justify-end min-w-0">
-              {rosterSubTab === 'group_session' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleMarkAllPresent}
-                    className="px-2.5 py-1.5 bg-emerald-50/90 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/55 text-emerald-800 dark:text-emerald-200 border border-emerald-200/90 dark:border-emerald-700/60 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="تحديد جميع متدربي المجموعة كحاضرين"
-                  >
-                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="hidden 2xl:inline">تحديد الكل حاضر</span>
-                    <span className="2xl:hidden">الكل حاضر</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handlePrintAttendanceSheet}
-                    className="px-2.5 py-1.5 bg-indigo-50/90 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/55 text-indigo-800 dark:text-indigo-200 border border-indigo-200/90 dark:border-indigo-700/60 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="طباعة كشف الحضور الرسمي"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    <span className="hidden 2xl:inline">طباعة الكشف</span>
-                    <span className="2xl:hidden">طباعة</span>
-                  </button>
-
-                  <label
-                    className="inline-flex items-center justify-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 rounded-xl px-2 py-1.5 text-[11px] sm:text-xs whitespace-nowrap"
-                    title="الدرجة النهائية للتقييم داخل الجلسة"
-                  >
-                    <span className="font-bold text-slate-500 dark:text-slate-400">من:</span>
-                    <select
-                      value={sessionMaxScore}
-                      onChange={(e) => setSessionMaxScore(Number(e.target.value) || 10)}
-                      className="bg-transparent font-black text-indigo-700 dark:text-indigo-300 focus:outline-none cursor-pointer tabular-nums"
-                    >
-                      <option value={5}>5</option>
-                      <option value={10}>10</option>
-                      <option value={20}>20</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleSelectLaptopFolderInline}
-                    className="hidden lg:inline-flex items-center gap-1 px-2 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer max-w-[125px] 2xl:max-w-[155px]"
-                    title="مجلد الحفظ الاحتياطي على جهاز الكمبيوتر"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span className="truncate">{laptopStatus?.folderName || 'مجلد الحفظ'}</span>
-                  </button>
-                </>
-              )}
-
+          {/* Symmetric Attendance Header: [تسجيل يدوي | باركود] [كشف الحضور | سجل الطالب]  <-- [📅 النتيجة في المنتصف] -->  [الكل حاضر + من:10] [حفظ الحضور | طباعة] [بطاقات/جدول] */}
+          <div className="bg-gradient-to-l from-indigo-50/60 via-white to-emerald-50/45 dark:from-slate-950/90 dark:via-slate-950/70 dark:to-indigo-950/30 border border-indigo-100 dark:border-slate-800 rounded-2xl p-2 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 shadow-2xs w-full min-w-0 relative z-20">
+            {/* RIGHT WING: 2 Labeled Quick-Add Buttons + Sub-Tabs Switcher */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => {
@@ -4681,71 +4540,184 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }
                   setIsManualCheckinModalOpen(true);
                 }}
-                className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                className="h-8 px-2.5 bg-gradient-to-b from-amber-50/95 to-amber-100/85 dark:from-amber-950/60 dark:to-amber-900/45 hover:from-amber-100 hover:to-amber-200/75 text-amber-900 dark:text-amber-200 font-black text-[11px] rounded-xl border border-amber-200/90 dark:border-amber-700/60 border-b-2 flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 title="تسجيل حضور يدوي لطالب"
               >
-                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <UserPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
                 <span>تسجيل يدوي</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsBarcodeScannerOpen(true)}
-                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap shadow-xs"
-                title="مسح باركود الكارنيه بالكاميرا أو جهاز الباركود لتسجيل الحضور فوراً"
+                className="h-8 px-2.5 bg-gradient-to-b from-sky-50/95 to-sky-100/85 dark:from-sky-950/60 dark:to-sky-900/45 hover:from-sky-100 hover:to-sky-200/75 text-sky-900 dark:text-sky-200 font-black text-[11px] rounded-xl border border-sky-200/90 dark:border-sky-700/60 border-b-2 flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                title="مسح باركود الكارنيه بالكاميرا أو جهاز الباركود"
               >
-                <QrCode className="w-3.5 h-3.5 shrink-0" />
-                <span>مسح الباركود</span>
+                <QrCode className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300 shrink-0" />
+                <span>الباركود</span>
               </button>
 
-              {isTrainerScoped && trainerScope?.onOpenAddStudent && (
+              <div className="h-8 inline-flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
                 <button
                   type="button"
-                  onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
-                  className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                  <span>طالب جديد</span>
-                </button>
-              )}
-
-              {sessionSyncStatus !== 'idle' && rosterSubTab === 'group_session' && (
-                <span
-                  className={`col-span-2 sm:col-span-1 px-2 py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 border whitespace-nowrap ${
-                    sessionSyncStatus === 'saving'
-                      ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
-                      : sessionSyncStatus === 'saved'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-                      : sessionSyncStatus === 'error'
-                      ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
-                      : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                  onClick={() => setRosterSubTab('group_session')}
+                  className={`h-full px-2.5 rounded-lg text-[11px] font-black transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                    rosterSubTab === 'group_session'
+                      ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-950 dark:text-white border border-indigo-300/80 dark:border-indigo-600/80 shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                   }`}
                 >
-                  {sessionSyncStatus === 'saving'
-                    ? 'جاري الحفظ...'
-                    : sessionSyncStatus === 'saved'
-                    ? 'تم الحفظ'
-                    : sessionSyncStatus === 'error'
-                    ? 'أعد المحاولة'
-                    : 'قيد الحفظ...'}
-                </span>
-              )}
+                  <CalendarDays className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
+                  <span>كشف الحضور</span>
+                </button>
 
-              {rosterSubTab === 'group_session' && (
                 <button
                   type="button"
-                  onClick={handleSaveAttendance}
-                  disabled={isSavingAttendance}
-                  className="col-span-2 sm:col-span-1 px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border border-emerald-500 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  onClick={() => setRosterSubTab('student_history')}
+                  className={`h-full px-2.5 rounded-lg text-[11px] font-black transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                    rosterSubTab === 'student_history'
+                      ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-950 dark:text-white border border-indigo-300/80 dark:border-indigo-600/80 shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
+                  }`}
                 >
-                  {isSavingAttendance ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-white" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5 text-white" />
-                  )}
-                  <span className="hidden 2xl:inline">{isSavingAttendance ? 'جاري الحفظ...' : 'حفظ الحضور والدرجات'}</span>
-                  <span className="2xl:hidden">{isSavingAttendance ? 'جاري الحفظ...' : 'حفظ الحضور'}</span>
+                  <History className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
+                  <span>سجل الطالب</span>
                 </button>
+              </div>
+            </div>
+
+            {/* CENTER: Real Interactive Arabic Calendar Popover */}
+            {rosterSubTab === 'group_session' && (
+              <div className="flex items-center justify-center mx-auto xl:mx-0">
+                <ArabicDatePickerPopover
+                  value={selectedDate}
+                  onChange={(nextIso) => setSelectedDate(nextIso)}
+                  formatLabel={formatArabicDate}
+                />
+              </div>
+            )}
+
+            {/* LEFT WING: [الكل حاضر + من:10] [حفظ الحضور | طباعة] [بطاقات/جدول FAR LEFT] */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 mr-auto xl:mr-0 shrink-0">
+              {rosterSubTab === 'group_session' && (
+                <>
+                  <div className="h-8 inline-flex items-center gap-1 bg-slate-50/90 dark:bg-slate-900/70 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleMarkAllPresent}
+                      className="h-full px-2 bg-emerald-50/95 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/65 text-emerald-800 dark:text-emerald-200 border border-emerald-200/90 dark:border-emerald-700/60 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                      title="تحديد جميع متدربي المجموعة كحاضرين"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>الكل حاضر</span>
+                    </button>
+
+                    <label
+                      className="h-full inline-flex items-center justify-center gap-1 bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-700 rounded-lg px-2 text-[11px] whitespace-nowrap"
+                      title="الدرجة النهائية للتقييم داخل الجلسة"
+                    >
+                      <span className="font-bold text-slate-500 dark:text-slate-400">من:</span>
+                      <select
+                        value={sessionMaxScore}
+                        onChange={(e) => setSessionMaxScore(Number(e.target.value) || 10)}
+                        className="bg-transparent font-black text-indigo-700 dark:text-indigo-300 focus:outline-none cursor-pointer tabular-nums"
+                      >
+                        <option value={5}>5</option>
+                        <option value={10}>10</option>
+                        <option value={20}>20</option>
+                        <option value={50}>50</option>
+                        <option value={100}>100</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {sessionSyncStatus !== 'idle' && (
+                    <span
+                      className={`h-8 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 border whitespace-nowrap ${
+                        sessionSyncStatus === 'saving'
+                          ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                          : sessionSyncStatus === 'saved'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                          : sessionSyncStatus === 'error'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                      }`}
+                    >
+                      {sessionSyncStatus === 'saving'
+                        ? 'جاري...'
+                        : sessionSyncStatus === 'saved'
+                        ? 'محفوظ'
+                        : sessionSyncStatus === 'error'
+                        ? 'إعادة'
+                        : 'حفظ...'}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSaveAttendance}
+                    disabled={isSavingAttendance}
+                    className="h-8 px-2.5 bg-gradient-to-b from-emerald-100 to-emerald-200/90 hover:from-emerald-200 hover:to-emerald-300/80 dark:from-emerald-900/75 dark:to-emerald-950/90 text-emerald-950 dark:text-emerald-100 border border-emerald-400/90 dark:border-emerald-600/80 border-b-2 border-b-emerald-500 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    title="حفظ كشف الحضور والدرجات"
+                  >
+                    {isSavingAttendance ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-700 dark:text-emerald-300" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
+                    )}
+                    <span>{isSavingAttendance ? 'جاري...' : 'حفظ الحضور'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePrintAttendanceSheet}
+                    className="h-8 px-2.5 bg-slate-50 dark:bg-slate-900 hover:bg-indigo-50/80 dark:hover:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-slate-200/90 dark:border-slate-700 border-b-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    title="طباعة كشف الحضور الرسمي"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span>طباعة</span>
+                  </button>
+
+                  {isTrainerScoped && trainerScope?.onOpenAddStudent && (
+                    <button
+                      type="button"
+                      onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
+                      className="h-8 px-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/60 border-b-2 font-black text-[11px] rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                      title="إضافة طالب جديد"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>طالب</span>
+                    </button>
+                  )}
+
+                  {/* Layout Switcher ALWAYS at the VERY FAR LEFT */}
+                  <div className="h-8 flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewLayout('cards')}
+                      className={`h-full w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
+                        viewLayout === 'cards'
+                          ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                      title="عرض البطاقات"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewLayout('table')}
+                      className={`h-full w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
+                        viewLayout === 'table'
+                          ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                      title="عرض الجدول"
+                    >
+                      <ListFilter className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           </div>

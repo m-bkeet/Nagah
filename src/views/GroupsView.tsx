@@ -1487,7 +1487,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({ onNavigate }) => {
                   const maxCap = g.maxCapacity || g.maxStudents || 15;
 
                   return (
-                    <tr key={g.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
+                    <tr key={g.id} className="hover:bg-amber-100/90 dark:hover:bg-amber-500/20 hover:shadow-[inset_-4px_0_0_#f59e0b] transition-all duration-150">
                       <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
                         <div
                           onClick={() => handleOpenEdit(g)}

@@ -34,6 +34,71 @@ export interface NagahHootSummaryPlayer {
   accuracyPct?: number;
   avgResponseMs?: number;
   starsEarned?: number;
+  missedTopics?: string[];
+  missedQuestions?: Array<{ questionText: string; topic?: string }>;
+}
+
+export function buildStudentCoachingRecommendation(
+  player: NagahHootSummaryPlayer,
+  totalQuestions: number
+): { label: string; tone: 'emerald' | 'amber' | 'rose' } {
+  const totalQ = Math.max(1, totalQuestions || 1);
+  const answered = Number(player.answeredCount || 0);
+  const correct = Number(player.correctCount || 0);
+  const acc =
+    typeof player.accuracyPct === 'number'
+      ? Math.min(100, Math.max(0, Math.round(player.accuracyPct)))
+      : Math.min(100, Math.round((correct / totalQ) * 100));
+  const avgSec = player.avgResponseMs ? Number((player.avgResponseMs / 1000).toFixed(1)) : null;
+  const topics = Array.isArray(player.missedTopics) ? player.missedTopics.filter(Boolean) : [];
+  const missedQs = Array.isArray(player.missedQuestions) ? player.missedQuestions : [];
+
+  if (answered === 0) {
+    return {
+      label: 'لم تُسجّل إجابات — تأكد من تثبيت الإجابة قبل انتهاء العداد',
+      tone: 'rose'
+    };
+  }
+  if (topics.length > 0) {
+    return {
+      label: `ركّز في المراجعة على: ${topics.slice(0, 2).join('، ')} (دقة ${acc}% · ${correct}/${totalQ})`,
+      tone: acc < 60 ? 'rose' : 'amber'
+    };
+  }
+  if (missedQs.length > 0) {
+    const sample = String(missedQs[0].questionText || '').trim();
+    const snippet = sample.length > 52 ? `${sample.slice(0, 52)}...` : sample;
+    return {
+      label: `راجع نقطة الخطأ: «${snippet}» وأعد حلها في حارس الإتقان (دقة ${acc}%)`,
+      tone: acc < 60 ? 'rose' : 'amber'
+    };
+  }
+  if (acc >= 90 && avgSec !== null && avgSec > 10) {
+    return {
+      label: `إتقان ممتاز (${acc}%) — تدرّب على رفع سرعة الحل (متوسط ${avgSec}ث)`,
+      tone: 'emerald'
+    };
+  }
+  if (acc >= 90) {
+    return {
+      label: `إتقان متقدم (${acc}% · ${correct}/${totalQ}) — جاهز لمسائل التحدي المتقدمة`,
+      tone: 'emerald'
+    };
+  }
+  return {
+    label: `أداء جيد (${acc}% · ${correct}/${totalQ}) — واصل القراءة المتأنية لرفع السلسلة`,
+    tone: acc < 65 ? 'rose' : 'amber'
+  };
+}
+
+export interface NagahHootLessonAnalyticItem {
+  topicLabel: string;
+  sourceTagType: 'lessonLabel' | 'unitLabel' | 'sourceLabel';
+  totalQuestions: number;
+  attempts: number;
+  correct: number;
+  wrong: number;
+  accuracyPct: number;
 }
 
 interface NagahHootSummaryCardProps {
@@ -47,6 +112,8 @@ interface NagahHootSummaryCardProps {
   questionStats?: Record<string, NagahHootQuestionStatItem>;
   missedQuestions?: NagahHootQuestionStatItem[];
   easiestQuestion?: NagahHootQuestionStatItem | null;
+  lessonAnalytics?: NagahHootLessonAnalyticItem[];
+  unlinkedQuestionCount?: number;
   specialAwards?: NagahHootSpecialAwardItem[];
   activeGroupCupRank?: {
     groupName: string;
@@ -69,6 +136,8 @@ export const NagahHootSummaryCard: React.FC<NagahHootSummaryCardProps> = ({
   questionStats = {},
   missedQuestions = [],
   easiestQuestion = null,
+  lessonAnalytics = [],
+  unlinkedQuestionCount = 0,
   specialAwards = [],
   activeGroupCupRank,
   masteryRoundCount = 0,
@@ -154,6 +223,15 @@ export const NagahHootSummaryCard: React.FC<NagahHootSummaryCardProps> = ({
       if (hardestQuestion.correctOptionText) {
         lines.push(`✅ الإجابة النموذجية: ${hardestQuestion.correctOptionText}`);
       }
+    }
+
+    if (sortedPlayers.length > 0) {
+      lines.push('');
+      lines.push(`🧭 *توصيات فردية سريعة:*`);
+      sortedPlayers.slice(0, 5).forEach((p) => {
+        const rec = buildStudentCoachingRecommendation(p, totalQ);
+        lines.push(`• ${p.realName || p.nickname}: ${rec.label}`);
+      });
     }
 
     if (activeGroupCupRank) {
@@ -318,6 +396,89 @@ export const NagahHootSummaryCard: React.FC<NagahHootSummaryCardProps> = ({
               </p>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Documented Lesson/Unit Analytics (never guessed) */}
+      {(lessonAnalytics.length > 0 || unlinkedQuestionCount > 0) && (
+        <div className="bg-slate-900/90 border border-indigo-500/30 rounded-xl p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-indigo-200">
+              تحليل الدروس والوحدات الموثقة (الأضعف أولاً)
+            </span>
+            {unlinkedQuestionCount > 0 && (
+              <span className="text-[10px] font-bold text-slate-400">
+                ({unlinkedQuestionCount} أسئلة بدون وسم درس موثّق)
+              </span>
+            )}
+          </div>
+          {lessonAnalytics.length > 0 ? (
+            <div className="space-y-1.5">
+              {lessonAnalytics.slice(0, 5).map((item) => (
+                <div
+                  key={item.topicLabel}
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px]"
+                >
+                  <span className="font-bold text-white truncate" dir="auto">
+                    {item.topicLabel} ({item.totalQuestions}س)
+                  </span>
+                  <span
+                    className={`font-mono font-black shrink-0 tabular-nums ${
+                      item.accuracyPct < 60
+                        ? 'text-rose-300'
+                        : item.accuracyPct < 80
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {item.accuracyPct}% ({item.correct}/{item.attempts})
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[10px] text-slate-400">
+              لم تُربط أسئلة هذه الجولة بوسوم دروس محددة (lessonLabel / unitLabel) مسبقاً، لذلك لم يتم افتراض أسماء دروس تلقائياً.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Per-Student Personalized Educational Recommendations */}
+      {sortedPlayers.length > 0 && (
+        <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-sky-200">
+              توصيات تعليمية لكل متدرب (حسب الأداء الفعلي)
+            </span>
+            <span className="text-[10px] font-bold text-slate-400">
+              {sortedPlayers.length} مشارك
+            </span>
+          </div>
+          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+            {sortedPlayers.map((p) => {
+              const rec = buildStudentCoachingRecommendation(p, totalQ);
+              const badgeCls =
+                rec.tone === 'emerald'
+                  ? 'border-emerald-500/35 bg-emerald-950/35 text-emerald-200'
+                  : rec.tone === 'amber'
+                  ? 'border-amber-500/35 bg-amber-950/30 text-amber-200'
+                  : 'border-rose-500/35 bg-rose-950/35 text-rose-200';
+              return (
+                <div
+                  key={p.id}
+                  className={`rounded-lg border px-2.5 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] ${badgeCls}`}
+                >
+                  <span className="font-black text-white shrink-0">
+                    {p.realName || p.nickname}
+                  </span>
+                  <span className="font-bold leading-snug" dir="auto">
+                    {rec.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

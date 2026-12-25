@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v20-auto-refresh';
+const CACHE_NAME = 'nagah-pwa-v21-fast-boot';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
@@ -107,18 +107,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Navigation / Document requests -> Strict Network-First (no HTTP cache) with Offline Fallback
+  // 2. Navigation / Document requests -> Network-First with 4s timeout fallback so slow mobile never hangs
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
-      fetch(new Request(event.request, { cache: 'no-store' }))
-        .then((response) => {
+      (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const response = await fetch(new Request(event.request, { cache: 'no-store' }), { signal: controller.signal });
+          clearTimeout(timer);
           if (response && response.status === 200) {
             const responseClone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone)).catch(() => {});
           }
           return response;
-        })
-        .catch(async () => {
+        } catch {
+          clearTimeout(timer);
           const cachedDoc = await caches.match(event.request);
           if (cachedDoc) return cachedDoc;
           const fallback = await caches.match(OFFLINE_FALLBACK_URL);
@@ -127,19 +131,37 @@ self.addEventListener('fetch', (event) => {
             '<!DOCTYPE html><html dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2>مركز النجاح للتدريب</h2><p>أنت حالياً في وضع عدم الاتصال. يرجى المحاولة مرة أخرى عند توفر الاتصال بالإنترنت.</p></body></html>',
             { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
           );
-        })
+        }
+      })()
     );
     return;
   }
 
-  // 3. Scripts, CSS, and hashed assets -> Network-First with Cache Fallback (guarantees fresh code)
+  // 3. Immutable hashed Vite /assets/*.js and /assets/*.css -> Cache-First (instant repeat boots, always fresh via HTML hash)
+  if (requestUrl.pathname.startsWith('/assets/') && requestUrl.pathname.match(/\.(js|css|mjs)$/)) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone)).catch(() => {});
+          }
+          return networkResponse;
+        });
+      })
+    );
+    return;
+  }
+
+  // 3b. Non-hashed Scripts & CSS -> Network-First with Cache Fallback
   if (requestUrl.pathname.match(/\.(js|css|mjs)$/)) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone)).catch(() => {});
           }
           return networkResponse;
         })

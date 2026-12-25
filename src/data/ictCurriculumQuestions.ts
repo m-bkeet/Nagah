@@ -27,6 +27,16 @@ import {
   getPrep3ExamQuestions,
   toQuestionBankItems
 } from './grades56Prep3IctBank';
+import {
+  PREP2_ICT_TERM1_BANK,
+  PREP2_ICT_TERM1_SUMMARIES,
+  getPrep2ExamQuestions
+} from './prep2IctTerm1';
+import {
+  SEC1_ICT_TERM1_BANK,
+  SEC1_ICT_TERM1_SUMMARIES,
+  getSec1ExamQuestions
+} from './sec1IctTerm1';
 
 export {
   SEC2_BACCALAUREATE_BANK,
@@ -41,12 +51,18 @@ export {
   PREP1_ICT_TERM1_BANK,
   getPrep1ExamQuestions,
   getPrep1QuestionBankItems,
+  PREP2_ICT_TERM1_BANK,
+  PREP2_ICT_TERM1_SUMMARIES,
+  getPrep2ExamQuestions,
   GRADE5_ICT_BANK,
   GRADE6_ICT_BANK,
   PREP3_ICT_2027_BANK,
   getGrade5ExamQuestions,
   getGrade6ExamQuestions,
   getPrep3ExamQuestions,
+  SEC1_ICT_TERM1_BANK,
+  SEC1_ICT_TERM1_SUMMARIES,
+  getSec1ExamQuestions,
   toQuestionBankItems
 };
 

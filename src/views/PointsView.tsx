@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
@@ -141,14 +141,30 @@ export const PointsView: React.FC = () => {
     setIsAdjustModalOpen(true);
   };
 
+  const lastAwardGuardRef = useRef<{ key: string; ts: number }>({ key: '', ts: 0 });
+
   const handleAddPoints = async (traineeId: string, points: number, reason: string) => {
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 2) {
+      showToast('يرجى كتابة سبب واضح لمنح أو خصم النقاط قبل الحفظ', 'warning');
+      return false;
+    }
+    const dedupKey = `${traineeId}:${points}:${cleanReason}`;
+    const now = Date.now();
+    if (lastAwardGuardRef.current.key === dedupKey && now - lastAwardGuardRef.current.ts < 4000) {
+      showToast('تم منع تسجيل نفس حركة النقاط مرتين متتاليتين تلقائياً', 'info');
+      return false;
+    }
+    lastAwardGuardRef.current = { key: dedupKey, ts: now };
     try {
-      const ok = await addPointsOptimistic([traineeId], points, reason);
+      const ok = await addPointsOptimistic([traineeId], points, cleanReason);
       if (ok) {
         loadData();
       }
+      return Boolean(ok);
     } catch (err: any) {
       showToast(err.message || 'فشل إضافة النقاط', 'error');
+      return false;
     }
   };
 
@@ -159,10 +175,16 @@ export const PointsView: React.FC = () => {
   const handleSaveAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTrainee || adjustAmount <= 0) return;
+    if (!adjustReason.trim() || adjustReason.trim().length < 2) {
+      showToast('يرجى إدخال سبب التعديل (إضافة أو خصم) لتوثيقه في سجل النقاط', 'warning');
+      return;
+    }
 
     const points = adjustType === 'add' ? adjustAmount : -adjustAmount;
-    await handleAddPoints(activeTrainee.id, points, adjustReason);
-    setIsAdjustModalOpen(false);
+    const ok = await handleAddPoints(activeTrainee.id, points, adjustReason);
+    if (ok) {
+      setIsAdjustModalOpen(false);
+    }
   };
 
   // Preset Reasons for Quick Awards

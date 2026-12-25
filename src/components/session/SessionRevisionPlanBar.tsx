@@ -35,12 +35,24 @@ interface SessionRevisionPlanBarProps {
 }
 
 const DEFAULT_STEPS: RevisionPlanStep[] = [
-  { id: 'att', label: 'الحضور والترحيب', minutes: 10, targetTab: 'roster' },
-  { id: 'summary', label: 'مراجعة الأساسيات', minutes: 25, targetTab: 'studio' },
-  { id: 'practice', label: 'تطبيق وتصحيح الواجب', minutes: 25, targetTab: 'activities' },
-  { id: 'quiz', label: 'اختبار سريع / كاهوت', minutes: 20, targetTab: 'exams' },
-  { id: 'wrap', label: 'نجوم وتكليف قادم', minutes: 10, targetTab: 'recap' }
+  { id: 'att', label: 'الحضور', minutes: 10, targetTab: 'roster' },
+  { id: 'summary', label: 'مراجعة', minutes: 25, targetTab: 'studio' },
+  { id: 'practice', label: 'تطبيق', minutes: 25, targetTab: 'activities' },
+  { id: 'quiz', label: 'اختبار', minutes: 20, targetTab: 'exams' },
+  { id: 'wrap', label: 'تكليف', minutes: 10, targetTab: 'recap' }
 ];
+
+function getShortStepLabel(rawLabel: string): string {
+  const s = (rawLabel || '').trim();
+  if (!s) return s;
+  if (s.includes('الحضور')) return 'الحضور';
+  if (s.includes('مراجعة') || s.includes('الأساسيات')) return 'مراجعة';
+  if (s.includes('تطبيق') || s.includes('الواجب')) return 'تطبيق';
+  if (s.includes('اختبار') || s.includes('كاهوت')) return 'اختبار';
+  if (s.includes('نجوم') || s.includes('تكليف')) return 'تكليف';
+  const firstWord = s.split(/\s+/)[0];
+  return firstWord || s;
+}
 
 // Soft pastel 3D color palettes harmonious in both Light & Dark modes
 const STEP_3D_PALETTES = [
@@ -445,173 +457,223 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
   }
 
   return (
-    <div className="bg-gradient-to-b from-white via-slate-50/60 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/60 border-b-[4px] border-b-indigo-300/80 dark:border-b-indigo-700/70 rounded-3xl px-3.5 py-2.5 shadow-[0_6px_18px_-4px_rgba(79,70,229,0.12)] dark:shadow-[0_8px_22px_-4px_rgba(15,23,42,0.55)] space-y-2.5">
-      {/* Compact Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <div className="w-7 h-7 rounded-xl bg-gradient-to-b from-indigo-100 to-indigo-200/90 dark:from-indigo-900/80 dark:to-indigo-950 border border-indigo-300 dark:border-indigo-600/70 border-b-2 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0 shadow-xs">
-            <ListChecks className="w-3.5 h-3.5" />
-          </div>
-          <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-            خطة المراجعة: {groupName}
-          </span>
-          <span className="text-[10px] font-black font-mono px-2.5 py-0.5 rounded-full bg-emerald-100/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 shrink-0 shadow-2xs">
-            {doneCount}/{totalCount} ({pct}%)
-          </span>
-          <div className="hidden sm:block w-20 h-2 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden shrink-0 shadow-inner">
-            <div
-              className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-300"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-          {recentAlertText && (
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/60 text-[10px] font-black animate-pulse shadow-xs">
-              {recentAlertText}
+    <div className="bg-gradient-to-b from-white via-slate-50/60 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/60 border-b-[3px] border-b-indigo-300/80 dark:border-b-indigo-700/70 rounded-2xl px-2.5 py-1.5 shadow-[0_4px_12px_-4px_rgba(79,70,229,0.12)] dark:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.5)]">
+      {/* Single Fluid Horizontal Row (Laptop & Desktop — zero horizontal scroll) */}
+      <div className="flex flex-col xl:flex-row xl:items-center gap-1.5 min-w-0">
+        {/* Right: Title + Slim Progress Bar */}
+        <div className="flex items-center justify-between xl:justify-start gap-1.5 shrink-0 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="w-6 h-6 rounded-lg bg-gradient-to-b from-indigo-100 to-indigo-200/90 dark:from-indigo-900/80 dark:to-indigo-950 border border-indigo-300 dark:border-indigo-600/70 border-b-2 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <ListChecks className="w-3.5 h-3.5" />
+            </div>
+            <span className="text-[11px] font-black text-slate-900 dark:text-white whitespace-nowrap truncate max-w-[115px] 2xl:max-w-[160px]" title={`خطة المراجعة: ${groupName}`}>
+              {groupName}
             </span>
-          )}
+            <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded-full bg-emerald-100/90 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 shrink-0 tabular-nums">
+              {doneCount}/{totalCount}
+            </span>
+            <div className="hidden 2xl:block w-12 h-1.5 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden shrink-0">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-300"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            {recentAlertText && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/60 text-[10px] font-black animate-pulse whitespace-nowrap truncate max-w-[160px]">
+                {recentAlertText}
+              </span>
+            )}
+          </div>
+
+          {/* Mobile & Tablet Controls */}
+          <div className="flex xl:hidden items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSound}
+              className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer border border-b-2 transition-all ${
+                soundEnabled
+                  ? 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/70 dark:to-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-600/70 border-b-amber-400'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-700'
+              }`}
+              title={soundEnabled ? 'التنبيه الصوتي مُفعّل' : 'التنبيه الصوتي متوقف'}
+            >
+              {soundEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+              <span className="hidden sm:inline">{soundEnabled ? 'صوت' : 'صامت'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestAlert}
+              className="p-1 rounded-lg bg-sky-50 dark:bg-sky-950/70 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/70 border-b-2 border-b-sky-400/80 cursor-pointer"
+              title="تجربة التنبيه"
+            >
+              <Bell className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsEditing((p) => !p)}
+              className="p-1 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 cursor-pointer"
+              title="تعديل"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={resetPlan}
+              className="p-1 rounded-lg bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 border-b-2 cursor-pointer"
+              title="استعادة"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleVisibility}
+              className="px-1.5 py-1 rounded-lg text-[10px] font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 flex items-center gap-0.5 cursor-pointer"
+              title="إخفاء الخطة"
+            >
+              <ChevronUp className="w-3 h-3" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+        {/* Center: Fluid Single-Word Step Chips WITH Inline Time (No Horizontal Scroll on Desktop/Laptop) */}
+        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-nowrap items-center gap-1 min-w-0 py-0.5">
+          {scheduledSteps.map((step, index) => {
+            const isDone = completedIds.includes(step.id);
+            const isActiveNow = activeStep?.id === step.id;
+            const isFlashing = flashingStepId === step.id;
+            const isCurrentTab = step.targetTab === activeTab;
+            const minsLeft = isActiveNow ? Math.max(1, step.toMin - nowMinutes) : 0;
+            const palette = STEP_3D_PALETTES[index % STEP_3D_PALETTES.length];
+            const shortLabel = getShortStepLabel(step.label);
+
+            const cardToneClass = isDone
+              ? 'bg-gradient-to-b from-emerald-50 to-emerald-100/95 dark:from-emerald-950/75 dark:to-emerald-900/65 border-emerald-300 dark:border-emerald-700/70 border-b-emerald-500/90 text-emerald-950 dark:text-emerald-100'
+              : isActiveNow || isFlashing
+              ? 'bg-gradient-to-b from-amber-50 via-yellow-50 to-amber-100 dark:from-amber-900/80 dark:to-orange-950/80 border-amber-400 border-b-amber-600 text-amber-950 dark:text-amber-50 ring-1 ring-amber-400/90'
+              : `${palette.idle} ${isCurrentTab ? 'ring-1 ring-indigo-400/80' : ''}`;
+
+            return (
+              <div
+                key={step.id}
+                title={`${step.label} (${step.fromText} - ${step.toText})${isActiveNow && minsLeft > 0 ? ` • متبقي ${minsLeft} د` : ''}`}
+                className={`relative flex-1 min-w-0 flex items-center justify-between gap-1 px-1.5 xl:px-2 py-1 rounded-xl border border-b-[2px] transition-all ${cardToneClass}`}
+              >
+                <div className="flex items-center gap-1 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleDone(step.id)}
+                    aria-label={isDone ? 'إلغاء الإنجاز' : 'تحديد كمُنجَز'}
+                    className={`w-3.5 h-3.5 rounded-[5px] border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                      isDone
+                        ? 'bg-emerald-600 border-emerald-700 text-white'
+                        : isActiveNow
+                        ? 'bg-white dark:bg-slate-900 border-amber-500'
+                        : 'bg-white/95 dark:bg-slate-900/90 border-slate-300 dark:border-slate-600 hover:border-indigo-500'
+                    }`}
+                  >
+                    {isDone && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (step.targetTab) onJumpTab(step.targetTab);
+                    }}
+                    className={`text-right flex items-center gap-1 leading-none min-w-0 ${!step.targetTab ? 'cursor-default' : 'cursor-pointer'}`}
+                  >
+                    <span className={`w-3.5 h-3.5 rounded text-[9px] font-black inline-flex items-center justify-center shrink-0 ${
+                      isDone
+                        ? 'bg-emerald-200/90 dark:bg-emerald-800/80 text-emerald-950 dark:text-emerald-100'
+                        : isActiveNow
+                        ? 'bg-amber-400 text-slate-950'
+                        : palette.num
+                    }`}>
+                      {index + 1}
+                    </span>
+                    <span className={`text-[10.5px] font-black whitespace-nowrap truncate ${isDone ? 'line-through opacity-75' : ''}`}>
+                      {shortLabel}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Inline Start Time Next to the Word */}
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <span className={`text-[9.5px] font-mono font-bold tabular-nums whitespace-nowrap opacity-90 ${palette.time}`}>
+                    {step.fromText}
+                  </span>
+                  {isActiveNow && minsLeft > 0 && (
+                    <span className="text-[8.5px] font-mono font-black px-1 py-0.5 rounded bg-amber-500 text-slate-950 shrink-0 leading-none">
+                      {minsLeft}د
+                    </span>
+                  )}
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => removeStep(step.id)}
+                      className="p-0.5 text-rose-600 hover:bg-rose-200/70 dark:hover:bg-rose-950/70 rounded cursor-pointer shrink-0"
+                      title="حذف الخطوة"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Left: Compact Inline Controls (Desktop) */}
+        <div className="hidden xl:flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={toggleSound}
-            className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer border border-b-2 transition-all active:translate-y-[1px] ${
+            className={`h-7 px-1.5 2xl:px-2 rounded-lg text-[10.5px] font-black flex items-center gap-1 cursor-pointer border border-b-2 transition-all active:translate-y-[1px] whitespace-nowrap ${
               soundEnabled
                 ? 'bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-950/70 dark:to-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-600/70 border-b-amber-400 dark:border-b-amber-500'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-700 border-b-slate-400'
             }`}
-            title={soundEnabled ? 'التنبيه الصوتي مُفعّل تلقائياً عند موعد كل خطوة' : 'التنبيه الصوتي متوقف — اضغط للتفعيل'}
+            title={soundEnabled ? 'التنبيه الصوتي مُفعّل' : 'التنبيه الصوتي متوقف'}
           >
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            <span>{soundEnabled ? 'صوت مُفعّل' : 'صامت'}</span>
+            {soundEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+            <span className="hidden 2xl:inline">{soundEnabled ? 'صوت مُفعّل' : 'صامت'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleTestAlert}
-            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/70 dark:to-sky-900/60 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/70 border-b-2 border-b-sky-400/80 dark:border-b-sky-500/80 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
+            className="h-7 px-1.5 2xl:px-2 rounded-lg text-[10.5px] font-bold bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/70 dark:to-sky-900/60 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/70 border-b-2 border-b-sky-400/80 active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap"
             title="تجربة صوت وإضاءة التنبيه الآن"
           >
             <Bell className="w-3 h-3" />
-            <span className="hidden sm:inline">تجربة</span>
+            <span className="hidden 2xl:inline">تجربة</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsEditing((p) => !p)}
-            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
+            className="h-7 px-1.5 2xl:px-2 rounded-lg text-[10.5px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap"
             title="تعديل خطوات الخطة"
           >
             <Pencil className="w-3 h-3" />
-            <span>تعديل</span>
+            <span className="hidden 2xl:inline">تعديل</span>
           </button>
           <button
             type="button"
             onClick={resetPlan}
-            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
-            title="تصفير العلامات واستعادة الخطة الافتراضية"
+            className="h-7 w-7 rounded-lg text-[10.5px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 active:translate-y-[1px] transition-all flex items-center justify-center cursor-pointer"
+            title="استعادة الخطة الافتراضية"
           >
             <RotateCcw className="w-3 h-3" />
           </button>
           <button
             type="button"
             onClick={toggleVisibility}
-            className="px-2 py-1 rounded-xl text-[11px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 hover:-translate-y-[1px] active:translate-y-[1px] transition-all flex items-center gap-1 cursor-pointer"
+            className="h-7 px-1.5 rounded-lg text-[10.5px] font-bold bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 dark:border-b-slate-600 active:translate-y-[1px] transition-all flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+            title="إخفاء خطة المراجعة"
           >
-            <span>إخفاء</span>
-            <ChevronUp className="w-3.5 h-3.5" />
+            <ChevronUp className="w-3 h-3" />
           </button>
         </div>
-      </div>
-
-      {/* 3D Soft-Colored Tactile Timeline Step Cards with Live Active Glow */}
-      <div className="flex items-stretch gap-2 overflow-x-auto pb-1.5 pt-0.5 px-0.5">
-        {scheduledSteps.map((step, index) => {
-          const isDone = completedIds.includes(step.id);
-          const isActiveNow = activeStep?.id === step.id;
-          const isFlashing = flashingStepId === step.id;
-          const isCurrentTab = step.targetTab === activeTab;
-          const minsLeft = isActiveNow ? Math.max(1, step.toMin - nowMinutes) : 0;
-          const palette = STEP_3D_PALETTES[index % STEP_3D_PALETTES.length];
-
-          const cardToneClass = isDone
-            ? 'bg-gradient-to-b from-emerald-50 to-emerald-100/95 dark:from-emerald-950/75 dark:to-emerald-900/65 border-emerald-300 dark:border-emerald-700/70 border-b-emerald-500/90 dark:border-b-emerald-500 text-emerald-950 dark:text-emerald-100 shadow-[0_4px_10px_-2px_rgba(16,185,129,0.2)]'
-            : isActiveNow || isFlashing
-            ? 'bg-gradient-to-b from-amber-50 via-yellow-50 to-amber-100 dark:from-amber-900/80 dark:via-amber-950/85 dark:to-orange-950/80 border-amber-400 dark:border-amber-400 border-b-amber-600 dark:border-b-amber-500 text-amber-950 dark:text-amber-50 ring-2 ring-amber-400/90 shadow-[0_0_22px_rgba(251,191,36,0.55),0_5px_0_rgba(217,119,6,0.35)] dark:shadow-[0_0_26px_rgba(251,191,36,0.45),0_5px_0_rgba(245,158,11,0.4)] -translate-y-0.5'
-            : `${palette.idle} ${isCurrentTab ? 'ring-2 ring-indigo-400/80 dark:ring-indigo-400/70 -translate-y-[1px]' : ''}`;
-
-          return (
-            <div
-              key={step.id}
-              className={`relative shrink-0 flex items-center gap-2 px-3 py-2 rounded-2xl border border-b-[4px] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-[1px] ${cardToneClass}`}
-            >
-              {(isActiveNow || isFlashing) && (
-                <span className="absolute -top-2 left-2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black shadow-sm flex items-center gap-1 border border-amber-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping" />
-                  <span>الآن{minsLeft > 0 ? ` • ${minsLeft} د` : ''}</span>
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={() => toggleDone(step.id)}
-                aria-label={isDone ? 'إلغاء الإنجاز' : 'تحديد كمُنجَز'}
-                className={`w-5 h-5 rounded-lg border border-b-2 flex items-center justify-center shrink-0 transition-all cursor-pointer active:translate-y-[1px] ${
-                  isDone
-                    ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
-                    : isActiveNow
-                    ? 'bg-white dark:bg-slate-900 border-amber-500 hover:bg-amber-100'
-                    : 'bg-white/95 dark:bg-slate-900/90 border-slate-300 dark:border-slate-600 hover:border-indigo-500'
-                }`}
-              >
-                {isDone && <Check className="w-3 h-3 stroke-[3]" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (step.targetTab) onJumpTab(step.targetTab);
-                }}
-                className={`text-right flex flex-col leading-tight cursor-pointer ${!step.targetTab ? 'cursor-default' : ''}`}
-                title={step.targetTab ? 'انتقال مباشر لهذا القسم' : undefined}
-              >
-                <span className={`text-[11px] font-black whitespace-nowrap flex items-center gap-1 ${isDone ? 'line-through opacity-75' : ''}`}>
-                  <span className={`w-4 h-4 rounded-md text-[10px] font-black inline-flex items-center justify-center shrink-0 ${
-                    isDone
-                      ? 'bg-emerald-200/90 dark:bg-emerald-800/80 text-emerald-950 dark:text-emerald-100'
-                      : isActiveNow
-                      ? 'bg-amber-400 text-slate-950'
-                      : palette.num
-                  }`}>
-                    {index + 1}
-                  </span>
-                  <span>{step.label}</span>
-                </span>
-                <span className={`text-[9.5px] font-mono font-bold flex items-center gap-1 whitespace-nowrap mt-0.5 ${
-                  isDone
-                    ? 'text-emerald-700 dark:text-emerald-300'
-                    : isActiveNow
-                    ? 'text-amber-800 dark:text-amber-200'
-                    : palette.time
-                }`}>
-                  <Clock className="w-2.5 h-2.5" />
-                  <span>{step.fromText} - {step.toText}</span>
-                </span>
-              </button>
-
-              {isEditing && (
-                <button
-                  type="button"
-                  onClick={() => removeStep(step.id)}
-                  className="p-1 text-rose-600 hover:bg-rose-200/70 dark:hover:bg-rose-950/70 rounded-lg cursor-pointer"
-                  title="حذف الخطوة"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          );
-        })}
       </div>
 
       {/* Optional Inline Add-Step Editor */}

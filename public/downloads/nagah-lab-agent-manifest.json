@@ -1,0 +1,35 @@
+{
+  "product": "Nagah Windows Lab Agent",
+  "channel": "stable",
+  "version": "1.2.0",
+  "minCompatibleVersion": "1.0.0",
+  "packageType": "NSIS Windows Installer (.exe) + Source/Service Bundle (.tar.gz)",
+  "fileName": "Nagah-Lab-Agent-Setup-1.2.0.exe",
+  "downloadUrl": "https://github.com/m-bkeet/Nagah/releases/download/lab-agent-v1.2.0/Nagah-Lab-Agent-Setup-1.2.0.exe",
+  "bundleFileName": "Nagah-Lab-Agent-Bundle-1.2.0.tar.gz",
+  "bundleDownloadUrl": "/downloads/Nagah-Lab-Agent-Bundle-1.2.0.tar.gz",
+  "guideDownloadUrl": "/downloads/NAGAH_WINDOWS_LAB_AGENT_GUIDE_AR.md",
+  "releasePageUrl": "https://github.com/m-bkeet/Nagah/releases",
+  "sha256": "GENERATED_BY_GITHUB_ACTIONS_WINDOWS_RUNNER",
+  "bundleSha256": "cc8a15dd4080fa1359ca2fd03ff3682480d4763239ff034fbe5f6b11300a6cc7",
+  "sizeBytes": 0,
+  "bundleSizeBytes": 15222,
+  "signatureAlgorithm": "HMAC-SHA256-Signed-Policy + SHA-256-Artifact-Verification",
+  "signatureStatus": "unsigned_exe_sha256_verified",
+  "releasedAt": "2026-12-25T13:13:35.369Z",
+  "notesAr": [
+    "يدعم أوضاع الاتصال المركزية Local و Cloud و Dual مع Failover تلقائي بدون انقطاع.",
+    "يتضمن Windows Service/Scheduled Task يعمل في الخلفية قبل تسجيل دخول الطالب + Student Kiosk Shell.",
+    "يتحقق من توقيع الأوامر والسياسة بـ HMAC-SHA256 مع حماية Anti-Replay Nonce ومنع تخزين أي أسرار في المثبّت.",
+    "يدعم التحديث التلقائي الصامت عبر GitHub Releases (m-bkeet/Nagah) مع التحقق الإلزامي من SHA-256 و Rollback آمن."
+  ],
+  "components": [
+    "src/main.cjs (Electron Student Kiosk + Agent Shell)",
+    "src/serviceWorker.cjs (Background Heartbeat & Signed Command Loop)",
+    "src/connectionManager.cjs (Local / Cloud / Dual Transport + Failover)",
+    "src/commandExecutor.cjs (HMAC-SHA256 Verifier + Nonce Anti-Replay)",
+    "src/updateManager.cjs (GitHub Releases + SHA-256 Verifier + Rollback)",
+    "scripts/install-service.ps1 & uninstall-service.ps1",
+    "installer/installer.nsh (NSIS Silent Installer Hook)"
+  ]
+}

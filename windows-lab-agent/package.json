@@ -1,0 +1,90 @@
+{
+  "name": "nagah-windows-lab-agent",
+  "version": "1.3.0",
+  "description": "Nagah Windows Companion Apps — «نجاح لاب» (Lab & Student) + «نجاح TR» (Unified Trainer & Accountant)",
+  "main": "src/main.cjs",
+  "author": "Nagah Training & Consulting Center",
+  "license": "PRIVATE",
+  "scripts": {
+    "start": "electron .",
+    "start:lab": "electron . --app-role=lab",
+    "start:tr": "electron . --app-role=tr",
+    "service": "node src/serviceWorker.cjs",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:win:lab": "node scripts/build-role-apps.mjs --role=lab",
+    "dist:win:tr": "node scripts/build-role-apps.mjs --role=tr",
+    "dist:win:all": "node scripts/build-role-apps.mjs --role=all",
+    "dist:win:publish": "electron-builder --win nsis --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^35.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nagah.lab",
+    "productName": "Nagah Lab",
+    "asar": true,
+    "asarUnpack": [
+      "src/serviceWorker.cjs",
+      "src/connectionManager.cjs",
+      "src/commandExecutor.cjs",
+      "src/updateManager.cjs",
+      "src/localWorkspaceManager.cjs",
+      "src/interactiveHelper.cjs",
+      "role-config.json",
+      "scripts/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "scripts/**/*",
+      "assets/**/*",
+      "role-config.json",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "scripts",
+        "to": "scripts"
+      }
+    ],
+    "win": {
+      "icon": "../desktop/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Nagah-Lab-Setup-${version}.${ext}",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "نجاح لاب",
+      "include": "installer/installer.nsh",
+      "installerIcon": "../desktop/icon.ico",
+      "uninstallerIcon": "../desktop/icon.ico",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "m-bkeet",
+        "repo": "Nagah",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

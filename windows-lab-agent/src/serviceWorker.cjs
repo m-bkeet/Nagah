@@ -1,0 +1,426 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const pkg = require('../package.json');
+const {
+  ensureDataDir,
+  readJsonSafe,
+  writeJsonAtomic,
+  appendDiagnosticLog,
+  LabConnectionManager
+} = require('./connectionManager.cjs');
+const { SignedCommandExecutor } = require('./commandExecutor.cjs');
+const { LabUpdateManager } = require('./updateManager.cjs');
+const localWorkspace = require('./localWorkspaceManager.cjs');
+
+const IPC_HOST = '127.0.0.1'; // Strictly loopback only — never exposed to LAN or Internet
+const IPC_PORT = Number(process.env.NAGAH_AGENT_IPC_PORT || 47821);
+
+function acquireSingleInstanceLock() {
+  const lockFile = path.join(ensureDataDir(), 'service.lock');
+  try {
+    if (fs.existsSync(lockFile)) {
+      const oldPid = parseInt(fs.readFileSync(lockFile, 'utf8').trim(), 10);
+      if (oldPid && oldPid !== process.pid) {
+        try {
+          process.kill(oldPid, 0);
+          console.error(`[NagahLabService] Another service instance is already running (PID ${oldPid}).`);
+          return false;
+        } catch {
+          // Stale lock file
+        }
+      }
+    }
+    fs.writeFileSync(lockFile, String(process.pid), 'utf8');
+    const cleanup = () => {
+      try {
+        if (fs.existsSync(lockFile) && fs.readFileSync(lockFile, 'utf8').trim() === String(process.pid)) {
+          fs.unlinkSync(lockFile);
+        }
+      } catch {}
+    };
+    process.on('exit', cleanup);
+    process.on('SIGINT', () => { cleanup(); process.exit(0); });
+    process.on('SIGTERM', () => { cleanup(); process.exit(0); });
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+class NagahLabService {
+  constructor(options = {}) {
+    this.connectionManager = new LabConnectionManager();
+    const roleCfg = readJsonSafe('role-config.json', {});
+    const rawRole = String(options.appRole || process.env.NAGAH_APP_ROLE || roleCfg.appRole || 'lab').toLowerCase();
+    this.appRole = ['tr', 'nagah_tr', 'teacher', 'trainer', 'accountant'].includes(rawRole) ? 'nagah_tr' : 'nagah_lab';
+    this.updateManager = new LabUpdateManager({
+      currentVersion: pkg.version,
+      connectionManager: this.connectionManager,
+      appRole: this.appRole
+    });
+    this.sessionState = {
+      currentStudentCode: null,
+      currentStudentName: null,
+      currentStudentPhoto: null,
+      currentGroupId: null,
+      sessionActive: false,
+      sessionLocked: false,
+      focusLocked: false,
+      remoteControlActive: false,
+      screenShareActive: false
+    };
+    this.uiEventsQueue = [];
+    this.executor = new SignedCommandExecutor({
+      connectionManager: this.connectionManager,
+      updateManager: this.updateManager,
+      onUiEvent: (evt) => {
+        this.uiEventsQueue.push({ ...evt, ts: Date.now() });
+        if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
+        if (evt.type === 'session_locked') this.sessionState.sessionLocked = true;
+        if (evt.type === 'session_unlocked') this.sessionState.sessionLocked = false;
+        if (evt.type === 'focus_lock') this.sessionState.focusLocked = true;
+        if (evt.type === 'focus_unlock') this.sessionState.focusLocked = false;
+        if (evt.type === 'request_screen_share') this.sessionState.screenShareActive = true;
+        if (evt.type === 'remote_control_start') {
+          this.sessionState.remoteControlActive = true;
+          this.sessionState.screenShareActive = true;
+        }
+        if (evt.type === 'remote_control_stop') {
+          this.sessionState.remoteControlActive = false;
+          this.sessionState.screenShareActive = false;
+        }
+        if (evt.type === 'end_session') {
+          this.sessionState.sessionActive = false;
+          this.sessionState.focusLocked = false;
+          this.sessionState.remoteControlActive = false;
+          this.sessionState.screenShareActive = false;
+          this.sessionState.currentStudentCode = null;
+          this.sessionState.currentStudentName = null;
+          this.updateManager.runDeferredUpdateIfSafe(false).catch(() => {});
+        }
+      }
+    });
+    this.timer = null;
+    this.ipcServer = null;
+  }
+
+  getLocalIp() {
+    const nets = os.networkInterfaces();
+    for (const list of Object.values(nets)) {
+      for (const n of list || []) {
+        if (n.family === 'IPv4' && !n.internal) return n.address;
+      }
+    }
+    return '127.0.0.1';
+  }
+
+  async sendHeartbeatCycle() {
+    const cfg = this.connectionManager.getConfig();
+    if (!cfg.deviceId || !cfg.deviceToken) {
+      return { ok: false, reason: 'unregistered' };
+    }
+
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const memoryPercent = Math.round(((totalMem - freeMem) / Math.max(1, totalMem)) * 100);
+    const updateState = this.updateManager.getState();
+
+    const payload = {
+      deviceId: cfg.deviceId,
+      branchId: cfg.branchId,
+      appRole: this.appRole,
+      ipAddress: this.getLocalIp(),
+      osVersion: `${os.type()} ${os.release()} (${os.arch()})`,
+      agentVersion: pkg.version,
+      connectionMode: cfg.mode,
+      activeServerUrl: this.connectionManager.activeEndpoint || cfg.localServerUrl,
+      memoryPercent,
+      currentStudentCode: this.sessionState.currentStudentCode,
+      currentStudentName: this.sessionState.currentStudentName,
+      currentGroupId: this.sessionState.currentGroupId,
+      sessionActive: this.sessionState.sessionActive,
+      sessionLocked: this.sessionState.sessionLocked,
+      focusLocked: this.sessionState.focusLocked,
+      remoteControlActive: this.sessionState.remoteControlActive,
+      updateStatus: updateState.updateStatus,
+      updatePhase: updateState.updatePhase,
+      downloadProgressPct: updateState.downloadProgressPct,
+      stagedVersion: updateState.stagedVersion,
+      rollbackReason: updateState.rollbackReason,
+      updateMessage: updateState.updateMessage
+    };
+
+    const res = await this.connectionManager.requestJson('/api/lab-agents/agent/heartbeat', {
+      method: 'POST',
+      body: payload
+    });
+
+    if (res.ok && res.data) {
+      if (res.data.policy) {
+        this.connectionManager.applySignedPolicy(res.data.policy);
+      }
+      if (res.data.lockPause && typeof res.data.lockPause === 'object') {
+        const lp = res.data.lockPause;
+        const localPrev = readJsonSafe('lock-pause.json', { active: false, source: 'local_admin' });
+        // Apply server pause if active, OR clear remote pause when server resumes (preserve active local_admin pause unless server explicitly sent relock command)
+        if (lp.active) {
+          writeJsonAtomic('lock-pause.json', { ...lp, source: 'server', updatedAt: lp.updatedAt || new Date().toISOString() });
+          this.uiEventsQueue.push({ type: 'lock_pause_changed', lockPause: { ...lp, source: 'server' } });
+        } else if (localPrev?.source !== 'local_admin') {
+          writeJsonAtomic('lock-pause.json', { active: false, mode: lp.mode || 'manual', until: null, source: 'server', updatedAt: lp.updatedAt || new Date().toISOString() });
+          this.uiEventsQueue.push({ type: 'lock_pause_changed', lockPause: { active: false, mode: lp.mode || 'manual', until: null, source: 'server' } });
+        }
+        if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
+      }
+      if (Array.isArray(res.data.pendingCommands) && res.data.pendingCommands.length > 0) {
+        for (const cmd of res.data.pendingCommands) {
+          const execRes = await this.executor.execute(cmd, this.sessionState);
+          const ackBody = {
+            deviceId: cfg.deviceId,
+            commandId: cmd.commandId,
+            nonce: cmd.nonce,
+            status: execRes.status,
+            exitCode: execRes.exitCode,
+            resultMessage: execRes.resultMessage,
+            diagnostics: execRes.diagnostics
+          };
+          const ackSend = await this.connectionManager.requestJson('/api/lab-agents/agent/command-ack', {
+            method: 'POST',
+            body: ackBody,
+            idempotencyKey: `ack:${cmd.commandId}`
+          });
+          if (!ackSend.ok) {
+            this.connectionManager.enqueueOfflineEvent(
+              '/api/lab-agents/agent/command-ack',
+              'POST',
+              ackBody,
+              `ack:${cmd.commandId}`
+            );
+          }
+        }
+      }
+      await this.connectionManager.flushOfflineQueue();
+    }
+
+    return res;
+  }
+
+  startLoopbackIpc() {
+    this.ipcServer = http.createServer((req, res) => {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      const url = req.url || '/';
+
+      if (req.method === 'GET' && url === '/status') {
+        const cfg = this.connectionManager.getConfig();
+        const events = [...this.uiEventsQueue];
+        this.uiEventsQueue = [];
+        return res.end(
+          JSON.stringify({
+            ok: true,
+            appRole: this.appRole,
+            agentVersion: pkg.version,
+            registered: Boolean(cfg.deviceId && cfg.deviceToken),
+            deviceId: cfg.deviceId,
+            machineName: cfg.machineName,
+            branchId: cfg.branchId,
+            labName: cfg.labName,
+            connectionMode: cfg.mode,
+            activeChannel: this.connectionManager.activeChannel,
+            activeServerUrl: this.connectionManager.activeEndpoint || (cfg.mode === 'cloud' ? cfg.cloudServerUrl : cfg.localServerUrl),
+            offlineQueueCount: this.connectionManager.offlineQueue.length,
+            sessionState: this.sessionState,
+            updateProgress: this.updateManager.getState(),
+            workspace: localWorkspace.getWorkspaceDiagnostics(),
+            policy: cfg.policy || null,
+            lockPause: readJsonSafe('lock-pause.json', { active: false, mode: 'manual', until: null }),
+            events
+          })
+        );
+      }
+
+      if (
+        req.method === 'POST' &&
+        ['/session', '/register', '/workspace/provision', '/workspace/write', '/screen-frame', '/bubble-lab-action', '/student-action'].includes(url)
+      ) {
+        let raw = '';
+        req.on('data', (chunk) => { raw += chunk; });
+        req.on('end', async () => {
+          try {
+            const body = JSON.parse(raw || '{}');
+            if (url === '/session') {
+              this.sessionState = {
+                ...this.sessionState,
+                currentStudentCode: body.studentCode ?? null,
+                currentStudentName: body.studentName ?? null,
+                currentStudentPhoto: body.studentPhoto ?? this.sessionState.currentStudentPhoto ?? null,
+                currentGroupId: body.groupId ?? null,
+                sessionActive: Boolean(body.sessionActive)
+              };
+              if (!this.sessionState.sessionActive) {
+                this.sessionState.currentStudentPhoto = null;
+                this.updateManager.runDeferredUpdateIfSafe(false).catch(() => {});
+              }
+              return res.end(JSON.stringify({ ok: true, sessionState: this.sessionState }));
+            }
+            if (url === '/register') {
+              this.connectionManager.saveRegistration(body);
+              await this.sendHeartbeatCycle();
+              return res.end(JSON.stringify({ ok: true }));
+            }
+            if (url === '/workspace/provision') {
+              const out = localWorkspace.provisionFolders(body);
+              return res.end(JSON.stringify(out));
+            }
+            if (url === '/workspace/write') {
+              const out = localWorkspace.writeWorkspaceFile(body);
+              return res.end(JSON.stringify(out));
+            }
+            if (url === '/screen-frame') {
+              const cfg = this.connectionManager.getConfig();
+              if (!cfg.deviceId || !cfg.deviceToken || !body.frame) {
+                return res.end(JSON.stringify({ ok: false, skipped: true }));
+              }
+              const sendRes = await this.connectionManager.requestJson('/api/lab-agents/agent/screen-frame', {
+                method: 'POST',
+                body: {
+                  deviceId: cfg.deviceId,
+                  studentCode: body.studentCode || this.sessionState.currentStudentCode || cfg.machineName || cfg.deviceId,
+                  studentName: body.studentName || this.sessionState.currentStudentName || cfg.machineName || cfg.deviceId,
+                  frame: body.frame
+                }
+              });
+              return res.end(JSON.stringify({
+                ok: sendRes.ok,
+                channel: this.connectionManager.activeChannel
+              }));
+            }
+            if (url === '/bubble-lab-action') {
+              const action = String(body.action || '').trim();
+              if (['focus_lock', 'focus_unlock', 'screen_share_start', 'screen_share_stop'].includes(action)) {
+                this.uiEventsQueue.push({ type: `bubble_${action}`, ts: Date.now() });
+                if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
+                return res.end(JSON.stringify({ ok: true, action }));
+              }
+              return res.end(JSON.stringify({ ok: false, error: 'Unsupported action' }));
+            }
+            if (url === '/student-action') {
+              const cfg = this.connectionManager.getConfig();
+              const action = String(body.action || '').trim();
+              const studentCode = String(this.sessionState.currentStudentCode || cfg.machineName || cfg.deviceId || 'LAB-PC').trim().toUpperCase();
+              const studentName = String(this.sessionState.currentStudentName || cfg.machineName || studentCode).trim();
+              const branchId = String(cfg.branchId || 'global');
+              if (action === 'raise_hand') {
+                await this.connectionManager.requestJson('/api/lab/raise-hand', {
+                  method: 'POST',
+                  body: { studentCode, studentName, raised: Boolean(body.raised), reason: 'رفع اليد من الزر العائم', branchId }
+                }).catch(() => {});
+                this.uiEventsQueue.push({ type: 'notify_student', title: body.raised ? 'تم رفع يدك للمدرب' : 'تم خفض اليد', message: body.raised ? 'سيراك المدرب في لوحة المعمل الآن.' : '' });
+                return res.end(JSON.stringify({ ok: true }));
+              }
+              if (action === 'request_help') {
+                await this.connectionManager.requestJson('/api/lab/raise-hand', {
+                  method: 'POST',
+                  body: { studentCode, studentName, raised: true, reason: 'طلب مساعدة من الزر العائم', branchId }
+                }).catch(() => {});
+                this.uiEventsQueue.push({ type: 'notify_student', title: 'تم إرسال طلب المساعدة', message: 'وصل تنبيه للمدرب.' });
+                return res.end(JSON.stringify({ ok: true }));
+              }
+              if (action === 'help_message' && (body.text || body.screenshot)) {
+                const text = String(body.text || 'طلب مساعدة (مرفق لقطة شاشة)').slice(0, 300);
+                const screenshot = typeof body.screenshot === 'string' && body.screenshot.startsWith('data:image/') ? body.screenshot : undefined;
+                await this.connectionManager.requestJson('/api/lab/help-message', {
+                  method: 'POST',
+                  body: { studentCode, studentName, text, screenshot, branchId }
+                }).catch(() => {});
+                this.uiEventsQueue.push({
+                  type: 'notify_student',
+                  title: screenshot ? 'تم إرسال طلب المساعدة مع لقطة شاشة' : 'تم إرسال طلب المساعدة',
+                  message: text.slice(0, 120)
+                });
+                return res.end(JSON.stringify({ ok: true }));
+              }
+              if (action === 'screen_share_toggle') {
+                const nextActive = Boolean(body.active);
+                this.sessionState.screenShareActive = nextActive;
+                if (nextActive) {
+                  this.uiEventsQueue.push({ type: 'request_screen_share', bannerText: 'أنت تشارك شاشتك مع المدرب الآن' });
+                } else {
+                  this.uiEventsQueue.push({ type: 'remote_control_stop' });
+                }
+                return res.end(JSON.stringify({ ok: true, active: nextActive }));
+              }
+              if (action === 'laser_toggle') {
+                this.uiEventsQueue.push({ type: 'student_laser_toggle', active: Boolean(body.active) });
+                return res.end(JSON.stringify({ ok: true }));
+              }
+              return res.end(JSON.stringify({ ok: false, error: 'Unsupported student action' }));
+            }
+          } catch (err) {
+            res.statusCode = 400;
+            return res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+          }
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && url === '/stop-agent') {
+        this.sessionState.sessionLocked = false;
+        this.sessionState.focusLocked = false;
+        this.sessionState.remoteControlActive = false;
+        res.end(JSON.stringify({ ok: true, preserveUserWorkspaceOnStop: true }));
+        setTimeout(() => this.stop(), 150);
+        return;
+      }
+
+      res.statusCode = 404;
+      res.end(JSON.stringify({ ok: false, error: 'Not found' }));
+    });
+
+    this.ipcServer.listen(IPC_PORT, IPC_HOST, () => {
+      appendDiagnosticLog('INFO', 'ServiceWorker', `Loopback IPC listening on http://${IPC_HOST}:${IPC_PORT}`);
+    });
+  }
+
+  start() {
+    this.updateManager.recordHealthyStartup();
+    this.startLoopbackIpc();
+    const run = async () => {
+      try {
+        await this.sendHeartbeatCycle();
+      } catch (err) {
+        appendDiagnosticLog('ERROR', 'ServiceWorker', 'Heartbeat cycle error', { error: String(err?.message || err) });
+      } finally {
+        const intervalMs = Math.max(5000, (this.connectionManager.getConfig().heartbeatIntervalSec || 15) * 1000);
+        this.timer = setTimeout(run, intervalMs);
+      }
+    };
+    run();
+  }
+
+  stop() {
+    // Graceful stop: release locks cleanly and stop timers/IPC; NEVER touch or close student open files/programs
+    this.sessionState.sessionLocked = false;
+    this.sessionState.focusLocked = false;
+    this.sessionState.remoteControlActive = false;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    if (this.ipcServer) {
+      try { this.ipcServer.close(); } catch {}
+      this.ipcServer = null;
+    }
+  }
+}
+
+if (require.main === module) {
+  if (!acquireSingleInstanceLock()) {
+    process.exit(0);
+  }
+  const svc = new NagahLabService();
+  svc.start();
+}
+
+module.exports = { NagahLabService };

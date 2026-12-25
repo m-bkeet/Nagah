@@ -17,9 +17,17 @@ import {
   PREP3_ICT_2027_BANK
 } from '../data/grades56Prep3IctBank';
 import {
-  SEC2_LESSONS_META,
+  SEC2_BILINGUAL_LESSON_SUMMARIES,
   SEC2_BACCALAUREATE_BANK
 } from '../data/sec2BaccalaureateQuestionBank';
+import {
+  PREP2_ICT_TERM1_SUMMARIES,
+  PREP2_ICT_TERM1_BANK
+} from '../data/prep2IctTerm1';
+import {
+  SEC1_ICT_TERM1_SUMMARIES,
+  SEC1_ICT_TERM1_BANK
+} from '../data/sec1IctTerm1';
 
 export type BookletPackId =
   | 'grade4_u1'
@@ -28,7 +36,9 @@ export type BookletPackId =
   | 'grade5_full'
   | 'grade6_full'
   | 'prep1_full'
+  | 'prep2_full'
   | 'prep3_full'
+  | 'sec1_full'
   | 'sec2_full';
 
 export interface BookletBuildOptions {
@@ -309,7 +319,7 @@ const renderLessonCards = (
 
 export function buildRevisionBookletHtml(opts: BookletBuildOptions): string {
   const centerName = escapeHtml(opts.centerName || 'مركز النجاح للتدريب والاستشارات');
-  const authorName = escapeHtml(opts.authorName || 'د. محمد رمضان');
+  const authorName = escapeHtml(opts.authorName || 'د. محمد رمضان بخيت');
   const academicYear = escapeHtml(opts.academicYear || '2026 / 2027');
   const logoImg = opts.logoUrl
     ? `<img src="${escapeHtml(opts.logoUrl)}" alt="Logo" style="height:44px;width:44px;object-fit:contain;" />`
@@ -436,24 +446,63 @@ export function buildRevisionBookletHtml(opts: BookletBuildOptions): string {
   }
 
   if (opts.packId === 'sec2_full') {
-    titleEn = 'Sec 2 Baccalaureate (2026/2027) — Programming & AI Revision Guide';
-    titleAr = 'مذكرة المراجعة النهائية — الثاني الثانوي بكالوريا (البرمجة والذكاء الاصطناعي)';
-    const sec2Cards = SEC2_LESSONS_META.map((m) => ({
-      titleEn: `${m.titleEn} (${m.pages})`,
-      titleAr: m.titleAr,
-      keyPointsEn: SEC2_BACCALAUREATE_BANK.filter((q) => q.lessonId === m.lessonId)
-        .slice(0, 2)
-        .map((q) => q.explanation),
-      keyPointsAr: [`تغطية أسئلة الدرس (${m.code}) من كتاب البكالوريا الرسمي 2026/2027.`]
-    }));
+    titleEn = 'Sec 2 Baccalaureate (2026/2027) — Programming & AI Bilingual Revision Guide';
+    titleAr = 'مذكرة المراجعة النهائية (ثنائية اللغة سطراً بسطر) — الثاني الثانوي بكالوريا';
+    const sec2BilingualCardsHtml = SEC2_BILINGUAL_LESSON_SUMMARIES.map((lesson) => `
+      <div class="lesson-card">
+        <div class="lesson-head">
+          <span>${escapeHtml(lesson.titleEn)} (${escapeHtml(lesson.pages)})</span>
+          <span class="lesson-title-ar" dir="rtl">${escapeHtml(lesson.titleAr)}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          ${lesson.lines
+            .map(
+              (line) => `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px dashed #e2e8f0;padding-bottom:3px;">
+              <div dir="ltr" style="font-size:10px;color:#0f172a;text-align:left;">• ${escapeHtml(line.en)}</div>
+              <div dir="rtl" style="font-size:10px;color:#1e3a8a;text-align:right;font-weight:600;">• ${escapeHtml(line.ar)}</div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `).join('');
     bodyPages += `
       <section class="booklet-section">
         <div class="section-banner blue">
-          <span>Units 1 – 4 Official Baccalaureate Blueprint (14 Lessons)</span>
-          <span dir="rtl">مراجعة الوحدات الأربع (14 درساً) — الثاني الثانوي بكالوريا</span>
+          <span>Units 1 – 4 Official Baccalaureate Bilingual Blueprint (14 Lessons)</span>
+          <span dir="rtl">ملخص الوحدات الأربع (14 درساً) — إنجليزي + ترجمة عربية سطراً بسطر</span>
         </div>
         ${SEC2_MINDMAP_SVG}
-        ${renderLessonCards(sec2Cards)}
+        ${sec2BilingualCardsHtml}
+      </section>
+    `;
+  }
+
+  if (opts.packId === 'prep2_full') {
+    titleEn = 'Prep 2 ICT — Smart Systems, Big Data, AI & Web Design (HTML/CSS)';
+    titleAr = 'مذكرة المراجعة النهائية — الصف الثاني الإعدادي (الأنظمة الذكية والبيانات الضخمة وHTML/CSS)';
+    bodyPages += `
+      <section class="booklet-section">
+        <div class="section-banner purple">
+          <span>Unit 1 &amp; Unit 2 · Smart Systems, Cyber Threats, Big Data, UI/UX &amp; HTML/CSS (7 Lessons)</span>
+          <span dir="rtl">ملخص الترم الأول الكامل (7 دروس) — الصف الثاني الإعدادي</span>
+        </div>
+        ${renderLessonCards(PREP2_ICT_TERM1_SUMMARIES)}
+      </section>
+    `;
+  }
+
+  if (opts.packId === 'sec1_full') {
+    titleEn = 'Sec 1 (2026/2027) — Programming, Binary/Hex, Security & AI Revision Booklet';
+    titleAr = 'مذكرة المراجعة النهائية — الصف الأول الثانوي (البرمجة والذكاء الاصطناعي)';
+    bodyPages += `
+      <section class="booklet-section">
+        <div class="section-banner blue">
+          <span>Unit 1 &amp; Unit 2 · Information Ethics, CIA Security, Binary/Hex, LLMs &amp; Python (12 Lessons)</span>
+          <span dir="rtl">ملخص الترم الأول الكامل (12 درساً) — الصف الأول الثانوي</span>
+        </div>
+        ${renderLessonCards(SEC1_ICT_TERM1_SUMMARIES)}
       </section>
     `;
   }
@@ -462,12 +511,16 @@ export function buildRevisionBookletHtml(opts: BookletBuildOptions): string {
   const targetQuestions =
     opts.packId === 'prep1_full'
       ? PREP1_ICT_TERM1_BANK.slice(0, 16)
+      : opts.packId === 'prep2_full'
+      ? PREP2_ICT_TERM1_BANK.slice(0, 18)
       : opts.packId === 'grade5_full'
       ? GRADE5_ICT_BANK
       : opts.packId === 'grade6_full'
       ? GRADE6_ICT_BANK
       : opts.packId === 'prep3_full'
       ? PREP3_ICT_2027_BANK
+      : opts.packId === 'sec1_full'
+      ? SEC1_ICT_TERM1_BANK.slice(0, 18)
       : opts.packId === 'sec2_full'
       ? SEC2_BACCALAUREATE_BANK.filter((_, idx) => idx % 6 === 0).slice(0, 18)
       : opts.packId === 'grade4_u1'
@@ -588,7 +641,64 @@ export function buildRevisionBookletHtml(opts: BookletBuildOptions): string {
 </html>`;
 }
 
-export function printHtmlAsA4Iframe(htmlContent: string) {
+/**
+ * Measures the real rendered A4 page count after browser layout (never guesses by character count).
+ */
+export function measureRenderedA4PageCount(htmlContent: string): Promise<number> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve(1);
+      return;
+    }
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.top = '-99999px';
+    frame.style.left = '-99999px';
+    frame.style.width = '210mm';
+    frame.style.height = '297mm';
+    frame.style.border = 'none';
+    frame.style.visibility = 'hidden';
+    document.body.appendChild(frame);
+
+    const cleanup = () => {
+      if (frame.parentNode) frame.parentNode.removeChild(frame);
+    };
+
+    const doc = frame.contentWindow?.document;
+    if (!doc) {
+      cleanup();
+      resolve(1);
+      return;
+    }
+
+    doc.open();
+    doc.write(htmlContent);
+    doc.close();
+
+    setTimeout(() => {
+      try {
+        const body = doc.body;
+        const explicitPages = doc.querySelectorAll('.pg, .wb-page, .print-page');
+        if (explicitPages.length > 0) {
+          resolve(explicitPages.length);
+          return;
+        }
+        // Standard A4 usable height (~277mm at 96dpi ≈ 1047px)
+        const a4ContentHeightPx = 1047;
+        const totalHeight = Math.max(body?.scrollHeight || 0, doc.documentElement?.scrollHeight || 0);
+        const breaks = doc.querySelectorAll('.page-break').length;
+        const computed = Math.max(1, Math.ceil(totalHeight / a4ContentHeightPx), breaks + 1);
+        resolve(computed);
+      } catch {
+        resolve(1);
+      } finally {
+        cleanup();
+      }
+    }, 120);
+  });
+}
+
+export function printHtmlAsA4Iframe(htmlContent: string, docTitle?: string) {
   const printFrame = document.createElement('iframe');
   printFrame.style.position = 'fixed';
   printFrame.style.top = '-99999px';
@@ -608,6 +718,11 @@ export function printHtmlAsA4Iframe(htmlContent: string) {
   doc.open();
   doc.write(htmlContent);
   doc.close();
+  if (docTitle && doc.title !== docTitle) {
+    try {
+      doc.title = docTitle;
+    } catch {}
+  }
 
   setTimeout(() => {
     try {
@@ -641,9 +756,18 @@ export function detectBookletPackForStudent(entity?: {
   groupName?: string;
   code?: string;
 } | null): StudentBookletProfile {
-  const txt = `${entity?.grade || ''} ${entity?.stage || ''} ${entity?.schoolGrade || ''} ${entity?.courseName || ''} ${entity?.groupName || ''} ${entity?.code || ''}`.toLowerCase();
+  const codeTrim = String(entity?.code || '').trim().toUpperCase();
+  const txt = `${entity?.grade || ''} ${entity?.stage || ''} ${entity?.schoolGrade || ''} ${entity?.courseName || ''} ${entity?.groupName || ''} ${codeTrim}`
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه');
 
-  if (/\bs2\b|sec\s*2|ثاني\s*ثانوي|تانية\s*ثانوي|تانيه\s*ثانوي|بكالوريا|baccalaureate/.test(txt)) {
+  // 1. Sec 2 Baccalaureate (Code prefix H)
+  if (
+    /\bs2\b|sec\s*2|الثاني\s*الثانوي|ثاني\s*ثانوي|تانيه\s*ثانوي|ثانيه\s*ثانوي|بكالوريا|baccalaureate/.test(txt) ||
+    /^H\d+/.test(codeTrim)
+  ) {
     return {
       packId: 'sec2_full',
       gradeLabelAr: 'الصف الثاني الثانوي (بكالوريا)',
@@ -655,7 +779,27 @@ export function detectBookletPackForStudent(entity?: {
     };
   }
 
-  if (/\bp3\b|prep\s*3|g9\b|ثالث\s*اعدادي|تالتة\s*اعدادي|ثالث\s*إعدادي|تالتة\s*إعدادي|تالته\s*اعدادي|tala|3ع/.test(txt)) {
+  // 2. Sec 1 (Code prefix G)
+  if (
+    /\bs1\b|sec\s*1|الاول\s*الثانوي|اول\s*ثانوي|اولي\s*ثانوي|1\s*ثانوي/.test(txt) ||
+    /^G\d+/.test(codeTrim)
+  ) {
+    return {
+      packId: 'sec1_full',
+      gradeLabelAr: 'الصف الأول الثانوي',
+      gradeLabelEn: 'Sec 1 Programming & AI',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الأول الثانوي (البرمجة والذكاء الاصطناعي)',
+      bookletMetaAr: '12 درساً · أمن المعلومات والنظام الثنائي وبايثون + نموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — أولى ثانوي (16 سؤال)',
+      examModel2LabelAr: 'نموذج امتحان 2 — أولى ثانوي (15 سؤال)'
+    };
+  }
+
+  // 3. Prep 3 (Code prefix F)
+  if (
+    /\bp3\b|prep\s*3|\bg9\b|الثالث\s*الاعدادي|ثالث\s*اعدادي|تالته\s*اعدادي|ثالثه\s*اعدادي|3\s*اعدادي|3ع/.test(txt) ||
+    /^F\d+/.test(codeTrim)
+  ) {
     return {
       packId: 'prep3_full',
       gradeLabelAr: 'الصف الثالث الإعدادي',
@@ -667,7 +811,27 @@ export function detectBookletPackForStudent(entity?: {
     };
   }
 
-  if (/\bp1\b|prep\s*1|g7\b|اول[ىي]\s*[اإ]عدادي|أول[ىي]\s*[اإ]عدادي|الاول\s*[اإ]عدادي|الأول\s*[اإ]عدادي|1ع|^d\d+/i.test(txt.trim())) {
+  // 4. Prep 2 (Code prefix E — Sunday Exam Priority!)
+  if (
+    /\bp2\b|prep\s*2|\bg8\b|الثاني\s*الاعدادي|ثاني\s*اعدادي|تانيه\s*اعدادي|ثانيه\s*اعدادي|2\s*اعدادي|2ع/.test(txt) ||
+    /^E\d+/.test(codeTrim)
+  ) {
+    return {
+      packId: 'prep2_full',
+      gradeLabelAr: 'الصف الثاني الإعدادي',
+      gradeLabelEn: 'Prep 2 ICT & Web Design',
+      bookletTitleAr: 'مذكرة المراجعة النهائية — الصف الثاني الإعدادي (الترم الأول كامل)',
+      bookletMetaAr: '7 دروس كاملة · الأنظمة الذكية والبيانات الضخمة وHTML/CSS + نموذج إجابة',
+      examModel1LabelAr: 'نموذج امتحان 1 — تانية إعدادي (16 سؤال · 4 أقسام)',
+      examModel2LabelAr: 'نموذج امتحان 2 — تانية إعدادي (15 سؤال · 4 أقسام)'
+    };
+  }
+
+  // 5. Prep 1 (Code prefix D — Saturday Exam Priority!)
+  if (
+    /\bp1\b|prep\s*1|\bg7\b|الاول\s*الاعدادي|اول\s*اعدادي|اولي\s*اعدادي|1\s*اعدادي|1ع/.test(txt) ||
+    /^D\d+/.test(codeTrim)
+  ) {
     return {
       packId: 'prep1_full',
       gradeLabelAr: 'الصف الأول الإعدادي',
@@ -679,7 +843,8 @@ export function detectBookletPackForStudent(entity?: {
     };
   }
 
-  if (/ict\s*6|\bg6\b|grade\s*6|سادس|ساته|سادسة|6\s*ابتدائي/.test(txt)) {
+  // 6. Grade 6 (Code prefix C)
+  if (/ict\s*6|\bg6\b|grade\s*6|السادس|سادس|ساته|سادسه|6\s*ابتدائي/.test(txt) || /^C\d+/.test(codeTrim)) {
     return {
       packId: 'grade6_full',
       gradeLabelAr: 'الصف السادس الابتدائي',
@@ -691,7 +856,8 @@ export function detectBookletPackForStudent(entity?: {
     };
   }
 
-  if (/ict\s*5|\bg5\b|grade\s*5|خامس|خامسة|خامسه|5\s*ابتدائي/.test(txt)) {
+  // 7. Grade 5 (Code prefix B)
+  if (/ict\s*5|\bg5\b|grade\s*5|الخامس|خامس|خامسه|5\s*ابتدائي/.test(txt) || /^B\d+/.test(codeTrim)) {
     return {
       packId: 'grade5_full',
       gradeLabelAr: 'الصف الخامس الابتدائي',
@@ -778,7 +944,7 @@ export function buildGradeMatchedPaperExamHtml(opts: {
   const shortQs = picked.filter((q) => q.questionType === 'short_answer' || (!q.questionType && !q.options?.length));
 
   const centerName = escapeHtml(opts.centerName || 'مركز النجاح للتدريب والاستشارات');
-  const authorName = escapeHtml(opts.authorName || 'د. محمد رمضان');
+  const authorName = escapeHtml(opts.authorName || 'د. محمد رمضان بخيت');
   const studentLine = opts.studentName ? escapeHtml(opts.studentName) : '........................................';
   const modelTitle = opts.model === 'model1' ? 'Model (1) — Term 1 Exam' : 'Model (2) — Term 1 Exam';
   const logoImg = opts.logoUrl

@@ -8,6 +8,7 @@ import pg from "pg";
 
 import { domainRouter } from "./src/server/domainRoutes.ts";
 import { apiRouter } from "./server/routes.ts";
+import { usbRouter } from "./server/routes/usbRoutes.ts";
 import { db } from "./server/db.ts";
 import { initLabWebSocket } from "./server/labWs.ts";
 import {
@@ -244,6 +245,7 @@ app.use("/api", async (req, res, next) => {
 // Verify HMAC Bearer token BEFORE mounting any /api routers so req.user is populated everywhere
 app.use("/api", authMiddleware);
 app.use("/api/domain", domainRouter);
+app.use("/api/usb", usbRouter);
 app.use("/api", apiRouter);
 
 app.post("/api/log-error", logErrorLimiter, express.json({ limit: "32kb" }), (req, res) => {

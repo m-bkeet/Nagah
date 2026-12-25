@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { audioService } from '../services/audioService';
@@ -9,9 +9,15 @@ import {
   Receipt, PiggyBank, Download, Plus, Trophy, Award, Star, Medal, ArrowUpRight, CheckCircle2, Crown, X, Sparkle, Upload, Zap, Gamepad2, Landmark
 } from 'lucide-react';
 import { Trainee, Course, Group } from '../types';
-import { SessionCelebrationOverlay } from '../components/SessionCelebrationOverlay';
-import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
+import type { LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import { getEffectiveCenterLogo, handleLogoError, getResolvedTraineePhoto } from '../utils/centerLogo';
+
+const SessionCelebrationOverlay = lazy(() =>
+  import('../components/SessionCelebrationOverlay').then((m) => ({ default: m.SessionCelebrationOverlay }))
+);
+const LectureExcellenceCertificateModal = lazy(() =>
+  import('../components/LectureExcellenceCertificateModal').then((m) => ({ default: m.LectureExcellenceCertificateModal }))
+);
 
 interface DashboardViewProps {
   onNavigate: (view: string) => void;
@@ -1007,24 +1013,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       )}
 
       {/* Celebration Overlay with Fireworks, Balloons, and Fanfare */}
-      <SessionCelebrationOverlay
-        isOpen={showCelebration}
-        onClose={() => setShowCelebration(false)}
-        sessionTitle="لوحة شرف نجوم الأسبوع المتألقين"
-        starWinnerName={selectedTrainee?.name}
-        starWinnerPoints={selectedTrainee?.points}
-      />
+      {showCelebration && (
+        <Suspense fallback={null}>
+          <SessionCelebrationOverlay
+            isOpen={showCelebration}
+            onClose={() => setShowCelebration(false)}
+            sessionTitle="لوحة شرف نجوم الأسبوع المتألقين"
+            starWinnerName={selectedTrainee?.name}
+            starWinnerPoints={selectedTrainee?.points}
+          />
+        </Suspense>
+      )}
 
       {/* Pre-filled Auto-Linked Honor Roll Certificate Modal */}
       {isHonorCertOpen && (
-        <LectureExcellenceCertificateModal
-          isOpen={isHonorCertOpen}
-          onClose={() => {
-            setIsHonorCertOpen(false);
-            setHonorCertInitialData(undefined);
-          }}
-          initialData={honorCertInitialData}
-        />
+        <Suspense fallback={null}>
+          <LectureExcellenceCertificateModal
+            isOpen={isHonorCertOpen}
+            onClose={() => {
+              setIsHonorCertOpen(false);
+              setHonorCertInitialData(undefined);
+            }}
+            initialData={honorCertInitialData}
+          />
+        </Suspense>
       )}
 
     </div>

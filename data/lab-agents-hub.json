@@ -1,0 +1,55 @@
+{
+  "policy": {
+    "mode": "dual",
+    "localServerUrl": "http://192.168.1.10:3000",
+    "cloudServerUrl": "https://ngah.vercel.app",
+    "localPriority": true,
+    "autoFailoverToCloud": true,
+    "heartbeatIntervalSec": 15,
+    "kioskEnabled": false,
+    "autoLaunchStudentUi": true,
+    "allowTaskManager": true,
+    "allowUsbStorage": true,
+    "autoCloseSessionOnTimeout": true,
+    "sessionTimeoutMinutes": 90,
+    "allowedApps": [
+      "NagahLabStudent",
+      "msedge.exe",
+      "chrome.exe",
+      "code.exe",
+      "notepad.exe"
+    ],
+    "targetAgentVersion": "1.2.0",
+    "releaseChannel": "stable",
+    "silentUpdateEnabled": true,
+    "deferUpdateDuringActiveSession": true,
+    "policyVersion": 6,
+    "updatedBy": "Audit Admin",
+    "updatedAt": "2026-12-25T13:25:15.244Z",
+    "signature": "27e2f8ec4ee9e6492175a37b1bf7502677f1577b60ee0bcb830b5f9eeff02faa"
+  },
+  "devices": {},
+  "commands": [
+    {
+      "commandId": "labcmd-1798209808097-4824a4",
+      "idempotencyKey": "cmd:WIN-LAB1-00E79E:notify_student:599403269",
+      "deviceId": "WIN-LAB1-00E79E",
+      "branchId": "branch-my33ovww-e3b9",
+      "labName": "المعمل الرئيسي",
+      "type": "notify_student",
+      "payload": {
+        "message": "رسالة من السيرفر الحقيقي"
+      },
+      "nonce": "32d5fe05faf0d71d4c88a888",
+      "issuedAt": "2026-12-25T14:43:28.097Z",
+      "expiresAt": "2026-12-25T14:53:28.097Z",
+      "issuedById": "verify-admin-1",
+      "issuedByName": "مدير التحقق",
+      "issuedByRole": "super_admin",
+      "signature": "e08a9c2db1706728e812d071741a1ec474667fbfe0f83d74435d57bfae1dca71",
+      "status": "queued"
+    }
+  ],
+  "auditLogs": [],
+  "usedNonces": {}
+}

@@ -1,0 +1,100 @@
+{
+  "branches": {},
+  "gatewaySessions": [],
+  "testAccessAccounts": [],
+  "sandboxLogs": [
+    {
+      "id": "sbx-1798225533214-83c0",
+      "testAccessCode": "X700",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "maintenance_unlock_device",
+      "details": {
+        "deviceId": "LIVE-CHECK",
+        "kind": "maintenance"
+      },
+      "timestamp": "2026-12-25T19:05:33.215Z"
+    },
+    {
+      "id": "sbx-1798225533196-9fd8",
+      "testAccessCode": "X800",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "test_unlock_device",
+      "details": {
+        "deviceId": "LIVE-CHECK",
+        "kind": "test"
+      },
+      "timestamp": "2026-12-25T19:05:33.197Z"
+    },
+    {
+      "id": "sbx-1798225533167-c067",
+      "testAccessCode": "X900",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "quick_unlock_device",
+      "details": {
+        "deviceId": "LIVE-CHECK",
+        "kind": "quick"
+      },
+      "timestamp": "2026-12-25T19:05:33.167Z"
+    },
+    {
+      "id": "sbx-1798219892112-3946",
+      "testAccessCode": "S909",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "maintenance_unlock_device",
+      "details": {
+        "deviceId": "WIN-LAB",
+        "kind": "maintenance"
+      },
+      "timestamp": "2026-12-25T17:31:32.112Z"
+    },
+    {
+      "id": "sbx-1798219892098-56f4",
+      "testAccessCode": "X808",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "test_unlock_device",
+      "details": {
+        "deviceId": "WIN-LAB",
+        "kind": "test"
+      },
+      "timestamp": "2026-12-25T17:31:32.098Z"
+    },
+    {
+      "id": "sbx-1798219892083-8b52",
+      "testAccessCode": "Z900",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "quick_unlock_device",
+      "details": {
+        "deviceId": "WIN-LAB",
+        "kind": "quick"
+      },
+      "timestamp": "2026-12-25T17:31:32.083Z"
+    }
+  ],
+  "syncRecords": {},
+  "submissions": [],
+  "quickUnlock": {
+    "code": "X900",
+    "enabled": true,
+    "label": "كود الفتح السريع الدائم لأجهزة المعمل",
+    "updatedAt": "2026-12-25T17:31:32.082Z",
+    "lastUsedAt": "2026-12-25T19:05:33.214Z",
+    "usageCount": 6,
+    "testCode": "X800",
+    "maintenanceCode": "X700",
+    "maintenanceEnabled": true,
+    "testEnabled": true,
+    "allowTrainerCodeOnlyUnlock": true
+  }
+}

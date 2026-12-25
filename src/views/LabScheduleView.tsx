@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Calendar, Clock, Plus, Trash2, RefreshCw, Printer, Share2, 
-  CheckCircle2, AlertTriangle, Users, BookOpen, UserCheck, Building, Bell, BarChart2, Award, Edit2
+  CheckCircle2, AlertTriangle, Users, BookOpen, UserCheck, Building, Bell, BarChart2, Award, Edit2, X
 } from 'lucide-react';
 import { LabScheduleSlot, Branch, Group, Trainer } from '../types';
 import { formatTimeAMPM, timeToMinutes } from '../utils/timeFormat';
@@ -675,16 +675,26 @@ export const LabScheduleView: React.FC = () => {
 
       {/* Add Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl p-6 shadow-2xl text-right">
-            <h3 className="text-base font-black text-slate-100 mb-4 flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-indigo-400" />
-              <span>إضافة موعد تدريبي جديد في جدول المعمل</span>
-            </h3>
+        <div className="fixed inset-0 z-[250] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl text-right max-h-[82dvh] flex flex-col overflow-hidden" dir="rtl">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>إضافة موعد جديد</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-rose-600 dark:text-slate-300 border border-rose-200 dark:border-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-            <form onSubmit={handleAddSlot} className="space-y-4 text-xs">
+            <form id="lab-add-slot-form" onSubmit={handleAddSlot} className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain flex-1 min-h-0">
               <div>
-                <label className="block text-slate-300 font-bold mb-1">استيراد مجموعة مسجلة مسبقاً أو إضافة جديدة</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">استيراد مجموعة مسجلة أو إضافة جديدة</label>
                 <select
                   onChange={(e) => {
                     const gId = e.target.value;
@@ -702,9 +712,9 @@ export const LabScheduleView: React.FC = () => {
                       if (found.endTime) setNewEndTime(found.endTime);
                     }
                   }}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none mb-2 text-xs"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500 mb-2 text-xs"
                 >
-                  <option value="">-- اختر مجموعة مسجلة للاستيراد السريع --</option>
+                  <option value="">-- اختر مجموعة مسجلة --</option>
                   {(groups || []).map(g => {
                     const crs = courses.find(c => c.id === g.courseId);
                     return (
@@ -717,40 +727,40 @@ export const LabScheduleView: React.FC = () => {
                   value={newGroupname}
                   onChange={(e) => setNewGroupname(e.target.value)}
                   placeholder="مثال: مجموعة البرمجة المتقدمة - B2"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">اسم الدورة / البرنامج</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اسم الدورة</label>
                   <input
                     type="text"
                     value={newCourseName}
                     onChange={(e) => setNewCourseName(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">اسم المدرب المحاضر</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اسم المدرب</label>
                   <input
                     type="text"
                     value={newTrainerName}
                     onChange={(e) => setNewTrainerName(e.target.value)}
-                    placeholder="مثال: د. محمد رمضان بخيت"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none"
+                    placeholder="اسم المدرب"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">يوم الأسبوع</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اليوم</label>
                   <select
                     value={newDay}
                     onChange={(e) => setNewDay(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                   >
                     {daysOfWeek.map(d => (
                       <option key={d} value={d}>{d}</option>
@@ -758,13 +768,13 @@ export const LabScheduleView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">معمل الكمبيوتر / القاعة</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المعمل / القاعة</label>
                   <input
                     type="text"
                     list="labs-options-list"
                     value={newRoomName}
                     onChange={(e) => setNewRoomName(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                     placeholder="اختر أو اكتب المعمل..."
                   />
                   <datalist id="labs-options-list">
@@ -776,43 +786,44 @@ export const LabScheduleView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">وقت البدء (ساعة واحدة)</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">وقت البدء</label>
                   <input
                     type="time"
                     value={newStartTime}
                     onChange={(e) => setNewStartTime(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">وقت الانتهاء (بعد ساعة)</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">وقت الانتهاء</label>
                   <input
                     type="time"
                     value={newEndTime}
                     onChange={(e) => setNewEndTime(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
                     required
                   />
                 </div>
               </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold transition-all"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition-all"
-                >
-                  حفظ الموعد في الجدول
-                </button>
-              </div>
             </form>
+
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                form="lab-add-slot-form"
+                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs sm:text-sm border-b-4 border-indigo-800 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all"
+              >
+                حفظ الموعد
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 font-bold text-xs cursor-pointer transition-all"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1002,32 +1013,37 @@ export const LabScheduleView: React.FC = () => {
 
       {/* Show Trainees Modal */}
       {viewingTraineesGroup && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 w-full max-w-2xl rounded-2xl p-6 shadow-2xl text-right flex flex-col max-h-[90vh]">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-base font-black text-slate-100 flex items-center gap-2">
-                <Users className="w-5 h-5 text-emerald-400" />
-                <span>متدربين مجموعة: {viewingTraineesGroup.name}</span>
+        <div className="fixed inset-0 z-[250] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-2xl rounded-2xl shadow-2xl text-right flex flex-col max-h-[82dvh] overflow-hidden" dir="rtl">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex justify-between items-center gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
+                <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="truncate">طلاب مجموعة: {viewingTraineesGroup.name}</span>
               </h3>
-              <button onClick={() => setViewingTraineesGroup(null)} className="text-slate-500 hover:text-slate-300">
-                إغلاق
+              <button
+                type="button"
+                onClick={() => setViewingTraineesGroup(null)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-rose-600 dark:text-slate-300 border border-rose-200 dark:border-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
-            
-            <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-2">
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2">
               {((window as any).allTrainees || []).filter((t: any) => t.groupId === viewingTraineesGroup.id).length === 0 ? (
-                <div className="text-slate-500 text-center py-8 text-xs">لا يوجد متدربين في هذه المجموعة</div>
+                <div className="text-slate-400 dark:text-slate-500 text-center py-8 text-xs">لا يوجد طلاب في هذه المجموعة</div>
               ) : (
                 ((window as any).allTrainees || []).filter((t: any) => t.groupId === viewingTraineesGroup.id).map((t: any, idx: number) => (
-                  <div key={t.id} className="bg-slate-800 p-3 rounded-xl border border-slate-700 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-slate-300 font-bold text-xs">{idx + 1}</div>
-                      <div>
-                        <div className="text-sm font-bold text-slate-200">{t.fullName}</div>
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">{t.code}</div>
+                  <div key={t.id} className="bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-slate-700 flex items-center justify-center text-indigo-700 dark:text-slate-300 font-bold text-xs shrink-0">{idx + 1}</div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900 dark:text-slate-200 truncate">{t.fullName}</div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">{t.code}</div>
                       </div>
                     </div>
-                    <div className="text-xs text-indigo-300 bg-indigo-500/10 px-2 py-1 rounded">
+                    <div className="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 px-2 py-1 rounded-lg font-mono shrink-0">
                       {t.phone}
                     </div>
                   </div>
@@ -1040,96 +1056,119 @@ export const LabScheduleView: React.FC = () => {
 
       {/* Edit Group Modal */}
       {editingGroup && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl p-6 shadow-2xl text-right">
-            <h3 className="text-base font-black text-slate-100 mb-4 flex items-center gap-2">
-              <Edit2 className="w-5 h-5 text-indigo-400" />
-              <span>تعديل بيانات المجموعة: {editingGroup.name}</span>
-            </h3>
-            
-            <form onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                const fd = new FormData(e.currentTarget);
-                const days = fd.getAll('scheduleDays');
-                const updated = {
-                  ...editingGroup,
-                  branchId: fd.get('branchId') as string,
-                  trainerId: fd.get('trainerId') as string,
-                  roomName: fd.get('roomName') as string,
-                  startTime: fd.get('startTime') as string,
-                  endTime: fd.get('endTime') as string,
-                  scheduleDays: days.length ? days : editingGroup.scheduleDays
-                };
-                
-                const res = await fetch(`/api/groups/${encodeURIComponent(editingGroup.id)}`, {
-                  method: 'PUT',
-                  headers: getStaffAuthHeaders(true),
-                  body: JSON.stringify(updated)
-                });
-                
-                if (res.ok) {
-                  setEditingGroup(null);
-                  setStatusNotice({ text: 'تم حفظ تعديلات المجموعة بنجاح.', tone: 'success' });
-                  fetchSchedules(); // refresh
-                } else {
-                  setStatusNotice({ text: 'حدث خطأ أثناء الحفظ', tone: 'error' });
+        <div className="fixed inset-0 z-[250] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl text-right flex flex-col max-h-[82dvh] overflow-hidden" dir="rtl">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
+                <Edit2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span className="truncate">تعديل مجموعة: {editingGroup.name}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingGroup(null)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-rose-600 dark:text-slate-300 border border-rose-200 dark:border-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              id="lab-edit-group-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const fd = new FormData(e.currentTarget);
+                  const days = fd.getAll('scheduleDays');
+                  const updated = {
+                    ...editingGroup,
+                    branchId: fd.get('branchId') as string,
+                    trainerId: fd.get('trainerId') as string,
+                    roomName: fd.get('roomName') as string,
+                    startTime: fd.get('startTime') as string,
+                    endTime: fd.get('endTime') as string,
+                    scheduleDays: days.length ? days : editingGroup.scheduleDays
+                  };
+
+                  const res = await fetch(`/api/groups/${encodeURIComponent(editingGroup.id)}`, {
+                    method: 'PUT',
+                    headers: getStaffAuthHeaders(true),
+                    body: JSON.stringify(updated)
+                  });
+
+                  if (res.ok) {
+                    setEditingGroup(null);
+                    setStatusNotice({ text: 'تم حفظ تعديلات المجموعة بنجاح.', tone: 'success' });
+                    fetchSchedules();
+                  } else {
+                    setStatusNotice({ text: 'حدث خطأ أثناء الحفظ', tone: 'error' });
+                  }
+                } catch(err) {
+                  console.error(err);
                 }
-              } catch(err) {
-                console.error(err);
-              }
-            }} className="space-y-4 text-xs">
-              
+              }}
+              className="p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain flex-1 min-h-0"
+            >
               <div>
-                <label className="block text-slate-300 font-bold mb-1">الفرع</label>
-                <select name="branchId" defaultValue={editingGroup.branchId} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200">
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الفرع</label>
+                <select name="branchId" defaultValue={editingGroup.branchId} className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500">
                   {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">المدرب</label>
-                <select name="trainerId" defaultValue={editingGroup.trainerId} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200">
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المدرب</label>
+                <select name="trainerId" defaultValue={editingGroup.trainerId} className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500">
                   <option value="">-- غير محدد --</option>
                   {trainers.map(t => <option key={t.id} value={t.id}>{t.name || t.fullName}</option>)}
                 </select>
               </div>
-              
+
               <div>
-                <label className="block text-slate-300 font-bold mb-1">المعمل / القاعة</label>
-                <input name="roomName" type="text" defaultValue={editingGroup.roomName || (editingGroup as any).hallName} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200" />
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">المعمل / القاعة</label>
+                <input name="roomName" type="text" defaultValue={editingGroup.roomName || (editingGroup as any).hallName} className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500" />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">وقت البدء</label>
-                  <input name="startTime" type="time" defaultValue={editingGroup.startTime || (editingGroup as any).scheduleTime || '16:00'} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200" />
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">وقت البدء</label>
+                  <input name="startTime" type="time" defaultValue={editingGroup.startTime || (editingGroup as any).scheduleTime || '16:00'} className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500" />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">وقت الانتهاء</label>
-                  <input name="endTime" type="time" defaultValue={editingGroup.endTime || '18:00'} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200" />
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">وقت الانتهاء</label>
+                  <input name="endTime" type="time" defaultValue={editingGroup.endTime || '18:00'} className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500" />
                 </div>
               </div>
-              
+
               <div>
-                <label className="block text-slate-300 font-bold mb-2">أيام المحاضرات</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-2">أيام المحاضرات</label>
                 <div className="flex flex-wrap gap-2">
                   {['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'].map(d => (
-                    <label key={d} className="flex items-center gap-1.5 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer hover:border-indigo-500/50">
-                      <input type="checkbox" name="scheduleDays" value={d} defaultChecked={(editingGroup.scheduleDays || editingGroup.days || []).includes(d)} className="accent-indigo-500" />
-                      <span className="text-slate-300">{d}</span>
+                    <label key={d} className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-400">
+                      <input type="checkbox" name="scheduleDays" value={d} defaultChecked={(editingGroup.scheduleDays || editingGroup.days || []).includes(d)} className="accent-indigo-600" />
+                      <span className="text-slate-700 dark:text-slate-300 font-semibold">{d}</span>
                     </label>
                   ))}
                 </div>
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-4">
-                <button type="button" onClick={() => setEditingGroup(null)} className="px-4 py-2 text-slate-400 hover:text-slate-200">إلغاء</button>
-                <button type="submit" className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl shadow-lg shadow-indigo-900/20">
-                  حفظ التعديلات
-                </button>
-              </div>
             </form>
+
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                form="lab-edit-group-form"
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs sm:text-sm rounded-xl border-b-4 border-indigo-800 active:border-b-0 active:translate-y-0.5 shadow-sm cursor-pointer transition-all"
+              >
+                حفظ التعديلات
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingGroup(null)}
+                className="px-4 py-2.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 border-b-2 border-b-slate-300 rounded-xl font-bold text-xs cursor-pointer transition-all"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}

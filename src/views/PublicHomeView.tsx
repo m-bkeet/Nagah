@@ -18,6 +18,7 @@ import { AdminPasscodeModal } from '../components/AdminPasscodeModal';
 import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
+import { MobileShortcutPromptModal } from '../components/MobileShortcutPromptModal';
 import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 
 interface PublicHomeViewProps {
@@ -37,6 +38,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const [isVerifyingSecretPin, setIsVerifyingSecretPin] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showIssueModal, setShowIssueModal] = useState<boolean>(false);
+  const [showMobileShortcutModal, setShowMobileShortcutModal] = useState<boolean>(false);
   const [wallSearchQuery, setWallSearchQuery] = useState<string>('');
 
   // Visitor quick sign-in state
@@ -205,14 +207,24 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   };
 
   const handleLogoTap = () => {
-    if (showSecretGateModal) return;
+    if (showSecretGateModal || showMobileShortcutModal) return;
     if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
     const next = logoTaps + 1;
     if (next >= homeSecretTapsRequired) {
       setLogoTaps(0);
       openUnifiedSecretGate();
+      return;
+    }
+    setLogoTaps(next);
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '') || window.innerWidth < 768);
+    if (isMobile && next === 3) {
+      tapTimerRef.current = setTimeout(() => {
+        setLogoTaps(0);
+        setShowMobileShortcutModal(true);
+      }, 900);
     } else {
-      setLogoTaps(next);
       tapTimerRef.current = setTimeout(() => {
         setLogoTaps(0);
       }, 3500);
@@ -487,7 +499,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
               >
                 <div className="flex items-center gap-2">
                   <Laptop className="w-4 h-4 text-indigo-500" />
-                  <span>بوابة المدرب والمحصل (TR / ACC)</span>
+                  <span>بوابة المدرب والمحاسب (TR / ACC)</span>
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 rotate-180 text-slate-400" />
               </button>
@@ -692,6 +704,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
           </div>
         </div>
       )}
+
+      <MobileShortcutPromptModal
+        isOpen={showMobileShortcutModal}
+        onClose={() => setShowMobileShortcutModal(false)}
+        title="تثبيت اختصار منصة النجاح على الهاتف"
+        subtitle="افتح المنصة مباشرة من الشاشة الرئيسية بلمسة واحدة"
+        showConnectionModes={true}
+      />
 
     </div>
   );

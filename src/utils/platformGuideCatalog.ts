@@ -63,7 +63,7 @@ export interface RoleGuideBook {
   rules: string[];
 }
 
-export const PLATFORM_GUIDE_VERSION = '2026.12';
+export const PLATFORM_GUIDE_VERSION = '2026.12.2';
 
 function escapeHtml(input: string): string {
   return String(input || '')
@@ -104,7 +104,7 @@ export function resolveGuideSnapshot(partial?: Partial<PlatformLiveSnapshot>): R
     adminPasscode: partial?.adminPasscode || '2026',
     trainerPasscode: partial?.trainerPasscode || '1234',
     labPasscode: partial?.labPasscode || '7777',
-    labSetupTapCount: Math.max(3, Math.min(15, Number(partial?.labSetupTapCount || 7))),
+    labSetupTapCount: Math.max(3, Math.min(15, Number(partial?.labSetupTapCount || 5))),
     homeSecretTapCount: Math.max(3, Math.min(15, Number(partial?.homeSecretTapCount || 5))),
     customGuideTitle: partial?.customGuideTitle || '',
     customGuideNotes: partial?.customGuideNotes || '',
@@ -480,6 +480,18 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
           title: 'نظام المدرب الاحتياطي (البديل) وكامل الصلاحيات',
           detail:
             'من شاشة «المدربين» (زر مدرب احتياطي) أو من داخل بوابة المدرب (تبويب المجموعات): يمكن إسناد محاضرة أو يوم كامل أو عدة مجموعات لأي مدرب مسجل مع ملاحظات وتعليمات، وبكامل الصلاحيات الأكاديمية وخيار العودة لاحقاً لرصد الدرجات، مع تمديد يوم أو إنهاء فوري بنقرة واحدة.'
+        },
+        {
+          code: '09',
+          title: 'استوديو «النجاح هوت» التفاعلي (مستقل تماماً عن النجاح بوك)',
+          detail:
+            'يدعم استوديو المسابقات 9 أنواع أسئلة بدون فقدان بيانات عند التبديل بينها (اختيار، صح/خطأ، أكمل، إجابة قصيرة، بنك كلمات بالسحب أو النقر، توصيل، ترتيب، بازل، استطلاع)، مع توقيت ذكي متكيف، توسيع مساحة العمل مع إبقاء الشريط العلوي ظاهراً، ملء الشاشة الفعلي، تلميحات المدرب، والوضع الهادئ.'
+        },
+        {
+          code: '10',
+          title: 'الحفظ المحلي الفوري (Outbox)، أرشيف Drive للمالك، وتصدير USB مشفّر',
+          detail:
+            'تُحفظ العمليات الحرجة محلياً وتُجدول في قائمة المزامنة الآمنة (Outbox) مع منع تكرار الإيصالات فور عودة الاتصال. يظل ربط Google Drive مقتصراً على حساب المالك المركزي فقط، ويمكن تصدير ملف متدرب واحد مشفّراً بكلمة مرور (AES-256) إلى فلاشة USB من داخل ملفه الشامل.'
         }
       ],
       capabilities: [
@@ -497,7 +509,7 @@ export function buildPlatformGuideCatalog(partial?: Partial<PlatformLiveSnapshot
         }
       ],
       rules: [
-        'لإضافة محصل جديد: انتقل إلى شاشة المدربين واضغط "إضافة حساب تحصيل / محاسب" ليُصدر النظام كود ACC ويدخل المحصل من نفس بوابة المدرب.',
+        'لإضافة محاسب جديد: انتقل إلى شاشة المدربين واضغط "حساب محاسب" ليُصدر النظام كود ACC ويدخل المحاسب من نفس بوابة المدرب.',
         'لتطبيق التغييرات السحابية يدوياً على كل الوسائط والسجلات: استخدم زر المزامنة السحابية من الإعدادات أو زر "مزامنة وإصلاح صور الطلاب" في أدوات المتدربين.',
         'يمكن طباعة وحفظ أي كتيب فردي أو الكتالوج الشامل بصيغة PDF وتوزيعه على الطلاب أو أولياء الأمور أو فريق العمل.'
       ]
